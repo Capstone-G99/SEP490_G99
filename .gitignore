@@ -1,0 +1,33 @@
+.DS_Store
+.env
+/node_modules/
+
+# React Router
+
+/build/
+
+# .NET
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# React
+**/node_modules/
+**/dist/
+**/build/
+**/.react-router/
+
+# Environment
+.env
+.env.*
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
