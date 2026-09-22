@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Infrastructure.Persistence
 {
@@ -9,9 +10,28 @@ namespace PianoBeauty.Infrastructure.Persistence
         {
         }
 
+        public DbSet<User> Users { get; set; } = null!;
+        public DbSet<Role> Roles { get; set; } = null!;
+        public DbSet<Permission> Permissions { get; set; } = null!;
+        public DbSet<InstrumentType> InstrumentTypes { get; set; } = null!;
+        public DbSet<Brand> Brands { get; set; } = null!;
+        public DbSet<InstrumentModel> InstrumentModels { get; set; } = null!;
+        public DbSet<Supplier> Suppliers { get; set; } = null!;
+        public DbSet<Batch> Batches { get; set; } = null!;
+        public DbSet<Instrument> Instruments { get; set; } = null!;
+        public DbSet<Warehouse> Warehouses { get; set; } = null!;
+        public DbSet<WarehouseLocation> WarehouseLocations { get; set; } = null!;
+        public DbSet<InventoryTransaction> InventoryTransactions { get; set; } = null!;
+        public DbSet<Inspection> Inspections { get; set; } = null!;
+        public DbSet<InspectionItem> InspectionItems { get; set; } = null!;
+        public DbSet<RepairOrder> RepairOrders { get; set; } = null!;
+        public DbSet<RepairDetail> RepairDetails { get; set; } = null!;
+        public DbSet<RepairPart> RepairParts { get; set; } = null!;
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            modelBuilder.ApplyConfigurationsFromAssembly(typeof(PianoBeautyDbContext).Assembly);
         }
     }
 }

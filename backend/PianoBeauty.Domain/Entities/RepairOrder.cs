@@ -1,0 +1,21 @@
+using System;
+
+namespace PianoBeauty.Domain.Entities
+{
+    public class RepairOrder
+    {
+        public long RepairOrderId { get; set; }
+        public long InstrumentId { get; set; }
+        public long TechnicianId { get; set; }
+        public string Status { get; set; } = null!;
+        public DateTime? StartDate { get; set; }
+        public DateTime? CompletionDate { get; set; }
+        public string? Notes { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public DateTime UpdatedAt { get; set; }
+
+        public Instrument Instrument { get; set; } = null!;
+        public User Technician { get; set; } = null!;
+    }
+}
+
