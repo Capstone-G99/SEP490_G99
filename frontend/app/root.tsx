@@ -9,6 +9,9 @@ import {
 
 import type { Route } from "./+types/root";
 import "./app.css";
+import { Header } from "./components/Header";
+import { Footer } from "./components/Footer";
+import { Sidebar } from "./components/Sidebar";
 
 export const links: Route.LinksFunction = () => [
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -19,7 +22,7 @@ export const links: Route.LinksFunction = () => [
   },
   {
     rel: "stylesheet",
-    href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap",
+    href: "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap",
   },
 ];
 
@@ -32,8 +35,24 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Meta />
         <Links />
       </head>
-      <body>
-        {children}
+      <body className="min-h-screen bg-slate-100 text-slate-800 antialiased flex flex-col">
+        {/* Sticky top header */}
+        <Header />
+
+        {/* Below-header: sidebar + content area */}
+        <div className="flex flex-1 overflow-hidden" style={{ height: "calc(100vh - 53px)" }}>
+          {/* Sidebar — sticky, full height */}
+          <Sidebar />
+
+          {/* Right: scrollable content + footer */}
+          <div className="flex flex-col flex-1 overflow-y-auto">
+            <main className="flex-1">
+              {children}
+            </main>
+            <Footer />
+          </div>
+        </div>
+
         <ScrollRestoration />
         <Scripts />
       </body>
