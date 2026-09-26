@@ -11,7 +11,7 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   {
-    label: "Bang Dieu Hanh",
+    label: "Bảng Điều Hành",
     href: "/",
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -20,7 +20,7 @@ const navItems: NavItem[] = [
     ),
   },
   {
-    label: "Danh Muc Nhac Cu",
+    label: "Danh Mục Nhạc Cụ",
     href: "/instruments",
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -29,7 +29,7 @@ const navItems: NavItem[] = [
     ),
   },
   {
-    label: "Thao Tac Kho Van",
+    label: "Thao Tác Kho Vận",
     href: "/warehouse",
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -38,7 +38,7 @@ const navItems: NavItem[] = [
     ),
   },
   {
-    label: "Lenh Sua Chua (RO)",
+    label: "Lệnh Sửa Chữa (RO)",
     href: "/repair-orders",
     badge: 3,
     icon: (
@@ -48,7 +48,7 @@ const navItems: NavItem[] = [
     ),
   },
   {
-    label: "Kho Linh Kien",
+    label: "Kho Linh Kiện",
     href: "/parts",
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -57,7 +57,7 @@ const navItems: NavItem[] = [
     ),
   },
   {
-    label: "Nhat Ky Kiem Toan",
+    label: "Nhật Ký Kiểm Toán",
     href: "/audit-log",
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -71,6 +71,15 @@ const navItems: NavItem[] = [
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M4 7v10c0 2.21 3.58 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.58 4 8 4s8-1.79 8-4M4 7c0-2.21 3.58-4 8-4s8 1.79 8 4m0 5c0 2.21-3.58 4-8 4s-8-1.79-8-4" />
+      </svg>
+    ),
+  },
+  {
+    label: "Supplier & Batch",
+    href: "/supplier-batch",
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
       </svg>
     ),
   },
@@ -90,7 +99,7 @@ export function Sidebar() {
         type="button"
         onClick={() => setCollapsed((c) => !c)}
         className="absolute -right-3 top-6 z-10 w-6 h-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition-all shadow-md"
-        title={collapsed ? "Mo rong sidebar" : "Thu gon sidebar"}
+        title={collapsed ? "Mở rộng sidebar" : "Thu gọn sidebar"}
       >
         <svg
           className={`w-3 h-3 transition-transform duration-300 ${collapsed ? "rotate-180" : ""}`}
@@ -104,7 +113,7 @@ export function Sidebar() {
       <div className={`pt-5 flex-1 overflow-y-auto ${collapsed ? "px-2" : "px-3"}`}>
         {!collapsed && (
           <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Quan Tri He Thong
+            Quản Trị Hệ Thống
           </div>
         )}
 
@@ -151,8 +160,8 @@ export function Sidebar() {
             </div>
             {!collapsed && (
               <div className="overflow-hidden">
-                <p className="text-xs font-semibold text-slate-200 leading-tight whitespace-nowrap">Tran Van Long</p>
-                <p className="text-[10px] text-slate-400 whitespace-nowrap">Truong Kho &amp; Giam Sat</p>
+                <p className="text-xs font-semibold text-slate-200 leading-tight whitespace-nowrap">Trần Văn Long</p>
+                <p className="text-[10px] text-slate-400 whitespace-nowrap">Trưởng Kho &amp; Giám Sát</p>
               </div>
             )}
           </div>
@@ -160,7 +169,7 @@ export function Sidebar() {
             <button
               type="button"
               className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-              title="Dang xuat"
+              title="Đăng xuất"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
