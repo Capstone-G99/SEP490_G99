@@ -46,12 +46,16 @@ dotnet user-secrets init
 
 # Set connection string - thay đổi theo user/password của bạn
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Port=3306;Database=PianoBeautyDb;Uid=pianobeauty;Pwd=piano_dev_2026;"
+
+# JWT secret for local development (use your own value; do not commit it)
+dotnet user-secrets set "Jwt:Secret" "replace-with-a-long-local-development-secret-at-least-32-bytes"
 ```
 
 Verify:
 ```bash
 dotnet user-secrets list
 # → ConnectionStrings:DefaultConnection = Server=...;Uid=pianobeauty;...
+# → Jwt:Secret = replace-with-a-long-local-development-secret-at-least-32-bytes
 ```
 
 > 🔒 User secrets được lưu ở `%APPDATA%\Microsoft\UserSecrets\<id>\secrets.json` (Windows) — **không bao giờ vào git**. Cài đặt này chỉ tồn tại trên máy bạn.

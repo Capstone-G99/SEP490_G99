@@ -12,6 +12,8 @@ namespace PianoBeauty.Domain.Entities
         public string? Phone { get; set; }
         public long RoleId { get; set; }
         public bool IsActive { get; set; }
+        public int FailedLoginAttempts { get; set; }
+        public DateTime? LockedUntil { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
 
