@@ -4,7 +4,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.OpenApi.Models;
+using PianoBeauty.Application;
+using PianoBeauty.Infrastructure;
 using PianoBeauty.Infrastructure.Persistence;
+using FluentValidation;
+using PianoBeauty.Application.Common.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,6 +32,12 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 });
 
 // ============================================================
+// Application & Infrastructure Services
+// ============================================================
+builder.Services.AddApplicationServices();
+builder.Services.AddInfrastructure();
+
+// ============================================================
 // MVC / Web API Configuration
 // ============================================================
 builder.Services.AddControllers();
@@ -48,6 +58,10 @@ builder.Services.AddSwaggerGen(options =>
             Name = "PianoBeauty Team"
         }
     });
+
+    // Use FullName for schemaId so DTOs with same short name (e.g. BrandDto)
+    // in different namespaces don't collide in the generated swagger.json.
+    options.CustomSchemaIds(type => type.FullName?.Replace("+", "."));
 
     var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
     var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);

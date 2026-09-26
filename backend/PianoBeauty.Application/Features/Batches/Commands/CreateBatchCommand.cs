@@ -1,0 +1,74 @@
+using FluentValidation;
+using MediatR;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Features.Batches.DTOs;
+using PianoBeauty.Domain.Entities;
+
+namespace PianoBeauty.Application.Features.Batches.Commands;
+
+public record CreateBatchCommand(CreateBatchDto Dto) : IRequest<Result<BatchDto>>;
+
+public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Result<BatchDto>>
+{
+    private readonly IBatchRepository _repository;
+    private readonly ISupplierRepository _supplierRepository;
+
+    public CreateBatchCommandHandler(IBatchRepository repository, ISupplierRepository supplierRepository)
+    {
+        _repository = repository;
+        _supplierRepository = supplierRepository;
+    }
+
+    public async Task<Result<BatchDto>> Handle(CreateBatchCommand request, CancellationToken cancellationToken = default)
+    {
+        if (await _repository.ExistsByCodeAsync(request.Dto.BatchCode))
+        {
+            return Result<BatchDto>.Failure("Mã lô hàng đã tồn tại", 409);
+        }
+
+        if (request.Dto.SupplierId.HasValue &&
+            !await _supplierRepository.ExistsAsync(request.Dto.SupplierId.Value))
+        {
+            return Result<BatchDto>.Failure("Không tìm thấy nhà cung cấp", 404);
+        }
+
+        var batch = new Batch
+        {
+            BatchCode = request.Dto.BatchCode,
+            Source = request.Dto.Source,
+            SupplierId = request.Dto.SupplierId,
+            ReceivedDate = request.Dto.ReceivedDate,
+            Notes = request.Dto.Notes
+        };
+
+        var created = await _repository.AddAsync(batch);
+
+        var dto = new BatchDto
+        {
+            BatchId = created.BatchId,
+            BatchCode = created.BatchCode,
+            Source = created.Source,
+            SupplierId = created.SupplierId,
+            ReceivedDate = created.ReceivedDate,
+            Notes = created.Notes,
+            CreatedAt = created.CreatedAt,
+            UpdatedAt = created.UpdatedAt
+        };
+
+        return Result<BatchDto>.Success(dto, 201);
+    }
+}
+
+public class CreateBatchCommandValidator : AbstractValidator<CreateBatchCommand>
+{
+    public CreateBatchCommandValidator()
+    {
+        RuleFor(x => x.Dto.BatchCode)
+            .NotEmpty().WithMessage("Mã lô hàng không được để trống")
+            .MaximumLength(100).WithMessage("Mã lô hàng không được vượt quá 100 ký tự");
+
+        RuleFor(x => x.Dto.Source)
+            .MaximumLength(100).WithMessage("Nguồn gốc không được vượt quá 100 ký tự");
+    }
+}

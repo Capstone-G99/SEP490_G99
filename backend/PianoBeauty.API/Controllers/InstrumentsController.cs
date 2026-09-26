@@ -1,0 +1,89 @@
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Features.Instruments.Commands;
+using PianoBeauty.Application.Features.Instruments.DTOs;
+using PianoBeauty.Application.Features.Instruments.Queries;
+
+namespace PianoBeauty.API.Controllers;
+
+[ApiController]
+[Route("api/v1/instruments")]
+public class InstrumentsController : ControllerBase
+{
+    private readonly IMediator _mediator;
+
+    public InstrumentsController(IMediator mediator)
+    {
+        _mediator = mediator;
+    }
+
+    [HttpGet]
+    [ProducesResponseType(typeof(PagedResult<InstrumentDto>), 200)]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] long? typeId = null,
+        [FromQuery] long? brandId = null,
+        [FromQuery] long? warehouseId = null,
+        [FromQuery] string? status = null,
+        [FromQuery] long? locationId = null,
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var result = await _mediator.Send(new GetAllInstrumentsQuery(
+            typeId, brandId, warehouseId, status, locationId, search, page, pageSize));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
+    [HttpGet("{id}")]
+    [ProducesResponseType(typeof(InstrumentDetailDto), 200)]
+    public async Task<IActionResult> GetById(long id)
+    {
+        var result = await _mediator.Send(new GetInstrumentByIdQuery(id));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
+    [HttpPost]
+    [ProducesResponseType(typeof(InstrumentDto), 201)]
+    public async Task<IActionResult> Create([FromBody] CreateInstrumentDto dto)
+    {
+        var result = await _mediator.Send(new CreateInstrumentCommand(dto));
+        return result.IsSuccess
+            ? StatusCode(result.StatusCode, result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
+    [HttpPut("{id}")]
+    [ProducesResponseType(typeof(InstrumentDto), 200)]
+    public async Task<IActionResult> Update(long id, [FromBody] UpdateInstrumentDto dto)
+    {
+        var result = await _mediator.Send(new UpdateInstrumentCommand(id, dto));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
+    [HttpPatch("{id}/status")]
+    [ProducesResponseType(typeof(InstrumentDto), 200)]
+    public async Task<IActionResult> UpdateStatus(long id, [FromBody] UpdateInstrumentStatusDto dto)
+    {
+        var result = await _mediator.Send(new UpdateInstrumentStatusCommand(id, dto));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
+    [HttpDelete("{id}")]
+    [ProducesResponseType(204)]
+    public async Task<IActionResult> Delete(long id)
+    {
+        var result = await _mediator.Send(new DeleteInstrumentCommand(id));
+        return result.IsSuccess
+            ? NoContent()
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+}
