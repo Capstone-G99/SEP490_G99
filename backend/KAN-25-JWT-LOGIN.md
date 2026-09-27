@@ -22,7 +22,7 @@ dotnet user-secrets init
 
 dotnet user-secrets set `
   "ConnectionStrings:DefaultConnection" `
-  "Server=localhost;Port=3306;Database=PianoBeautyDb;Uid=pianobeauty;Pwd=<your-local-password>;"
+  "Server=localhost;Port=3306;Database=PianoBeautyDb;Uid=pianobeauty;Pwd=<your-local-password>;SslMode=None;"
 ```
 
 Tạo JWT secret ngẫu nhiên:

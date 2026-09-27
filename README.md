@@ -862,6 +862,7 @@ These diagrams describe the system boundary, actors, business processes, data re
 Repository-specific backend setup, migration, seed data, authentication testing, and branch workflow are documented in:
 
 - [`backend/KAN-25-JWT-LOGIN.md`](backend/KAN-25-JWT-LOGIN.md) — KAN-25 JWT login setup and API testing.
+- [`backend/KAN-26-ROLE-BASED-AUTHORIZATION.md`](backend/KAN-26-ROLE-BASED-AUTHORIZATION.md) — KAN-26 role and permission authorization testing.
 - [`SETUP_GUIDE.md`](SETUP_GUIDE.md) — team machine setup and local secrets.
 - [`backend/API_TEST_RAW.md`](backend/API_TEST_RAW.md) — raw API testing notes for implemented endpoints.
 

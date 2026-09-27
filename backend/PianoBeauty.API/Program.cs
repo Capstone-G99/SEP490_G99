@@ -10,6 +10,7 @@ using PianoBeauty.Infrastructure.Persistence;
 using FluentValidation;
 using PianoBeauty.Application.Common.Models;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using PianoBeauty.Infrastructure.Identity;
 using System.Text;
@@ -75,7 +76,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    // Every endpoint is protected by default. Auth login and health check opt out explicitly.
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 
 // ============================================================
 // Swagger / OpenAPI Configuration
@@ -96,6 +103,28 @@ builder.Services.AddSwaggerGen(options =>
     // Use FullName for schemaId so DTOs with same short name (e.g. BrandDto)
     // in different namespaces don't collide in the generated swagger.json.
     options.CustomSchemaIds(type => type.FullName?.Replace("+", "."));
+
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Nhập JWT theo format: Bearer {token}"
+    });
+
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecurityScheme
+        {
+            Reference = new OpenApiReference
+            {
+                Type = ReferenceType.SecurityScheme,
+                Id = "Bearer"
+            }
+        }] = Array.Empty<string>()
+    });
 
     var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
     var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
@@ -167,6 +196,7 @@ app.MapGet("/health", () => Results.Ok(new
     version = "1.0.0"
 }))
 .WithName("HealthCheck")
-.WithTags("Health");
+.WithTags("Health")
+.AllowAnonymous();
 
 app.Run();

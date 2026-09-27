@@ -1,6 +1,8 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Suppliers.Commands;
 using PianoBeauty.Application.Features.Suppliers.DTOs;
 using PianoBeauty.Application.Features.Suppliers.Queries;
@@ -9,6 +11,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/suppliers")]
+[PermissionAuthorize(PermissionCodes.MasterDataRead)]
 public class SuppliersController : ControllerBase
 {
     private readonly IMediator _mediator;
@@ -41,6 +44,7 @@ public class SuppliersController : ControllerBase
     }
 
     [HttpPost]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(typeof(SupplierDto), 201)]
     public async Task<IActionResult> Create([FromBody] CreateSupplierDto dto)
     {
@@ -51,6 +55,7 @@ public class SuppliersController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(typeof(SupplierDto), 200)]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateSupplierDto dto)
     {
@@ -61,6 +66,7 @@ public class SuppliersController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(204)]
     public async Task<IActionResult> Delete(long id)
     {

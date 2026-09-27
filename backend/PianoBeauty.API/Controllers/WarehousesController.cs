@@ -1,7 +1,9 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Warehouses.Commands;
+using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Warehouses.DTOs;
 using PianoBeauty.Application.Features.Warehouses.Queries;
 
@@ -9,6 +11,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/warehouses")]
+[PermissionAuthorize(PermissionCodes.MasterDataRead)]
 public class WarehousesController : ControllerBase
 {
     private readonly IMediator _mediator;
@@ -39,6 +42,7 @@ public class WarehousesController : ControllerBase
     }
 
     [HttpPost]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(typeof(WarehouseDto), 201)]
     public async Task<IActionResult> Create([FromBody] CreateWarehouseDto dto)
     {
@@ -49,6 +53,7 @@ public class WarehousesController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(typeof(WarehouseDto), 200)]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateWarehouseDto dto)
     {
@@ -59,6 +64,7 @@ public class WarehousesController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(204)]
     public async Task<IActionResult> Delete(long id)
     {

@@ -45,7 +45,7 @@ cd backend/PianoBeauty.API
 dotnet user-secrets init
 
 # Set connection string - thay đổi theo user/password của bạn
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Port=3306;Database=PianoBeautyDb;Uid=pianobeauty;Pwd=piano_dev_2026;"
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Port=3306;Database=PianoBeautyDb;Uid=pianobeauty;Pwd=piano_dev_2026;SslMode=None;"
 
 # JWT secret for local development (use your own value; do not commit it)
 dotnet user-secrets set "Jwt:Secret" "replace-with-a-long-local-development-secret-at-least-32-bytes"
@@ -165,7 +165,7 @@ git clone https://github.com/conqdinh94/SEP490_G99.git && cd SEP490_G99
 mysql -u root -p -e "CREATE DATABASE PianoBeautyDb CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 cd backend/PianoBeauty.API
 dotnet user-secrets init
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Port=3306;Database=PianoBeautyDb;Uid=root;Pwd=YOUR_PWD;"
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Port=3306;Database=PianoBeautyDb;Uid=root;Pwd=YOUR_PWD;SslMode=None;"
 cd ../..
 dotnet run --project PianoBeauty.API
 # → mở http://localhost:5050/swagger
