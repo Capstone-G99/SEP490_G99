@@ -36,7 +36,10 @@ public static class DevelopmentDataSeeder
         new(PermissionCodes.MasterDataRead, "Read master data", "View master data and reference records"),
         new(PermissionCodes.MasterDataWrite, "Write master data", "Create, update and delete master data"),
         new(PermissionCodes.InventoryRead, "Read inventory", "View instruments and inventory records"),
-        new(PermissionCodes.InventoryWrite, "Write inventory", "Create, update and delete inventory records")
+        new(PermissionCodes.InventoryWrite, "Write inventory", "Create, update and delete inventory records"),
+        new(PermissionCodes.UserManage, "Manage users", "Create, update, deactivate and assign roles to users"),
+        new(PermissionCodes.RoleManage, "Manage roles", "Create, update and delete roles and their permissions"),
+        new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions")
     ];
 
     private static readonly IReadOnlyDictionary<string, string[]> RolePermissionMatrix =
@@ -47,7 +50,10 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.MasterDataRead,
                 PermissionCodes.MasterDataWrite,
                 PermissionCodes.InventoryRead,
-                PermissionCodes.InventoryWrite
+                PermissionCodes.InventoryWrite,
+                PermissionCodes.UserManage,
+                PermissionCodes.RoleManage,
+                PermissionCodes.PermissionManage
             ],
             ["BUSINESS_OWNER"] =
             [
