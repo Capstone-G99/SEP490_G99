@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Infrastructure.Identity;
+using PianoBeauty.Infrastructure.Identity.Authorization;
 using PianoBeauty.Infrastructure.Persistence.Repositories;
 
 namespace PianoBeauty.Infrastructure;
@@ -13,6 +15,8 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+        services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IUserRepository, UserRepository>();

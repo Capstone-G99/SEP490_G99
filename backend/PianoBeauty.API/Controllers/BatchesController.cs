@@ -1,6 +1,8 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Batches.Commands;
 using PianoBeauty.Application.Features.Batches.DTOs;
 using PianoBeauty.Application.Features.Batches.Queries;
@@ -9,6 +11,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/batches")]
+[PermissionAuthorize(PermissionCodes.MasterDataRead)]
 public class BatchesController : ControllerBase
 {
     private readonly IMediator _mediator;
@@ -39,6 +42,7 @@ public class BatchesController : ControllerBase
     }
 
     [HttpPost]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(typeof(BatchDto), 201)]
     public async Task<IActionResult> Create([FromBody] CreateBatchDto dto)
     {
@@ -49,6 +53,7 @@ public class BatchesController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(typeof(BatchDto), 200)]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateBatchDto dto)
     {
@@ -59,6 +64,7 @@ public class BatchesController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(204)]
     public async Task<IActionResult> Delete(long id)
     {

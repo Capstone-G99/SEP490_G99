@@ -1,14 +1,17 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Instruments.Commands;
 using PianoBeauty.Application.Features.Instruments.DTOs;
 using PianoBeauty.Application.Features.Instruments.Queries;
+using PianoBeauty.Application.Common.Security;
 
 namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/instruments")]
+[PermissionAuthorize(PermissionCodes.InventoryRead)]
 public class InstrumentsController : ControllerBase
 {
     private readonly IMediator _mediator;
@@ -48,6 +51,7 @@ public class InstrumentsController : ControllerBase
     }
 
     [HttpPost]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     [ProducesResponseType(typeof(InstrumentDto), 201)]
     public async Task<IActionResult> Create([FromBody] CreateInstrumentDto dto)
     {
@@ -58,6 +62,7 @@ public class InstrumentsController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     [ProducesResponseType(typeof(InstrumentDto), 200)]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateInstrumentDto dto)
     {
@@ -68,6 +73,7 @@ public class InstrumentsController : ControllerBase
     }
 
     [HttpPatch("{id}/status")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     [ProducesResponseType(typeof(InstrumentDto), 200)]
     public async Task<IActionResult> UpdateStatus(long id, [FromBody] UpdateInstrumentStatusDto dto)
     {
@@ -78,6 +84,7 @@ public class InstrumentsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     [ProducesResponseType(204)]
     public async Task<IActionResult> Delete(long id)
     {

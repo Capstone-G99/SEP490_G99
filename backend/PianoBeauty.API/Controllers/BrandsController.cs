@@ -1,6 +1,8 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Brands.Commands;
 using PianoBeauty.Application.Features.Brands.DTOs;
 using PianoBeauty.Application.Features.Brands.Queries;
@@ -9,6 +11,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/brands")]
+[PermissionAuthorize(PermissionCodes.MasterDataRead)]
 public class BrandsController : ControllerBase
 {
     private readonly IMediator _mediator;
@@ -39,6 +42,7 @@ public class BrandsController : ControllerBase
     }
 
     [HttpPost]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(typeof(BrandDto), 201)]
     public async Task<IActionResult> Create([FromBody] CreateBrandDto dto)
     {
@@ -49,6 +53,7 @@ public class BrandsController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(typeof(BrandDto), 200)]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateBrandDto dto)
     {
@@ -59,6 +64,7 @@ public class BrandsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(204)]
     public async Task<IActionResult> Delete(long id)
     {

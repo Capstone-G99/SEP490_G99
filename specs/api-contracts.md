@@ -81,6 +81,24 @@ Returns the authenticated user's profile and active roles.
 
 Changes the authenticated user's own password (`MSG17` on policy violation).
 
+### 2.7 Protected endpoints and permissions (KAN-26)
+
+All API endpoints require a valid JWT bearer token by default. The following endpoints are anonymous:
+
+- `POST /api/v1/auth/login`
+- `GET /health`
+
+The implemented permission policies are:
+
+| Endpoint group | HTTP methods | Permission |
+|---|---|---|
+| Master data (`brands`, `instrument-types`, `instrument-models`, `suppliers`, `batches`, `warehouses`, `warehouse-locations`) | `GET` | `master-data.read` |
+| Master data (`brands`, `instrument-types`, `instrument-models`, `suppliers`, `batches`, `warehouses`, `warehouse-locations`) | `POST`, `PUT`, `DELETE` | `master-data.write` |
+| Instruments | `GET` | `inventory.read` |
+| Instruments | `POST`, `PUT`, `PATCH`, `DELETE` | `inventory.write` |
+
+Unauthenticated requests return `401`. Authenticated users without the required permission return `403`. Permissions are resolved from the user's role through the `RolePermissions` table.
+
 ## 3. FE1 — Instrument Management
 
 ### 3.1 `GET /api/v1/instruments`
@@ -528,7 +546,7 @@ Status endpoint payload (uniform):
 | Concern | Implementation note |
 |---|---|
 | Authentication | JWT bearer tokens validated by middleware. Token expiry enforced per session. |
-| Authorization | Role-based authorization via `[Authorize(Roles = "...")]` attributes plus an explicit permission-matrix check for sensitive endpoints (e.g. stock-adjustment approval limit). |
+| Authorization | Dynamic permission policies via `[PermissionAuthorize("permission.code")]`, resolved from the user's role through `RolePermissions`. |
 | Validation | FluentValidation in the Application layer (per package diagram `Validators`). |
 | Logging | Structured logging with correlation ID per request. |
 | Error handling | Global exception middleware returns the standard error envelope (`MSG01`…`MSG20` codes translated where applicable). |

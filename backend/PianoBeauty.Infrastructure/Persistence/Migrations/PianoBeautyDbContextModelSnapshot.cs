@@ -576,6 +576,21 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.ToTable("Roles");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.RolePermission", b =>
+                {
+                    b.Property<long>("RoleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("PermissionId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("RoleId", "PermissionId");
+
+                    b.HasIndex("PermissionId");
+
+                    b.ToTable("RolePermissions");
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.Supplier", b =>
                 {
                     b.Property<long>("SupplierId")
@@ -943,6 +958,25 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("RepairDetail");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.RolePermission", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.Permission", "Permission")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PianoBeauty.Domain.Entities.Role", "Role")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Permission");
+
+                    b.Navigation("Role");
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.User", b =>
                 {
                     b.HasOne("PianoBeauty.Domain.Entities.Role", "Role")
@@ -968,6 +1002,16 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PianoBeauty.Domain.Entities.Batch", b =>
                 {
                     b.Navigation("Instruments");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.Permission", b =>
+                {
+                    b.Navigation("RolePermissions");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.Role", b =>
+                {
+                    b.Navigation("RolePermissions");
                 });
 #pragma warning restore 612, 618
         }
