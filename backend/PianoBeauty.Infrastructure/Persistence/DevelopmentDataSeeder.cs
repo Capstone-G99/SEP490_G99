@@ -37,9 +37,14 @@ public static class DevelopmentDataSeeder
         new(PermissionCodes.MasterDataWrite, "Write master data", "Create, update and delete master data"),
         new(PermissionCodes.InventoryRead, "Read inventory", "View instruments and inventory records"),
         new(PermissionCodes.InventoryWrite, "Write inventory", "Create, update and delete inventory records"),
+<<<<<<< HEAD
+        new(PermissionCodes.InspectionRead, "Read inspections", "View inspection records and inspection items"),
+        new(PermissionCodes.InspectionWrite, "Write inspections", "Create and update inspection records and items")
+=======
         new(PermissionCodes.UserManage, "Manage users", "Create, update, deactivate and assign roles to users"),
         new(PermissionCodes.RoleManage, "Manage roles", "Create, update and delete roles and their permissions"),
         new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions")
+>>>>>>> develop
     ];
 
     private static readonly IReadOnlyDictionary<string, string[]> RolePermissionMatrix =
@@ -51,38 +56,52 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.MasterDataWrite,
                 PermissionCodes.InventoryRead,
                 PermissionCodes.InventoryWrite,
+<<<<<<< HEAD
+                PermissionCodes.InspectionRead,
+                PermissionCodes.InspectionWrite
+=======
                 PermissionCodes.UserManage,
                 PermissionCodes.RoleManage,
                 PermissionCodes.PermissionManage
+>>>>>>> develop
             ],
             ["BUSINESS_OWNER"] =
             [
                 PermissionCodes.MasterDataRead,
-                PermissionCodes.InventoryRead
+                PermissionCodes.InventoryRead,
+                PermissionCodes.InspectionRead
             ],
             ["WAREHOUSE_MANAGER"] =
             [
                 PermissionCodes.MasterDataRead,
                 PermissionCodes.MasterDataWrite,
                 PermissionCodes.InventoryRead,
-                PermissionCodes.InventoryWrite
+                PermissionCodes.InventoryWrite,
+                PermissionCodes.InspectionRead,
+                PermissionCodes.InspectionWrite
             ],
             ["WAREHOUSE_STAFF"] =
             [
                 PermissionCodes.MasterDataRead,
                 PermissionCodes.InventoryRead,
-                PermissionCodes.InventoryWrite
+                PermissionCodes.InventoryWrite,
+                PermissionCodes.InspectionRead,
+                PermissionCodes.InspectionWrite
             ],
             ["REPAIR_TECHNICIAN"] =
             [
                 PermissionCodes.MasterDataRead,
-                PermissionCodes.InventoryRead
+                PermissionCodes.InventoryRead,
+                PermissionCodes.InspectionRead,
+                PermissionCodes.InspectionWrite
             ],
             ["STAFF"] =
             [
                 PermissionCodes.MasterDataRead,
                 PermissionCodes.InventoryRead,
-                PermissionCodes.InventoryWrite
+                PermissionCodes.InventoryWrite,
+                PermissionCodes.InspectionRead,
+                PermissionCodes.InspectionWrite
             ]
         };
 
@@ -171,6 +190,71 @@ public static class DevelopmentDataSeeder
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await SeedMasterAndInventoryDataAsync(dbContext, cancellationToken);
+        await SeedInspectionDataAsync(dbContext, cancellationToken);
+    }
+
+    private static async Task SeedInspectionDataAsync(
+        PianoBeautyDbContext dbContext,
+        CancellationToken cancellationToken)
+    {
+        var instrument = await dbContext.Instruments
+            .SingleOrDefaultAsync(item => item.InventoryNumber == "INV-DEMO-001", cancellationToken);
+        var inspector = await dbContext.Users
+            .SingleOrDefaultAsync(item => item.Email == TechnicianEmail, cancellationToken);
+
+        if (instrument is null || inspector is null)
+        {
+            return;
+        }
+
+        const string firstSeedMarker = "KAN28-DEMO-001";
+        var inspection = await dbContext.Inspections
+            .SingleOrDefaultAsync(item => item.Notes == firstSeedMarker, cancellationToken);
+
+        if (inspection is null)
+        {
+            inspection = new Inspection
+            {
+                InstrumentId = instrument.InstrumentId,
+                InspectorId = inspector.UserId,
+                InspectionType = "INITIAL",
+                Result = "PASSED",
+                InspectionDate = new DateTime(2026, 9, 20),
+                Notes = firstSeedMarker,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            await dbContext.Inspections.AddAsync(inspection, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        var seedItems = new[]
+        {
+            new { Criterion = "Keyboard", Result = "PASSED", Notes = "Keys operate normally" },
+            new { Criterion = "Exterior", Result = "PASSED", Notes = "No significant damage" },
+            new { Criterion = "Pedal", Result = "PASSED", Notes = "Pedals operate normally" }
+        };
+
+        foreach (var seedItem in seedItems)
+        {
+            var exists = await dbContext.InspectionItems.AnyAsync(
+                item => item.InspectionId == inspection.InspectionId
+                    && item.Criterion == seedItem.Criterion,
+                cancellationToken);
+
+            if (!exists)
+            {
+                await dbContext.InspectionItems.AddAsync(new InspectionItem
+                {
+                    InspectionId = inspection.InspectionId,
+                    Criterion = seedItem.Criterion,
+                    Result = seedItem.Result,
+                    Notes = seedItem.Notes
+                }, cancellationToken);
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private static async Task SeedMasterAndInventoryDataAsync(

@@ -381,6 +381,19 @@ Reviews discrepancies and either approves or rejects the stocktake.
 
 Posts the approved variances as `Adjustment` transactions. Locks the stocktake.
 
+### 8.10 Inspection management (KAN-28)
+
+Inspection records and their criteria are exposed through the following endpoints:
+
+| Endpoint | Methods | Permission |
+|---|---|---|
+| `/api/v1/inspections` | `GET`, `POST` | `inspection.read` / `inspection.write` |
+| `/api/v1/inspections/{id}` | `GET`, `PUT`, `DELETE` | `inspection.read` / `inspection.write` |
+| `/api/v1/inspection-items` | `GET`, `POST` | `inspection.read` / `inspection.write` |
+| `/api/v1/inspection-items/{id}` | `GET`, `PUT`, `DELETE` | `inspection.read` / `inspection.write` |
+
+Inspection detail responses include the related instrument, inspector and inspection items. `InstrumentId` and `InspectorId` are validated before creation or update. `result` accepts `PASSED` or `FAILED` in the current database contract. Because inspections and inspection items are historical data, DELETE endpoints return `409 Conflict` instead of physically deleting records.
+
 ### 8.10 `POST /api/v1/stocktakes/{id}/close`
 
 Closes the stocktake (terminal). Cannot be reopened.
