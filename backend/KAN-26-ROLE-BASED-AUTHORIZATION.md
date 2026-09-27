@@ -7,6 +7,7 @@ Tài liệu này tập trung vào KAN-26:
 - Trả `401` khi chưa đăng nhập.
 - Trả `403` khi đã đăng nhập nhưng không đủ quyền.
 - Seed role, permission và tài khoản để kiểm thử.
+- Seed dữ liệu master data và inventory mẫu để kiểm thử API có phân quyền.
 - Cấu hình Swagger để gửi JWT.
 
 Cấu hình database và JWT Secret xem tại [KAN-25-JWT-LOGIN.md](KAN-25-JWT-LOGIN.md) và [SETUP_GUIDE.md](../SETUP_GUIDE.md).
@@ -84,7 +85,58 @@ backend/PianoBeauty.Infrastructure/Persistence/DevelopmentDataSeeder.cs
 
 Seeder có tính idempotent và password được hash bằng BCrypt. Các tài khoản trên chỉ dùng cho local development.
 
-## 5. API được bảo vệ
+## 5. Dữ liệu danh sách seed
+
+Khi API chạy ở môi trường `Development`, cùng seeder trên sẽ tự tạo dữ liệu mẫu theo đúng thứ tự khóa ngoại. Dữ liệu được nhận diện bằng các mã cố định nên chạy lại API không tạo bản ghi trùng.
+
+| Nhóm | Dữ liệu mẫu |
+|---|---|
+| Brands | `YAMAHA-DEMO`, `KAWAI-DEMO` |
+| Instrument types | `UPRIGHT-DEMO`, `DIGITAL-DEMO` |
+| Suppliers | `SUP-DEMO-001`, `SUP-DEMO-002` |
+| Warehouses | `WH-DEMO-01`, `WH-DEMO-02` |
+| Instrument models | Yamaha `U1`, Kawai `K-300`, Yamaha `P-225`, Kawai `ES120` |
+| Warehouse locations | `A-01`, `B-01` tại kho `WH-DEMO-01`; `A-01` tại kho `WH-DEMO-02` |
+| Batches | `BATCH-DEMO-001`, `BATCH-DEMO-002` |
+| Instruments | `INV-DEMO-001` đến `INV-DEMO-004` |
+
+Một số trạng thái đã được cố ý phân bố để test filter và quyền ghi inventory: `Available`, `Reserved` và `Out-for-repair`.
+
+Không cần tạo migration mới khi chỉ thay đổi seed data. Chỉ cần đảm bảo migration hiện tại đã được áp dụng, sau đó khởi động API ở `Development`:
+
+```powershell
+cd backend
+dotnet ef database update --project .\PianoBeauty.Infrastructure --startup-project .\PianoBeauty.API
+dotnet run --project .\PianoBeauty.API
+```
+
+Kiểm tra nhanh sau khi đăng nhập bằng token có quyền đọc:
+
+```http
+GET /api/v1/brands
+GET /api/v1/instrument-types
+GET /api/v1/instrument-models
+GET /api/v1/suppliers
+GET /api/v1/batches
+GET /api/v1/warehouses
+GET /api/v1/warehouse-locations
+GET /api/v1/instruments
+Authorization: Bearer <accessToken>
+```
+
+Có thể kiểm tra trực tiếp trong MySQL:
+
+```sql
+USE PianoBeautyDb;
+
+SELECT BrandCode, BrandName FROM Brands WHERE BrandCode LIKE '%-DEMO';
+SELECT TypeCode, TypeName FROM InstrumentTypes WHERE TypeCode LIKE '%-DEMO';
+SELECT SupplierCode, SupplierName FROM Suppliers WHERE SupplierCode LIKE 'SUP-DEMO-%';
+SELECT WarehouseCode, WarehouseName FROM Warehouses WHERE WarehouseCode LIKE 'WH-DEMO-%';
+SELECT InventoryNumber, Status FROM Instruments WHERE InventoryNumber LIKE 'INV-DEMO-%';
+```
+
+## 6. API được bảo vệ
 
 ### Master data
 
@@ -111,7 +163,7 @@ Anonymous endpoints:
 
 Các endpoint khác yêu cầu JWT.
 
-## 6. Chạy và authorize trong Swagger
+## 7. Chạy và authorize trong Swagger
 
 Chạy API:
 
@@ -143,7 +195,7 @@ Trong Swagger:
 3. Bấm Authorize.
 4. Gọi API cần kiểm tra.
 
-## 7. Các case cần kiểm thử
+## 8. Các case cần kiểm thử
 
 ### Chưa đăng nhập
 
@@ -188,7 +240,7 @@ Kết quả: `403 Forbidden`.
 
 Dùng token của manager với request POST ở trên. Khi dữ liệu hợp lệ, kết quả là `201 Created`.
 
-## 8. Cách hoạt động
+## 9. Cách hoạt động
 
 1. JWT từ KAN-25 chứa role code.
 2. `PermissionAuthorizeAttribute` tạo policy theo permission code.
@@ -209,7 +261,7 @@ backend/PianoBeauty.Infrastructure/Persistence/Configurations/RolePermissionConf
 backend/PianoBeauty.Infrastructure/Persistence/DevelopmentDataSeeder.cs
 ```
 
-## 9. Lỗi thường gặp
+## 10. Lỗi thường gặp
 
 ### API trả `401` dù đã login
 
@@ -242,13 +294,14 @@ cd backend
 dotnet ef database update --project .\PianoBeauty.Infrastructure --startup-project .\PianoBeauty.API
 ```
 
-## 10. Checklist KAN-26
+## 11. Checklist KAN-26
 
 - [ ] Protected APIs yêu cầu JWT.
 - [ ] Login và health check vẫn anonymous.
 - [ ] Policy permission đã được đăng ký.
 - [ ] Bảng `RolePermissions` đã được tạo.
 - [ ] Role và permission được seed ở Development.
+- [ ] Dữ liệu master data và inventory mẫu được seed ở Development.
 - [ ] Thiếu token trả `401`.
 - [ ] Thiếu permission trả `403`.
 - [ ] User đủ quyền gọi API thành công.
