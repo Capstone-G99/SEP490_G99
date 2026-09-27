@@ -99,6 +99,23 @@ The implemented permission policies are:
 
 Unauthenticated requests return `401`. Authenticated users without the required permission return `403`. Permissions are resolved from the user's role through the `RolePermissions` table.
 
+### 2.8 User, role and permission management (KAN-27)
+
+The following administrative endpoints are implemented and require the listed permission:
+
+| Endpoint | Methods | Permission |
+|---|---|---|
+| `/api/v1/users` | `GET`, `POST` | `user.manage` |
+| `/api/v1/users/{id}` | `GET`, `PUT`, `DELETE` | `user.manage` |
+| `/api/v1/users/{id}/roles` | `POST` | `user.manage` |
+| `/api/v1/roles` | `GET`, `POST` | `role.manage` |
+| `/api/v1/roles/{id}` | `GET`, `PUT`, `DELETE` | `role.manage` |
+| `/api/v1/roles/{id}/permissions` | `PATCH` | `role.manage` |
+| `/api/v1/permissions` | `GET`, `POST` | `permission.manage` |
+| `/api/v1/permissions/{id}` | `GET`, `PUT`, `DELETE` | `permission.manage` |
+
+`DELETE /api/v1/users/{id}` deactivates the account by setting `isActive=false`. A user has one role through `roleId`; assigning another role replaces the current role. Role and permission deletion returns `409` when the record is still referenced.
+
 ## 3. FE1 — Instrument Management
 
 ### 3.1 `GET /api/v1/instruments`
