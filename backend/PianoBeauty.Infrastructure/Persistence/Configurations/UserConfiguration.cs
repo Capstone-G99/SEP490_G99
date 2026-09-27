@@ -14,6 +14,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.Property(e => e.PasswordHash).HasMaxLength(255).IsRequired();
             builder.Property(e => e.FullName).HasMaxLength(255).IsRequired();
             builder.Property(e => e.Phone).HasMaxLength(30);
+            builder.Property(e => e.FailedLoginAttempts).HasDefaultValue(0).IsRequired();
 
             builder.HasIndex(e => e.Username).IsUnique();
             builder.HasIndex(e => e.Email).IsUnique();

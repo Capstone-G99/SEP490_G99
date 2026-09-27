@@ -859,38 +859,21 @@ These diagrams describe the system boundary, actors, business processes, data re
 
 ## 21. Development Notes
 
-The documentation defines the target architecture and requirements but does not provide a complete repository-specific installation procedure, environment-variable list, database migration command sequence, or deployment configuration.
+Repository-specific backend setup, migration, seed data, authentication testing, and branch workflow are documented in:
 
-When the implementation repository is available, this section should be extended with:
+- [`backend/KAN-25-JWT-LOGIN.md`](backend/KAN-25-JWT-LOGIN.md) — KAN-25 JWT login setup and API testing.
+- [`SETUP_GUIDE.md`](SETUP_GUIDE.md) — team machine setup and local secrets.
+- [`backend/API_TEST_RAW.md`](backend/API_TEST_RAW.md) — raw API testing notes for implemented endpoints.
+
+The backend guide covers the complete local flow:
 
 ```text
-Prerequisites
-- Node.js version
-- .NET SDK version
-- MySQL version
-
-Environment variables
-- Database connection string
-- JWT configuration
-- SMTP configuration
-- Application URLs / CORS origins
-
-Local development
-- Frontend install command
-- Frontend development command
-- Backend restore/build/run commands
-- Database migration/initialization commands
-
-Testing
-- Unit test command
-- Integration test command
-- Frontend test command
-
-Production
-- Build commands
-- Database migration procedure
-- Reverse proxy / HTTPS configuration
-- Deployment environment configuration
+Create empty MySQL database
+    → Configure dotnet user-secrets
+    → Apply EF Core migrations
+    → Start API in Development
+    → Seed local roles/users
+    → Test APIs through Swagger
 ```
 
 The architecture documentation establishes **React 18 + Vite** for the frontend and **ASP.NET Core Web API / .NET 8 + EF Core + MySQL** for the application and data tiers.

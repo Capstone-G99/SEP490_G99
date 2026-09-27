@@ -9,6 +9,10 @@ using PianoBeauty.Infrastructure;
 using PianoBeauty.Infrastructure.Persistence;
 using FluentValidation;
 using PianoBeauty.Application.Common.Models;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using PianoBeauty.Infrastructure.Identity;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -35,13 +39,43 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 // Application & Infrastructure Services
 // ============================================================
 builder.Services.AddApplicationServices();
-builder.Services.AddInfrastructure();
+builder.Services.AddInfrastructure(builder.Configuration);
 
 // ============================================================
 // MVC / Web API Configuration
 // ============================================================
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
+
+// ============================================================
+// JWT Authentication
+// ============================================================
+var jwtSection = builder.Configuration.GetSection(JwtOptions.SectionName);
+var jwtSecret = jwtSection["Secret"];
+
+if (string.IsNullOrWhiteSpace(jwtSecret))
+{
+    throw new InvalidOperationException(
+        "Jwt:Secret chưa được cấu hình. Hãy dùng dotnet user-secrets hoặc biến môi trường.");
+}
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtSection["Issuer"],
+            ValidAudience = jwtSection["Audience"],
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+    });
+
+builder.Services.AddAuthorization();
 
 // ============================================================
 // Swagger / OpenAPI Configuration
@@ -86,6 +120,12 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Seed only local development data. Production/staging data must be managed separately.
+if (app.Environment.IsDevelopment())
+{
+    await DevelopmentDataSeeder.SeedAsync(app.Services);
+}
+
 // ============================================================
 // HTTP Request Pipeline
 // ============================================================
@@ -113,6 +153,7 @@ app.UseMiddleware<PianoBeauty.API.Middleware.GlobalExceptionMiddleware>();
 
 app.UseCors("AllowAllDev");
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
