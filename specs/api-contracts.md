@@ -415,6 +415,17 @@ Creates a one-off stock adjustment outside a stocktake (e.g. damage / loss recor
 
 Approval workflow.
 
+### 8.15 Repair order and detail management (KAN-30)
+
+| Endpoint | Methods | Permission |
+|---|---|---|
+| `/api/v1/repair-orders` | `GET`, `POST` | `repair.read` / `repair.write` |
+| `/api/v1/repair-orders/{id}` | `GET`, `PUT`, `DELETE` | `repair.read` / `repair.write` |
+| `/api/v1/repair-details` | `GET`, `POST` | `repair.read` / `repair.write` |
+| `/api/v1/repair-details/{id}` | `GET`, `PUT`, `DELETE` | `repair.read` / `repair.write` |
+
+Repair order creation validates that the instrument exists, is a used instrument, is not sold or scrapped, and that the technician is active. New orders start at `PENDING`. Valid transitions are `PENDING` → `IN_PROGRESS` → `COMPLETED` or `CANCELLED`; terminal repair orders cannot receive new or updated details. Repair orders, repair details and repair parts are historical data, so DELETE endpoints return `409 Conflict` rather than physically deleting records.
+
 ## 9. FE7 — Dashboard & Reporting
 
 ### 9.1 `GET /api/v1/reports/dashboards/warehouse`

@@ -39,6 +39,8 @@ public static class DevelopmentDataSeeder
         new(PermissionCodes.InventoryWrite, "Write inventory", "Create, update and delete inventory records"),
         new(PermissionCodes.InspectionRead, "Read inspections", "View inspection records and inspection items"),
         new(PermissionCodes.InspectionWrite, "Write inspections", "Create and update inspection records and items"),
+        new(PermissionCodes.RepairRead, "Read repairs", "View repair orders and repair details"),
+        new(PermissionCodes.RepairWrite, "Write repairs", "Create and update repair orders and repair details"),
         new(PermissionCodes.UserManage, "Manage users", "Create, update, deactivate and assign roles to users"),
         new(PermissionCodes.RoleManage, "Manage roles", "Create, update and delete roles and their permissions"),
         new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions")
@@ -55,6 +57,8 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.InventoryWrite,
                 PermissionCodes.InspectionRead,
                 PermissionCodes.InspectionWrite,
+                PermissionCodes.RepairRead,
+                PermissionCodes.RepairWrite,
                 PermissionCodes.UserManage,
                 PermissionCodes.RoleManage,
                 PermissionCodes.PermissionManage
@@ -63,7 +67,8 @@ public static class DevelopmentDataSeeder
             [
                 PermissionCodes.MasterDataRead,
                 PermissionCodes.InventoryRead,
-                PermissionCodes.InspectionRead
+                PermissionCodes.InspectionRead,
+                PermissionCodes.RepairRead
             ],
             ["WAREHOUSE_MANAGER"] =
             [
@@ -72,7 +77,9 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.InventoryRead,
                 PermissionCodes.InventoryWrite,
                 PermissionCodes.InspectionRead,
-                PermissionCodes.InspectionWrite
+                PermissionCodes.InspectionWrite,
+                PermissionCodes.RepairRead,
+                PermissionCodes.RepairWrite
             ],
             ["WAREHOUSE_STAFF"] =
             [
@@ -80,14 +87,17 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.InventoryRead,
                 PermissionCodes.InventoryWrite,
                 PermissionCodes.InspectionRead,
-                PermissionCodes.InspectionWrite
+                PermissionCodes.InspectionWrite,
+                PermissionCodes.RepairRead
             ],
             ["REPAIR_TECHNICIAN"] =
             [
                 PermissionCodes.MasterDataRead,
                 PermissionCodes.InventoryRead,
                 PermissionCodes.InspectionRead,
-                PermissionCodes.InspectionWrite
+                PermissionCodes.InspectionWrite,
+                PermissionCodes.RepairRead,
+                PermissionCodes.RepairWrite
             ],
             ["STAFF"] =
             [
@@ -95,7 +105,9 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.InventoryRead,
                 PermissionCodes.InventoryWrite,
                 PermissionCodes.InspectionRead,
-                PermissionCodes.InspectionWrite
+                PermissionCodes.InspectionWrite,
+                PermissionCodes.RepairRead,
+                PermissionCodes.RepairWrite
             ]
         };
 
