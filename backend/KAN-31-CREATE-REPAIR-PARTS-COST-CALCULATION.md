@@ -26,6 +26,7 @@ Chi phí nhân công, lương kỹ thuật viên, phí dịch vụ và giá bán
 |---|---|
 | `repair.read` | Xem repair parts và cost summary |
 | `repair.write` | Tạo và cập nhật repair parts |
+| `repair.complete` | Hoàn tất repair order và cập nhật current cost price |
 
 Các permission này đã được seed trong `DevelopmentDataSeeder` cùng với KAN-30.
 
@@ -159,7 +160,7 @@ Endpoint này dùng `purchasePrice` và toàn bộ repair parts của instrument
 3. Tạo repair order bằng `POST /api/v1/repair-orders`.
 4. Tạo repair detail bằng `POST /api/v1/repair-details` và dùng `repairOrderId` vừa tạo.
 5. Tạo một hoặc nhiều part bằng `POST /api/v1/repair-parts`.
-6. Kiểm tra `totalCost` trong response. Chuyển repair order sang `COMPLETED` bằng `PUT /api/v1/repair-orders/{id}`.
+6. Kiểm tra `totalCost` trong response. Chuyển repair order sang `IN_PROGRESS` bằng `PUT /api/v1/repair-orders/{id}`, sau đó hoàn tất bằng `POST /api/v1/repair-orders/{id}/complete`.
 7. Gọi cost endpoint để kiểm tra `currentCostPrice = purchasePrice + totalRepairPartsCost`.
 8. Tạo repair order thứ hai cho cùng instrument, thêm part khác, hoàn tất order, rồi gọi cost theo instrument để kiểm tra tổng của nhiều repair order.
 9. Dùng `PUT /api/v1/repair-parts/{id}` trước khi order hoàn tất để kiểm tra việc tính lại `totalCost`.

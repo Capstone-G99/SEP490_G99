@@ -85,6 +85,23 @@ public sealed class RepairOrdersController : ControllerBase
             : StatusCode(result.StatusCode, Error(result.Error));
     }
 
+    [HttpPost("{id:long}/complete")]
+    [PermissionAuthorize(PermissionCodes.RepairComplete)]
+    [ProducesResponseType(typeof(RepairOrderDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Complete(
+        long id,
+        [FromBody] CompleteRepairDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new CompleteRepairCommand(id, dto),
+            cancellationToken);
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, Error(result.Error));
+    }
+
     [HttpDelete("{id:long}")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

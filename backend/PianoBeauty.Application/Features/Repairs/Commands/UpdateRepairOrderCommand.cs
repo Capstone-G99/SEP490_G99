@@ -46,6 +46,13 @@ public sealed class UpdateRepairOrderCommandHandler
         }
 
         var nextStatus = request.Dto.Status.Trim().ToUpperInvariant();
+        if (nextStatus == "COMPLETED")
+        {
+            return Result<RepairOrderDto>.Failure(
+                "Hãy dùng POST /api/v1/repair-orders/{id}/complete để hoàn tất repair",
+                409);
+        }
+
         if (!RepairRules.CanTransition(repairOrder.Status, nextStatus))
         {
             return Result<RepairOrderDto>.Failure(
@@ -68,35 +75,13 @@ public sealed class UpdateRepairOrderCommandHandler
             startDate = DateTime.UtcNow;
         }
 
-        if (nextStatus == "COMPLETED")
-        {
-            startDate ??= DateTime.UtcNow;
-            completionDate ??= DateTime.UtcNow;
-
-            if (completionDate < startDate)
-            {
-                return Result<RepairOrderDto>.Failure(
-                    "Completion date không được trước start date",
-                    400);
-            }
-        }
-
         repairOrder.TechnicianId = request.Dto.TechnicianId;
         repairOrder.Status = nextStatus;
         repairOrder.StartDate = startDate;
         repairOrder.CompletionDate = completionDate;
         repairOrder.Notes = request.Dto.Notes?.Trim();
 
-        if (nextStatus == "COMPLETED")
-        {
-            await _repairOrderRepository.UpdateAndRecalculateCostAsync(
-                repairOrder,
-                cancellationToken);
-        }
-        else
-        {
-            await _repairOrderRepository.UpdateAsync(repairOrder, cancellationToken);
-        }
+        await _repairOrderRepository.UpdateAsync(repairOrder, cancellationToken);
         var updated = await _repairOrderRepository.GetByIdAsync(
             request.Id,
             cancellationToken);

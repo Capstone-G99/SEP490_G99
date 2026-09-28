@@ -35,6 +35,12 @@ public class UpdateRepairOrderDto
     public string? Notes { get; set; }
 }
 
+public class CompleteRepairDto
+{
+    public DateTime? CompletionDate { get; set; }
+    public string? Notes { get; set; }
+}
+
 public class RepairDetailDto
 {
     public long RepairDetailId { get; set; }
