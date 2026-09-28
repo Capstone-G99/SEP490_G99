@@ -1,3 +1,4 @@
+using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Repairs.DTOs;
@@ -62,6 +63,48 @@ public class UpdateRepairDetailDto
     public string? Notes { get; set; }
 }
 
+public class RepairPartDto
+{
+    public long RepairPartId { get; set; }
+    public long RepairDetailId { get; set; }
+    public long RepairOrderId { get; set; }
+    public long InstrumentId { get; set; }
+    public string PartName { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitCost { get; set; }
+    public decimal TotalCost { get; set; }
+    public string? Notes { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
+public class CreateRepairPartDto
+{
+    public long RepairDetailId { get; set; }
+    public string PartName { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitCost { get; set; }
+    public string? Notes { get; set; }
+}
+
+public class UpdateRepairPartDto
+{
+    public string PartName { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitCost { get; set; }
+    public string? Notes { get; set; }
+}
+
+public class RepairCostSummaryDto
+{
+    public long? RepairOrderId { get; set; }
+    public long InstrumentId { get; set; }
+    public decimal PurchasePrice { get; set; }
+    public decimal? RepairOrderPartsCost { get; set; }
+    public decimal TotalRepairPartsCost { get; set; }
+    public decimal CurrentCostPrice { get; set; }
+}
+
 public static class RepairMappings
 {
     public static RepairOrderDto ToOrderDto(
@@ -100,6 +143,38 @@ public static class RepairMappings
             Notes = detail.Notes,
             CreatedAt = detail.CreatedAt,
             UpdatedAt = detail.UpdatedAt
+        };
+    }
+
+    public static RepairPartDto ToPartDto(RepairPart part)
+    {
+        return new RepairPartDto
+        {
+            RepairPartId = part.RepairPartId,
+            RepairDetailId = part.RepairDetailId,
+            RepairOrderId = part.RepairDetail?.RepairOrderId ?? 0,
+            InstrumentId = part.RepairDetail?.RepairOrder?.InstrumentId ?? 0,
+            PartName = part.PartName,
+            Quantity = part.Quantity,
+            UnitCost = part.UnitCost,
+            TotalCost = part.TotalCost,
+            Notes = part.Notes,
+            CreatedAt = part.CreatedAt,
+            UpdatedAt = part.UpdatedAt
+        };
+    }
+
+    public static RepairCostSummaryDto ToCostSummaryDto(
+        RepairCostCalculation calculation)
+    {
+        return new RepairCostSummaryDto
+        {
+            RepairOrderId = calculation.RepairOrderId,
+            InstrumentId = calculation.InstrumentId,
+            PurchasePrice = calculation.PurchasePrice,
+            RepairOrderPartsCost = calculation.RepairOrderPartsCost,
+            TotalRepairPartsCost = calculation.TotalRepairPartsCost,
+            CurrentCostPrice = calculation.CurrentCostPrice
         };
     }
 }
@@ -141,5 +216,10 @@ public static class RepairRules
     public static bool IsUsedInstrument(Instrument instrument)
     {
         return string.Equals(instrument.Condition?.Trim(), "USED", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static decimal CalculateRepairPartTotal(decimal quantity, decimal unitCost)
+    {
+        return Math.Round(quantity * unitCost, 2, MidpointRounding.AwayFromZero);
     }
 }

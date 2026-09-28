@@ -21,4 +21,8 @@ public interface IRepairOrderRepository
     Task UpdateAsync(
         RepairOrder repairOrder,
         CancellationToken cancellationToken = default);
+
+    Task UpdateAndRecalculateCostAsync(
+        RepairOrder repairOrder,
+        CancellationToken cancellationToken = default);
 }

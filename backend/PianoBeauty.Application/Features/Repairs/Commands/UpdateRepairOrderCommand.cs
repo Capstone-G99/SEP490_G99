@@ -87,7 +87,16 @@ public sealed class UpdateRepairOrderCommandHandler
         repairOrder.CompletionDate = completionDate;
         repairOrder.Notes = request.Dto.Notes?.Trim();
 
-        await _repairOrderRepository.UpdateAsync(repairOrder, cancellationToken);
+        if (nextStatus == "COMPLETED")
+        {
+            await _repairOrderRepository.UpdateAndRecalculateCostAsync(
+                repairOrder,
+                cancellationToken);
+        }
+        else
+        {
+            await _repairOrderRepository.UpdateAsync(repairOrder, cancellationToken);
+        }
         var updated = await _repairOrderRepository.GetByIdAsync(
             request.Id,
             cancellationToken);
