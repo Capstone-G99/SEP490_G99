@@ -76,4 +76,44 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
         _context.RepairOrders.Update(repairOrder);
         await _context.SaveChangesAsync(cancellationToken);
     }
+
+    public async Task UpdateAndRecalculateCostAsync(
+        RepairOrder repairOrder,
+        CancellationToken cancellationToken = default)
+    {
+        var executionStrategy = _context.Database.CreateExecutionStrategy();
+
+        await executionStrategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            try
+            {
+                repairOrder.UpdatedAt = DateTime.UtcNow;
+                _context.RepairOrders.Update(repairOrder);
+                await _context.SaveChangesAsync(cancellationToken);
+
+                var instrument = await _context.Instruments
+                    .SingleAsync(item => item.InstrumentId == repairOrder.InstrumentId, cancellationToken);
+                var totalRepairPartsCost = await _context.RepairParts
+                    .Where(part => part.RepairDetail.RepairOrder.InstrumentId == repairOrder.InstrumentId
+                        && part.RepairDetail.RepairOrder.Status == "COMPLETED")
+                    .Select(part => (decimal?)part.TotalCost)
+                    .SumAsync(cancellationToken) ?? 0m;
+
+                instrument.CurrentCostPrice = decimal.Round(
+                    instrument.PurchasePrice + totalRepairPartsCost,
+                    2,
+                    MidpointRounding.AwayFromZero);
+                instrument.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                throw;
+            }
+        });
+    }
 }
