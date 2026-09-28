@@ -41,6 +41,7 @@ public static class DevelopmentDataSeeder
         new(PermissionCodes.InspectionWrite, "Write inspections", "Create and update inspection records and items"),
         new(PermissionCodes.RepairRead, "Read repairs", "View repair orders and repair details"),
         new(PermissionCodes.RepairWrite, "Write repairs", "Create and update repair orders and repair details"),
+        new(PermissionCodes.RepairComplete, "Complete repairs", "Complete repair orders and recalculate instrument cost"),
         new(PermissionCodes.UserManage, "Manage users", "Create, update, deactivate and assign roles to users"),
         new(PermissionCodes.RoleManage, "Manage roles", "Create, update and delete roles and their permissions"),
         new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions")
@@ -59,6 +60,7 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.InspectionWrite,
                 PermissionCodes.RepairRead,
                 PermissionCodes.RepairWrite,
+                PermissionCodes.RepairComplete,
                 PermissionCodes.UserManage,
                 PermissionCodes.RoleManage,
                 PermissionCodes.PermissionManage
@@ -79,7 +81,8 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.InspectionRead,
                 PermissionCodes.InspectionWrite,
                 PermissionCodes.RepairRead,
-                PermissionCodes.RepairWrite
+                PermissionCodes.RepairWrite,
+                PermissionCodes.RepairComplete
             ],
             ["WAREHOUSE_STAFF"] =
             [
@@ -97,7 +100,8 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.InspectionRead,
                 PermissionCodes.InspectionWrite,
                 PermissionCodes.RepairRead,
-                PermissionCodes.RepairWrite
+                PermissionCodes.RepairWrite,
+                PermissionCodes.RepairComplete
             ],
             ["STAFF"] =
             [
@@ -107,7 +111,8 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.InspectionRead,
                 PermissionCodes.InspectionWrite,
                 PermissionCodes.RepairRead,
-                PermissionCodes.RepairWrite
+                PermissionCodes.RepairWrite,
+                PermissionCodes.RepairComplete
             ]
         };
 

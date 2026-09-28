@@ -16,6 +16,7 @@ Tài liệu này mô tả phần triển khai KAN-30 cho `RepairOrder` và `Repa
 |---|---|
 | `repair.read` | Xem repair order và repair detail |
 | `repair.write` | Tạo, cập nhật repair order và repair detail |
+| `repair.complete` | Hoàn tất repair order và cập nhật giá vốn instrument |
 
 Development seeder cấp quyền repair cho `ADMIN`, `WAREHOUSE_MANAGER`, `REPAIR_TECHNICIAN` và role legacy `STAFF`. `BUSINESS_OWNER` và `WAREHOUSE_STAFF` có quyền đọc.
 
@@ -27,6 +28,7 @@ Development seeder cấp quyền repair cho `ADMIN`, `WAREHOUSE_MANAGER`, `REPAI
 | `GET` | `/api/v1/repair-orders/{id}` | `repair.read` |
 | `POST` | `/api/v1/repair-orders` | `repair.write` |
 | `PUT` | `/api/v1/repair-orders/{id}` | `repair.write` |
+| `POST` | `/api/v1/repair-orders/{id}/complete` | `repair.complete` |
 | `DELETE` | `/api/v1/repair-orders/{id}` | `repair.write` |
 
 Danh sách hỗ trợ filter:
@@ -89,7 +91,7 @@ PENDING → CANCELLED
 IN_PROGRESS → CANCELLED
 ```
 
-Khi chuyển sang `IN_PROGRESS`, `startDate` được tự động gán nếu chưa truyền. Khi chuyển sang `COMPLETED`, `completionDate` được tự động gán nếu chưa truyền. Chuyển trạng thái không hợp lệ trả `409 Conflict`.
+Khi chuyển sang `IN_PROGRESS` bằng `PUT`, `startDate` được tự động gán nếu chưa truyền. Khi hoàn tất bằng `POST /api/v1/repair-orders/{id}/complete`, `completionDate` được tự động gán nếu chưa truyền và giá vốn instrument được tính lại trong cùng transaction. Không dùng `PUT` để chuyển sang `COMPLETED`. Chuyển trạng thái không hợp lệ trả `409 Conflict`.
 
 ## 4. Repair detail API
 
