@@ -37,6 +37,21 @@ public sealed class InspectionsController : ControllerBase
             : StatusCode(response.StatusCode, Error(response.Error));
     }
 
+    [HttpGet("history")]
+    [ProducesResponseType(typeof(IReadOnlyList<InspectionDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetHistory(
+        [FromQuery] long instrumentId,
+        CancellationToken cancellationToken)
+    {
+        var response = await _mediator.Send(
+            new GetInspectionHistoryQuery(instrumentId),
+            cancellationToken);
+
+        return response.IsSuccess
+            ? Ok(response.Data)
+            : StatusCode(response.StatusCode, Error(response.Error));
+    }
+
     [HttpGet("{id:long}")]
     [ProducesResponseType(typeof(InspectionDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetById(
@@ -61,6 +76,22 @@ public sealed class InspectionsController : ControllerBase
     {
         var response = await _mediator.Send(
             new CreateInspectionCommand(dto),
+            cancellationToken);
+
+        return response.IsSuccess
+            ? StatusCode(response.StatusCode, response.Data)
+            : StatusCode(response.StatusCode, Error(response.Error));
+    }
+
+    [HttpPost("complete")]
+    [PermissionAuthorize(PermissionCodes.InspectionWrite)]
+    [ProducesResponseType(typeof(InspectionDto), StatusCodes.Status201Created)]
+    public async Task<IActionResult> Complete(
+        [FromBody] CompleteInspectionDto dto,
+        CancellationToken cancellationToken)
+    {
+        var response = await _mediator.Send(
+            new CompleteInspectionCommand(dto),
             cancellationToken);
 
         return response.IsSuccess

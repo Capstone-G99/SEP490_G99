@@ -47,6 +47,21 @@ public sealed class InspectionRepository : IInspectionRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Inspection>> GetHistoryAsync(
+        long instrumentId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.Inspections
+            .Where(inspection => inspection.InstrumentId == instrumentId)
+            .Include(inspection => inspection.Instrument)
+            .Include(inspection => inspection.Inspector)
+            .Include(inspection => inspection.Items)
+            .AsNoTracking()
+            .OrderBy(inspection => inspection.InspectionDate)
+            .ThenBy(inspection => inspection.InspectionId)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<Inspection?> GetByIdAsync(
         long inspectionId,
         CancellationToken cancellationToken = default)
@@ -66,6 +81,34 @@ public sealed class InspectionRepository : IInspectionRepository
         _context.Inspections.Add(inspection);
         await _context.SaveChangesAsync(cancellationToken);
         return inspection;
+    }
+
+    public async Task<Inspection> CompleteAsync(
+        Inspection inspection,
+        IReadOnlyCollection<InspectionItem> items,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            foreach (var item in items)
+            {
+                inspection.Items.Add(item);
+            }
+
+            inspection.CreatedAt = DateTime.UtcNow;
+            _context.Inspections.Add(inspection);
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return inspection;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
     }
 
     public async Task UpdateAsync(

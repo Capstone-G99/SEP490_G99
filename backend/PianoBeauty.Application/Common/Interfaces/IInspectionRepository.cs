@@ -10,8 +10,16 @@ public interface IInspectionRepository
         string? result = null,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Inspection>> GetHistoryAsync(
+        long instrumentId,
+        CancellationToken cancellationToken = default);
+
     Task<Inspection?> GetByIdAsync(long inspectionId, CancellationToken cancellationToken = default);
     Task<Inspection> AddAsync(Inspection inspection, CancellationToken cancellationToken = default);
+    Task<Inspection> CompleteAsync(
+        Inspection inspection,
+        IReadOnlyCollection<InspectionItem> items,
+        CancellationToken cancellationToken = default);
     Task UpdateAsync(Inspection inspection, CancellationToken cancellationToken = default);
     Task<int> CountItemsAsync(long inspectionId, CancellationToken cancellationToken = default);
     Task<bool> InstrumentExistsAsync(long instrumentId, CancellationToken cancellationToken = default);
