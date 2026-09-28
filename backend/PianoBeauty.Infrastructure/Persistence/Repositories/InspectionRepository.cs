@@ -88,27 +88,32 @@ public sealed class InspectionRepository : IInspectionRepository
         IReadOnlyCollection<InspectionItem> items,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        var executionStrategy = _context.Database.CreateExecutionStrategy();
 
-        try
+        await executionStrategy.ExecuteAsync(async () =>
         {
-            foreach (var item in items)
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            try
             {
-                inspection.Items.Add(item);
+                foreach (var item in items)
+                {
+                    inspection.Items.Add(item);
+                }
+
+                inspection.CreatedAt = DateTime.UtcNow;
+                _context.Inspections.Add(inspection);
+                await _context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
             }
+            catch
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                throw;
+            }
+        });
 
-            inspection.CreatedAt = DateTime.UtcNow;
-            _context.Inspections.Add(inspection);
-            await _context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-
-            return inspection;
-        }
-        catch
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            throw;
-        }
+        return inspection;
     }
 
     public async Task UpdateAsync(

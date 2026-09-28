@@ -77,7 +77,7 @@ Instrument không tồn tại trả `404`; thiếu quyền trả `403`; chưa đ
 
 ## 4. Transaction và bảo toàn lịch sử
 
-`POST /api/v1/inspections/complete` thêm header `Inspection` và toàn bộ `InspectionItem` trong cùng transaction. Nếu lưu một phần bị lỗi, transaction rollback để không tạo inspection thiếu item.
+`POST /api/v1/inspections/complete` thêm header `Inspection` và toàn bộ `InspectionItem` trong cùng transaction. Transaction được thực thi thông qua EF Core execution strategy để tương thích với MySQL retry-on-failure. Nếu lưu một phần bị lỗi, transaction rollback để không tạo inspection thiếu item.
 
 Inspection là dữ liệu lịch sử. Endpoint DELETE đã có từ KAN-28 nhưng trả `409 Conflict` thay vì xóa vật lý.
 
