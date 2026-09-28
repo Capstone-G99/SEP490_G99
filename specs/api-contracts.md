@@ -394,15 +394,24 @@ Inspection records and their criteria are exposed through the following endpoint
 
 Inspection detail responses include the related instrument, inspector and inspection items. `InstrumentId` and `InspectorId` are validated before creation or update. `result` accepts `PASSED` or `FAILED` in the current database contract. Because inspections and inspection items are historical data, DELETE endpoints return `409 Conflict` instead of physically deleting records.
 
-### 8.10 `POST /api/v1/stocktakes/{id}/close`
+### 8.11 Inspection result and history (KAN-29)
+
+| Endpoint | Method | Permission | Purpose |
+|---|---|---|---|
+| `/api/v1/inspections/complete` | `POST` | `inspection.write` | Records a completed inspection and all criteria atomically. |
+| `/api/v1/inspections/history?instrumentId={id}` | `GET` | `inspection.read` | Returns the inspection history of one instrument in chronological order. |
+
+Completing an inspection requires an existing instrument, an active inspector, a final `PASSED` or `FAILED` result, and at least one unique criterion. The inspection header and its criteria are saved in one transaction. Historical records are retained; the existing inspection DELETE endpoint returns `409 Conflict`.
+
+### 8.12 `POST /api/v1/stocktakes/{id}/close`
 
 Closes the stocktake (terminal). Cannot be reopened.
 
-### 8.11 `POST /api/v1/inventory/adjustments`
+### 8.13 `POST /api/v1/inventory/adjustments`
 
 Creates a one-off stock adjustment outside a stocktake (e.g. damage / loss recorded by staff, approved by manager). Subject to per-manager approval limit (`MSG17`).
 
-### 8.12 `POST /api/v1/inventory/adjustments/{id}/approve` / `POST .../reject` (Manager)
+### 8.14 `POST /api/v1/inventory/adjustments/{id}/approve` / `POST .../reject` (Manager)
 
 Approval workflow.
 

@@ -36,6 +36,24 @@ public class UpdateInspectionDto
     public string? Notes { get; set; }
 }
 
+public class CompleteInspectionDto
+{
+    public long InstrumentId { get; set; }
+    public long InspectorId { get; set; }
+    public string InspectionType { get; set; } = string.Empty;
+    public string Result { get; set; } = string.Empty;
+    public DateTime InspectionDate { get; set; }
+    public string? Notes { get; set; }
+    public IReadOnlyList<CompleteInspectionItemDto> Items { get; set; } = [];
+}
+
+public class CompleteInspectionItemDto
+{
+    public string Criterion { get; set; } = string.Empty;
+    public string Result { get; set; } = string.Empty;
+    public string? Notes { get; set; }
+}
+
 public class InspectionItemDto
 {
     public long InspectionItemId { get; set; }
