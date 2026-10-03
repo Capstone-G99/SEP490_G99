@@ -1,0 +1,189 @@
+
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
+.app-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 100;
+
+  display: flex;
+  flex-direction: column;
+
+  width: 250px;
+  padding: 22px 12px 12px;
+
+  background: #ffffff;
+  border-right: 1px solid #f0edf4;
+
+  font-family: "Inter", sans-serif;
+  color: #626174;
+
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.sidebar-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  padding: 0 8px;
+  margin-bottom: 25px;
+
+  color: #080809;
+  text-decoration: none;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.8px;
+}
+
+.sidebar-logo-icon {
+  display: grid;
+  place-items: center;
+
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+
+  background: #30253f;
+  color: #fff;
+  border-radius: 12px;
+}
+
+.sidebar-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  padding: 0 8px 25px;
+  margin-bottom: 7px;
+}
+
+.sidebar-user-avatar {
+  display: grid;
+  place-items: center;
+
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+
+  background: #f0e7fc;
+  color: #9b57e8;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.sidebar-user-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sidebar-user-detail strong {
+  color: #57556a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sidebar-user-detail span {
+  color: #a3a0b1;
+  font-size: 10px;
+}
+
+.sidebar-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  min-height: 40px;
+  padding: 0 9px;
+
+  color: #69677a;
+  background: transparent;
+  border-radius: 5px;
+
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 500;
+
+  transition: all 0.2s ease;
+}
+
+.sidebar-link-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sidebar-link-label svg {
+  flex-shrink: 0;
+  color: #aaa0b9;
+}
+
+.sidebar-link-chevron {
+  color: #b8adc5;
+  opacity: 0;
+  transition: transform 0.2s ease;
+}
+
+.sidebar-link:hover {
+  color: #a45be9;
+  background: #faf6ff;
+}
+
+.sidebar-link:hover .sidebar-link-label svg {
+  color: #a45be9;
+}
+
+.sidebar-link.active {
+  color: #a65af5;
+  background: #fff;
+  font-weight: 600;
+}
+
+.sidebar-link.active .sidebar-link-label svg {
+  color: #a65af5;
+  fill: #a65af5;
+  fill-opacity: 0.08;
+}
+
+.sidebar-link.active .sidebar-link-chevron {
+  opacity: 1;
+  transform: rotate(-90deg);
+}
+
+.sidebar-bottom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  margin-top: auto;
+  padding: 15px 10px 5px;
+
+  border-top: 1px solid #f0edf4;
+  color: #777387;
+  font-size: 11px;
+}
+
+.sidebar-bottom-icon {
+  display: grid;
+  place-items: center;
+  color: #a69bb5;
+}
+
+@media (max-width: 768px) {
+  .app-sidebar {
+    width: 250px;
+  }
+}

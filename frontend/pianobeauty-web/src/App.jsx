@@ -1,11 +1,15 @@
-﻿import React from 'react';
+﻿import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import Login from "./pages/login/login";
+import PersonnelManagement from "./pages/admin/PersonnelManagement";
 
-function App() {
+export default function App() {
   return (
-    <div>
-      <h1>PianoBeauty Inventory Management System</h1>
-    </div>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/personnel-management" element={<PersonnelManagement/>} />
+        <Route path="/" element={<Navigate to="/login" replace />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
-
-export default App;
