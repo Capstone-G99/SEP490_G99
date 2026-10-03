@@ -23,6 +23,7 @@ const menuItems = [
   { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
   { label: "Page Layouts", path: "/layouts", icon: PanelsTopLeft },
   { label: "Inventory", path: "/inventory", icon: Package },
+  { label: "Vị trí lưu kho", path: "/warehouse-location", icon: Package },
   { label: "Repairs", path: "/repairs", icon: Wrench },
   { label: "Reports", path: "/reports", icon: ChartNoAxesColumn },
   { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
@@ -40,17 +41,6 @@ export default function Sidebar() {
         <span>PianoBeauty</span>
       </NavLink>
 
-      <div className="sidebar-user">
-        <div className="sidebar-user-avatar">
-          <UserRound size={24} />
-        </div>
-
-        <div className="sidebar-user-detail">
-          <strong>Admin Piano</strong>
-          <span>Quản trị viên</span>
-        </div>
-
-      </div>
 
       <nav className="sidebar-navigation">
         {menuItems.map(({ label, path, icon: Icon }) => (
