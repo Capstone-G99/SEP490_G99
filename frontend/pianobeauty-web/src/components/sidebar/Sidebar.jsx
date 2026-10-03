@@ -21,8 +21,9 @@ import "./Sidebar.css";
 
 const menuItems = [
   { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
-  { label: "Page Layouts", path: "/layouts", icon: PanelsTopLeft },
-  { label: "Inventory", path: "/inventory", icon: Package },
+  { label: "Dữ Liệu Gốc (Master)", path: "/master-data", icon: PanelsTopLeft },
+  { label: "Quản lý lô hàng", path: "/supplier-batch-management", icon: Package },
+  { label: "Quản lý đàn", path: "/instrument-management", icon: Package },
   { label: "Vị trí lưu kho", path: "/warehouse-location", icon: Package },
   { label: "Repairs", path: "/repairs", icon: Wrench },
   { label: "Reports", path: "/reports", icon: ChartNoAxesColumn },

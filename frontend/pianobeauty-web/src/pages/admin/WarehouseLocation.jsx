@@ -310,7 +310,7 @@ export default function WarehouseLocation() {
                   <div className="wl-detail-list">
                     <div className="wl-detail-row">
                       <span className="wl-detail-label">Mã vị trí (Bin ID):</span>
-                      <span className="wl-detail-value">{binData.id}-01</span>
+                      <span className="wl-detail-value">{binData.id}</span>
                     </div>
                     <div className="wl-detail-row">
                       <span className="wl-detail-label">Hệ tọa độ giao:</span>
