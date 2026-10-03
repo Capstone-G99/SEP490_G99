@@ -1,15 +1,202 @@
 ﻿using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.OpenApi.Models;
+using PianoBeauty.Application;
+using PianoBeauty.Infrastructure;
+using PianoBeauty.Infrastructure.Persistence;
+using FluentValidation;
+using PianoBeauty.Application.Common.Models;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
+using PianoBeauty.Infrastructure.Identity;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// ============================================================
+// Database Configuration - Entity Framework Core + MySQL
+// ============================================================
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+
+builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
+{
+    options.UseMySql(
+        connectionString,
+        ServerVersion.AutoDetect(connectionString),
+        mysqlOptions =>
+        {
+            mysqlOptions.EnableRetryOnFailure(
+                maxRetryCount: 5,
+                maxRetryDelay: TimeSpan.FromSeconds(10),
+                errorNumbersToAdd: null);
+        });
+});
+
+// ============================================================
+// Application & Infrastructure Services
+// ============================================================
+builder.Services.AddApplicationServices();
+builder.Services.AddInfrastructure(builder.Configuration);
+
+// ============================================================
+// MVC / Web API Configuration
+// ============================================================
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 
+// ============================================================
+// JWT Authentication
+// ============================================================
+var jwtSection = builder.Configuration.GetSection(JwtOptions.SectionName);
+var jwtSecret = jwtSection["Secret"];
+
+if (string.IsNullOrWhiteSpace(jwtSecret))
+{
+    throw new InvalidOperationException(
+        "Jwt:Secret chưa được cấu hình. Hãy dùng dotnet user-secrets hoặc biến môi trường.");
+}
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtSection["Issuer"],
+            ValidAudience = jwtSection["Audience"],
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    // Every endpoint is protected by default. Auth login and health check opt out explicitly.
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+
+// ============================================================
+// Swagger / OpenAPI Configuration
+// ============================================================
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Version = "v1",
+        Title = "PianoBeauty API",
+        Description = "PianoBeauty Inventory Management System REST API",
+        Contact = new OpenApiContact
+        {
+            Name = "PianoBeauty Team"
+        }
+    });
+
+    // Use FullName for schemaId so DTOs with same short name (e.g. BrandDto)
+    // in different namespaces don't collide in the generated swagger.json.
+    options.CustomSchemaIds(type => type.FullName?.Replace("+", "."));
+
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Nhập JWT theo format: Bearer {token}"
+    });
+
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecurityScheme
+        {
+            Reference = new OpenApiReference
+            {
+                Type = ReferenceType.SecurityScheme,
+                Id = "Bearer"
+            }
+        }] = Array.Empty<string>()
+    });
+
+    var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+    if (File.Exists(xmlPath))
+    {
+        options.IncludeXmlComments(xmlPath);
+    }
+});
+
+// ============================================================
+// CORS - Allow all origins (Development only)
+// ============================================================
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowAllDev", policy =>
+    {
+        policy.AllowAnyOrigin()
+              .AllowAnyMethod()
+              .AllowAnyHeader();
+    });
+});
+
 var app = builder.Build();
 
-app.UseHttpsRedirection();
+// Seed only local development data. Production/staging data must be managed separately.
+if (app.Environment.IsDevelopment())
+{
+    await DevelopmentDataSeeder.SeedAsync(app.Services);
+}
+
+// ============================================================
+// HTTP Request Pipeline
+// ============================================================
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "PianoBeauty API V1");
+        options.RoutePrefix = "swagger";
+    });
+}
+
+// Chỉ redirect HTTPS khi server thực sự bind HTTPS endpoint (tránh warning dev)
+if (app.Configuration["ASPNETCORE_HTTPS_PORT"] is not null
+    || app.Urls.Any(u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+{
+    app.UseHttpsRedirection();
+}
+
+// ============================================================
+// Global Exception Handling Middleware (Skeleton)
+// ============================================================
+app.UseMiddleware<PianoBeauty.API.Middleware.GlobalExceptionMiddleware>();
+
+app.UseCors("AllowAllDev");
+
+app.UseAuthentication();
 app.UseAuthorization();
+
 app.MapControllers();
+
+// Health check endpoint
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "healthy",
+    timestamp = DateTime.UtcNow,
+    service = "PianoBeauty API",
+    version = "1.0.0"
+}))
+.WithName("HealthCheck")
+.WithTags("Health")
+.AllowAnonymous();
 
 app.Run();

@@ -1,0 +1,45 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Infrastructure.Identity;
+using PianoBeauty.Infrastructure.Identity.Authorization;
+using PianoBeauty.Infrastructure.Persistence.Repositories;
+
+namespace PianoBeauty.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+        services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IInspectionRepository, InspectionRepository>();
+        services.AddScoped<IInspectionItemRepository, InspectionItemRepository>();
+        services.AddScoped<IRepairOrderRepository, RepairOrderRepository>();
+        services.AddScoped<IRepairDetailRepository, RepairDetailRepository>();
+        services.AddScoped<IRepairPartRepository, RepairPartRepository>();
+        services.AddScoped<IRoleRepository, RoleRepository>();
+        services.AddScoped<IPermissionRepository, PermissionRepository>();
+        services.AddScoped<IPasswordHasher, BCryptPasswordHasher>();
+        services.AddScoped<IJwtTokenService, JwtTokenService>();
+
+        // Repositories
+        services.AddScoped<IBrandRepository, BrandRepository>();
+        services.AddScoped<IInstrumentTypeRepository, InstrumentTypeRepository>();
+        services.AddScoped<IInstrumentModelRepository, InstrumentModelRepository>();
+        services.AddScoped<IInstrumentRepository, InstrumentRepository>();
+        services.AddScoped<IWarehouseRepository, WarehouseRepository>();
+        services.AddScoped<IWarehouseLocationRepository, WarehouseLocationRepository>();
+        services.AddScoped<ISupplierRepository, SupplierRepository>();
+        services.AddScoped<IBatchRepository, BatchRepository>();
+
+        return services;
+    }
+}

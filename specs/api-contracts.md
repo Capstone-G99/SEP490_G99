@@ -1,0 +1,611 @@
+# API Contracts — PMIMS
+
+> Canonical sources: `README.md` §9-§10 (architecture), `doc_raw/Report-3_Software Requirement Specification.md` §4.2 (UCs), `doc_raw/Report-4_Software Design Specification.md` (architecture / package intent), `doc_raw/Diagrams.json` (architecture / package diagrams).
+>
+> PMIMS does not ship a formal OpenAPI document in the project materials. The contracts below are a **recommended REST contract** derived from the use cases, entity model and business rules. They are intended as the starting point for backend implementation; route shapes, response codes and pagination conventions must be confirmed before implementation freezes the API.
+
+## 1. Conventions
+
+| Aspect | Convention |
+|---|---|
+| Base URL | `/api/v1` |
+| Transport | HTTPS / REST JSON |
+| Authentication | JWT bearer token in `Authorization: Bearer <token>` header. |
+| Content-Type | `application/json; charset=utf-8` (request and response). |
+| ID format | Integer IDs in path (e.g. `/instruments/{id}`); UUIDs for entity codes are not used in the SRS. |
+| Pagination | `?page=1&pageSize=20` query params; response includes `total`, `page`, `pageSize`. |
+| Sorting | `?sort=<field>,<asc|desc>` (e.g. `?sort=createdAt,desc`). |
+| Filtering | Domain-specific query params (e.g. `?status=Active`). |
+| Timestamps | ISO 8601 UTC, e.g. `2026-09-26T10:30:00Z`. |
+| Error envelope | `{ "error": { "code": "STRING", "message": "STRING", "details": { ... } } }`. |
+| HTTP codes | `200` OK · `201` Created · `204` No Content · `400` Validation · `401` Unauthenticated · `403` Forbidden · `404` Not Found · `409` Conflict / business rule · `422` Unprocessable · `500` Server error. |
+| Standard error codes | See Report-3 §V.2 system messages (`MSG01`…`MSG20`). |
+| Idempotency | `POST` operations that create state-changing resources accept an `Idempotency-Key` header. |
+| Audit | Every write endpoint emits an `ActivityLog` entry (handled by middleware, not by the endpoint). |
+
+## 2. Authentication & identity
+
+### 2.1 `POST /api/v1/auth/login`
+
+Authenticates a user and returns JWT access + refresh tokens.
+
+| Request | Type | Notes |
+|---|---|---|
+| `email` | string | required |
+| `password` | string | required, plaintext over TLS |
+
+```json
+{
+  "email": "user@example.com",
+  "password": "string"
+}
+```
+
+Response `200`:
+
+```json
+{
+  "accessToken": "eyJhbGciOi...",
+  "refreshToken": "eyJhbGciOi...",
+  "expiresIn": 900,
+  "tokenType": "Bearer",
+  "user": {
+    "id": 1,
+    "username": "anhdvthe",
+    "fullName": "Đặng Văn Thái Anh",
+    "email": "anhdvthe186053@fpt.edu.vn",
+    "roles": ["WAREHOUSE_STAFF"]
+  }
+}
+```
+
+Errors: `400` validation (`MSG10`), `401` invalid credentials (`MSG09`), `403` inactive account (`MSG12`), `429` account locked (`MSG13`).
+
+### 2.2 `POST /api/v1/auth/logout`
+
+Terminates the current session. Idempotent. Response `204`.
+
+### 2.3 `POST /api/v1/auth/refresh`
+
+Exchanges a refresh token for a new access token. Response `200` with the same shape as login.
+
+### 2.4 `POST /api/v1/auth/forgot-password` / `POST /api/v1/auth/reset-password`
+
+Initiates and completes the password-reset flow (Report-3 §III.2.2). Reset token delivered by email (`MSG-XX`).
+
+### 2.5 `GET /api/v1/me`
+
+Returns the authenticated user's profile and active roles.
+
+### 2.6 `POST /api/v1/me/change-password`
+
+Changes the authenticated user's own password (`MSG17` on policy violation).
+
+### 2.7 Protected endpoints and permissions (KAN-26)
+
+All API endpoints require a valid JWT bearer token by default. The following endpoints are anonymous:
+
+- `POST /api/v1/auth/login`
+- `GET /health`
+
+The implemented permission policies are:
+
+| Endpoint group | HTTP methods | Permission |
+|---|---|---|
+| Master data (`brands`, `instrument-types`, `instrument-models`, `suppliers`, `batches`, `warehouses`, `warehouse-locations`) | `GET` | `master-data.read` |
+| Master data (`brands`, `instrument-types`, `instrument-models`, `suppliers`, `batches`, `warehouses`, `warehouse-locations`) | `POST`, `PUT`, `DELETE` | `master-data.write` |
+| Instruments | `GET` | `inventory.read` |
+| Instruments | `POST`, `PUT`, `PATCH`, `DELETE` | `inventory.write` |
+
+Unauthenticated requests return `401`. Authenticated users without the required permission return `403`. Permissions are resolved from the user's role through the `RolePermissions` table.
+
+### 2.8 User, role and permission management (KAN-27)
+
+The following administrative endpoints are implemented and require the listed permission:
+
+| Endpoint | Methods | Permission |
+|---|---|---|
+| `/api/v1/users` | `GET`, `POST` | `user.manage` |
+| `/api/v1/users/{id}` | `GET`, `PUT`, `DELETE` | `user.manage` |
+| `/api/v1/users/{id}/roles` | `POST` | `user.manage` |
+| `/api/v1/roles` | `GET`, `POST` | `role.manage` |
+| `/api/v1/roles/{id}` | `GET`, `PUT`, `DELETE` | `role.manage` |
+| `/api/v1/roles/{id}/permissions` | `PATCH` | `role.manage` |
+| `/api/v1/permissions` | `GET`, `POST` | `permission.manage` |
+| `/api/v1/permissions/{id}` | `GET`, `PUT`, `DELETE` | `permission.manage` |
+
+`DELETE /api/v1/users/{id}` deactivates the account by setting `isActive=false`. A user has one role through `roleId`; assigning another role replaces the current role. Role and permission deletion returns `409` when the record is still referenced.
+
+## 3. FE1 — Instrument Management
+
+### 3.1 `GET /api/v1/instruments`
+
+List + paginate. Filters: `typeId`, `brandId`, `warehouseId`, `status`, `lifecycleStatus`, `locationId`, `q` (search).
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "serialNumber": "3049182",
+      "typeId": 2,
+      "brandId": 1,
+      "warehouseId": 1,
+      "locationId": "A-02",
+      "receiptDate": "2026-02-20T00:00:00Z",
+      "instrumentStatus": "Available",
+      "lifecycleStatus": "ReadyForResale",
+      "currentValuation": 7900000
+    }
+  ],
+  "total": 250,
+  "page": 1,
+  "pageSize": 20
+}
+```
+
+### 3.2 `GET /api/v1/instruments/{id}`
+
+Returns instrument detail including current warehouse, location, lifecycle and links to history.
+
+### 3.3 `POST /api/v1/instruments` (Admin / Manager)
+
+Creates a new instrument master record. Enforces unique serial number (`MSG11`).
+
+### 3.4 `PATCH /api/v1/instruments/{id}` (Admin / Manager)
+
+Updates editable fields. Rejected when lifecycle status is terminal (`MSG12`).
+
+### 3.5 `GET /api/v1/instruments/{id}/history`
+
+Returns the chronological list of `InventoryTransaction`s, `RepairOrder`s, adjustments and status transitions for the instrument.
+
+### 3.6 `GET /api/v1/instruments/{id}/status` / `GET /api/v1/instruments/{id}/repair-status`
+
+Lightweight status endpoints for UI polling.
+
+### 3.7 `PATCH /api/v1/instruments/{id}/status`
+
+Transitions the instrument's status / lifecycle status according to the rules in `domains.md` §3. Enforces:
+
+- one-way lifecycle (`Received → ... → Sold | Scrapped`);
+- "Ready for Resale" requires a passed quality check (`MSG15`);
+- terminal states cannot be reopened.
+
+## 4. FE2 — Inventory Management
+
+### 4.1 `GET /api/v1/inventory` (Manager / Staff)
+
+List inventory records (joined instrument + location + status). Filters: `warehouseId`, `locationId`, `status`, `q`.
+
+### 4.2 `GET /api/v1/inventory/{instrumentId}` / `GET /api/v1/inventory/{instrumentId}/stock`
+
+Per-instrument stock view + level-monitor result (`UC-18`).
+
+### 4.3 `POST /api/v1/inventory/transactions`
+
+Creates a new `InventoryTransaction` (`Receipt / Outbound / Transfer / Adjustment / Return`). Append-only. Triggers FIFO recommendation for outbound operations.
+
+Request:
+
+```json
+{
+  "instrumentId": 1,
+  "transactionType": "Outbound",
+  "fromLocationId": "A-02",
+  "toLocationId": null,
+  "quantity": 1,
+  "referenceDocument": "SO-202609-0001",
+  "remarks": "Issued against sales order"
+}
+```
+
+### 4.4 `GET /api/v1/inventory/transactions?instrumentId=&from=&to=&type=`
+
+Search the append-only transaction log.
+
+### 4.5 `POST /api/v1/inventory/transfer`
+
+Convenience wrapper that creates a paired `TransferOut` + `TransferIn` transaction.
+
+### 4.6 `POST /api/v1/inventory/assign-location`
+
+Assigns / changes the warehouse location for an instrument (`UC-15`, `UC-16`).
+
+### 4.7 `POST /api/v1/inventory/return`
+
+Records a customer / repair return (`Return` transaction type).
+
+### 4.8 `GET /api/v1/inventory/fifo-recommendation`
+
+Returns the FIFO-recommended outbound candidate(s) given a filter (`warehouseId`, `typeId`, `brandId`, `condition`).
+
+## 5. FE3 — Repair Management
+
+### 5.1 `GET /api/v1/repair-orders`
+
+Paginated list. Filters: `status`, `technicianId`, `instrumentId`, `from`, `to`.
+
+### 5.2 `POST /api/v1/repair-orders` (Manager)
+
+Creates a repair order. Auto-generates `repairOrderCode` (e.g. `RO-202609-0001`).
+
+### 5.3 `GET /api/v1/repair-orders/{id}` / `GET /api/v1/repair-orders/{id}/parts`
+
+Detail and part-line list.
+
+### 5.4 `PATCH /api/v1/repair-orders/{id}/assign` (Manager)
+
+Assigns a repair technician.
+
+### 5.5 `GET /api/v1/repair-orders/my`
+
+Returns tasks assigned to the logged-in technician.
+
+### 5.6 `POST /api/v1/repair-orders/{id}/diagnosis` (Technician)
+
+Records diagnosis.
+
+### 5.7 `POST /api/v1/repair-orders/{id}/requirements` (Technician)
+
+Records required operations / parts (BOM).
+
+### 5.8 `POST /api/v1/repair-orders/{id}/parts` (Technician)
+
+Records actual parts consumed. Triggers:
+
+- stock decrement (`SPARE_PART.current_quantity`);
+- abnormal-consumption detection (variance vs. estimate, `MSG13` if exceeded);
+- audit-log entry.
+
+```json
+{
+  "sparePartId": 12,
+  "actualQuantityUsed": 3,
+  "actualUnitCost": 120000,
+  "varianceReason": null
+}
+```
+
+### 5.9 `POST /api/v1/repair-orders/{id}/start` / `POST .../complete`
+
+State transitions. `Complete` requires all `REPAIR_PART` lines to have `actualQuantityUsed` filled in.
+
+### 5.10 `POST /api/v1/repair-orders/{id}/report-unrepairable`
+
+Records the technician's verdict that the instrument cannot be repaired; routes the order to `Cancelled` (or a manager-defined terminal).
+
+### 5.11 `GET /api/v1/repair-orders/{id}/history`
+
+Returns the order's full status / part / quality timeline.
+
+### 5.12 `POST /api/v1/repair-orders/{id}/quality-check` (Manager)
+
+Records a `QUALITY_CHECK` result. Once submitted (`Pass | Fail | Conditional`) the record is **immutable** (`MSG15` on failure).
+
+### 5.13 `POST /api/v1/repair-orders/{id}/approve` / `POST .../reject`
+
+Wrapper endpoints for `Approve Repair Completion` and `Reject Repair Completion`. Reject triggers a rework loop (status `Quality Inspection` → `In Progress / Rejected`).
+
+## 6. FE4 — Spare-Part Management
+
+### 6.1 `GET /api/v1/spare-parts`
+
+Paginated. Filters: `category`, `status`, `lowStock=true`, `q`.
+
+### 6.2 `GET /api/v1/spare-parts/{id}`
+
+### 6.3 `POST /api/v1/spare-parts` (Manager)
+
+Creates a new spare part. Enforces unique SKU code (`MSG11`).
+
+### 6.4 `PATCH /api/v1/spare-parts/{id}` (Manager)
+
+Updates editable fields. **Never** updates `currentQuantity` directly; only via inventory transactions (`MSG09`).
+
+### 6.5 `PATCH /api/v1/spare-parts/{id}/thresholds` (Manager)
+
+Sets `minimumStockLevel` and `reorderPoint`.
+
+### 6.6 `POST /api/v1/spare-parts/{id}/receipt` (Manager / Staff)
+
+Records a spare-part receipt (creates an `INVENTORY_TRANSACTION` of type `Receipt`).
+
+### 6.7 `POST /api/v1/spare-parts/{id}/consume` (Technician)
+
+Records consumption; requires `repairOrderId`. Triggers abnormal-consumption detection.
+
+### 6.8 `GET /api/v1/spare-parts/{id}/consumption-history`
+
+Paginated list of `REPAIR_PART` lines for this spare part.
+
+## 7. FE5 — Purchase & Replenishment Management
+
+### 7.1 `POST /api/v1/purchase/recommendations/generate` (Manager)
+
+Generates replenishment recommendations based on configured reorder rules.
+
+### 7.2 `GET /api/v1/purchase/recommendations`
+
+List pending recommendations.
+
+### 7.3 `POST /api/v1/purchase/proposals` (Manager)
+
+Creates a proposal from one or more recommendations.
+
+### 7.4 `GET /api/v1/purchase/proposals` / `GET /api/v1/purchase/proposals/{id}`
+
+### 7.5 `POST /api/v1/purchase/proposals/{id}/approve` / `POST .../reject` (Business Owner)
+
+Decision endpoints.
+
+### 7.6 `GET /api/v1/purchase/history`
+
+Historical purchase / replenishment records.
+
+## 8. FE6 — Receiving & Stock Adjustment Management
+
+### 8.1 `POST /api/v1/receiving/records` (Manager / Staff)
+
+Creates a receiving record header. Supports batch receiving.
+
+### 8.2 `POST /api/v1/receiving/records/{id}/instruments` (Manager / Staff)
+
+Adds an individual instrument to the receiving record (`UC-58`).
+
+### 8.3 `POST /api/v1/receiving/records/{id}/inspect` (Manager / Staff)
+
+Records the result of quantity / condition inspection.
+
+### 8.4 `POST /api/v1/receiving/records/{id}/discrepancy` (Manager / Staff)
+
+Reports a receiving discrepancy (`UC-60`).
+
+### 8.5 `POST /api/v1/stocktakes` (Manager / Staff)
+
+Creates a stocktake session (`UC-61`).
+
+### 8.6 `POST /api/v1/stocktakes/{id}/details`
+
+Adds / updates a counted quantity for one instrument at one location. Variance is computed server-side.
+
+### 8.7 `POST /api/v1/stocktakes/{id}/submit` (Staff)
+
+Submits the stocktake for manager review.
+
+### 8.8 `POST /api/v1/stocktakes/{id}/review` (Manager)
+
+Reviews discrepancies and either approves or rejects the stocktake.
+
+### 8.9 `POST /api/v1/stocktakes/{id}/reconcile` (Manager)
+
+Posts the approved variances as `Adjustment` transactions. Locks the stocktake.
+
+### 8.10 Inspection management (KAN-28)
+
+Inspection records and their criteria are exposed through the following endpoints:
+
+| Endpoint | Methods | Permission |
+|---|---|---|
+| `/api/v1/inspections` | `GET`, `POST` | `inspection.read` / `inspection.write` |
+| `/api/v1/inspections/{id}` | `GET`, `PUT`, `DELETE` | `inspection.read` / `inspection.write` |
+| `/api/v1/inspection-items` | `GET`, `POST` | `inspection.read` / `inspection.write` |
+| `/api/v1/inspection-items/{id}` | `GET`, `PUT`, `DELETE` | `inspection.read` / `inspection.write` |
+
+Inspection detail responses include the related instrument, inspector and inspection items. `InstrumentId` and `InspectorId` are validated before creation or update. `result` accepts `PASSED` or `FAILED` in the current database contract. Because inspections and inspection items are historical data, DELETE endpoints return `409 Conflict` instead of physically deleting records.
+
+### 8.11 Inspection result and history (KAN-29)
+
+| Endpoint | Method | Permission | Purpose |
+|---|---|---|---|
+| `/api/v1/inspections/complete` | `POST` | `inspection.write` | Records a completed inspection and all criteria atomically. |
+| `/api/v1/inspections/history?instrumentId={id}` | `GET` | `inspection.read` | Returns the inspection history of one instrument in chronological order. |
+
+Completing an inspection requires an existing instrument, an active inspector, a final `PASSED` or `FAILED` result, and at least one unique criterion. The inspection header and its criteria are saved in one transaction. Historical records are retained; the existing inspection DELETE endpoint returns `409 Conflict`.
+
+### 8.12 `POST /api/v1/stocktakes/{id}/close`
+
+Closes the stocktake (terminal). Cannot be reopened.
+
+### 8.13 `POST /api/v1/inventory/adjustments`
+
+Creates a one-off stock adjustment outside a stocktake (e.g. damage / loss recorded by staff, approved by manager). Subject to per-manager approval limit (`MSG17`).
+
+### 8.14 `POST /api/v1/inventory/adjustments/{id}/approve` / `POST .../reject` (Manager)
+
+Approval workflow.
+
+### 8.15 Repair order and detail management (KAN-30)
+
+| Endpoint | Methods | Permission |
+|---|---|---|
+| `/api/v1/repair-orders` | `GET`, `POST` | `repair.read` / `repair.write` |
+| `/api/v1/repair-orders/{id}` | `GET`, `PUT`, `DELETE` | `repair.read` / `repair.write` |
+| `/api/v1/repair-details` | `GET`, `POST` | `repair.read` / `repair.write` |
+| `/api/v1/repair-details/{id}` | `GET`, `PUT`, `DELETE` | `repair.read` / `repair.write` |
+
+Repair order creation validates that the instrument exists, is a used instrument, is not sold or scrapped, and that the technician is active. New orders start at `PENDING`. Valid transitions are `PENDING` → `IN_PROGRESS` → `COMPLETED` or `CANCELLED`; terminal repair orders cannot receive new or updated details. Repair orders, repair details and repair parts are historical data, so DELETE endpoints return `409 Conflict` rather than physically deleting records.
+
+## 9. FE7 — Dashboard & Reporting
+
+### 9.1 `GET /api/v1/reports/dashboards/warehouse`
+
+Returns warehouse KPIs: stock counts, aging buckets, throughput, low-stock alerts.
+
+### 9.2 `GET /api/v1/reports/dashboards/business`
+
+Business-owner view: consolidated value, aging KPIs, repair cost KPIs.
+
+### 9.3 `GET /api/v1/reports/inventory?type=summary|aging|lowstock|discrepancy`
+
+Inventory reports.
+
+| Type | Description |
+|---|---|
+| `summary` | Counts and totals by category / brand / location. |
+| `aging` | Aging buckets (0-60, 61-120, 121-180, >180 days). |
+| `lowstock` | Items below reorder point / minimum level. |
+| `discrepancy` | Stocktake variances and adjustment history. |
+
+### 9.4 `GET /api/v1/reports/repair?type=summary|cost|statistics`
+
+| Type | Description |
+|---|---|
+| `summary` | Repair volume by status / technician. |
+| `cost` | Aggregated repair cost (parts + labour if captured). |
+| `statistics` | Throughput, turnaround time, technician performance. |
+
+### 9.5 `GET /api/v1/reports/movements`
+
+Stock-movement history (receipts / issues / transfers / adjustments) over a period.
+
+### 9.6 `GET /api/v1/reports/export?format=csv|xlsx&...`
+
+Returns the report as a binary stream (`Content-Disposition: attachment`). Format selection honoured per Report-3 OR-11.
+
+## 10. FE8 — User, Role & Audit Management
+
+### 10.1 `GET /api/v1/users` (Admin)
+
+Paginated user list. Filters: `status`, `role`, `q`.
+
+### 10.2 `POST /api/v1/users` (Admin)
+
+Creates a new user account. May optionally attach a single staff profile (one of `WAREHOUSE_MANAGER`, `WAREHOUSE_STAFF`, `REPAIR_TECHNICIAN`) — enforces 1:1 linkage.
+
+### 10.3 `GET /api/v1/users/{id}` / `PATCH /api/v1/users/{id}` / `POST /api/v1/users/{id}/deactivate`
+
+### 10.4 `POST /api/v1/users/{id}/reset-password` (Admin)
+
+Issues a temporary password and sends it via email.
+
+### 10.5 `POST /api/v1/users/{id}/roles` (Admin)
+
+Assigns a role to the user. The role maps to one of the five canonical roles; assigning a second role is rejected unless an explicit multi-role model is later approved.
+
+### 10.6 `GET /api/v1/roles` / `GET /api/v1/roles/{id}`
+
+Lists roles and their permission scopes (mirror of the matrix in `user-roles.md`).
+
+### 10.7 `PATCH /api/v1/roles/{id}/permissions` (Admin)
+
+Updates the permissions associated with a role. Audited.
+
+### 10.8 `GET /api/v1/audit-log`
+
+Searchable audit log of user actions, with filters `actorId`, `action`, `entityType`, `entityId`, `from`, `to`.
+
+## 11. FE9 — Authentication & System Management
+
+### 11.1 Profile & password
+
+Already covered in §2.5, §2.6.
+
+### 11.2 `GET /api/v1/system/configuration` / `PUT /api/v1/system/configuration` (Admin)
+
+Reads and updates the global system parameters (warehouse / inventory parameters — Report-3 `UC-93`, `UC-94`, `UC-95`).
+
+### 11.3 `GET /api/v1/system/health`
+
+Liveness probe (no auth).
+
+### 11.4 `GET /api/v1/system/health/deep` (Admin)
+
+DB connectivity, cache, mail-server probe.
+
+### 11.5 `GET /api/v1/system/errors` (Admin)
+
+Paged system error log.
+
+### 11.6 `GET /api/v1/system/metrics` (Admin)
+
+Throughput, response-time histogram, resource usage.
+
+## 12. External integrations
+
+### 12.1 Email (SMTP / Mail Server)
+
+Used by:
+
+- `POST /auth/forgot-password` — sends reset link;
+- `POST /users/{id}/reset-password` (admin) — sends temporary password;
+- background notifications — aging inventory, abnormal spare-part consumption, important account events.
+
+Configured by Admin via `/api/v1/system/configuration` keys `smtp.*`.
+
+### 12.2 File / image upload (Cloudinary — per Report-3 §5.2)
+
+These are **outbound calls from the backend** to Cloudinary, not inbound webhooks. They are wrapped by:
+
+- `POST /api/v1/instruments/{id}/images` — upload, returns stored image URL;
+- `DELETE /api/v1/instruments/{id}/images/{imageId}` — delete;
+- `PATCH /api/v1/instruments/{id}/images/{imageId}` — replace.
+
+The backend persists the returned URL on the instrument record.
+
+> **Note.** Cloudinary is listed only in Report-3 §5.2 — it does not appear in `Diagrams.json`. Confirm the chosen storage service before implementation freezes the API.
+
+### 12.3 Inbound webhooks
+
+None in v1. Report-3 §6.2 and §6.3 list `VnPay Webhook` and `SePay Webhook` as placeholders but these are template residue from another project and are **not** part of PMIMS. They should not be implemented.
+
+## 13. Background jobs
+
+| ID | Job | Endpoint for status (Admin) | Schedule |
+|---|---|---|---|
+| JOB-01 | Unlock Expired Locked Accounts | `GET /api/v1/jobs/job-01` | Every 15 minutes |
+| JOB-02 | Clean Up Old Audit Log Entries | `GET /api/v1/jobs/job-02` | Daily at 02:00 (retention default 90 days, batch 5,000) |
+| JOB-03 | Send Inventory Notifications | `GET /api/v1/jobs/job-03` | Scheduled (configurable) |
+| JOB-04 | Check Aging Inventory | `GET /api/v1/jobs/job-04` | Scheduled (configurable) |
+
+Status endpoint payload (uniform):
+
+```json
+{
+  "id": "JOB-01",
+  "name": "Unlock Expired Locked Accounts",
+  "lastRunAt": "2026-09-26T10:15:00Z",
+  "lastRunStatus": "Success",
+  "lastRunSummary": "3 accounts unlocked",
+  "nextRunAt": "2026-09-26T10:30:00Z"
+}
+```
+
+## 14. Notification payloads (server → client, e.g. via WebSocket or polling)
+
+```json
+{
+  "type": "InventoryAging",
+  "severity": "Warning",
+  "instrumentId": 1,
+  "message": "MSG13 — instrument has exceeded the configured aging threshold",
+  "createdAt": "2026-09-26T03:00:00Z"
+}
+```
+
+| Type | Trigger |
+|---|---|
+| `InventoryAging` | JOB-04 detects aging inventory. |
+| `AbnormalConsumption` | `POST .../parts` detects variance > tolerance. |
+| `StocktakeDiscrepancy` | Stocktake review identifies variance above threshold. |
+| `AccountLocked` | 5 consecutive failed logins. |
+| `RepairStatusChanged` | Repair-order status transition. |
+
+## 15. Cross-cutting concerns
+
+| Concern | Implementation note |
+|---|---|
+| Authentication | JWT bearer tokens validated by middleware. Token expiry enforced per session. |
+| Authorization | Dynamic permission policies via `[PermissionAuthorize("permission.code")]`, resolved from the user's role through `RolePermissions`. |
+| Validation | FluentValidation in the Application layer (per package diagram `Validators`). |
+| Logging | Structured logging with correlation ID per request. |
+| Error handling | Global exception middleware returns the standard error envelope (`MSG01`…`MSG20` codes translated where applicable). |
+| Audit | All write endpoints emit an `ActivityLog` entry; audit search exposed by FE8.3 (`UC-87`, `UC-88`). |
+| Idempotency | `POST` endpoints that create resources accept `Idempotency-Key` header. |
+| Concurrency | Optimistic locking on `Instrument`, `RepairOrder`, `Stocktake` via `updatedAt` / row version. |
+
+## 16. Versioning and deprecation
+
+- Major version is part of the URL (`/api/v1/...`).
+- Backward-compatible additions do not bump the version.
+- Breaking changes require `/api/v2/...` and a deprecation window of at least one minor release.

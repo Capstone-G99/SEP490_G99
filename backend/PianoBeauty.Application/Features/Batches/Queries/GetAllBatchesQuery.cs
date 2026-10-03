@@ -1,0 +1,46 @@
+using MediatR;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Features.Batches.DTOs;
+
+namespace PianoBeauty.Application.Features.Batches.Queries;
+
+public record GetAllBatchesQuery(long? SupplierId = null) : IRequest<Result<IReadOnlyList<BatchDto>>>;
+
+public class GetAllBatchesQueryHandler : IRequestHandler<GetAllBatchesQuery, Result<IReadOnlyList<BatchDto>>>
+{
+    private readonly IBatchRepository _repository;
+
+    public GetAllBatchesQueryHandler(IBatchRepository repository)
+    {
+        _repository = repository;
+    }
+
+    public async Task<Result<IReadOnlyList<BatchDto>>> Handle(GetAllBatchesQuery request, CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<Domain.Entities.Batch> batches;
+
+        if (request.SupplierId.HasValue)
+        {
+            batches = await _repository.GetBySupplierIdAsync(request.SupplierId.Value);
+        }
+        else
+        {
+            batches = await _repository.GetAllAsync();
+        }
+
+        var dtos = batches.Select(b => new BatchDto
+        {
+            BatchId = b.BatchId,
+            BatchCode = b.BatchCode,
+            Source = b.Source,
+            SupplierId = b.SupplierId,
+            ReceivedDate = b.ReceivedDate,
+            Notes = b.Notes,
+            CreatedAt = b.CreatedAt,
+            UpdatedAt = b.UpdatedAt
+        }).ToList();
+
+        return Result<IReadOnlyList<BatchDto>>.Success(dtos);
+    }
+}
