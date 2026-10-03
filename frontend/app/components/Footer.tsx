@@ -2,38 +2,38 @@ export function Footer() {
   return (
     <footer className="w-full bg-white text-slate-800 border-t border-slate-200">
 
-      <div className="px-6 md:px-8 py-10">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-y-8 md:gap-x-6 items-start max-w-7xl mx-auto">
+      <div className="px-6 md:px-8 py-4">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-y-4 md:gap-x-6 items-start max-w-7xl mx-auto">
 
           <div className="md:col-span-6 lg:col-span-5 space-y-4">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded bg-slate-900 text-white flex items-center justify-center text-lg font-bold">
+              <div className="w-8 h-8 rounded bg-slate-900 text-white flex items-center justify-center text-sm font-bold">
                 🎵
               </div>
-              <span className="font-extrabold text-xl tracking-tight text-slate-900">
+              <span className="font-extrabold text-base tracking-tight text-slate-900">
                 PIANOBEAUTY
               </span>
             </div>
-            <p className="text-sm text-slate-500 max-w-md leading-relaxed">
+            <p className="text-[11px] text-slate-500 max-w-md leading-relaxed">
               Trung tâm kỹ thuật piano hàng đầu, chuyên cung cấp các giải pháp phục hồi, tân trang và bảo dưỡng nhạc cụ chuyên nghiệp với tiêu chuẩn quốc tế.
             </p>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-400 tracking-wide">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400 tracking-wide">
               <span className="inline-block w-2 h-2 rounded-full bg-amber-500" />
               <span>PMIMS Enterprise — Hệ thống quản lý kỹ thuật</span>
             </div>
           </div>
 
           <div className="md:col-span-3 lg:col-span-4 space-y-4">
-            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-widest">
+            <h4 className="text-[10px] font-bold text-slate-900 uppercase tracking-widest">
               LIÊN HỆ HỖ TRỢ
             </h4>
-            <ul className="space-y-3 text-sm">
+            <ul className="space-y-3 text-[11px]">
               <li>
                 <a
                   href="tel:+84123456789"
                   className="group flex items-center gap-2 text-slate-500 hover:text-amber-600 transition-colors"
                 >
-                  <span className="w-6 h-6 rounded bg-slate-100 flex items-center justify-center text-xs shrink-0">
+                  <span className="w-6 h-6 rounded bg-slate-100 flex items-center justify-center text-[10px] shrink-0">
                     📞
                   </span>
                   <span className="font-medium text-slate-700 group-hover:text-amber-600 transition-colors">
@@ -46,7 +46,7 @@ export function Footer() {
                   href="mailto:support@pianobeauty.vn"
                   className="group flex items-center gap-2 text-slate-500 hover:text-amber-600 transition-colors"
                 >
-                  <span className="w-6 h-6 rounded bg-slate-100 flex items-center justify-center text-xs shrink-0">
+                  <span className="w-6 h-6 rounded bg-slate-100 flex items-center justify-center text-[10px] shrink-0">
                     ✉️
                   </span>
                   <span className="font-medium text-slate-700 group-hover:text-amber-600 transition-colors">
@@ -55,7 +55,7 @@ export function Footer() {
                 </a>
               </li>
               <li className="pt-1">
-                <span className="text-xs text-slate-400 block leading-relaxed">
+                <span className="text-[10px] text-slate-400 block leading-relaxed">
                   Thời gian làm việc kỹ thuật: 08:00 - 18:00 (Thứ 2 - Thứ 7)
                 </span>
               </li>
@@ -63,10 +63,10 @@ export function Footer() {
           </div>
 
           <div className="md:col-span-3 lg:col-span-3 space-y-4">
-            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-widest">
+            <h4 className="text-[10px] font-bold text-slate-900 uppercase tracking-widest">
               HỆ THỐNG
             </h4>
-            <ul className="space-y-3 text-sm">
+            <ul className="space-y-3 text-[11px]">
               <li>
                 <a
                   href="#"
@@ -114,12 +114,12 @@ export function Footer() {
 
       <div className="w-full h-px bg-slate-100" />
 
-      <div className="px-6 md:px-8 py-4 bg-white">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400 font-medium tracking-wide">
+      <div className="px-6 md:px-8 py-2 bg-white">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] text-slate-400 font-medium tracking-wide">
           <span className="text-center sm:text-left">
             © 2026 PIANOBEAUTY MANAGEMENT SYSTEM. ALL RIGHTS RESERVED.
           </span>
-          <div className="flex items-center gap-3 font-mono text-[11px] tracking-wider">
+          <div className="flex items-center gap-3 font-mono text-[9px] tracking-wider">
             <span className="flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               v1.0.0

@@ -29,12 +29,12 @@ export default function MasterData() {
   };
 
   return (
-    <div className="w-full bg-surface min-h-full font-body-md text-body-md text-on-surface">
-      <div className="flex flex-col w-full">
+    <div className="w-full bg-surface h-screen font-body-md text-body-md text-on-surface flex flex-col">
+      <div className="flex flex-col w-full h-full">
         {/* Interactive Viewports Container */}
-        <div className="p-space-lg max-w-[1600px] mx-auto w-full flex flex-col gap-space-lg">
+        <div className="p-3 md:p-5 max-w-[1600px] mx-auto w-full h-full flex flex-col gap-3">
           {/* 1. PAGE TITLE & ACTION HEADER GROUP */}
-          <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
+          <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0">
             <div className="flex flex-col">
               <div className="flex items-center gap-space-sm mb-space-xs">
                 <span className="material-symbols-outlined text-secondary text-[26px]">dataset</span>
@@ -67,9 +67,9 @@ export default function MasterData() {
           </section>
 
           {/* 2. TOP METRIC SUMMARY CARDS (3 KPI BADGES) */}
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-space-md">
+          <section className="grid grid-cols-1 md:grid-cols-3 gap-3 shrink-0">
             {/* Card 1: Instrument Types */}
-            <div className="p-space-lg rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between relative overflow-hidden">
+            <div className="p-3 rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between relative overflow-hidden">
               <div className="flex items-start justify-between">
                 <div className="flex flex-col">
                   <span className="font-code-sm text-code-sm uppercase tracking-wider text-on-surface-variant font-semibold">
@@ -88,7 +88,7 @@ export default function MasterData() {
               </div>
             </div>
             {/* Card 2: Registered Brands */}
-            <div className="p-space-lg rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between relative overflow-hidden">
+            <div className="p-3 rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between relative overflow-hidden">
               <div className="flex items-start justify-between">
                 <div className="flex flex-col">
                   <span className="font-code-sm text-code-sm uppercase tracking-wider text-on-surface-variant font-semibold">
@@ -107,7 +107,7 @@ export default function MasterData() {
               </div>
             </div>
             {/* Card 3: Model Master Database */}
-            <div className="p-space-lg rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between relative overflow-hidden">
+            <div className="p-3 rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between relative overflow-hidden">
               <div className="flex items-start justify-between">
                 <div className="flex flex-col">
                   <span className="font-code-sm text-code-sm uppercase tracking-wider text-on-surface-variant font-semibold">
@@ -128,7 +128,7 @@ export default function MasterData() {
           </section>
 
           {/* 3. CATEGORY SEGMENTED TABS (NAVIGATION CONTROL) */}
-          <section className="flex flex-col gap-space-sm">
+          <section className="flex flex-col gap-2 shrink-0">
             <div className="flex items-center gap-space-xs p-1 rounded-xl bg-surface-container max-w-fit shadow-inner">
               <button
                 onClick={() => setActiveTab('types')}
@@ -174,9 +174,9 @@ export default function MasterData() {
           {/* 4. TAB CONTENTS & DATA TABLES */}
 
           {/* TAB 1: PHÂN LOẠI NHẠC CỤ */}
-          <div className={`tab-panel flex flex-col gap-space-md ${activeTab !== 'types' ? 'hidden' : ''}`}>
+          <div className={`tab-panel flex flex-col gap-3 flex-1 overflow-hidden min-h-[300px] ${activeTab !== 'types' ? 'hidden' : ''}`}>
             {/* Toolbar Filter */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-space-sm p-space-md rounded-xl bg-surface-container-lowest shadow-sm">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-lowest shadow-sm shrink-0">
               <div className="flex items-center gap-space-sm w-full sm:w-auto">
                 <div className="relative flex-1 sm:w-80">
                   <span className="material-symbols-outlined absolute left-space-sm top-1/2 -translate-y-1/2 text-[18px] text-outline">search</span>
@@ -197,10 +197,10 @@ export default function MasterData() {
             </div>
 
             {/* Data Table */}
-            <div className="rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead>
+            <div className="rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden flex flex-col flex-1">
+              <div className="overflow-x-auto overflow-y-auto flex-1">
+                <table className="w-full text-left relative">
+                  <thead className="sticky top-0 bg-surface-container-low z-10">
                     <tr className="bg-surface-container-low font-code-sm text-code-sm text-on-surface-variant uppercase tracking-wider">
                       <th className="py-space-sm px-space-md">Mã Phân Loại</th>
                       <th className="py-space-sm px-space-md">Tên Loại Nhạc Cụ</th>
@@ -347,9 +347,9 @@ export default function MasterData() {
           </div>
 
           {/* TAB 2: THƯƠNG HIỆU & HÃNG SẢN XUẤT */}
-          <div className={`tab-panel flex flex-col gap-space-md ${activeTab !== 'brands' ? 'hidden' : ''}`}>
+          <div className={`tab-panel flex flex-col gap-3 flex-1 overflow-hidden min-h-[300px] ${activeTab !== 'brands' ? 'hidden' : ''}`}>
             {/* Toolbar Filter */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-space-sm p-space-md rounded-xl bg-surface-container-lowest shadow-sm">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-lowest shadow-sm shrink-0">
               <div className="flex items-center gap-space-sm w-full sm:w-auto">
                 <div className="relative flex-1 sm:w-80">
                   <span className="material-symbols-outlined absolute left-space-sm top-1/2 -translate-y-1/2 text-[18px] text-outline">search</span>
@@ -370,9 +370,10 @@ export default function MasterData() {
             </div>
 
             {/* Data Table */}
-            <div className="rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden">
-              <table className="w-full text-left">
-                <thead>
+            <div className="rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden flex flex-col flex-1">
+              <div className="overflow-x-auto overflow-y-auto flex-1">
+                <table className="w-full text-left relative">
+                  <thead className="sticky top-0 bg-surface-container-low z-10">
                   <tr className="bg-surface-container-low font-code-sm text-code-sm text-on-surface-variant uppercase tracking-wider">
                     <th className="py-space-sm px-space-md">Mã Hãng</th>
                     <th className="py-space-sm px-space-md">Tên Thương Hiệu</th>
@@ -475,13 +476,14 @@ export default function MasterData() {
                   </tr>
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
 
           {/* TAB 3: DÒNG MODEL & THÔNG SỐ KỸ THUẬT */}
-          <div className={`tab-panel flex flex-col gap-space-md ${activeTab !== 'models' ? 'hidden' : ''}`}>
+          <div className={`tab-panel flex flex-col gap-3 flex-1 overflow-hidden min-h-[300px] ${activeTab !== 'models' ? 'hidden' : ''}`}>
             {/* Toolbar Filter */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-space-sm p-space-md rounded-xl bg-surface-container-lowest shadow-sm">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-lowest shadow-sm shrink-0">
               <div className="flex flex-wrap items-center gap-space-sm w-full sm:w-auto">
                 <div className="relative flex-1 sm:w-72">
                   <span className="material-symbols-outlined absolute left-space-sm top-1/2 -translate-y-1/2 text-[18px] text-outline">search</span>
@@ -509,10 +511,10 @@ export default function MasterData() {
             </div>
 
             {/* Data Table */}
-            <div className="rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead>
+            <div className="rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden flex flex-col flex-1">
+              <div className="overflow-x-auto overflow-y-auto flex-1">
+                <table className="w-full text-left relative">
+                  <thead className="sticky top-0 bg-surface-container-low z-10">
                     <tr className="bg-surface-container-low font-code-sm text-code-sm text-on-surface-variant uppercase tracking-wider">
                       <th className="py-space-sm px-space-md">Dòng Model</th>
                       <th className="py-space-sm px-space-md">Hãng • Loại</th>

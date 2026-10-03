@@ -22,9 +22,9 @@ export default function SupplierBatchManagement() {
   };
 
   return (
-    <div className="w-full bg-background min-h-full font-body-md text-body-md text-on-surface antialiased flex flex-col">
-      <div className="flex flex-col w-full px-space-lg py-space-lg space-y-space-md max-w-[1600px] mx-auto">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md pb-space-xs">
+    <div className="w-full bg-background h-screen font-body-md text-body-md text-on-surface antialiased flex flex-col">
+      <div className="flex flex-col h-full w-full px-3 py-3 md:px-5 space-y-3 max-w-[1600px] mx-auto">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-2">
           <div className="space-y-1">
             <h1 className="font-headline-lg text-headline-lg text-on-surface font-bold tracking-tight">Quản Lý Nhà Cung Cấp & Lô Hàng</h1>
             <p className="font-body-md text-body-md text-on-surface-variant max-w-4xl">
@@ -51,8 +51,8 @@ export default function SupplierBatchManagement() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-md">
-          <div className="p-space-md rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 shrink-0">
+          <div className="p-3 rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between">
             <div className="flex items-start justify-between">
               <div className="space-y-1">
                 <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Đối Tác Xuất Xưởng</span>
@@ -64,7 +64,7 @@ export default function SupplierBatchManagement() {
             </div>
 
           </div>
-          <div className="p-space-md rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between">
+          <div className="p-3 rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between">
             <div className="flex items-start justify-between">
               <div className="space-y-1">
                 <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Lô Đã Ghi Danh Vào Hệ Thống</span>
@@ -77,7 +77,7 @@ export default function SupplierBatchManagement() {
             <div className="mt-space-sm pt-space-xs flex items-center justify-between text-on-surface-variant">
             </div>
           </div>
-          <div className="p-space-md rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between">
+          <div className="p-3 rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between">
             <div className="flex items-start justify-between">
               <div className="space-y-1">
                 <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">Tổng Số Lượng Tiếp Nhận</span>
@@ -93,7 +93,7 @@ export default function SupplierBatchManagement() {
               <span className="font-code-sm text-code-sm px-1.5 py-0.5 rounded bg-surface-container text-on-surface">10 Electone</span>
             </div>
           </div>
-          <div className="p-space-md rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between">
+          <div className="p-3 rounded-xl bg-surface-container-lowest shadow-sm flex flex-col justify-between">
             <div className="flex items-start justify-between">
               <div className="space-y-1">
                 <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-bold">Chưa Mở Thùng (Nguyên Kiện)</span>
@@ -106,8 +106,8 @@ export default function SupplierBatchManagement() {
           </div>
         </div>
 
-        <div className="p-space-md rounded-xl bg-surface-container-lowest shadow-sm space-y-space-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-space-sm">
+        <div className="p-3 rounded-xl bg-surface-container-lowest shadow-sm space-y-2 shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
             <div className="flex flex-col space-y-1">
               <label className="font-label-sm text-label-sm text-on-surface-variant font-medium">Nhà Cung Cấp</label>
               <div className="relative">
@@ -188,16 +188,16 @@ export default function SupplierBatchManagement() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 2xl:grid-cols-12 gap-space-md items-start">
-          <div className="2xl:col-span-5 flex flex-col rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden">
-            <div className="px-space-md py-3.5 bg-surface-container-high/40 flex items-center justify-between">
-              <div className="flex items-center gap-space-sm">
+        <div className="grid grid-cols-1 2xl:grid-cols-12 gap-3 items-start flex-1 overflow-hidden min-h-[400px]">
+          <div className="2xl:col-span-5 flex flex-col h-full rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden">
+            <div className="px-4 py-2 bg-surface-container-high/40 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-primary-container text-[20px]">dataset</span>
                 <span className="font-headline-sm text-headline-sm text-on-surface font-bold">Danh Sách Lô Hàng</span>
               </div>
               <span className="px-2 py-0.5 rounded bg-surface-container font-code-sm text-code-sm text-on-surface font-semibold">6 Lô Hiển Thị</span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto overflow-y-auto flex-1">
               <table className="w-full text-left">
                 <thead>
                   <tr className="bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider">
@@ -366,7 +366,7 @@ export default function SupplierBatchManagement() {
                 </tbody>
               </table>
             </div>
-            <div className="p-space-sm bg-surface-container-low flex items-center justify-between">
+            <div className="p-2 bg-surface-container-low flex items-center justify-between shrink-0">
               <span className="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[16px] text-secondary">verified</span>
                 Lô đang chọn: <strong>Ep 18 (Epco)</strong>
@@ -376,8 +376,8 @@ export default function SupplierBatchManagement() {
             </div>
           </div>
 
-          <div className="2xl:col-span-7 flex flex-col rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden">
-            <div className="p-space-md bg-surface-container-high/60 flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm">
+          <div className="2xl:col-span-7 flex flex-col h-full rounded-xl bg-surface-container-lowest shadow-sm overflow-hidden">
+            <div className="p-3 bg-surface-container-high/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-secondary text-[22px]">table_rows</span>
@@ -398,7 +398,7 @@ export default function SupplierBatchManagement() {
                 </button>
               </div>
             </div>
-            <div className="overflow-x-auto max-h-[580px] overflow-y-auto">
+            <div className="overflow-x-auto overflow-y-auto flex-1">
               <table className="w-full text-left text-body-sm border-collapse min-w-[950px]">
                 <thead className="sticky top-0 bg-surface-container z-10">
                   <tr className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface">
@@ -558,7 +558,7 @@ export default function SupplierBatchManagement() {
                 </tbody>
               </table>
             </div>
-            <div className="p-space-md bg-surface-container-high/40 flex flex-col sm:flex-row items-center justify-between gap-space-sm">
+            <div className="p-3 bg-surface-container-high/40 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2">
                 <span className="font-code-sm text-code-sm text-on-surface-variant">Tổng 6 / 15 cây hiển thị</span>
                 <span className="w-1 h-1 rounded-full bg-outline-variant"></span>

@@ -76,58 +76,58 @@
   --font-body-sm: "Inter", sans-serif;
   --font-display-lg: "Plus Jakarta Sans", sans-serif;
 
-  --text-body-md: 0.875rem;
-  --text-body-md--line-height: 1.375rem;
+  --text-body-md: 0.6875rem; /* ~11px */
+  --text-body-md--line-height: 1.125rem;
   --text-body-md--font-weight: 400;
 
-  --text-headline-md: 1.25rem;
-  --text-headline-md--line-height: 1.75rem;
+  --text-headline-md: 1.0625rem; /* ~17px */
+  --text-headline-md--line-height: 1.5rem;
   --text-headline-md--letter-spacing: -0.01em;
   --text-headline-md--font-weight: 600;
 
-  --text-headline-lg: 1.75rem;
-  --text-headline-lg--line-height: 2.25rem;
+  --text-headline-lg: 1.5rem; /* ~24px */
+  --text-headline-lg--line-height: 2rem;
   --text-headline-lg--letter-spacing: -0.015em;
   --text-headline-lg--font-weight: 600;
 
-  --text-display-lg-mobile: 1.75rem;
-  --text-display-lg-mobile--line-height: 2.25rem;
+  --text-display-lg-mobile: 1.5rem;
+  --text-display-lg-mobile--line-height: 2rem;
   --text-display-lg-mobile--letter-spacing: -0.015em;
   --text-display-lg-mobile--font-weight: 700;
 
-  --text-label-sm: 0.75rem;
-  --text-label-sm--line-height: 1rem;
+  --text-label-sm: 0.625rem; /* 10px */
+  --text-label-sm--line-height: 0.875rem;
   --text-label-sm--letter-spacing: 0.025em;
   --text-label-sm--font-weight: 600;
 
-  --text-headline-sm: 1rem;
-  --text-headline-sm--line-height: 1.5rem;
+  --text-headline-sm: 0.8125rem; /* 13px */
+  --text-headline-sm--line-height: 1.25rem;
   --text-headline-sm--font-weight: 600;
 
-  --text-body-lg: 1rem;
-  --text-body-lg--line-height: 1.5rem;
+  --text-body-lg: 0.8125rem; /* 13px */
+  --text-body-lg--line-height: 1.25rem;
   --text-body-lg--font-weight: 400;
 
-  --text-headline-lg-mobile: 1.375rem;
-  --text-headline-lg-mobile--line-height: 1.875rem;
+  --text-headline-lg-mobile: 1.125rem;
+  --text-headline-lg-mobile--line-height: 1.5rem;
   --text-headline-lg-mobile--letter-spacing: -0.01em;
   --text-headline-lg-mobile--font-weight: 600;
 
-  --text-code-sm: 0.75rem;
-  --text-code-sm--line-height: 1rem;
+  --text-code-sm: 0.625rem; /* 10px */
+  --text-code-sm--line-height: 0.875rem;
   --text-code-sm--letter-spacing: 0.05em;
   --text-code-sm--font-weight: 500;
 
-  --text-label-md: 0.875rem;
-  --text-label-md--line-height: 1.25rem;
+  --text-label-md: 0.6875rem; /* 11px */
+  --text-label-md--line-height: 1rem;
   --text-label-md--font-weight: 500;
 
-  --text-body-sm: 0.75rem;
-  --text-body-sm--line-height: 1.125rem;
+  --text-body-sm: 0.625rem; /* 10px */
+  --text-body-sm--line-height: 0.875rem;
   --text-body-sm--font-weight: 400;
 
-  --text-display-lg: 2.25rem;
-  --text-display-lg--line-height: 2.75rem;
+  --text-display-lg: 1.875rem; /* 30px */
+  --text-display-lg--line-height: 2.375rem;
   --text-display-lg--letter-spacing: -0.02em;
   --text-display-lg--font-weight: 700;
 }
@@ -139,4 +139,18 @@ body {
   @media (prefers-color-scheme: dark) {
     color-scheme: dark;
   }
+}
+
+.font-display {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+}
+.custom-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+.custom-scroll::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 9999px;
+}
+.custom-scroll::-webkit-scrollbar-track {
+  background-color: #f1f5f9;
 }
