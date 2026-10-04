@@ -9,10 +9,15 @@ public interface IInstrumentRepository
     Task<Instrument?> GetByInventoryNumberAsync(string inventoryNumber);
     Task<Instrument?> GetBySerialNumberAsync(string serialNumber);
     Task<IReadOnlyList<Instrument>> GetAllAsync();
-    Task<Instrument> AddAsync(Instrument instrument);
-    Task UpdateAsync(Instrument instrument);
-    Task<bool> ExistsAsync(long id);
-    Task<bool> ExistsByInventoryNumberAsync(string inventoryNumber, long? excludeId = null);
-    Task<bool> ExistsBySerialNumberAsync(string serialNumber, long? excludeId = null);
-    Task<int> CountAsync();
+    Task<Instrument> AddAsync(Instrument instrument, CancellationToken cancellationToken = default);
+    Task UpdateAsync(Instrument instrument, CancellationToken cancellationToken = default);
+    Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default);
+    Task<bool> ExistsByInventoryNumberAsync(string inventoryNumber, long? excludeId = null, CancellationToken cancellationToken = default);
+    Task<bool> ExistsBySerialNumberAsync(string serialNumber, long? excludeId = null, CancellationToken cancellationToken = default);
+    Task<int> CountAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Count of <c>Instrument</c> rows created on a UTC date — used to
+    /// generate the per-day <c>InventoryNumber</c> sequence (e.g. <c>INS-20261004-0001</c>).
+    /// </summary>
+    Task<int> CountForDateAsync(DateOnly utcDate, CancellationToken cancellationToken = default);
 }

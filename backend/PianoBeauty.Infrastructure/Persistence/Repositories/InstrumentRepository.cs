@@ -55,38 +55,44 @@ public class InstrumentRepository : IInstrumentRepository
             .ToListAsync();
     }
 
-    public async Task<Instrument> AddAsync(Instrument instrument)
+    public async Task<Instrument> AddAsync(Instrument instrument, CancellationToken cancellationToken = default)
     {
         instrument.CreatedAt = DateTime.UtcNow;
         instrument.UpdatedAt = DateTime.UtcNow;
         _context.Instruments.Add(instrument);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
         return instrument;
     }
 
-    public async Task UpdateAsync(Instrument instrument)
+    public async Task UpdateAsync(Instrument instrument, CancellationToken cancellationToken = default)
     {
         instrument.UpdatedAt = DateTime.UtcNow;
         _context.Instruments.Update(instrument);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<bool> ExistsAsync(long id)
+    public async Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default)
     {
-        return await _context.Instruments.AnyAsync(i => i.InstrumentId == id);
+        return await _context.Instruments.AnyAsync(i => i.InstrumentId == id, cancellationToken);
     }
 
-    public async Task<bool> ExistsByInventoryNumberAsync(string inventoryNumber, long? excludeId = null)
+    public async Task<bool> ExistsByInventoryNumberAsync(
+        string inventoryNumber,
+        long? excludeId = null,
+        CancellationToken cancellationToken = default)
     {
         var query = _context.Instruments.Where(i => i.InventoryNumber == inventoryNumber);
         if (excludeId.HasValue)
         {
             query = query.Where(i => i.InstrumentId != excludeId.Value);
         }
-        return await query.AnyAsync();
+        return await query.AnyAsync(cancellationToken);
     }
 
-    public async Task<bool> ExistsBySerialNumberAsync(string serialNumber, long? excludeId = null)
+    public async Task<bool> ExistsBySerialNumberAsync(
+        string serialNumber,
+        long? excludeId = null,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(serialNumber))
             return false;
@@ -96,11 +102,19 @@ public class InstrumentRepository : IInstrumentRepository
         {
             query = query.Where(i => i.InstrumentId != excludeId.Value);
         }
-        return await query.AnyAsync();
+        return await query.AnyAsync(cancellationToken);
     }
 
-    public async Task<int> CountAsync()
+    public async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
-        return await _context.Instruments.CountAsync();
+        return await _context.Instruments.CountAsync(cancellationToken);
+    }
+
+    public async Task<int> CountForDateAsync(DateOnly utcDate, CancellationToken cancellationToken = default)
+    {
+        var start = utcDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        return await _context.Instruments
+            .CountAsync(i => i.CreatedAt >= start && i.CreatedAt < end, cancellationToken);
     }
 }
