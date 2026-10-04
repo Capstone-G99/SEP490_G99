@@ -12,8 +12,18 @@ public interface IReceivingRecordRepository
         long? supplierId = null,
         long? warehouseId = null,
         string? status = null,
+        string? search = null,
         int page = 1,
         int pageSize = 20,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Count of records matching the same filters, so callers can build a
+    /// <c>PagedResult</c> without loading the whole table (see <c>AGENT.md</c> §4.2).</summary>
+    Task<int> CountAsync(
+        long? supplierId = null,
+        long? warehouseId = null,
+        string? status = null,
+        string? search = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>Loads the aggregate with all <c>ReceivingInstrument</c> lines and any <c>ReceivingInspection</c> result.</summary>

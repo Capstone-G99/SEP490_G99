@@ -17,14 +17,44 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
         long? supplierId = null,
         long? warehouseId = null,
         string? status = null,
+        string? search = null,
         int page = 1,
         int pageSize = 20,
         CancellationToken cancellationToken = default)
     {
-        var query = _context.ReceivingRecords
-            .AsNoTracking()
-            .AsQueryable();
+        var query = ApplyFilters(
+            _context.ReceivingRecords.AsNoTracking().AsQueryable(),
+            supplierId, warehouseId, status, search);
 
+        return await query
+            .OrderByDescending(r => r.ReceivedDate)
+            .ThenByDescending(r => r.ReceivingRecordId)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<int> CountAsync(
+        long? supplierId = null,
+        long? warehouseId = null,
+        string? status = null,
+        string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = ApplyFilters(
+            _context.ReceivingRecords.AsNoTracking().AsQueryable(),
+            supplierId, warehouseId, status, search);
+
+        return await query.CountAsync(cancellationToken);
+    }
+
+    private static IQueryable<ReceivingRecord> ApplyFilters(
+        IQueryable<ReceivingRecord> query,
+        long? supplierId,
+        long? warehouseId,
+        string? status,
+        string? search)
+    {
         if (supplierId.HasValue)
         {
             query = query.Where(r => r.SupplierId == supplierId.Value);
@@ -40,12 +70,15 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
             query = query.Where(r => r.Status == status);
         }
 
-        return await query
-            .OrderByDescending(r => r.ReceivedDate)
-            .ThenByDescending(r => r.ReceivingRecordId)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(cancellationToken);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            // MySQL default collation is case-insensitive, so Contains covers
+            // both the receiving code and the supplier name.
+            query = query.Where(r => r.ReceivingCode.Contains(search)
+                                 || (r.Supplier != null && r.Supplier.SupplierName.Contains(search)));
+        }
+
+        return query;
     }
 
     public async Task<ReceivingRecord?> GetByIdWithDetailsAsync(

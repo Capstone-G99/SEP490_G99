@@ -48,6 +48,23 @@ public class ReceivingRecordDto
     public ReceivingInspectionDto? LatestInspection { get; set; }
 }
 
+/// <summary>Lightweight receiving-record projection for grid/list screens.
+/// Deliberately omits the instrument lines and inspection detail to avoid N+1
+/// loading; use <c>GetReceivingRecordByIdQuery</c> for the full aggregate.</summary>
+public class ReceivingRecordSummaryDto
+{
+    public long ReceivingRecordId { get; set; }
+    public string ReceivingCode { get; set; } = null!;
+    public long? SupplierId { get; set; }
+    public long? BatchId { get; set; }
+    public long WarehouseId { get; set; }
+    public string? Notes { get; set; }
+    public string Status { get; set; } = null!;
+    public long CreatedBy { get; set; }
+    public DateTime ReceivedDate { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
 /// <summary>Outbound view of a single instrument line within a receiving record.</summary>
 public class ReceivingInstrumentDto
 {
