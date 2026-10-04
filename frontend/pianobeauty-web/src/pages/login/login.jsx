@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { login } from "../../api/authService";
 import {
   Music2,
   Mail,
@@ -47,25 +48,35 @@ export default function Login() {
     setLoading(true);
 
     try {
-      // TODO: Replace this demo block with your real backend API.
-      // Example:
-      // const response = await authApi.login({
-      //   email: form.email,
-      //   password: form.password,
-      // });
-      // const { accessToken, user } = response.data;
-      // Save the session using your AuthContext.
+      const user = await login(form.email, form.password);
 
-      console.log("Login form submitted:", {
-        email: form.email,
-        remember: form.remember,
-      });
+      // Save demo session for frontend testing
+      localStorage.setItem("user", JSON.stringify(user));
 
-      setError("Chưa kết nối API đăng nhập. Vui lòng tích hợp backend.");
+      // Redirect according to role
+      switch (user.role) {
+        case "ADMIN":
+          navigate("/admin-dashboard");
+          break;
+
+        case "BUSINESS_OWNER":
+          navigate("/owner/dashboard");
+          break;
+
+        case "MANAGER":
+          navigate("/manager/inventory-task-assignment");
+          break;
+
+        case "STAFF":
+          navigate("/staff/inventory-stocktake");
+          break;
+
+        default:
+          setError("Vai trò tài khoản không hợp lệ.");
+          localStorage.removeItem("user");
+      }
     } catch (err) {
-      setError(
-        err.response?.data?.message || "Đăng nhập thất bại. Vui lòng thử lại.",
-      );
+      setError(err.message || "Đăng nhập thất bại. Vui lòng thử lại.");
     } finally {
       setLoading(false);
     }
@@ -153,7 +164,7 @@ export default function Login() {
                 {error}
               </div>
             )}
-            
+
             <button type="submit" className="login-button" disabled={loading}>
               <span>{loading ? "ĐANG XỬ LÝ..." : "ĐĂNG NHẬP"}</span>
               <ArrowRight size={20} />

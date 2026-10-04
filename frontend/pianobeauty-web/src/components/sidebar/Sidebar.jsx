@@ -1,7 +1,6 @@
-
-import { Link, NavLink } from "react-router";
+import { useEffect, useState } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
 import {
-  Brain,
   LayoutDashboard,
   PanelsTopLeft,
   Package,
@@ -14,74 +13,173 @@ import {
   UserRound,
   ChevronDown,
   Music,
-  LogOut
+  LogOut,
+  MapPin,
+  History,
+  ChevronsLeft,
+  ChevronsRight,
 } from "lucide-react";
 
 import "./Sidebar.css";
 
-const menuItems = [
-  { label: "Thống kê", path: "/admin-dashboard", icon: LayoutDashboard },
-  { label: "Page Layouts", path: "/layouts", icon: PanelsTopLeft },
-  { label: "Inventory", path: "/inventory", icon: Package },
-  { label: "Repairs", path: "/repairs", icon: Wrench },
-  { label: "Reports", path: "/reports", icon: ChartNoAxesColumn },
-  { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
-  { label: "Phân công công việc", path: "/assignments", icon: ClipboardList },
-  { label: "Thông báo", path: "/notifications", icon: Bell },
-];
+// Menu dành cho từng role
+const menuByRole = {
+  ADMIN: [
+    { label: "Thống kê", path: "/admin-dashboard", icon: LayoutDashboard },
+    {
+      label: "Dữ Liệu Gốc (Master)",
+      path: "/master-data",
+      icon: PanelsTopLeft,
+    },
+    {
+      label: "Quản lý lô hàng",
+      path: "/supplier-batch-management",
+      icon: Package,
+    },
+    { label: "Quản lý đàn", path: "/instrument-management", icon: Music },
+    { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
+    { label: "Inventory", path: "/inventory", icon: Package },
+    { label: "Repairs", path: "/repairs", icon: Wrench },
+    { label: "Reports", path: "/reports", icon: ChartNoAxesColumn },
+    { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
+    { label: "Phân công công việc", path: "/assignments", icon: ClipboardList },
+    { label: "Thông báo", path: "/notifications", icon: Bell },
+    { label: "Cài đặt", path: "/settings", icon: Settings },
+  ],
+
+  MANAGER: [
+    {
+      label: "Phân công công việc",
+      path: "/manager/inventory-task-assignment",
+      icon: ClipboardList,
+    },
+    { label: "Báo cáo", path: "/reports", icon: ChartNoAxesColumn },
+    { label: "Thông báo", path: "/notifications", icon: Bell },
+  ],
+
+  STAFF: [
+    { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
+    { label: "Công việc được giao", path: "/assignments", icon: ClipboardList },
+  ],
+};
 
 export default function Sidebar() {
+  const navigate = useNavigate();
+  const [isCollapsed, setIsCollapsed] = useState(
+    () => localStorage.getItem("sidebar-collapsed") === "true",
+  );
+
+  useEffect(() => {
+    document.body.classList.toggle("sidebar-collapsed", isCollapsed);
+    localStorage.setItem("sidebar-collapsed", String(isCollapsed));
+
+    return () => document.body.classList.remove("sidebar-collapsed");
+  }, [isCollapsed]);
+
+  // Lấy user đã đăng nhập
+  const user = JSON.parse(localStorage.getItem("user") || "null");
+  const role = user?.role;
+
+  // Nếu role không hợp lệ thì không hiển thị menu
+  const menuItems = menuByRole[role] || [];
+
+  const handleLogout = () => {
+    localStorage.removeItem("user");
+    localStorage.removeItem("accessToken");
+    navigate("/login", { replace: true });
+  };
+
   return (
-    <aside className="app-sidebar">
-      <div className="sidebar-logo">
-        <span className="sidebar-logo-icon">
-          <Music size={22} />
-        </span>
-        <span>PianoBeauty</span>
-      </div>
-
-      <div className="sidebar-user">
-        <div className="sidebar-user-avatar">
-          <UserRound size={24} />
-        </div>
-
-        <div className="sidebar-user-detail">
-          <strong>Admin Piano</strong>
-          <span>Quản trị viên</span>
-        </div>
-
-      </div>
-
-      <nav className="sidebar-navigation">
-        {menuItems.map(({ label, path, icon: Icon }) => (
-          <NavLink
-            key={path}
-            to={path}
-            end
-            className={({ isActive }) =>
-              `sidebar-link ${isActive ? "active" : ""}`
-            }
-          >
-            <span className="sidebar-link-label">
-              <Icon size={17} strokeWidth={1.8} />
-              <span>{label}</span>
+    <>
+      <aside id="app-sidebar" className="app-sidebar">
+        <div
+          className="sidebar-content"
+          aria-hidden={isCollapsed}
+          inert={isCollapsed}
+        >
+          <div className="sidebar-logo">
+            <span className="sidebar-logo-icon">
+              <Music size={22} />
             </span>
-            <ChevronDown
-              size={14}
-              className="sidebar-link-chevron"
-            />
-          </NavLink>
-        ))}
-      </nav>
+            <span>PianoBeauty</span>
+          </div>
 
-      <div className="sidebar-bottom">
-        <div className="sidebar-bottom-icon">
-          <LogOut size={17} />
+          <nav className="sidebar-navigation">
+            {menuItems.map(({ label, path, icon: Icon }) => (
+              <NavLink
+                key={path}
+                to={path}
+                end
+                className={({ isActive }) =>
+                  `sidebar-link ${isActive ? "active" : ""}`
+                }
+              >
+                <span className="sidebar-link-label">
+                  <Icon size={17} strokeWidth={1.8} />
+                  <span>{label}</span>
+                </span>
+
+                <ChevronDown size={14} className="sidebar-link-chevron" />
+              </NavLink>
+            ))}
+          </nav>
+
+          <div
+            style={{
+              position: "absolute",
+              bottom: 0,
+              left: 0,
+              width: "100%",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+              padding: "16px 20px",
+              borderTop: "1px solid #e5e7eb",
+              backgroundColor: "#fff",
+            }}
+          >
+            <LogOut size={17} color="#dc2626" />
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                color: "#dc2626",
+                fontSize: "14px",
+                fontWeight: 500,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              Đăng xuất
+            </button>
+          </div>
         </div>
-        <Link to="/login" className="sidebar-bottom-link">
-          Đăng xuất
-        </Link>
-      </div>
-    </aside>
+
+        <button
+          type="button"
+          className={`sidebar-toggle ${isCollapsed ? "is-collapsed" : ""}`}
+          onClick={() => setIsCollapsed((collapsed) => !collapsed)}
+          aria-label={
+            isCollapsed ? "Mở thanh điều hướng" : "Thu gọn thanh điều hướng"
+          }
+          aria-expanded={!isCollapsed}
+          aria-controls="app-sidebar"
+          title={
+            isCollapsed ? "Mở thanh điều hướng" : "Thu gọn thanh điều hướng"
+          }
+        >
+          {isCollapsed ? (
+            <ChevronsRight size={17} strokeWidth={2.2} />
+          ) : (
+            <ChevronsLeft size={17} strokeWidth={2.2} />
+          )}
+        </button>
+      </aside>
+    </>
   );
 }

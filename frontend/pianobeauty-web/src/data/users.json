@@ -1,0 +1,38 @@
+[
+  {
+    "id": 1,
+    "username": "admin",
+    "email": "admin@pianobeauty.vn",
+    "password": "Admin123!",
+    "fullName": "System Administrator",
+    "role": "ADMIN",
+    "status": "ACTIVE"
+  },
+  {
+    "id": 2,
+    "username": "owner",
+    "email": "owner@pianobeauty.vn",
+    "password": "Owner123!",
+    "fullName": "Business Owner",
+    "role": "BUSINESS_OWNER",
+    "status": "ACTIVE"
+  },
+  {
+    "id": 3,
+    "username": "manager",
+    "email": "manager@pianobeauty.vn",
+    "password": "Manager123!",
+    "fullName": "Warehouse Manager",
+    "role": "MANAGER",
+    "status": "ACTIVE"
+  },
+  {
+    "id": 4,
+    "username": "staff",
+    "email": "staff@pianobeauty.vn",
+    "password": "Staff123!",
+    "fullName": "Warehouse Staff",
+    "role": "STAFF",
+    "status": "ACTIVE"
+  }
+]

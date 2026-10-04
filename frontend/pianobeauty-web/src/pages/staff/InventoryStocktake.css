@@ -1,0 +1,760 @@
+
+.stocktake-staff {
+  --stocktake-primary: #8b5e3c;
+  --stocktake-primary-dark: #70472c;
+  --stocktake-border: #e9e4de;
+  --stocktake-text: #292621;
+  --stocktake-muted: #817b73;
+  color: var(--stocktake-text);
+  min-width: 0;
+}
+
+.stocktake-staff *,
+.stocktake-staff *::before,
+.stocktake-staff *::after {
+  box-sizing: border-box;
+}
+
+.stocktake-staff .stocktake-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.stocktake-staff .stocktake-eyebrow {
+  margin: 0 0 7px;
+  color: var(--stocktake-primary);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+
+.stocktake-staff .stocktake-heading h1 {
+  margin: 0;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.stocktake-staff .stocktake-subtitle {
+  margin: 9px 0 0;
+  color: var(--stocktake-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.stocktake-staff .stocktake-primary-btn,
+.stocktake-staff .stocktake-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 15px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.stocktake-staff .stocktake-primary-btn {
+  color: #fff;
+  background: var(--stocktake-primary);
+}
+
+.stocktake-staff .stocktake-primary-btn:hover {
+  background: var(--stocktake-primary-dark);
+}
+
+.stocktake-staff .stocktake-primary-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.stocktake-staff .stocktake-secondary-btn {
+  color: var(--stocktake-text);
+  background: #fff;
+  border-color: var(--stocktake-border);
+}
+
+.stocktake-staff .stocktake-secondary-btn:hover {
+  background: #f7f4f0;
+}
+
+.stocktake-staff .stocktake-panel {
+  min-width: 0;
+  margin-bottom: 24px;
+  padding: 22px;
+  background: #fff;
+  border: 1px solid var(--stocktake-border);
+  border-radius: 14px;
+  box-shadow: 0 3px 12px rgb(40 30 20 / 3%);
+}
+
+.stocktake-staff .stocktake-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  margin-bottom: 20px;
+  padding: 17px 20px;
+}
+
+.stocktake-staff .stocktake-identity > p {
+  margin: 0;
+  color: var(--stocktake-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.stocktake-staff .stocktake-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  color: #504a43;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.stocktake-staff .stocktake-field input,
+.stocktake-staff .stocktake-field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 43px;
+  padding: 10px 12px;
+  color: var(--stocktake-text);
+  background: #fff;
+  border: 1px solid #ddd6ce;
+  border-radius: 8px;
+  outline: none;
+  font: inherit;
+  font-size: 14px;
+}
+
+.stocktake-staff .stocktake-field textarea {
+  min-height: 85px;
+  resize: vertical;
+}
+
+.stocktake-staff .stocktake-field input:focus,
+.stocktake-staff .stocktake-field textarea:focus {
+  border-color: var(--stocktake-primary);
+  box-shadow: 0 0 0 3px rgb(139 94 60 / 10%);
+}
+
+.stocktake-staff .stocktake-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.stocktake-staff .stocktake-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  padding: 20px;
+  background: #fff;
+  border: 1px solid var(--stocktake-border);
+  border-radius: 13px;
+  box-shadow: 0 3px 12px rgb(40 30 20 / 3%);
+}
+
+.stocktake-staff .stocktake-stat-icon {
+  display: grid;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: var(--stocktake-primary);
+  background: #f5eee7;
+  border-radius: 11px;
+}
+
+.stocktake-staff .stocktake-stat-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.stocktake-staff .stocktake-stat-card p {
+  margin: 0 0 7px;
+  color: var(--stocktake-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.stocktake-staff .stocktake-stat-card strong {
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+.stocktake-staff .stocktake-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.stocktake-staff .stocktake-panel-heading h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 750;
+}
+
+.stocktake-staff .stocktake-panel-heading p {
+  margin: 6px 0 0;
+  color: var(--stocktake-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.stocktake-staff .stocktake-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding-left: 12px;
+  color: var(--stocktake-muted);
+  border: 1px solid #ddd6ce;
+  border-radius: 9px;
+}
+
+.stocktake-staff .stocktake-search:focus-within {
+  border-color: var(--stocktake-primary);
+  box-shadow: 0 0 0 3px rgb(139 94 60 / 10%);
+}
+
+.stocktake-staff .stocktake-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 43px;
+  padding: 10px 12px 10px 0;
+  color: var(--stocktake-text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: 14px;
+}
+
+.stocktake-staff .stocktake-staff-search {
+  margin-bottom: 18px;
+}
+
+.stocktake-staff .stocktake-task-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.stocktake-staff .stocktake-task-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  padding: 17px;
+  color: var(--stocktake-text);
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--stocktake-border);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+
+.stocktake-staff .stocktake-task-card:hover,
+.stocktake-staff .stocktake-task-card.selected {
+  border-color: var(--stocktake-primary);
+  box-shadow: 0 0 0 2px rgb(139 94 60 / 8%);
+}
+
+.stocktake-staff .stocktake-task-card.selected {
+  background: #fdfaf7;
+}
+
+.stocktake-staff .stocktake-task-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.stocktake-staff .stocktake-task-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  place-items: center;
+  color: var(--stocktake-primary);
+  background: #f5eee7;
+  border-radius: 10px;
+}
+
+.stocktake-staff .stocktake-task-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.stocktake-staff .stocktake-task-card h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.stocktake-staff .stocktake-task-location {
+  margin: 0 0 15px;
+  color: var(--stocktake-muted);
+  font-size: 13px;
+}
+
+.stocktake-staff .stocktake-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  color: #665f57;
+  border-top: 1px solid #eee9e3;
+  font-size: 12px;
+}
+
+.stocktake-staff .stocktake-task-result {
+  margin: 12px 0 0;
+  color: #21764a;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.stocktake-staff .stocktake-task-action {
+  margin-top: 14px;
+  color: var(--stocktake-primary);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.stocktake-staff .stocktake-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 9px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.stocktake-staff .stocktake-badge.pending {
+  color: #8a5b16;
+  background: #fff1d6;
+}
+
+.stocktake-staff .stocktake-badge.in_progress {
+  color: #245d9b;
+  background: #e6f1ff;
+}
+
+.stocktake-staff .stocktake-badge.completed {
+  color: #21764a;
+  background: #e3f5e9;
+}
+
+.stocktake-staff .stocktake-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 9px;
+  padding: 40px 15px;
+  color: var(--stocktake-muted);
+  text-align: center;
+}
+
+.stocktake-staff .stocktake-empty svg {
+  margin-bottom: 5px;
+  opacity: 0.65;
+}
+
+.stocktake-staff .stocktake-empty strong {
+  color: var(--stocktake-text);
+}
+
+.stocktake-staff .stocktake-empty span {
+  font-size: 13px;
+}
+
+.stocktake-staff .stocktake-mobile-hint {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  color: #73502f;
+  background: #faf3e9;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.stocktake-staff .stocktake-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--stocktake-border);
+  border-radius: 10px;
+}
+
+.stocktake-staff .stocktake-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.stocktake-staff .stocktake-table th {
+  padding: 13px 11px;
+  color: #665f57;
+  background: #f8f6f3;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.stocktake-staff .stocktake-table td {
+  padding: 13px 11px;
+  border-top: 1px solid #eee9e3;
+  vertical-align: top;
+}
+
+.stocktake-staff .stocktake-table td strong,
+.stocktake-staff .stocktake-table td small {
+  display: block;
+}
+
+.stocktake-staff .stocktake-table td strong {
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.stocktake-staff .stocktake-table td small {
+  margin-top: 5px;
+  color: var(--stocktake-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.stocktake-staff .stocktake-quantity-input,
+.stocktake-staff .stocktake-item-select,
+.stocktake-staff .stocktake-item-note {
+  width: 100%;
+  min-width: 80px;
+  min-height: 38px;
+  padding: 8px;
+  color: var(--stocktake-text);
+  background: #fff;
+  border: 1px solid #ddd6ce;
+  border-radius: 7px;
+  outline: none;
+  font: inherit;
+  font-size: 13px;
+}
+
+.stocktake-staff .stocktake-quantity-input {
+  width: 90px;
+  min-width: 70px;
+}
+
+.stocktake-staff .stocktake-item-select {
+  min-width: 120px;
+}
+
+.stocktake-staff .stocktake-quantity-input:focus,
+.stocktake-staff .stocktake-item-select:focus,
+.stocktake-staff .stocktake-item-note:focus {
+  border-color: var(--stocktake-primary);
+  box-shadow: 0 0 0 3px rgb(139 94 60 / 10%);
+}
+
+.stocktake-staff .stocktake-diff-match {
+  color: #21764a !important;
+  font-weight: 700;
+}
+
+.stocktake-staff .stocktake-diff-error {
+  color: #b42318 !important;
+  font-weight: 700;
+}
+
+.stocktake-staff .stocktake-live-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.stocktake-staff .stocktake-live-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 14px;
+  background: #f8f6f3;
+  border-radius: 9px;
+}
+
+.stocktake-staff .stocktake-live-summary span {
+  color: var(--stocktake-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.stocktake-staff .stocktake-live-summary strong {
+  font-size: 22px;
+}
+
+.stocktake-staff .stocktake-live-summary .has-difference {
+  color: #b42318;
+}
+
+.stocktake-staff .stocktake-general-note {
+  margin-top: 20px;
+}
+
+.stocktake-staff .stocktake-submit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 20px;
+}
+
+.stocktake-staff .stocktake-submit-row p {
+  max-width: 520px;
+  margin: 0;
+  color: var(--stocktake-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.stocktake-staff .stocktake-task-note {
+  margin-bottom: 18px;
+  padding: 13px 15px;
+  color: #73502f;
+  background: #faf3e9;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.stocktake-staff .stocktake-existing-report {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px;
+  color: #21764a;
+  background: #eef8f1;
+  border: 1px solid #ccebd6;
+  border-radius: 10px;
+}
+
+.stocktake-staff .stocktake-existing-report > svg {
+  flex-shrink: 0;
+}
+
+.stocktake-staff .stocktake-existing-report strong {
+  display: block;
+  line-height: 1.5;
+}
+
+.stocktake-staff .stocktake-existing-report p {
+  margin: 7px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 1100px) {
+  .stocktake-staff .stocktake-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stocktake-staff .stocktake-panel {
+    padding: 18px;
+  }
+
+  .stocktake-staff .stocktake-task-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .stocktake-staff .stocktake-heading {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .stocktake-staff .stocktake-heading .stocktake-secondary-btn {
+    width: 100%;
+  }
+
+  .stocktake-staff .stocktake-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .stocktake-staff .stocktake-stat-card {
+    gap: 9px;
+    padding: 13px 11px;
+  }
+
+  .stocktake-staff .stocktake-stat-icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .stocktake-staff .stocktake-stat-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .stocktake-staff .stocktake-stat-card p {
+    font-size: 11px;
+  }
+
+  .stocktake-staff .stocktake-stat-card strong {
+    font-size: 22px;
+  }
+
+  .stocktake-staff .stocktake-panel {
+    padding: 15px;
+    border-radius: 11px;
+  }
+
+  .stocktake-staff .stocktake-panel-heading h2 {
+    font-size: 16px;
+  }
+
+  .stocktake-staff .stocktake-task-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stocktake-staff .stocktake-task-card {
+    padding: 14px;
+  }
+
+  .stocktake-staff .stocktake-detail-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .stocktake-staff .stocktake-live-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+
+  .stocktake-staff .stocktake-live-summary > div {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .stocktake-staff .stocktake-live-summary strong {
+    font-size: 19px;
+  }
+
+  .stocktake-staff .stocktake-submit-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .stocktake-staff .stocktake-submit-row .stocktake-primary-btn {
+    width: 100%;
+  }
+
+  /* Bảng đàn chuyển thành các thẻ riêng trên màn hình nhỏ */
+  .stocktake-staff .stocktake-item-table-wrap {
+    overflow: visible;
+  }
+
+  .stocktake-staff .stocktake-table-wrap:has(.stocktake-item-table) {
+    overflow: visible;
+    border: 0;
+  }
+
+  .stocktake-staff .stocktake-item-table,
+  .stocktake-staff .stocktake-item-table tbody,
+  .stocktake-staff .stocktake-item-table tr,
+  .stocktake-staff .stocktake-item-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .stocktake-staff .stocktake-item-table thead {
+    display: none;
+  }
+
+  .stocktake-staff .stocktake-item-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .stocktake-staff .stocktake-item-table tbody tr {
+    padding: 5px 13px;
+    border: 1px solid var(--stocktake-border);
+    border-radius: 10px;
+    background: #fff;
+  }
+
+  .stocktake-staff .stocktake-item-table td {
+    display: grid;
+    grid-template-columns: minmax(100px, 0.8fr) minmax(0, 1.2fr);
+    align-items: start;
+    gap: 12px;
+    padding: 11px 0;
+    border-top: 1px solid #f0ece7;
+    overflow-wrap: anywhere;
+  }
+
+  .stocktake-staff .stocktake-item-table td:first-child {
+    border-top: 0;
+  }
+
+  .stocktake-staff .stocktake-item-table td::before {
+    content: attr(data-label);
+    color: var(--stocktake-muted);
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .stocktake-staff .stocktake-quantity-input,
+  .stocktake-staff .stocktake-item-select,
+  .stocktake-staff .stocktake-item-note {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .stocktake-staff .stocktake-existing-report {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 380px) {
+  .stocktake-staff .stocktake-stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stocktake-staff .stocktake-panel {
+    padding: 12px;
+  }
+
+  .stocktake-staff .stocktake-item-table td {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+}

@@ -1,9 +1,8 @@
-import { useState } from "react";
-import Sidebar from "../../components/sidebar/Sidebar.jsx"
+
+import { useMemo, useState } from "react";
 import {
   CalendarDays,
   Download,
-  Building2,
   DollarSign,
   TrendingUp,
   Wrench,
@@ -15,334 +14,309 @@ import {
   AlertTriangle,
   CheckCircle2,
   Truck,
-  Search,
-  Bell,
-  ChevronDown,
   CircleDollarSign,
 } from "lucide-react";
 
+import Sidebar from "../../components/sidebar/Sidebar.jsx";
+import { Header } from "../../components/header/Header.jsx";
+import { Footer } from "../../components/footer/Footer.jsx";
 import "./Dashboard.css";
 
 const stats = [
   {
-    title: "Doanh thu",
-    value: "4.820M",
-    change: "+12%",
+    title: "Tổng doanh thu",
+    value: "₫485.200.000",
+    change: "+12,8%",
     positive: true,
     icon: DollarSign,
+    color: "blue",
+    description: "So với kỳ trước",
+  },
+  {
+    title: "Đơn hàng",
+    value: "128",
+    change: "+8,2%",
+    positive: true,
+    icon: ShoppingCart,
     color: "purple",
     description: "So với kỳ trước",
   },
   {
-    title: "Lợi nhuận",
-    value: "1.250M",
-    change: "+8.4%",
+    title: "Đàn piano trong kho",
+    value: "246",
+    change: "+5,4%",
     positive: true,
-    icon: TrendingUp,
+    icon: Package,
     color: "green",
-    description: "So với kỳ trước",
+    description: "Tổng số đàn hiện có",
   },
   {
-    title: "Chi phí sửa chữa",
-    value: "840M",
-    change: "-2.1%",
+    title: "Đang sửa chữa",
+    value: "18",
+    change: "-3,1%",
     positive: true,
     icon: Wrench,
     color: "orange",
     description: "So với kỳ trước",
   },
   {
-    title: "Đàn đã bán",
-    value: "42",
-    change: "+5",
-    positive: true,
-    icon: ShoppingCart,
-    color: "blue",
-    description: "Trong kỳ báo cáo",
-  },
-  {
-    title: "Giá trị tồn kho",
-    value: "12.4B",
-    change: "126 đàn",
-    positive: null,
-    icon: Package,
-    color: "pink",
-    description: "Tổng giá trị kho",
-  },
-  {
-    title: "Việc đang xử lý",
-    value: "18",
-    change: "5 ưu tiên cao",
-    positive: null,
+    title: "Đơn chờ xử lý",
+    value: "12",
+    change: "+2",
+    positive: false,
     icon: Clock3,
-    color: "cyan",
-    description: "Công việc hiện tại",
+    color: "pink",
+    description: "Cần được kiểm tra",
+  },
+  {
+    title: "Chi phí vận hành",
+    value: "₫86.500.000",
+    change: "-4,6%",
+    positive: true,
+    icon: CircleDollarSign,
+    color: "teal",
+    description: "So với kỳ trước",
   },
 ];
 
 const revenueData = [
-  { month: "T01", revenue: 450, profit: 120 },
-  { month: "T02", revenue: 520, profit: 150 },
-  { month: "T03", revenue: 480, profit: 110 },
-  { month: "T04", revenue: 610, profit: 205 },
-  { month: "T05", revenue: 585, profit: 185 },
-  { month: "T06", revenue: 720, profit: 275 },
+  { month: "Tháng 5", revenue: 280, profit: 95 },
+  { month: "Tháng 6", revenue: 330, profit: 115 },
+  { month: "Tháng 7", revenue: 295, profit: 105 },
+  { month: "Tháng 8", revenue: 390, profit: 145 },
+  { month: "Tháng 9", revenue: 355, profit: 130 },
+  { month: "Tháng 10", revenue: 485, profit: 185 },
 ];
 
 const costGroups = [
-  { label: "Linh kiện", percent: 45, color: "#7662e8" },
-  { label: "Nhân công", percent: 30, color: "#42b7a5" },
-  { label: "Vận chuyển", percent: 15, color: "#f3a64a" },
-  { label: "Bảo trì", percent: 10, color: "#ef7199" },
+  { name: "Nhập hàng", amount: 42, color: "#6366f1" },
+  { name: "Sửa chữa", amount: 25, color: "#14b8a6" },
+  { name: "Vận chuyển", amount: 18, color: "#f59e0b" },
+  { name: "Vận hành khác", amount: 15, color: "#f472b6" },
 ];
 
 const operationStatuses = [
   {
-    label: "Đang sửa chữa / Tân trang",
-    count: 12,
-    color: "orange",
-    icon: Wrench,
-  },
-  {
-    label: "Đã hoàn tất / Sẵn sàng bán",
-    count: 24,
-    color: "green",
-    icon: CheckCircle2,
-  },
-  {
-    label: "Đang kiểm định linh kiện",
+    title: "Đơn hàng mới",
+    description: "Đơn hàng cần xác nhận",
     count: 8,
-    color: "blue",
-    icon: Package,
+    icon: ShoppingCart,
+    color: "purple",
   },
   {
-    label: "Chờ vận chuyển",
-    count: 5,
-    color: "purple",
+    title: "Đang sửa chữa",
+    description: "Đàn piano đang được xử lý",
+    count: 18,
+    icon: Wrench,
+    color: "orange",
+  },
+  {
+    title: "Chờ nhập kho",
+    description: "Đàn piano đang chờ kiểm tra",
+    count: 6,
     icon: Truck,
+    color: "blue",
+  },
+  {
+    title: "Hoàn thành",
+    description: "Công việc đã hoàn tất",
+    count: 32,
+    icon: CheckCircle2,
+    color: "green",
   },
 ];
 
 const topPianos = [
   {
-    id: "PB-1024",
-    name: "Steinway Model D",
-    revenue: "1.200M",
-    cost: "450M",
-    profit: "750M",
-    status: "Đã bán",
-    statusType: "sold",
+    id: "PN001",
+    name: "Yamaha U1",
+    category: "Upright Piano",
+    sold: 18,
+    revenue: 540000000,
+    status: "Còn hàng",
   },
   {
-    id: "PB-0982",
-    name: "Yamaha U3 Upright",
-    revenue: "150M",
-    cost: "45M",
-    profit: "105M",
-    status: "Đã bán",
-    statusType: "sold",
+    id: "PN002",
+    name: "Yamaha U3",
+    category: "Upright Piano",
+    sold: 14,
+    revenue: 630000000,
+    status: "Còn hàng",
   },
   {
-    id: "PB-0755",
-    name: "Bösendorfer 214VC",
-    revenue: "980M",
-    cost: "320M",
-    profit: "660M",
-    status: "Đã đặt cọc",
-    statusType: "deposit",
+    id: "PN003",
+    name: "Kawai K-300",
+    category: "Upright Piano",
+    sold: 11,
+    revenue: 385000000,
+    status: "Sắp hết",
   },
   {
-    id: "PB-0640",
-    name: "C. Bechstein L167",
-    revenue: "750M",
-    cost: "210M",
-    profit: "540M",
-    status: "Đã bán",
-    statusType: "sold",
+    id: "PN004",
+    name: "Roland RP30",
+    category: "Digital Piano",
+    sold: 9,
+    revenue: 225000000,
+    status: "Còn hàng",
   },
   {
-    id: "PB-1102",
-    name: "Yamaha C3 Grand",
-    revenue: "85M",
-    cost: "25M",
-    profit: "60M",
-    status: "Đã bán",
-    statusType: "sold",
+    id: "PN005",
+    name: "Casio AP-470",
+    category: "Digital Piano",
+    sold: 7,
+    revenue: 154000000,
+    status: "Sắp hết",
   },
 ];
 
-function RevenueChart({ data }) {
-  const [showRevenue, setShowRevenue] = useState(true);
-  const [showProfit, setShowProfit] = useState(true);
+const formatMoney = (amount) =>
+  new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    maximumFractionDigits: 0,
+  }).format(amount);
 
-  const width = 600;
-  const height = 270;
-  const left = 48;
+function RevenueChart({ data, type }) {
+  const width = 640;
+  const height = 250;
+  const left = 42;
   const right = 16;
   const top = 20;
-  const bottom = 35;
+  const bottom = 36;
+  const chartWidth = width - left - right;
+  const chartHeight = height - top - bottom;
 
-  const plotWidth = width - left - right;
-  const plotHeight = height - top - bottom;
-  const maxValue = 800;
+  const values = data.map((item) => item[type]);
+  const maxValue = Math.max(...values, 100) * 1.15;
+  const points = data.map((item, index) => {
+    const x = left + (index / Math.max(data.length - 1, 1)) * chartWidth;
+    const y = top + chartHeight - (item[type] / maxValue) * chartHeight;
+    return { x, y, ...item };
+  });
 
-  const x = (index) =>
-    left + (index * plotWidth) / (data.length - 1);
+  const line = points
+    .map((point, index) =>
+      `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`
+    )
+    .join(" ");
 
-  const y = (value) =>
-    top + plotHeight - (value / maxValue) * plotHeight;
-
-  const createPath = (key) =>
-    data
-      .map(
-        (item, index) =>
-          `${index === 0 ? "M" : "L"} ${x(index)} ${y(item[key])}`
-      )
-      .join(" ");
+  const area = `${line} L ${points[points.length - 1].x} ${
+    top + chartHeight
+  } L ${points[0].x} ${top + chartHeight} Z`;
 
   return (
     <div className="revenue-chart">
-      <div className="chart-legend">
-        <button
-          className={!showRevenue ? "legend-muted" : ""}
-          onClick={() => setShowRevenue(!showRevenue)}
-        >
-          <span className="legend-dot revenue-dot" />
-          Doanh thu
-        </button>
-
-        <button
-          className={!showProfit ? "legend-muted" : ""}
-          onClick={() => setShowProfit(!showProfit)}
-        >
-          <span className="legend-dot profit-dot" />
-          Lợi nhuận
-        </button>
-      </div>
-
       <svg
-        className="revenue-svg"
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label="Biểu đồ doanh thu và lợi nhuận theo tháng"
+        aria-label={type === "revenue" ? "Biểu đồ doanh thu" : "Biểu đồ lợi nhuận"}
+        className="revenue-chart-svg"
       >
-        {[0, 200, 400, 600, 800].map((value) => (
-          <g key={value}>
-            <line
-              x1={left}
-              y1={y(value)}
-              x2={width - right}
-              y2={y(value)}
-              className="chart-grid-line"
+        {[0, 1, 2, 3].map((index) => {
+          const y = top + (chartHeight / 3) * index;
+
+          return (
+            <g key={index}>
+              <line
+                x1={left}
+                y1={y}
+                x2={width - right}
+                y2={y}
+                stroke="#e9edf5"
+                strokeDasharray="4 5"
+              />
+              <text
+                x={left - 8}
+                y={y + 4}
+                textAnchor="end"
+                fontSize="10"
+                fill="#9299aa"
+              >
+                {Math.round(maxValue - (maxValue / 3) * index)}
+              </text>
+            </g>
+          );
+        })}
+
+        <defs>
+          <linearGradient id="revenueAreaGradient" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#6366f1" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#6366f1" stopOpacity="0.01" />
+          </linearGradient>
+        </defs>
+
+        <path d={area} fill="url(#revenueAreaGradient)" />
+
+        <path
+          d={line}
+          fill="none"
+          stroke="#6366f1"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {points.map((point) => (
+          <g key={point.month}>
+            <circle
+              cx={point.x}
+              cy={point.y}
+              r="4"
+              fill="#ffffff"
+              stroke="#6366f1"
+              strokeWidth="2.5"
             />
             <text
-              x={left - 10}
-              y={y(value) + 4}
-              className="chart-axis-label"
-              textAnchor="end"
+              x={point.x}
+              y={height - 10}
+              textAnchor="middle"
+              fontSize="10"
+              fill="#9299aa"
             >
-              {value}
+              {point.month.replace("Tháng ", "T")}
             </text>
           </g>
         ))}
-
-        {showRevenue && (
-          <>
-            <path
-              d={createPath("revenue")}
-              className="revenue-line"
-            />
-            {data.map((item, index) => (
-              <circle
-                key={`revenue-${item.month}`}
-                cx={x(index)}
-                cy={y(item.revenue)}
-                r="4"
-                className="revenue-point"
-              >
-                <title>
-                  {item.month}: {item.revenue} triệu VND
-                </title>
-              </circle>
-            ))}
-          </>
-        )}
-
-        {showProfit && (
-          <>
-            <path
-              d={createPath("profit")}
-              className="profit-line"
-            />
-            {data.map((item, index) => (
-              <circle
-                key={`profit-${item.month}`}
-                cx={x(index)}
-                cy={y(item.profit)}
-                r="4"
-                className="profit-point"
-              >
-                <title>
-                  {item.month}: {item.profit} triệu VND
-                </title>
-              </circle>
-            ))}
-          </>
-        )}
-
-        {data.map((item, index) => (
-          <text
-            key={item.month}
-            x={x(index)}
-            y={height - 8}
-            className="chart-axis-label"
-            textAnchor="middle"
-          >
-            {item.month}
-          </text>
-        ))}
       </svg>
+      <div className="chart-unit">Đơn vị: triệu đồng</div>
     </div>
   );
 }
 
 function CostChart() {
+  let accumulated = 0;
+
+  const gradient = costGroups
+    .map((group) => {
+      const start = accumulated;
+      accumulated += group.amount;
+      return `${group.color} ${start}% ${accumulated}%`;
+    })
+    .join(", ");
+
   return (
     <div className="cost-chart-content">
       <div
-        className="donut-chart"
-        style={{
-          background: `conic-gradient(${costGroups
-            .map((item, index) => {
-              const start = costGroups
-                .slice(0, index)
-                .reduce((sum, group) => sum + group.percent, 0);
-
-              const end = start + item.percent;
-
-              return `${item.color} ${start}% ${end}%`;
-            })
-            .join(", ")})`,
-        }}
+        className="cost-donut"
+        style={{ background: `conic-gradient(${gradient})` }}
+        role="img"
+        aria-label="Biểu đồ tỷ trọng chi phí"
       >
-        <div className="donut-hole">
+        <div className="cost-donut-center">
           <span>Tổng chi phí</span>
-          <strong>840M</strong>
-          <small>VND</small>
+          <strong>100%</strong>
         </div>
       </div>
 
       <div className="cost-legend">
-        {costGroups.map((item) => (
-          <div className="cost-legend-item" key={item.label}>
-            <div className="cost-legend-name">
-              <span
-                className="cost-color"
-                style={{ background: item.color }}
-              />
-              <span>{item.label}</span>
-            </div>
-            <strong>{item.percent}%</strong>
+        {costGroups.map((group) => (
+          <div className="cost-legend-item" key={group.name}>
+            <span
+              className="cost-legend-dot"
+              style={{ backgroundColor: group.color }}
+            />
+            <span className="cost-legend-name">{group.name}</span>
+            <strong>{group.amount}%</strong>
           </div>
         ))}
       </div>
@@ -351,357 +325,323 @@ function CostChart() {
 }
 
 export default function Dashboard() {
-  const [period, setPeriod] = useState("6");
+  const [period, setPeriod] = useState("6months");
+  const [chartType, setChartType] = useState("revenue");
+  const [search, setSearch] = useState("");
 
-  const [dateRange, setDateRange] = useState({
-    from: "2026-01-01",
-    to: "2026-06-30",
-  });
+  const displayedRevenueData = useMemo(() => {
+    if (period === "3months") return revenueData.slice(-3);
+    if (period === "6months") return revenueData;
+    return revenueData.slice(-1);
+  }, [period]);
 
-  const [branch, setBranch] = useState("all");
+  const filteredPianos = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+
+    if (!keyword) return topPianos;
+
+    return topPianos.filter(
+      (piano) =>
+        piano.id.toLowerCase().includes(keyword) ||
+        piano.name.toLowerCase().includes(keyword) ||
+        piano.category.toLowerCase().includes(keyword)
+    );
+  }, [search]);
 
   const handleExport = () => {
     const headers = [
-      "ID",
+      "Mã đàn",
       "Tên đàn",
+      "Danh mục",
+      "Số lượng bán",
       "Doanh thu",
-      "Chi phí",
-      "Lợi nhuận",
       "Trạng thái",
     ];
 
-    const rows = topPianos.map((piano) => [
+    const rows = filteredPianos.map((piano) => [
       piano.id,
       piano.name,
+      piano.category,
+      piano.sold,
       piano.revenue,
-      piano.cost,
-      piano.profit,
       piano.status,
     ]);
 
-    const csvContent = [
-      headers,
-      ...rows,
-    ]
+    const csvContent = [headers, ...rows]
       .map((row) =>
-        row
-          .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
-          .join(",")
+        row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",")
       )
       .join("\n");
 
-    const blob = new Blob(
-      ["\uFEFF" + csvContent],
-      { type: "text/csv;charset=utf-8;" }
-    );
+    const blob = new Blob(["\uFEFF" + csvContent], {
+      type: "text/csv;charset=utf-8;",
+    });
 
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
 
     link.href = url;
     link.download = "pianobeauty-dashboard.csv";
+    document.body.appendChild(link);
     link.click();
-
+    link.remove();
     URL.revokeObjectURL(url);
   };
 
-  const displayedRevenueData =
-    period === "6"
-      ? revenueData
-      : revenueData.slice(-3);
-
   return (
-    <div className="admin-layout">
-      <Sidebar role="admin" />
+    <div className="dashboard-layout">
+      <Sidebar />
 
       <main className="dashboard-main">
-        <section className="dashboard-toolbar">
-          <div className="toolbar-title">
-            <span className="toolbar-indicator" />
-            <span>Báo cáo kinh doanh</span>
-          </div>
+        <Header />
 
-          <div className="toolbar-controls">
-            <div className="date-range-control">
-              <CalendarDays size={17} />
-
-              <input
-                aria-label="Từ ngày"
-                type="date"
-                value={dateRange.from}
-                onChange={(event) =>
-                  setDateRange({
-                    ...dateRange,
-                    from: event.target.value,
-                  })
-                }
-              />
-
-              <span>–</span>
-
-              <input
-                aria-label="Đến ngày"
-                type="date"
-                value={dateRange.to}
-                onChange={(event) =>
-                  setDateRange({
-                    ...dateRange,
-                    to: event.target.value,
-                  })
-                }
-              />
-            </div>
-            <button className="export-button" onClick={handleExport}>
-              <Download size={17} />
-              Xuất báo cáo
-            </button>
-          </div>
-        </section>
-
-        <section className="stats-grid">
-          {stats.map((item) => {
-            const Icon = item.icon;
-
-            return (
-              <article className="stat-card" key={item.title}>
-                <div className="stat-card-top">
-                  <div className={`stat-icon ${item.color}`}>
-                    <Icon size={21} />
-                  </div>
-
-                  {item.positive !== null && (
-                    <span
-                      className={`stat-change ${
-                        item.positive ? "positive" : "negative"
-                      }`}
-                    >
-                      {item.positive ? (
-                        <ArrowUpRight size={14} />
-                      ) : (
-                        <ArrowDownRight size={14} />
-                      )}
-                      {item.change}
-                    </span>
-                  )}
-
-                  {item.positive === null && (
-                    <span className="stat-small-label">
-                      {item.change}
-                    </span>
-                  )}
-                </div>
-
-                <p className="stat-title">{item.title}</p>
-                <h2 className="stat-value">{item.value}</h2>
-                <p className="stat-description">{item.description}</p>
-              </article>
-            );
-          })}
-        </section>
-
-        <section className="charts-grid">
-          <article className="dashboard-card revenue-card">
-            <div className="card-header">
-              <div>
-                <h2>Doanh thu và lợi nhuận theo thời gian</h2>
-                <p>
-                  Theo dõi hiệu quả kinh doanh của kho đàn piano
-                </p>
-              </div>
-
-              <select
-                className="period-select"
-                value={period}
-                onChange={(event) => setPeriod(event.target.value)}
-                aria-label="Khoảng thời gian biểu đồ"
-              >
-                <option value="6">6 tháng gần nhất</option>
-                <option value="3">3 tháng gần nhất</option>
-              </select>
+        <div className="dashboard-content">
+          <section className="dashboard-toolbar">
+            <div>
+              <div className="dashboard-breadcrumb">Trang chủ / Dashboard</div>
+              <h1 className="dashboard-title">Tổng quan hệ thống</h1>
+              <p className="dashboard-subtitle">
+                Theo dõi tình hình kinh doanh và hoạt động kho piano.
+              </p>
             </div>
 
-            <div className="chart-summary">
-              <div>
-                <span className="summary-dot revenue-dot" />
-                <span>Doanh thu</span>
-                <strong>4.820M</strong>
-              </div>
-
-              <div>
-                <span className="summary-dot profit-dot" />
-                <span>Lợi nhuận</span>
-                <strong>1.250M</strong>
-              </div>
-            </div>
-
-            <RevenueChart data={displayedRevenueData} />
-
-            <div className="chart-footer">
-              <span>
-                <CircleDollarSign size={15} />
-                Đơn vị: triệu VND
-              </span>
-              <span className="chart-footer-note">
-                Dữ liệu minh họa
-              </span>
-            </div>
-          </article>
-
-          <article className="dashboard-card cost-card">
-            <div className="card-header">
-              <div>
-                <h2>Chi phí theo nhóm</h2>
-                <p>Phân bổ chi phí vận hành</p>
-              </div>
-            </div>
-
-            <CostChart />
-
-            <div className="cost-card-footer">
-              <span>Chi phí trong kỳ</span>
-              <strong>840M VND</strong>
-            </div>
-          </article>
-        </section>
-
-        <section className="bottom-grid">
-          <div className="operation-section">
-            <div className="section-heading">
-              <div>
-                <h2>Trạng thái vận hành</h2>
-                <p>Thống kê trạng thái đàn trong kho</p>
-              </div>
+            <div className="dashboard-toolbar-actions">
+              <label className="dashboard-period">
+                <CalendarDays size={17} />
+                <select
+                  value={period}
+                  onChange={(event) => setPeriod(event.target.value)}
+                  aria-label="Chọn khoảng thời gian"
+                >
+                  <option value="1month">Tháng hiện tại</option>
+                  <option value="3months">3 tháng gần nhất</option>
+                  <option value="6months">6 tháng gần nhất</option>
+                </select>
+              </label>
 
               <button
-                className="text-action"
-                onClick={() => {
-                  window.location.href = "/inventory";
-                }}
+                className="dashboard-export-btn"
+                onClick={handleExport}
+                type="button"
               >
-                Chi tiết
-                <ArrowUpRight size={15} />
+                <Download size={17} />
+                Xuất báo cáo
               </button>
             </div>
+          </section>
 
-            <div className="operation-list">
-              {operationStatuses.map((item) => {
-                const Icon = item.icon;
+          <section className="stats-grid">
+            {stats.map((stat) => {
+              const Icon = stat.icon;
 
-                return (
-                  <div className="operation-item" key={item.label}>
-                    <div className={`operation-icon ${item.color}`}>
-                      <Icon size={18} />
+              return (
+                <article className="stat-card" key={stat.title}>
+                  <div className="stat-card-top">
+                    <div className={`stat-icon stat-icon-${stat.color}`}>
+                      <Icon size={21} />
                     </div>
 
-                    <span className="operation-label">
-                      {item.label}
+                    <span
+                      className={`stat-change ${
+                        stat.positive ? "change-positive" : "change-negative"
+                      }`}
+                    >
+                      {stat.positive ? (
+                        <ArrowUpRight size={15} />
+                      ) : (
+                        <ArrowDownRight size={15} />
+                      )}
+                      {stat.change}
                     </span>
-
-                    <strong>{String(item.count).padStart(2, "0")}</strong>
                   </div>
-                );
-              })}
-            </div>
 
-            <div className="alert-card">
-              <div className="alert-icon">
-                <AlertTriangle size={20} />
+                  <p className="stat-title">{stat.title}</p>
+                  <h2 className="stat-value">{stat.value}</h2>
+                  <p className="stat-description">{stat.description}</p>
+                </article>
+              );
+            })}
+          </section>
+
+          <section className="charts-grid">
+            <article className="dashboard-panel revenue-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Doanh thu và lợi nhuận</h2>
+                  <p>Biến động kết quả kinh doanh theo thời gian</p>
+                </div>
+
+                <div className="chart-tabs">
+                  <button
+                    type="button"
+                    className={chartType === "revenue" ? "active" : ""}
+                    onClick={() => setChartType("revenue")}
+                  >
+                    Doanh thu
+                  </button>
+                  <button
+                    type="button"
+                    className={chartType === "profit" ? "active" : ""}
+                    onClick={() => setChartType("profit")}
+                  >
+                    Lợi nhuận
+                  </button>
+                </div>
               </div>
 
-              <div className="alert-content">
-                <strong>Cảnh báo hệ thống</strong>
-                <p>
-                  Có 3 công việc sửa chữa đang chờ xử lý.
-                </p>
+              <div className="revenue-summary">
+                <strong>
+                  {chartType === "revenue" ? "₫485.200.000" : "₫185.000.000"}
+                </strong>
+                <span className="summary-positive">
+                  <TrendingUp size={15} /> +12,8%
+                </span>
+              </div>
+
+              <RevenueChart data={displayedRevenueData} type={chartType} />
+            </article>
+
+            <article className="dashboard-panel cost-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Cơ cấu chi phí</h2>
+                  <p>Tỷ trọng chi phí vận hành</p>
+                </div>
+              </div>
+
+              <CostChart />
+
+              <div className="cost-note">
+                <AlertTriangle size={16} />
+                <span>Theo dõi chi phí nhập hàng và sửa chữa.</span>
+              </div>
+            </article>
+          </section>
+
+          <section className="bottom-grid">
+            <article className="dashboard-panel operations-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Tình trạng vận hành</h2>
+                  <p>Các công việc đang diễn ra trong hệ thống</p>
+                </div>
+              </div>
+
+              <div className="operation-list">
+                {operationStatuses.map((item) => {
+                  const Icon = item.icon;
+
+                  return (
+                    <div className="operation-item" key={item.title}>
+                      <div className={`operation-icon operation-${item.color}`}>
+                        <Icon size={19} />
+                      </div>
+
+                      <div className="operation-info">
+                        <strong>{item.title}</strong>
+                        <span>{item.description}</span>
+                      </div>
+
+                      <span className={`operation-count count-${item.color}`}>
+                        {item.count}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                className="panel-link"
+                onClick={() => {
+                  window.location.href = "/inventory";
+                }}
+              >
+                Xem quản lý kho <ArrowUpRight size={16} />
+              </button>
+            </article>
+
+            <article className="dashboard-panel top-pianos-panel">
+              <div className="panel-heading top-pianos-heading">
+                <div>
+                  <h2>Đàn piano nổi bật</h2>
+                  <p>Các mẫu đàn có doanh thu cao</p>
+                </div>
+
                 <button
+                  type="button"
+                  className="panel-link panel-link-button"
                   onClick={() => {
-                    window.location.href = "/repairs";
+                    window.location.href = "/inventory";
                   }}
                 >
-                  Xem công việc
-                  <ArrowUpRight size={14} />
+                  Xem tất cả <ArrowUpRight size={15} />
                 </button>
               </div>
-            </div>
-          </div>
 
-          <div className="top-pianos-section">
-            <div className="section-heading">
-              <div>
-                <h2>Top đàn có doanh thu cao</h2>
-                <p>Những cây đàn có giá trị giao dịch nổi bật</p>
+              <div className="piano-search">
+                <input
+                  type="search"
+                  placeholder="Tìm mã đàn, tên đàn..."
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  aria-label="Tìm đàn piano"
+                />
               </div>
 
-              <button
-                className="text-action"
-                onClick={() => {
-                  window.location.href = "/inventory";
-                }}
-              >
-                Xem tất cả
-                <ArrowUpRight size={15} />
-              </button>
-            </div>
-
-            <div className="table-container">
-              <table className="piano-table">
-                <thead>
-                  <tr>
-                    <th>Đàn piano</th>
-                    <th>Doanh thu</th>
-                    <th>Chi phí</th>
-                    <th>Lợi nhuận</th>
-                    <th>Trạng thái</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {topPianos.map((piano) => (
-                    <tr key={piano.id}>
-                      <td>
-                        <div className="piano-info">
-                          <span className="piano-id">{piano.id}</span>
-                          <strong>{piano.name}</strong>
-                        </div>
-                      </td>
-
-                      <td className="revenue-cell">
-                        {piano.revenue}
-                      </td>
-
-                      <td>{piano.cost}</td>
-
-                      <td className="profit-cell">
-                        {piano.profit}
-                      </td>
-
-                      <td>
-                        <span
-                          className={`status-badge ${piano.statusType}`}
-                        >
-                          {piano.status}
-                        </span>
-                      </td>
+              <div className="piano-table-wrapper">
+                <table className="piano-table">
+                  <thead>
+                    <tr>
+                      <th>Thông tin đàn</th>
+                      <th>Đã bán</th>
+                      <th>Doanh thu</th>
+                      <th>Trạng thái</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
 
-            <div className="table-footer">
-              <span>Hiển thị 5 trên 126 cây đàn</span>
+                  <tbody>
+                    {filteredPianos.length > 0 ? (
+                      filteredPianos.map((piano) => (
+                        <tr key={piano.id}>
+                          <td>
+                            <div className="piano-name">{piano.name}</div>
+                            <div className="piano-meta">
+                              {piano.id} · {piano.category}
+                            </div>
+                          </td>
+                          <td>{piano.sold}</td>
+                          <td className="piano-revenue">
+                            {formatMoney(piano.revenue)}
+                          </td>
+                          <td>
+                            <span
+                              className={`piano-status ${
+                                piano.status === "Còn hàng"
+                                  ? "status-available"
+                                  : "status-low"
+                              }`}
+                            >
+                              {piano.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={4} className="piano-empty">
+                          Không tìm thấy đàn piano phù hợp.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+        </div>
 
-              <button
-                onClick={() => {
-                  window.location.href = "/inventory";
-                }}
-              >
-                Đi đến kho đàn
-                <ArrowUpRight size={14} />
-              </button>
-            </div>
-          </div>
-        </section>
+        <Footer />
       </main>
     </div>
   );

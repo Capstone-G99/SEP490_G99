@@ -1,0 +1,44 @@
+import { useState, useEffect } from "react";
+import "./Header.css";
+
+export function Header() {
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => setIsScrolled(window.scrollY > 4);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  return (
+    <header className={`header ${isScrolled ? "header-scrolled" : ""}`}>
+      <div className="header-container" style={{ justifyContent: 'flex-end' }}>
+        <div className="header-right">
+          <button type="button" className="header-action-button" aria-label="Thông báo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+            <span className="header-notification-dot" />
+          </button>
+
+          <div className="header-divider" />
+
+          <div className="header-user-profile">
+            <div className="header-user-info">
+              <div className="header-user-name">Admin Root</div>
+              <div className="header-user-role">Super Administrator</div>
+            </div>
+            <div className="header-user-avatar-wrapper">
+              <div className="header-user-avatar">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path fillRule="evenodd" d="M7.5 6a4.5 4.5 0 119 0 4.5 4.5 0 01-9 0zM3.751 20.105a8.25 8.25 0 0116.498 0 .75.75 0 01-.437.695A18.683 18.683 0 0112 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 01-.437-.695z" clipRule="evenodd" />
+                </svg>
+              </div>
+              <span className="header-user-active-dot" title="Đang hoạt động" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
