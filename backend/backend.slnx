@@ -1,3 +1,6 @@
 <Solution>
-  <Project Path="SEP490_G99.API/SEP490_G99.API.csproj" />
+  <Project Path="PianoBeauty.API/PianoBeauty.API.csproj" />
+  <Project Path="PianoBeauty.Application/PianoBeauty.Application.csproj" />
+  <Project Path="PianoBeauty.Domain/PianoBeauty.Domain.csproj" />
+  <Project Path="PianoBeauty.Infrastructure/PianoBeauty.Infrastructure.csproj" />
 </Solution>
