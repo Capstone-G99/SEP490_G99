@@ -361,6 +361,29 @@ Records the result of quantity / condition inspection.
 
 Reports a receiving discrepancy (`UC-60`).
 
+### 8.4a Receiving endpoints as implemented (KAN-NEW)
+
+The four endpoints above are shipped by `ReceivingController` (route `api/v1/receiving/records`),
+together with two read endpoints. Permissions reuse the inventory codes because receiving
+materialises `Instrument` rows and `InventoryTransaction(Receipt)` entries (AGENT.md §3, §4).
+
+| Endpoint | Methods | Permission | Purpose |
+|---|---|---|---|
+| `/api/v1/receiving/records` | `GET` | `inventory.read` | Paged, filterable list (`supplierId`, `warehouseId`, `status`, `search`, `page`, `pageSize`). |
+| `/api/v1/receiving/records` | `POST` | `inventory.write` | Creates the receiving record header (`UC-57`). |
+| `/api/v1/receiving/records/{id}` | `GET` | `inventory.read` | Full aggregate: header, supplier/batch/warehouse names, all lines, latest inspection. |
+| `/api/v1/receiving/records/{id}/instruments` | `POST` | `inventory.write` | Adds one instrument line (`UC-58`). The record must still be `Draft`. |
+| `/api/v1/receiving/records/{id}/discrepancy` | `POST` | `inventory.write` | Flags one line as failed (`UC-60`); the line is identified by `receivingInstrumentId` in the body. |
+| `/api/v1/receiving/records/{id}/inspect` | `POST` | `inventory.write` | Finalises inspection (`UC-59`), materialising instruments atomically. |
+
+Workflow status: `Draft` → `Completed` when every line passes, `Discrepancy` when at least one
+line fails, `Cancelled` is reserved for the terminal cancel flow. Lines are immutable once the
+record leaves `Draft`, so both `/instruments` and `/discrepancy` return `409 Conflict` afterwards.
+`/inspect` materialises one `Instrument` per passing line with a server-generated
+`InventoryNumber` (`INS-yyyyMMdd-NNNN`) and one append-only `InventoryTransaction`
+(`TransactionType = Receipt`, `ReferenceType = ReceivingRecord`); the whole operation is
+atomic, so a failure leaves the record in `Draft`.
+
 ### 8.5 `POST /api/v1/stocktakes` (Manager / Staff)
 
 Creates a stocktake session (`UC-61`).

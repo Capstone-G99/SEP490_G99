@@ -1,0 +1,142 @@
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.API.Authorization;
+using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Common.Security;
+using PianoBeauty.Application.Features.Receiving.Commands;
+using PianoBeauty.Application.Features.Receiving.DTOs;
+using PianoBeauty.Application.Features.Receiving.Queries;
+
+namespace PianoBeauty.API.Controllers;
+
+/// <summary>
+/// FE6.1 Instrument Receiving (UC-56 … UC-60). Route shapes follow
+/// <c>specs/api-contracts.md</c> §8.1-§8.4.
+/// </summary>
+[ApiController]
+[Route("api/v1/receiving/records")]
+[PermissionAuthorize(PermissionCodes.InventoryRead)]
+public sealed class ReceivingController : ControllerBase
+{
+    private const string ErrorCode = "RECEIVING_ERROR";
+    private readonly IMediator _mediator;
+
+    public ReceivingController(IMediator mediator)
+    {
+        _mediator = mediator;
+    }
+
+    /// <summary>UC-56 — paged, filterable list of receiving records.</summary>
+    [HttpGet]
+    [ProducesResponseType(typeof(PagedResult<ReceivingRecordSummaryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] long? supplierId = null,
+        [FromQuery] long? warehouseId = null,
+        [FromQuery] string? status = null,
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var result = await _mediator.Send(new GetReceivingRecordsPagedQuery(
+            supplierId, warehouseId, status, search, page, pageSize));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>UC-56 — full receiving record aggregate including lines and the latest inspection.</summary>
+    [HttpGet("{id:long}")]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetById(long id)
+    {
+        var result = await _mediator.Send(new GetReceivingRecordByIdQuery(id));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>UC-57 — creates a receiving record header; supports batch receiving.</summary>
+    [HttpPost]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Create([FromBody] CreateReceivingRecordDto dto)
+    {
+        var result = await _mediator.Send(new CreateReceivingRecordCommand(dto));
+
+        return result.IsSuccess
+            ? StatusCode(result.StatusCode, result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>UC-58 — records one instrument line inside the receiving record.</summary>
+    [HttpPost("{id:long}/instruments")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingInstrumentDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> AddInstrument(
+        long id,
+        [FromBody] AddReceivingInstrumentDto dto)
+    {
+        var result = await _mediator.Send(new AddReceivingInstrumentCommand(id, dto));
+
+        return result.IsSuccess
+            ? StatusCode(result.StatusCode, result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
+    /// UC-60 — reports a discrepancy on a single line identified by
+    /// <c>receivingInstrumentId</c> in the request body (the record is identified
+    /// by the route).
+    /// </summary>
+    [HttpPost("{id:long}/discrepancy")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingInstrumentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ReportDiscrepancy(
+        long id,
+        [FromBody] ReportReceivingDiscrepancyDto dto)
+    {
+        var result = await _mediator.Send(new ReportReceivingDiscrepancyCommand(id, dto));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
+    /// UC-59 — finalises inspection for the record. Materialises an
+    /// <c>Instrument</c> plus an append-only <c>InventoryTransaction(Receipt)</c>
+    /// for every passing line, inside a single transaction.
+    /// </summary>
+    [HttpPost("{id:long}/inspect")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Inspect(
+        long id,
+        [FromBody] InspectReceivingRecordDto dto)
+    {
+        var result = await _mediator.Send(new InspectReceivingRecordCommand(id, dto));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    private ActionResult Failure(int statusCode, string? message) =>
+        StatusCode(statusCode, new { error = new { code = ErrorCode, message } });
+}
