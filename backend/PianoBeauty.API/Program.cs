@@ -39,6 +39,8 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 // ============================================================
 // Application & Infrastructure Services
 // ============================================================
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
 

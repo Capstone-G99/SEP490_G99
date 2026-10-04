@@ -1,0 +1,129 @@
+using System;
+using FluentValidation;
+using MediatR;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Features.Receiving.DTOs;
+using PianoBeauty.Domain.Entities;
+
+namespace PianoBeauty.Application.Features.Receiving.Commands;
+
+/// <summary>
+/// Creates a new <c>ReceivingRecord</c> header in <c>Draft</c> status
+/// (FE6.1 / UC-57). Generates a unique business code <c>RCV-yyyyMMdd-NNNN</c>
+/// based on the current UTC date and the existing record count for that date.
+/// </summary>
+public record CreateReceivingRecordCommand(CreateReceivingRecordDto Dto) : IRequest<Result<ReceivingRecordDto>>;
+
+public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivingRecordCommand, Result<ReceivingRecordDto>>
+{
+    private readonly IReceivingRecordRepository _receivingRecords;
+    private readonly ICurrentUserService _currentUser;
+
+    public CreateReceivingRecordCommandHandler(
+        IReceivingRecordRepository receivingRecords,
+        ICurrentUserService currentUser)
+    {
+        _receivingRecords = receivingRecords;
+        _currentUser = currentUser;
+    }
+
+    /// <summary>
+    /// Thực hiện tạo phiếu nhập kho (header) theo UC-57 trong specs/features.md.
+    ///   - Rule: Warehouse bắt buộc tồn tại (active) → 404 nếu thiếu.
+    ///   - Rule: Supplier và Batch là tuỳ chọn, nhưng nếu cung cấp phải tồn tại → 404.
+    ///   - Rule: Sinh <c>ReceivingCode</c> server-side theo format <c>RCV-yyyyMMdd-NNNN</c>,
+    ///     NNNN = <c>(count records trong ngày UTC) + 1</c>, padded 4 chữ số.
+    ///   - Rule: Status khởi tạo = <c>Draft</c>, <c>CreatedBy</c> = current user.
+    /// Trả 201 với DTO khi thành công, 401 nếu chưa đăng nhập, 404 nếu FK không hợp lệ.
+    /// </summary>
+    public async Task<Result<ReceivingRecordDto>> Handle(
+        CreateReceivingRecordCommand request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
+            return Result<ReceivingRecordDto>.Failure("Chưa đăng nhập", 401);
+        }
+
+        if (!await _receivingRecords.WarehouseExistsAsync(request.Dto.WarehouseId, cancellationToken))
+        {
+            return Result<ReceivingRecordDto>.Failure("Không tìm thấy kho", 404);
+        }
+
+        if (request.Dto.SupplierId.HasValue &&
+            !await _receivingRecords.SupplierExistsAsync(request.Dto.SupplierId.Value, cancellationToken))
+        {
+            return Result<ReceivingRecordDto>.Failure("Không tìm thấy nhà cung cấp", 404);
+        }
+
+        if (request.Dto.BatchId.HasValue &&
+            !await _receivingRecords.BatchExistsAsync(request.Dto.BatchId.Value, cancellationToken))
+        {
+            return Result<ReceivingRecordDto>.Failure("Không tìm thấy lô hàng", 404);
+        }
+
+        var now = DateTime.UtcNow;
+        var receivedDate = request.Dto.ReceivedDate?.ToUniversalTime() ?? now;
+        var todayCount = await _receivingRecords.CountForDateAsync(
+            DateOnly.FromDateTime(receivedDate), cancellationToken);
+        var sequence = todayCount + 1;
+        var receivingCode = $"RCV-{receivedDate:yyyyMMdd}-{sequence:D4}";
+
+        var record = new ReceivingRecord
+        {
+            ReceivingCode = receivingCode,
+            SupplierId = request.Dto.SupplierId,
+            BatchId = request.Dto.BatchId,
+            WarehouseId = request.Dto.WarehouseId,
+            Notes = request.Dto.Notes?.Trim(),
+            Status = "Draft",
+            CreatedBy = _currentUser.UserId.Value,
+            ReceivedDate = receivedDate
+        };
+
+        var created = await _receivingRecords.AddAsync(record, cancellationToken);
+        return Result<ReceivingRecordDto>.Success(MapToDto(created), 201);
+    }
+
+    private static ReceivingRecordDto MapToDto(ReceivingRecord r) => new()
+    {
+        ReceivingRecordId = r.ReceivingRecordId,
+        ReceivingCode = r.ReceivingCode,
+        SupplierId = r.SupplierId,
+        BatchId = r.BatchId,
+        WarehouseId = r.WarehouseId,
+        Notes = r.Notes,
+        Status = r.Status,
+        CreatedBy = r.CreatedBy,
+        ReceivedDate = r.ReceivedDate,
+        CreatedAt = r.CreatedAt,
+        UpdatedAt = r.UpdatedAt,
+        Instruments = Array.Empty<ReceivingInstrumentDto>()
+    };
+}
+
+public class CreateReceivingRecordCommandValidator : AbstractValidator<CreateReceivingRecordCommand>
+{
+    public CreateReceivingRecordCommandValidator()
+    {
+        RuleFor(x => x.Dto.WarehouseId)
+            .GreaterThan(0).WithMessage("Kho không hợp lệ");
+
+        RuleFor(x => x.Dto.SupplierId)
+            .GreaterThan(0).When(x => x.Dto.SupplierId.HasValue)
+            .WithMessage("Nhà cung cấp không hợp lệ");
+
+        RuleFor(x => x.Dto.BatchId)
+            .GreaterThan(0).When(x => x.Dto.BatchId.HasValue)
+            .WithMessage("Lô hàng không hợp lệ");
+
+        RuleFor(x => x.Dto.Notes)
+            .MaximumLength(1000).WithMessage("Ghi chú không được vượt quá 1000 ký tự");
+
+        RuleFor(x => x.Dto.ReceivedDate)
+            .LessThanOrEqualTo(DateTime.UtcNow.AddMinutes(5))
+            .When(x => x.Dto.ReceivedDate.HasValue)
+            .WithMessage("Ngày nhận không được trong tương lai");
+    }
+}
