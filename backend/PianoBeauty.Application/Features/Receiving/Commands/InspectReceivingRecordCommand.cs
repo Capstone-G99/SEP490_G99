@@ -162,12 +162,18 @@ public class InspectReceivingRecordCommandHandler
             passedLines.Add(l);
         }
 
-        await _uow.BeginTransactionAsync(cancellationToken);
-        try
+        // The provider runs with EnableRetryOnFailure (AGENT.md §4), so the whole
+        // unit of work — the CountForDateAsync read included — has to run inside
+        // IUnitOfWork.ExecuteInTransactionAsync. Opening a transaction here and
+        // committing later would make EF Core reject every query issued in
+        // between with "MySqlRetryingExecutionStrategy does not support
+        // user-initiated transactions".
+        ReceivingInspection? inspection = null;
+        await _uow.ExecuteInTransactionAsync(async ct =>
         {
             var now = DateTime.UtcNow;
             var todayCount = await _uow.Instruments.CountForDateAsync(
-                DateOnly.FromDateTime(now), cancellationToken);
+                DateOnly.FromDateTime(now), ct);
             var nextSeq = todayCount;
 
             var createdInstruments = new Dictionary<long, Instrument>();
@@ -193,7 +199,7 @@ public class InspectReceivingRecordCommandHandler
                     LocationId = null,
                     Notes = line.Notes
                 };
-                var created = await _uow.Instruments.AddAsync(instrument, cancellationToken);
+                var created = await _uow.Instruments.AddAsync(instrument, ct);
 
                 var transaction = new InventoryTransaction
                 {
@@ -209,7 +215,7 @@ public class InspectReceivingRecordCommandHandler
                     TransactionDate = now,
                     Notes = $"Receipt from receiving record {record.ReceivingCode}"
                 };
-                await _uow.InventoryTransactions.AddAsync(transaction, cancellationToken);
+                await _uow.InventoryTransactions.AddAsync(transaction, ct);
 
                 line.MaterialisedInstrumentId = created.InstrumentId;
                 line.InspectionResult = "Passed";
@@ -217,7 +223,7 @@ public class InspectReceivingRecordCommandHandler
                 {
                     line.DiscrepancyReason = null;
                 }
-                await _uow.ReceivingInstruments.UpdateAsync(line, cancellationToken);
+                await _uow.ReceivingInstruments.UpdateAsync(line, ct);
 
                 createdInstruments[line.ReceivingInstrumentId] = created;
             }
@@ -233,11 +239,11 @@ public class InspectReceivingRecordCommandHandler
                 line.DiscrepancyReason = string.IsNullOrWhiteSpace(v.DiscrepancyReason)
                     ? "Không đạt kiểm tra"
                     : v.DiscrepancyReason.Trim();
-                await _uow.ReceivingInstruments.UpdateAsync(line, cancellationToken);
+                await _uow.ReceivingInstruments.UpdateAsync(line, ct);
             }
 
             var hasFailure = lines.Any(l => l.InspectionResult == "Failed");
-            var inspection = new ReceivingInspection
+            inspection = new ReceivingInspection
             {
                 ReceivingRecordId = record.ReceivingRecordId,
                 InspectorId = _currentUser.UserId.Value,
@@ -251,22 +257,16 @@ public class InspectReceivingRecordCommandHandler
                     : null,
                 Notes = request.Dto.Notes?.Trim()
             };
-            await _uow.ReceivingInspections.AddAsync(inspection, cancellationToken);
+            await _uow.ReceivingInspections.AddAsync(inspection, ct);
 
             record.Status = hasFailure ? "Discrepancy" : "Completed";
             record.UpdatedAt = now;
-            await _uow.ReceivingRecords.UpdateAsync(record, cancellationToken);
+            await _uow.ReceivingRecords.UpdateAsync(record, ct);
 
-            await _uow.SaveChangesAsync(cancellationToken);
-            await _uow.CommitTransactionAsync(cancellationToken);
+            await _uow.SaveChangesAsync(ct);
+        }, cancellationToken);
 
-            return Result<ReceivingRecordDto>.Success(BuildDto(record, inspection, lines), 200);
-        }
-        catch
-        {
-            await _uow.RollbackTransactionAsync(cancellationToken);
-            throw;
-        }
+        return Result<ReceivingRecordDto>.Success(BuildDto(record, inspection, lines), 200);
     }
 
     private static ReceivingRecordDto BuildDto(

@@ -83,7 +83,15 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
         };
 
         var created = await _receivingRecords.AddAsync(record, cancellationToken);
-        return Result<ReceivingRecordDto>.Success(MapToDto(created), 201);
+
+        // AddAsync only persists the header, so the navigation properties are not
+        // populated yet. Re-read the aggregate so the response carries the same
+        // display names as GetReceivingRecordByIdQuery (supplierName,
+        // warehouseName, createdByUsername) instead of silently returning nulls.
+        var hydrated = await _receivingRecords.GetByIdWithDetailsAsync(
+            created.ReceivingRecordId, cancellationToken) ?? created;
+
+        return Result<ReceivingRecordDto>.Success(MapToDto(hydrated), 201);
     }
 
     private static ReceivingRecordDto MapToDto(ReceivingRecord r) => new()
@@ -91,11 +99,15 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
         ReceivingRecordId = r.ReceivingRecordId,
         ReceivingCode = r.ReceivingCode,
         SupplierId = r.SupplierId,
+        SupplierName = r.Supplier?.SupplierName,
         BatchId = r.BatchId,
+        BatchCode = r.Batch?.BatchCode,
         WarehouseId = r.WarehouseId,
+        WarehouseName = r.Warehouse?.WarehouseName,
         Notes = r.Notes,
         Status = r.Status,
         CreatedBy = r.CreatedBy,
+        CreatedByUsername = r.CreatedByUser?.Username,
         ReceivedDate = r.ReceivedDate,
         CreatedAt = r.CreatedAt,
         UpdatedAt = r.UpdatedAt,

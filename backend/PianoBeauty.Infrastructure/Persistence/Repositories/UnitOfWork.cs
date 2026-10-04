@@ -1,4 +1,7 @@
-using Microsoft.EntityFrameworkCore.Storage;
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Infrastructure.Persistence;
 
@@ -7,7 +10,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 public class UnitOfWork : IUnitOfWork
 {
     private readonly PianoBeautyDbContext _context;
-    private IDbContextTransaction? _transaction;
     private bool _disposed;
 
     private IBrandRepository? _brands;
@@ -46,38 +48,51 @@ public class UnitOfWork : IUnitOfWork
         return await _context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task BeginTransactionAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Runs <paramref name="operation"/> in a single committed transaction.
+    ///
+    /// The execution strategy wrapper is mandatory: the provider is registered
+    /// with <c>EnableRetryOnFailure</c> (AGENT.md §4), and
+    /// <c>MySqlRetryingExecutionStrategy</c> throws
+    /// "does not support user-initiated transactions" if a transaction is opened
+    /// outside of <see cref="Microsoft.EntityFrameworkCore.Storage.IExecutionStrategy.ExecuteAsync{TState,TResult}"/>.
+    /// It also rejects any query issued while that transaction is open, so the
+    /// whole unit of work — reads included — has to live inside the callback.
+    /// This mirrors <c>RepairOrderRepository.UpdateAndRecalculateCostAsync</c>.
+    /// </summary>
+    public async Task ExecuteInTransactionAsync(
+        Func<CancellationToken, Task> operation,
+        CancellationToken cancellationToken = default)
     {
-        _transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-    }
+        ArgumentNullException.ThrowIfNull(operation);
 
-    public async Task CommitTransactionAsync(CancellationToken cancellationToken = default)
-    {
-        if (_transaction != null)
-        {
-            await _transaction.CommitAsync(cancellationToken);
-            await _transaction.DisposeAsync();
-            _transaction = null;
-        }
-    }
+        var executionStrategy = _context.Database.CreateExecutionStrategy();
 
-    public async Task RollbackTransactionAsync(CancellationToken cancellationToken = default)
-    {
-        if (_transaction != null)
+        await executionStrategy.ExecuteAsync(async () =>
         {
-            await _transaction.RollbackAsync(cancellationToken);
-            await _transaction.DisposeAsync();
-            _transaction = null;
-        }
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(cancellationToken);
+
+            try
+            {
+                await operation(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                throw;
+            }
+        });
     }
 
     protected virtual void Dispose(bool disposing)
     {
         if (!_disposed && disposing)
         {
-            _transaction?.Dispose();
             _context.Dispose();
         }
+
         _disposed = true;
     }
 
