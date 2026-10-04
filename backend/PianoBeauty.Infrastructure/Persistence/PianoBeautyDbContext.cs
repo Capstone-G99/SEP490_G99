@@ -28,6 +28,9 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<RepairOrder> RepairOrders { get; set; } = null!;
         public DbSet<RepairDetail> RepairDetails { get; set; } = null!;
         public DbSet<RepairPart> RepairParts { get; set; } = null!;
+        public DbSet<ReceivingRecord> ReceivingRecords { get; set; } = null!;
+        public DbSet<ReceivingInstrument> ReceivingInstruments { get; set; } = null!;
+        public DbSet<ReceivingInspection> ReceivingInspections { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

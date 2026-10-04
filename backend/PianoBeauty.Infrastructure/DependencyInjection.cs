@@ -39,6 +39,10 @@ public static class DependencyInjection
         services.AddScoped<IWarehouseLocationRepository, WarehouseLocationRepository>();
         services.AddScoped<ISupplierRepository, SupplierRepository>();
         services.AddScoped<IBatchRepository, BatchRepository>();
+        services.AddScoped<IReceivingRecordRepository, ReceivingRecordRepository>();
+        services.AddScoped<IReceivingInstrumentRepository, ReceivingInstrumentRepository>();
+        services.AddScoped<IReceivingInspectionRepository, ReceivingInspectionRepository>();
+        services.AddScoped<IInventoryTransactionRepository, InventoryTransactionRepository>();
 
         return services;
     }
