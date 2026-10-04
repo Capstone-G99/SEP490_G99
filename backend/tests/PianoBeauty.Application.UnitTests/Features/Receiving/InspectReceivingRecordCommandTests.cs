@@ -17,8 +17,8 @@ namespace PianoBeauty.Application.UnitTests.Features.Receiving;
 ///   - A passing line whose serial already exists in inventory is rejected (409)
 ///   - On success: one Instrument + one Receipt transaction per passing line,
 ///     the record status resolves to Completed or Discrepancy, and the whole
-///     operation is committed atomically
-///   - On failure: the transaction is rolled back and never committed
+///     operation is delegated to IUnitOfWork.ExecuteInTransactionAsync
+///   - On failure: the exception propagates; UnitOfWork owns the rollback
 /// </summary>
 public sealed class InspectReceivingRecordCommandTests
 {
@@ -76,12 +76,11 @@ public sealed class InspectReceivingRecordCommandTests
             .Returns(Task.CompletedTask);
         _uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
-        _uow.Setup(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        _uow.Setup(u => u.CommitTransactionAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        _uow.Setup(u => u.RollbackTransactionAsync(It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
+        // Run the delegate the handler hands over, so the assertions about the
+        // materialisation still exercise the real code path.
+        _uow.Setup(u => u.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<CancellationToken, Task> operation, CancellationToken _) => operation(_));
 
         _instruments
             .Setup(i => i.CountForDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
@@ -158,7 +157,8 @@ public sealed class InspectReceivingRecordCommandTests
             Command((11, "Passed", null)), CancellationToken.None);
 
         result.StatusCode.Should().Be(401);
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
         _instruments.Verify(
             i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -173,7 +173,8 @@ public sealed class InspectReceivingRecordCommandTests
             Command((11, "Passed", null)), CancellationToken.None);
 
         result.StatusCode.Should().Be(404);
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -186,7 +187,8 @@ public sealed class InspectReceivingRecordCommandTests
             Command((11, "Passed", null)), CancellationToken.None);
 
         result.StatusCode.Should().Be(404);
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
@@ -202,7 +204,8 @@ public sealed class InspectReceivingRecordCommandTests
             Command((11, "Passed", null)), CancellationToken.None);
 
         result.StatusCode.Should().Be(409);
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -215,7 +218,8 @@ public sealed class InspectReceivingRecordCommandTests
             Command((11, "Passed", null)), CancellationToken.None);
 
         result.StatusCode.Should().Be(400);
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -227,7 +231,8 @@ public sealed class InspectReceivingRecordCommandTests
         var result = await _sut.Handle(Command(), CancellationToken.None);
 
         result.StatusCode.Should().Be(400);
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -240,7 +245,8 @@ public sealed class InspectReceivingRecordCommandTests
             Command((11, "Pending", null)), CancellationToken.None);
 
         result.StatusCode.Should().Be(400);
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -253,7 +259,8 @@ public sealed class InspectReceivingRecordCommandTests
             Command((999, "Passed", null)), CancellationToken.None);
 
         result.StatusCode.Should().Be(404);
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -267,7 +274,8 @@ public sealed class InspectReceivingRecordCommandTests
 
         result.StatusCode.Should().Be(400);
         result.Error.Should().Contain("verdict");
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -280,7 +288,8 @@ public sealed class InspectReceivingRecordCommandTests
             Command((11, "Passed", null)), CancellationToken.None);
 
         result.StatusCode.Should().Be(409);
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
         _instruments.Verify(
             i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -300,7 +309,8 @@ public sealed class InspectReceivingRecordCommandTests
 
         result.StatusCode.Should().Be(409);
         result.Error.Should().Contain("SN-1");
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -342,9 +352,8 @@ public sealed class InspectReceivingRecordCommandTests
         result.IsSuccess.Should().BeTrue();
 
         // Transaction boundaries.
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
-        _uow.Verify(u => u.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
-        _uow.Verify(u => u.RollbackTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Once);
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
 
         // One Instrument per passing line, numbered sequentially from the daily count.
@@ -483,14 +492,13 @@ public sealed class InspectReceivingRecordCommandTests
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("inventory number collision");
 
-        _uow.Verify(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
-        _uow.Verify(u => u.RollbackTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
-        _uow.Verify(u => u.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Once);
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task Handle_RollsBackAndRethrows_WhenSavingChangesFails()
+    public async Task Handle_PropagatesFailure_WhenSavingChangesFails()
     {
         SetupInspectorExists();
         SetupRecord(BuildRecord("Draft", BuildLine(11, "SN-1")));
@@ -499,9 +507,31 @@ public sealed class InspectReceivingRecordCommandTests
 
         var act = () => _sut.Handle(Command((11, "Passed", null)), CancellationToken.None);
 
+        // The handler no longer owns the rollback: UnitOfWork.ExecuteInTransactionAsync
+        // rolls back and rethrows, so the original failure reaches the API layer
+        // and GlobalExceptionMiddleware maps it to 500.
         await act.Should().ThrowAsync<TimeoutException>();
 
-        _uow.Verify(u => u.RollbackTransactionAsync(It.IsAny<CancellationToken>()), Times.Once);
-        _uow.Verify(u => u.CommitTransactionAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_DoesNotStartATransaction_WhenTheRecordFailsValidation()
+    {
+        // A rejected request must never reach the database, so no transaction is
+        // opened and nothing is written.
+        SetupInspectorExists();
+        SetupRecord(BuildRecord("Completed", BuildLine(11, "SN-1")));
+
+        var result = await _sut.Handle(Command((11, "Passed", null)), CancellationToken.None);
+
+        result.StatusCode.Should().Be(409);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _instruments.Verify(
+            i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

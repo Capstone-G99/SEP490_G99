@@ -34,6 +34,51 @@ public sealed class CreateReceivingRecordHandlerTests
         _currentUser.Setup(c => c.UserId).Returns(userId);
     }
 
+    /// <summary>
+    /// The handler re-reads the aggregate after inserting so the response can
+    /// carry SupplierName / WarehouseName / CreatedByUsername. Return the same
+    /// instance that AddAsync persisted, with the display names attached.
+    /// </summary>
+    private void SetupHydratedRead(long recordId) =>
+        _receivingRecords
+            .Setup(r => r.GetByIdWithDetailsAsync(recordId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long id, CancellationToken _) =>
+            {
+                var persisted = Persisted;
+                return persisted is null
+                    ? null
+                    : new ReceivingRecord
+                    {
+                        ReceivingRecordId = persisted.ReceivingRecordId,
+                        ReceivingCode = persisted.ReceivingCode,
+                        SupplierId = persisted.SupplierId,
+                        BatchId = persisted.BatchId,
+                        WarehouseId = persisted.WarehouseId,
+                        Notes = persisted.Notes,
+                        Status = persisted.Status,
+                        CreatedBy = persisted.CreatedBy,
+                        ReceivedDate = persisted.ReceivedDate,
+                        CreatedAt = persisted.CreatedAt,
+                        UpdatedAt = persisted.UpdatedAt,
+                        Supplier = persisted.SupplierId.HasValue
+                            ? new Supplier { SupplierId = persisted.SupplierId.Value, SupplierName = "Acme Pianos" }
+                            : null,
+                        Warehouse = new Warehouse
+                        {
+                            WarehouseId = persisted.WarehouseId,
+                            WarehouseName = "Main Warehouse"
+                        },
+                        CreatedByUser = new User
+                        {
+                            UserId = persisted.CreatedBy,
+                            Username = "wh.manager"
+                        }
+                    };
+            });
+
+    /// <summary>The entity handed to <c>AddAsync</c> by the handler.</summary>
+    private ReceivingRecord? Persisted { get; set; }
+
     private static CreateReceivingRecordCommand ValidCommand(
         long? supplierId = 3,
         long? batchId = 4) =>
@@ -141,8 +186,11 @@ public sealed class CreateReceivingRecordHandlerTests
                 r.ReceivingRecordId = 42;
                 r.CreatedAt = DateTime.UtcNow;
                 r.UpdatedAt = DateTime.UtcNow;
+                Persisted = r;
                 return r;
             });
+
+        SetupHydratedRead(42);
 
         var result = await _sut.Handle(
             ValidCommand(supplierId: null, batchId: null), CancellationToken.None);
@@ -183,14 +231,20 @@ public sealed class CreateReceivingRecordHandlerTests
                 rec.ReceivingRecordId = 42;
                 rec.CreatedAt = DateTime.UtcNow;
                 rec.UpdatedAt = DateTime.UtcNow;
+                Persisted = rec;
                 return rec;
             });
+
+        SetupHydratedRead(42);
 
         var result = await _sut.Handle(ValidCommand(), CancellationToken.None);
 
         result.StatusCode.Should().Be(201);
         result.IsSuccess.Should().BeTrue();
         result.Data!.ReceivingRecordId.Should().Be(42);
+        result.Data.SupplierName.Should().Be("Acme Pianos");
+        result.Data.WarehouseName.Should().Be("Main Warehouse");
+        result.Data.CreatedByUsername.Should().Be("wh.manager");
 
         persisted.Should().NotBeNull();
         persisted!.ReceivingCode.Should().MatchRegex(@"^RCV-\d{8}-\d{4}$");
@@ -231,8 +285,11 @@ public sealed class CreateReceivingRecordHandlerTests
             {
                 rec.ReceivingRecordId = 1;
                 rec.CreatedAt = rec.UpdatedAt = DateTime.UtcNow;
+                Persisted = rec;
                 return rec;
             });
+
+        SetupHydratedRead(1);
 
         var result = await _sut.Handle(
             new CreateReceivingRecordCommand(new CreateReceivingRecordDto
