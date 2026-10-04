@@ -15,7 +15,7 @@
   padding: 22px 12px 12px;
 
   background: #ffffff;
-  border-right: 1px solid #f0edf4;
+  border-right: 1px solid #ad9f9f88;
 
   font-family: "Inter", sans-serif;
   color: #626174;
@@ -171,7 +171,7 @@
   margin-top: auto;
   padding: 15px 10px 5px;
 
-  border-top: 1px solid #f0edf4;
+  border-top: 1px solid #ad9f9f88;
   color: #777387;
   font-size: 11px;
 }
@@ -186,4 +186,11 @@
   .app-sidebar {
     width: 250px;
   }
+}
+.sidebar-bottom-link {
+  text-decoration: none;
+}
+
+.sidebar-bottom-link:hover {
+  text-decoration: none;
 }

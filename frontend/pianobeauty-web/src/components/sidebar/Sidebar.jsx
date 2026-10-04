@@ -20,7 +20,7 @@ import {
 import "./Sidebar.css";
 
 const menuItems = [
-  { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
+  { label: "Thống kê", path: "/admin-dashboard", icon: LayoutDashboard },
   { label: "Page Layouts", path: "/layouts", icon: PanelsTopLeft },
   { label: "Inventory", path: "/inventory", icon: Package },
   { label: "Repairs", path: "/repairs", icon: Wrench },
@@ -33,12 +33,12 @@ const menuItems = [
 export default function Sidebar() {
   return (
     <aside className="app-sidebar">
-      <NavLink to="/dashboard" className="sidebar-logo">
+      <div className="sidebar-logo">
         <span className="sidebar-logo-icon">
           <Music size={22} />
         </span>
         <span>PianoBeauty</span>
-      </NavLink>
+      </div>
 
       <div className="sidebar-user">
         <div className="sidebar-user-avatar">
