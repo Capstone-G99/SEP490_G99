@@ -8,11 +8,28 @@ public static class PermissionCodes
     public const string InventoryRead = "inventory.read";
     public const string InventoryWrite = "inventory.write";
 
+    public const string InspectionRead = "inspection.read";
+    public const string InspectionWrite = "inspection.write";
+    public const string RepairRead = "repair.read";
+    public const string RepairWrite = "repair.write";
+    public const string RepairComplete = "repair.complete";
+    public const string UserManage = "user.manage";
+    public const string RoleManage = "role.manage";
+    public const string PermissionManage = "permission.manage";
+
     public static readonly IReadOnlyCollection<string> All =
     [
         MasterDataRead,
         MasterDataWrite,
         InventoryRead,
-        InventoryWrite
+        InventoryWrite,
+        InspectionRead,
+        InspectionWrite,
+        RepairRead,
+        RepairWrite,
+        RepairComplete,
+        UserManage,
+        RoleManage,
+        PermissionManage
     ];
 }

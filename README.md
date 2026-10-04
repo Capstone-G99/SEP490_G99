@@ -863,6 +863,10 @@ Repository-specific backend setup, migration, seed data, authentication testing,
 
 - [`backend/KAN-25-JWT-LOGIN.md`](backend/KAN-25-JWT-LOGIN.md) — KAN-25 JWT login setup and API testing.
 - [`backend/KAN-26-ROLE-BASED-AUTHORIZATION.md`](backend/KAN-26-ROLE-BASED-AUTHORIZATION.md) — KAN-26 role and permission authorization testing.
+- [`backend/KAN-28-INSPECTION-MANAGEMENT-APIS.md`](backend/KAN-28-INSPECTION-MANAGEMENT-APIS.md) — KAN-28 inspection and inspection-item APIs.
+- [`backend/KAN-29-RECORD-INSPECTION-RESULT-HISTORY.md`](backend/KAN-29-RECORD-INSPECTION-RESULT-HISTORY.md) — KAN-29 inspection completion and history APIs.
+- [`backend/KAN-30-CREATE-REPAIR-ORDER-DETAIL-APIS.md`](backend/KAN-30-CREATE-REPAIR-ORDER-DETAIL-APIS.md) — KAN-30 repair order and repair detail APIs.
+- [`backend/KAN-27-USER-ROLE-PERMISSION-APIS.md`](backend/KAN-27-USER-ROLE-PERMISSION-APIS.md) — KAN-27 user, role, permission and role-assignment APIs.
 - [`SETUP_GUIDE.md`](SETUP_GUIDE.md) — team machine setup and local secrets.
 - [`backend/API_TEST_RAW.md`](backend/API_TEST_RAW.md) — raw API testing notes for implemented endpoints.
 

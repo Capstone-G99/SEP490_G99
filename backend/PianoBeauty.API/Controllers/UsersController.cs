@@ -1,0 +1,108 @@
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.API.Authorization;
+using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Common.Security;
+using PianoBeauty.Application.Features.Users.Commands;
+using PianoBeauty.Application.Features.Users.DTOs;
+using PianoBeauty.Application.Features.Users.Queries;
+
+namespace PianoBeauty.API.Controllers;
+
+[ApiController]
+[Route("api/v1/users")]
+[PermissionAuthorize(PermissionCodes.UserManage)]
+public sealed class UsersController : ControllerBase
+{
+    private readonly IMediator _mediator;
+
+    public UsersController(IMediator mediator)
+    {
+        _mediator = mediator;
+    }
+
+    [HttpGet]
+    [ProducesResponseType(typeof(PagedResult<UserDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] string? status = null,
+        [FromQuery] string? role = null,
+        [FromQuery] string? q = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _mediator.Send(
+            new GetAllUsersQuery(status, role, q, page, pageSize),
+            cancellationToken);
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, Error(result.Error, "USER_ERROR"));
+    }
+
+    [HttpGet("{id:long}")]
+    [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetById(long id, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new GetUserByIdQuery(id), cancellationToken);
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, Error(result.Error, "USER_ERROR"));
+    }
+
+    [HttpPost]
+    [ProducesResponseType(typeof(UserDto), StatusCodes.Status201Created)]
+    public async Task<IActionResult> Create(
+        [FromBody] CreateUserDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new CreateUserCommand(dto), cancellationToken);
+        return result.IsSuccess
+            ? StatusCode(result.StatusCode, result.Data)
+            : StatusCode(result.StatusCode, Error(result.Error, "USER_ERROR"));
+    }
+
+    [HttpPut("{id:long}")]
+    [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Update(
+        long id,
+        [FromBody] UpdateUserDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new UpdateUserCommand(id, dto), cancellationToken);
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, Error(result.Error, "USER_ERROR"));
+    }
+
+    [HttpDelete("{id:long}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Deactivate(long id, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new DeleteUserCommand(id), cancellationToken);
+        return result.IsSuccess
+            ? NoContent()
+            : StatusCode(result.StatusCode, Error(result.Error, "USER_ERROR"));
+    }
+
+    [HttpPost("{id:long}/roles")]
+    [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> AssignRole(
+        long id,
+        [FromBody] AssignUserRoleDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(
+            new AssignUserRoleCommand(id, dto),
+            cancellationToken);
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, Error(result.Error, "USER_ERROR"));
+    }
+
+    private static object Error(string? message, string code)
+    {
+        return new { error = new { code, message } };
+    }
+}

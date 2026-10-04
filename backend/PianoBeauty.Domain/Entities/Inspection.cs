@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace PianoBeauty.Domain.Entities
 {
@@ -15,6 +16,7 @@ namespace PianoBeauty.Domain.Entities
 
         public Instrument Instrument { get; set; } = null!;
         public User Inspector { get; set; } = null!;
+        public ICollection<InspectionItem> Items { get; set; } = new List<InspectionItem>();
     }
 }
 

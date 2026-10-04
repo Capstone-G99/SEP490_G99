@@ -12,7 +12,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.Property(e => e.Criterion).HasMaxLength(255).IsRequired();
             builder.Property(e => e.Result).HasMaxLength(30).IsRequired();
 
-            builder.HasOne(e => e.Inspection).WithMany().HasForeignKey(e => e.InspectionId).OnDelete(DeleteBehavior.Restrict);
+            builder.HasOne(e => e.Inspection).WithMany(e => e.Items).HasForeignKey(e => e.InspectionId).OnDelete(DeleteBehavior.Restrict);
         }
     }
 }

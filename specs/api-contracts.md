@@ -99,6 +99,23 @@ The implemented permission policies are:
 
 Unauthenticated requests return `401`. Authenticated users without the required permission return `403`. Permissions are resolved from the user's role through the `RolePermissions` table.
 
+### 2.8 User, role and permission management (KAN-27)
+
+The following administrative endpoints are implemented and require the listed permission:
+
+| Endpoint | Methods | Permission |
+|---|---|---|
+| `/api/v1/users` | `GET`, `POST` | `user.manage` |
+| `/api/v1/users/{id}` | `GET`, `PUT`, `DELETE` | `user.manage` |
+| `/api/v1/users/{id}/roles` | `POST` | `user.manage` |
+| `/api/v1/roles` | `GET`, `POST` | `role.manage` |
+| `/api/v1/roles/{id}` | `GET`, `PUT`, `DELETE` | `role.manage` |
+| `/api/v1/roles/{id}/permissions` | `PATCH` | `role.manage` |
+| `/api/v1/permissions` | `GET`, `POST` | `permission.manage` |
+| `/api/v1/permissions/{id}` | `GET`, `PUT`, `DELETE` | `permission.manage` |
+
+`DELETE /api/v1/users/{id}` deactivates the account by setting `isActive=false`. A user has one role through `roleId`; assigning another role replaces the current role. Role and permission deletion returns `409` when the record is still referenced.
+
 ## 3. FE1 — Instrument Management
 
 ### 3.1 `GET /api/v1/instruments`
@@ -364,17 +381,50 @@ Reviews discrepancies and either approves or rejects the stocktake.
 
 Posts the approved variances as `Adjustment` transactions. Locks the stocktake.
 
-### 8.10 `POST /api/v1/stocktakes/{id}/close`
+### 8.10 Inspection management (KAN-28)
+
+Inspection records and their criteria are exposed through the following endpoints:
+
+| Endpoint | Methods | Permission |
+|---|---|---|
+| `/api/v1/inspections` | `GET`, `POST` | `inspection.read` / `inspection.write` |
+| `/api/v1/inspections/{id}` | `GET`, `PUT`, `DELETE` | `inspection.read` / `inspection.write` |
+| `/api/v1/inspection-items` | `GET`, `POST` | `inspection.read` / `inspection.write` |
+| `/api/v1/inspection-items/{id}` | `GET`, `PUT`, `DELETE` | `inspection.read` / `inspection.write` |
+
+Inspection detail responses include the related instrument, inspector and inspection items. `InstrumentId` and `InspectorId` are validated before creation or update. `result` accepts `PASSED` or `FAILED` in the current database contract. Because inspections and inspection items are historical data, DELETE endpoints return `409 Conflict` instead of physically deleting records.
+
+### 8.11 Inspection result and history (KAN-29)
+
+| Endpoint | Method | Permission | Purpose |
+|---|---|---|---|
+| `/api/v1/inspections/complete` | `POST` | `inspection.write` | Records a completed inspection and all criteria atomically. |
+| `/api/v1/inspections/history?instrumentId={id}` | `GET` | `inspection.read` | Returns the inspection history of one instrument in chronological order. |
+
+Completing an inspection requires an existing instrument, an active inspector, a final `PASSED` or `FAILED` result, and at least one unique criterion. The inspection header and its criteria are saved in one transaction. Historical records are retained; the existing inspection DELETE endpoint returns `409 Conflict`.
+
+### 8.12 `POST /api/v1/stocktakes/{id}/close`
 
 Closes the stocktake (terminal). Cannot be reopened.
 
-### 8.11 `POST /api/v1/inventory/adjustments`
+### 8.13 `POST /api/v1/inventory/adjustments`
 
 Creates a one-off stock adjustment outside a stocktake (e.g. damage / loss recorded by staff, approved by manager). Subject to per-manager approval limit (`MSG17`).
 
-### 8.12 `POST /api/v1/inventory/adjustments/{id}/approve` / `POST .../reject` (Manager)
+### 8.14 `POST /api/v1/inventory/adjustments/{id}/approve` / `POST .../reject` (Manager)
 
 Approval workflow.
+
+### 8.15 Repair order and detail management (KAN-30)
+
+| Endpoint | Methods | Permission |
+|---|---|---|
+| `/api/v1/repair-orders` | `GET`, `POST` | `repair.read` / `repair.write` |
+| `/api/v1/repair-orders/{id}` | `GET`, `PUT`, `DELETE` | `repair.read` / `repair.write` |
+| `/api/v1/repair-details` | `GET`, `POST` | `repair.read` / `repair.write` |
+| `/api/v1/repair-details/{id}` | `GET`, `PUT`, `DELETE` | `repair.read` / `repair.write` |
+
+Repair order creation validates that the instrument exists, is a used instrument, is not sold or scrapped, and that the technician is active. New orders start at `PENDING`. Valid transitions are `PENDING` → `IN_PROGRESS` → `COMPLETED` or `CANCELLED`; terminal repair orders cannot receive new or updated details. Repair orders, repair details and repair parts are historical data, so DELETE endpoints return `409 Conflict` rather than physically deleting records.
 
 ## 9. FE7 — Dashboard & Reporting
 
