@@ -206,7 +206,41 @@ Search the append-only transaction log.
 
 ### 4.5 `POST /api/v1/inventory/transfer`
 
-Convenience wrapper that creates a paired `TransferOut` + `TransferIn` transaction.
+Moves one instrument to another warehouse location (`UC-16`) and creates a paired `TransferOut` + `TransferIn` transaction. Both writes plus the instrument location update run in a single database transaction.
+
+Permission: `inventory.write`.
+
+Request:
+
+```json
+{
+  "instrumentId": 1,
+  "toLocationId": 3,
+  "notes": "Move to service floor"
+}
+```
+
+Response `201`:
+
+```json
+{
+  "instrumentId": 1,
+  "inventoryNumber": "INS-20260926-0001",
+  "fromWarehouseId": 1,
+  "fromLocationId": 2,
+  "toWarehouseId": 2,
+  "toLocationId": 3,
+  "transferOutTransactionId": 41,
+  "transferInTransactionId": 42,
+  "transferredAt": "2026-09-26T10:30:00Z"
+}
+```
+
+| Status | Condition |
+|---|---|
+| `400` | Target location equals the instrument's current location. |
+| `404` | Instrument or target location not found. |
+| `409` | Instrument is `Sold` or `Scrapped` (terminal), or the target location is inactive. |
 
 ### 4.6 `POST /api/v1/inventory/assign-location`
 
@@ -432,11 +466,43 @@ Closes the stocktake (terminal). Cannot be reopened.
 
 ### 8.13 `POST /api/v1/inventory/adjustments`
 
-Creates a one-off stock adjustment outside a stocktake (e.g. damage / loss recorded by staff, approved by manager). Subject to per-manager approval limit (`MSG17`).
+Creates a one-off stock adjustment outside a stocktake (e.g. damage / loss recorded by staff, approved by manager).
+
+Permission: `inventory.write` (Warehouse Staff or Manager may file it).
+
+Request:
+
+```json
+{
+  "instrumentId": 1,
+  "adjustmentType": "Damaged",
+  "quantity": 1,
+  "reason": "Water damage on the left pedal"
+}
+```
+
+`adjustmentType` accepts `Damaged` (UC-62) or `Lost` (UC-63). `quantity` must be `1` because the transaction log has no quantity column — one adjustment line means one instrument. The response is a `StockAdjustment` with `status = "Pending"`, a server-side code `ADJ-yyyyMMdd-NNNN`, and `referenceTransactionId = null`: **filing an adjustment does not touch stock**.
+
+| Status | Condition |
+|---|---|
+| `400` | Blank reason, unknown `adjustmentType`, or `quantity != 1`. |
+| `404` | Instrument not found. |
+| `409` | Instrument is `Sold` / `Scrapped`, or another `Pending` adjustment already exists for it. |
 
 ### 8.14 `POST /api/v1/inventory/adjustments/{id}/approve` / `POST .../reject` (Manager)
 
-Approval workflow.
+Approval workflow. Permission: **`inventory.adjustment.approve`**, seeded for `WAREHOUSE_MANAGER` and `ADMIN` only — Warehouse Staff can file an adjustment but cannot review it (`specs/user-roles.md` §4).
+
+`approve` takes no body. It requires the adjustment to be `Pending` (`Approved` / `Rejected` are terminal → `409`). In one transaction it appends a single `Adjustment` `InventoryTransaction` with `referenceType = "StockAdjustment"` and `referenceId = {id}`, links it back through `referenceTransactionId`, and then:
+
+- `Lost` → `Instrument.status` becomes `Scrapped` (terminal).
+- `Damaged` → the instrument keeps its current status; the reason is appended to `Instrument.Notes`.
+
+`reject` requires a non-blank `rejectionReason`. It changes the status only — no transaction is appended and the instrument is untouched (`specs/domains.md` §3 append-only rule).
+
+Both return `200` with the updated `StockAdjustment`. `404` when the adjustment does not exist.
+
+> **Not implemented in v1**: the per-manager monetary approval limit (MSG17 / Report-3 "Direct Stock Adjustment Approval Limit"). v1 has no `WAREHOUSE_MANAGER` profile entity (see `AGENT.md` §1), so the gate is role-based only. Tracked as a TODO in `specs/domains.md` §6.
 
 ### 8.15 Repair order and detail management (KAN-30)
 

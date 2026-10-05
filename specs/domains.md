@@ -101,11 +101,18 @@ Physical-counting and discrepancy reconciliation.
 |---|---|---|---|
 | `STOCKTAKE` | A periodic or ad-hoc physical counting session at a warehouse. | Stocktake ID (PK), code, Warehouse ID, Performer Staff ID, start date, end date, scope (Full warehouse / Selected location), status, total variance value. | Planned → In Progress → Submitted → Reconciled → Closed (terminal). **Cannot be reopened** once Closed. |
 | `STOCKTAKE_DETAIL` | A single line inside a stocktake (one instrument at one location). | Detail ID (PK), Stocktake ID, Instrument ID, Location ID, system quantity (at time of count), counted quantity, variance, remarks. | Open → Reconciled · Accepted-No-Variance. Cannot be modified once the parent stocktake reaches Reconciled. |
+| `STOCK_ADJUSTMENT` | A one-off stock adjustment filed **outside** a stocktake for a damaged or lost instrument (UC-62, UC-63, UC-64). Distinct from `STOCKTAKE_DETAIL`, which represents a counted line. | Stock Adjustment ID (PK), code (`ADJ-yyyyMMdd-NNNN`, unique), Instrument ID (FK), adjustment type (`Damaged` · `Lost`), quantity (always 1 in v1), reason (mandatory), status, created by / at, reviewed by / at, rejection reason, reference transaction ID (FK → `INVENTORY_TRANSACTION`, set on approval). | Pending → Approved · Rejected (both terminal). |
 
 **Invariants**
 
 - `(Stocktake ID, Instrument ID)` is unique — one row per instrument per stocktake.
 - Closed stocktakes are permanent (cannot be reopened, edited or deleted).
+- At most one `STOCK_ADJUSTMENT` per instrument may be `Pending` at a time.
+- An adjustment has **no** stock side effect until it is `Approved`. Approval appends exactly one append-only `INVENTORY_TRANSACTION(Adjustment)`; rejection appends nothing.
+- `quantity` is fixed at 1 because `INVENTORY_TRANSACTION` has no quantity column — one adjustment line equals one instrument movement.
+- A `Lost` adjustment that is approved moves the instrument to the terminal `Scrapped` status. A `Damaged` adjustment leaves the status unchanged and records the reason in `Instrument.Notes`.
+
+> **TODO — per-manager approval limit.** Report-3 §3.2 rule "Direct Stock Adjustment Approval Limit" and MSG17 require a `WAREHOUSE_MANAGER` profile carrying an `approvalLimit` field, with adjustments above that value escalating to the Business Owner. v1 has **no** staff-profile entity (`User` → `Role` is 1-N; see `AGENT.md` §1), so `POST /api/v1/inventory/adjustments/{id}/approve` is gated by the `inventory.adjustment.approve` permission (Warehouse Manager + Admin) only. Implementing the monetary limit needs either a `WAREHOUSE_MANAGER` entity — which would contradict the v1 decision and require a superseding ADR — or a configuration-based cap.
 
 ## 7. Domain 6 — Identity & Access
 
