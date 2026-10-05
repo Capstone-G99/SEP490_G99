@@ -300,10 +300,7 @@ export default function InstrumentManagement() {
                       <th>TÊN ĐÀN & THƯƠNG HIỆU</th>
                       <th>MODEL</th>
                       <th>SỐ SERIAL</th>
-                      <th className="text-center">TÌNH TRẠNG</th>
                       <th className="text-center">TRẠNG THÁI</th>
-                      <th>VỊ TRÍ</th>
-                      <th className="text-center">CẬP NHẬT</th>
                       <th className="text-center">THAO TÁC</th>
                     </tr>
                   </thead>
@@ -331,14 +328,7 @@ export default function InstrumentManagement() {
                         </td>
                         <td className="im-font-mono">{item.model}</td>
                         <td className="im-font-mono im-font-bold">{item.serial}</td>
-                        <td className="text-center">{renderCondition(item.condition)}</td>
                         <td className="text-center">{renderStatus(item.status)}</td>
-                        <td>
-                          <span className="im-location-badge">
-                            <MapPin size={12} style={{marginRight: '2px'}}/> {item.location}
-                          </span>
-                        </td>
-                        <td className="text-center im-text-muted">{item.updatedAt}</td>
                         <td className="text-center im-dropdown-container">
                           <div className="im-actions">
                             <button onClick={() => { setViewingItem(item); setIsDetailModalOpen(true); }} className="im-icon-btn" title="Xem chi tiết">

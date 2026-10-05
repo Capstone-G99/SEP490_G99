@@ -5,7 +5,7 @@ import { Footer } from "../../components/footer/Footer.jsx";
 import { 
   Download, ArrowRightLeft, Plus, Warehouse, AlertTriangle, 
   Clock, Verified, ZoomIn, ZoomOut, ArrowUp, CheckCircle, 
-  LibraryBig, QrCode
+  LibraryBig, QrCode, X
 } from "lucide-react";
 import "./WarehouseLocation.css";
 
@@ -89,7 +89,13 @@ const generateBinData = (binId) => {
 
 export default function WarehouseLocation() {
   const [selectedBin, setSelectedBin] = useState("B2-3");
+  const [isModalOpen, setIsModalOpen] = useState(false);
   const binData = generateBinData(selectedBin);
+
+  const handleBinClick = (binId) => {
+    setSelectedBin(binId);
+    setIsModalOpen(true);
+  };
 
   const renderRow = (rowNum, blockId, isSelectedRow) => {
     const r = `R0${rowNum}`;
@@ -102,26 +108,26 @@ export default function WarehouseLocation() {
         <div className={`wl-row-label ${isSelectedRow ? 'selected' : ''}`}>T.0{rowNum}</div>
         <div className="wl-row-content">
           <div className="wl-bin-single">
-            <Bin label={`${p}1-${rowNum}`} status={getStatus(`${p}1-${rowNum}`)} isSelected={isSelected(`${p}1-${rowNum}`)} onClick={() => setSelectedBin(`${p}1-${rowNum}`)} />
+            <Bin label={`${p}1-${rowNum}`} status={getStatus(`${p}1-${rowNum}`)} isSelected={isSelected(`${p}1-${rowNum}`)} onClick={() => handleBinClick(`${p}1-${rowNum}`)} />
           </div>
           <div className="wl-path-divider">|</div>
           <div className="wl-bin-double">
-            <Bin label={`${p}2-${rowNum}`} status={getStatus(`${p}2-${rowNum}`)} isSelected={isSelected(`${p}2-${rowNum}`)} onClick={() => setSelectedBin(`${p}2-${rowNum}`)} />
-            <Bin label={`${p}3-${rowNum}`} status={getStatus(`${p}3-${rowNum}`)} isSelected={isSelected(`${p}3-${rowNum}`)} onClick={() => setSelectedBin(`${p}3-${rowNum}`)} />
+            <Bin label={`${p}2-${rowNum}`} status={getStatus(`${p}2-${rowNum}`)} isSelected={isSelected(`${p}2-${rowNum}`)} onClick={() => handleBinClick(`${p}2-${rowNum}`)} />
+            <Bin label={`${p}3-${rowNum}`} status={getStatus(`${p}3-${rowNum}`)} isSelected={isSelected(`${p}3-${rowNum}`)} onClick={() => handleBinClick(`${p}3-${rowNum}`)} />
           </div>
           <div className="wl-path-divider">|</div>
           <div className="wl-bin-double">
-            <Bin label={`${p}4-${rowNum}`} status={getStatus(`${p}4-${rowNum}`)} isSelected={isSelected(`${p}4-${rowNum}`)} onClick={() => setSelectedBin(`${p}4-${rowNum}`)} />
-            <Bin label={`${p}5-${rowNum}`} status={getStatus(`${p}5-${rowNum}`)} isSelected={isSelected(`${p}5-${rowNum}`)} onClick={() => setSelectedBin(`${p}5-${rowNum}`)} />
+            <Bin label={`${p}4-${rowNum}`} status={getStatus(`${p}4-${rowNum}`)} isSelected={isSelected(`${p}4-${rowNum}`)} onClick={() => handleBinClick(`${p}4-${rowNum}`)} />
+            <Bin label={`${p}5-${rowNum}`} status={getStatus(`${p}5-${rowNum}`)} isSelected={isSelected(`${p}5-${rowNum}`)} onClick={() => handleBinClick(`${p}5-${rowNum}`)} />
           </div>
           <div className="wl-path-divider">|</div>
           <div className="wl-bin-double">
-            <Bin label={`${p}6-${rowNum}`} status={getStatus(`${p}6-${rowNum}`)} isSelected={isSelected(`${p}6-${rowNum}`)} onClick={() => setSelectedBin(`${p}6-${rowNum}`)} />
-            <Bin label={`${p}7-${rowNum}`} status={getStatus(`${p}7-${rowNum}`)} isSelected={isSelected(`${p}7-${rowNum}`)} onClick={() => setSelectedBin(`${p}7-${rowNum}`)} />
+            <Bin label={`${p}6-${rowNum}`} status={getStatus(`${p}6-${rowNum}`)} isSelected={isSelected(`${p}6-${rowNum}`)} onClick={() => handleBinClick(`${p}6-${rowNum}`)} />
+            <Bin label={`${p}7-${rowNum}`} status={getStatus(`${p}7-${rowNum}`)} isSelected={isSelected(`${p}7-${rowNum}`)} onClick={() => handleBinClick(`${p}7-${rowNum}`)} />
           </div>
           <div className="wl-path-divider">|</div>
           <div className="wl-bin-single">
-            <Bin label={`${p}8-${rowNum}`} status={getStatus(`${p}8-${rowNum}`)} isSelected={isSelected(`${p}8-${rowNum}`)} onClick={() => setSelectedBin(`${p}8-${rowNum}`)} />
+            <Bin label={`${p}8-${rowNum}`} status={getStatus(`${p}8-${rowNum}`)} isSelected={isSelected(`${p}8-${rowNum}`)} onClick={() => handleBinClick(`${p}8-${rowNum}`)} />
           </div>
         </div>
       </div>
@@ -298,61 +304,67 @@ export default function WarehouseLocation() {
 
               {/* Inspector Panel */}
               <div className="wl-sidebar">
-                <div className="wl-inspector-card">
-                  <div className="wl-inspector-header">
-                    <div className="wl-inspector-title">
-                      <LibraryBig size={18} /> Chi Tiết Ô Kệ Đang Chọn
-                    </div>
-                    <span className="wl-inspector-status" style={{ color: binData.statusColor, backgroundColor: binData.statusBg, borderColor: binData.statusColor }}>
-                      {binData.status === "empty" ? "Còn Trống" : binData.status === "almost" ? "Sắp Đầy" : "Đã Đầy"}
-                    </span>
-                  </div>
-                  <div className="wl-detail-list">
-                    <div className="wl-detail-row">
-                      <span className="wl-detail-label">Mã vị trí (Bin ID):</span>
-                      <span className="wl-detail-value">{binData.id}</span>
-                    </div>
-                    <div className="wl-detail-row">
-                      <span className="wl-detail-label">Hệ tọa độ giao:</span>
-                      <span className="wl-detail-value">
-                        {binData.coord}
-                        <span className="wl-detail-sub">Tọa độ chuẩn: {binData.id}-H0{binData.id.split('-')[1]}-T0{binData.id.split('-')[1]}</span>
-                      </span>
-                    </div>
-                    <div className="wl-detail-row">
-                      <span className="wl-detail-label">Khu vực kho:</span>
-                      <span className="wl-detail-value">{binData.zone}</span>
-                    </div>
-                    <div className="wl-detail-row">
-                      <span className="wl-detail-label">Mặt hàng đang lưu:</span>
-                      <span className="wl-detail-value" style={{ color: binData.quantity > 0 ? "var(--primary)" : "var(--text)" }}>
-                        {binData.itemName}
-                      </span>
-                    </div>
-                    <div className="wl-detail-row">
-                      <span className="wl-detail-label">Sức chứa tối đa:</span>
-                      <span className="wl-detail-value">{binData.capacity}</span>
-                    </div>
-                    <div className="wl-detail-row">
-                      <span className="wl-detail-label">Số lượng hiện tại:</span>
-                      <span className="wl-detail-value">
-                        {binData.quantity} / {binData.maxQuantity} <span style={{ fontWeight: 'normal', color: 'var(--text-muted)' }}>{binData.unit}</span>
-                      </span>
-                    </div>
-                    <div className="wl-detail-row">
-                      <span className="wl-detail-label">Trạng thái lấp đầy:</span>
-                      <span className="wl-detail-value" style={{ color: binData.statusColor }}>
-                        {binData.statusText}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="wl-inspector-actions">
-                    <button className="wl-btn wl-btn-primary wl-btn-full">
-                      <ArrowRightLeft size={16} /> Điều chuyển đàn vào ô này
+                <div className={`wl-inspector-wrapper ${isModalOpen ? 'open' : ''}`}>
+                  <div className="wl-inspector-modal-overlay" onClick={() => setIsModalOpen(false)}></div>
+                  <div className="wl-inspector-card">
+                    <button className="wl-inspector-close-btn" onClick={() => setIsModalOpen(false)}>
+                      <X size={16} />
                     </button>
-                    <button className="wl-btn wl-btn-outline wl-btn-full">
-                      <QrCode size={16} /> In Tem Mã Vạch Tọa Độ
-                    </button>
+                    <div className="wl-inspector-header">
+                      <div className="wl-inspector-title">
+                        <LibraryBig size={18} /> Chi Tiết Ô Kệ Đang Chọn
+                      </div>
+                      <span className="wl-inspector-status" style={{ color: binData.statusColor, backgroundColor: binData.statusBg, borderColor: binData.statusColor }}>
+                        {binData.status === "empty" ? "Còn Trống" : binData.status === "almost" ? "Sắp Đầy" : "Đã Đầy"}
+                      </span>
+                    </div>
+                    <div className="wl-detail-list">
+                      <div className="wl-detail-row">
+                        <span className="wl-detail-label">Mã vị trí (Bin ID):</span>
+                        <span className="wl-detail-value">{binData.id}</span>
+                      </div>
+                      <div className="wl-detail-row">
+                        <span className="wl-detail-label">Hệ tọa độ giao:</span>
+                        <span className="wl-detail-value">
+                          {binData.coord}
+                          <span className="wl-detail-sub">Tọa độ chuẩn: {binData.id}-H0{binData.id.split('-')[1]}-T0{binData.id.split('-')[1]}</span>
+                        </span>
+                      </div>
+                      <div className="wl-detail-row">
+                        <span className="wl-detail-label">Khu vực kho:</span>
+                        <span className="wl-detail-value">{binData.zone}</span>
+                      </div>
+                      <div className="wl-detail-row">
+                        <span className="wl-detail-label">Mặt hàng đang lưu:</span>
+                        <span className="wl-detail-value" style={{ color: binData.quantity > 0 ? "var(--primary)" : "var(--text)" }}>
+                          {binData.itemName}
+                        </span>
+                      </div>
+                      <div className="wl-detail-row">
+                        <span className="wl-detail-label">Sức chứa tối đa:</span>
+                        <span className="wl-detail-value">{binData.capacity}</span>
+                      </div>
+                      <div className="wl-detail-row">
+                        <span className="wl-detail-label">Số lượng hiện tại:</span>
+                        <span className="wl-detail-value">
+                          {binData.quantity} / {binData.maxQuantity} <span style={{ fontWeight: 'normal', color: 'var(--text-muted)' }}>{binData.unit}</span>
+                        </span>
+                      </div>
+                      <div className="wl-detail-row">
+                        <span className="wl-detail-label">Trạng thái lấp đầy:</span>
+                        <span className="wl-detail-value" style={{ color: binData.statusColor }}>
+                          {binData.statusText}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="wl-inspector-actions">
+                      <button className="wl-btn wl-btn-primary wl-btn-full">
+                        <ArrowRightLeft size={16} /> Điều chuyển đàn vào ô này
+                      </button>
+                      <button className="wl-btn wl-btn-outline wl-btn-full">
+                        <QrCode size={16} /> In Tem Mã Vạch Tọa Độ
+                      </button>
+                    </div>
                   </div>
                 </div>
 

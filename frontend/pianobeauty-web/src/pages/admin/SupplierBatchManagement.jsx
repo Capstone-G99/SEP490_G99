@@ -23,7 +23,7 @@ import {
   Check,
   Piano
 } from "lucide-react";
-import "./PersonnelManagement.css"; 
+import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
 
 export default function SupplierBatchManagement() {
@@ -53,15 +53,13 @@ export default function SupplierBatchManagement() {
       <Sidebar />
       <main className="personnel-main">
         <Header />
-        
+
         <div className="sbm-container" style={{ overflowY: 'auto' }}>
           {/* Header */}
           <div className="sbm-header">
             <div>
               <h1 className="sbm-title">Quản Lý Nhà Cung Cấp & Lô Hàng</h1>
-              <p className="sbm-subtitle">
-                Quản lý lô đàn piano đã qua sử dụng nhập từ đối tác (Epco, Takato, Hamana), điều phối mã lô (Ep 17, Ep 18, Takato 6) và tự động ánh xạ cấu trúc bảng tính Excel vào cơ sở dữ liệu nhạc cụ chuẩn hóa.
-              </p>
+
             </div>
             <div className="sbm-header-actions">
               <button className="sbm-btn sbm-btn-outline" type="button">
@@ -73,8 +71,7 @@ export default function SupplierBatchManagement() {
                 className="sbm-btn sbm-btn-outline" type="button">
                 <span className="sbm-animate-ping" style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#d8b4fe' }}></span>
                 <Table size={18} color="#9333ea" />
-                <span>📥 Nhập Dữ Liệu Excel Thông Minh</span>
-                <span className="sbm-badge sbm-badge-green">Tự Động</span>
+                <span>Nhập Dữ Liệu Excel Thông Minh</span>
               </button>
               <button
                 onClick={() => setIsReceiveModalOpen(true)}
@@ -100,7 +97,7 @@ export default function SupplierBatchManagement() {
                 <div className="sbm-kpi-icon blue"><Building2 size={22} /></div>
               </div>
             </div>
-            
+
             <div className="sbm-kpi-card">
               <div className="sbm-kpi-top">
                 <div>
@@ -110,7 +107,7 @@ export default function SupplierBatchManagement() {
                 <div className="sbm-kpi-icon blue"><Warehouse size={22} /></div>
               </div>
             </div>
-            
+
             <div className="sbm-kpi-card">
               <div className="sbm-kpi-top">
                 <div>
@@ -125,7 +122,7 @@ export default function SupplierBatchManagement() {
                 <span className="sbm-badge sbm-badge-gray">10 Electone</span>
               </div>
             </div>
-            
+
             <div className="sbm-kpi-card">
               <div className="sbm-kpi-top">
                 <div>
@@ -152,7 +149,7 @@ export default function SupplierBatchManagement() {
                 <ChevronDown className="sbm-input-icon right" size={18} />
               </div>
             </div>
-            
+
             <div className="sbm-filter-item">
               <label>Mã Lô Hàng</label>
               <div className="sbm-input-wrapper">
@@ -218,7 +215,7 @@ export default function SupplierBatchManagement() {
 
           {/* Split View */}
           <div className="sbm-split-view">
-            
+
             {/* Left Panel - Batches */}
             <div className="sbm-panel">
               <div className="sbm-panel-header">
@@ -260,11 +257,11 @@ export default function SupplierBatchManagement() {
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <button className="sbm-badge sbm-badge-purple" style={{ border: 'none', cursor: 'pointer', padding: '4px 8px' }}>
-                          Chi Tiết <ArrowRight size={14} style={{ marginLeft: '4px' }}/>
+                          Chi Tiết <ArrowRight size={14} style={{ marginLeft: '4px' }} />
                         </button>
                       </td>
                     </tr>
-                    
+
                     <tr style={{ cursor: 'pointer' }}>
                       <td>
                         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -280,7 +277,7 @@ export default function SupplierBatchManagement() {
                       <td><span className="sbm-badge sbm-badge-gray">Đã Mở Kiện</span></td>
                       <td style={{ textAlign: 'right' }}><button className="sbm-badge sbm-badge-gray" style={{ border: 'none', cursor: 'pointer', padding: '4px 8px' }}>Xem Lô</button></td>
                     </tr>
-                    
+
                     <tr style={{ cursor: 'pointer' }}>
                       <td>
                         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -296,7 +293,7 @@ export default function SupplierBatchManagement() {
                       <td><span className="sbm-badge sbm-badge-gray">Đang Phục Chế</span></td>
                       <td style={{ textAlign: 'right' }}><button className="sbm-badge sbm-badge-gray" style={{ border: 'none', cursor: 'pointer', padding: '4px 8px' }}>Xem Lô</button></td>
                     </tr>
-                    
+
                     <tr style={{ cursor: 'pointer' }}>
                       <td>
                         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -344,31 +341,22 @@ export default function SupplierBatchManagement() {
                   <button className="sbm-btn-outline" style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}><X size={20} color="#475569" /></button>
                 </div>
               </div>
-              
+
               <div className="sbm-table-wrapper">
                 <table className="sbm-table" style={{ whiteSpace: 'nowrap' }}>
                   <thead>
                     <tr>
                       <th>STT</th>
-                      <th>Nguồn (ư)</th>
-                      <th>Lô</th>
-                      <th>Loại Nhạc Cụ</th>
                       <th>Maker</th>
                       <th>Model</th>
                       <th>Serial</th>
-                      <th>Màu / Size</th>
-                      <th>Giá Vốn</th>
-                      <th>Khách Hàng</th>
-                      <th>Thu Tiền</th>
                       <th>Trạng Thái Kho</th>
+                      <th style={{ textAlign: 'right' }}>Thao Tác</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
                       <td className="sbm-text-muted" style={{ fontFamily: 'monospace' }}>5114</td>
-                      <td style={{ fontWeight: 500 }}>Epco</td>
-                      <td><span className="sbm-badge sbm-badge-gray">Ep 18</span></td>
-                      <td>Piano Upright cũ</td>
                       <td className="sbm-text-bold">YAMAHA</td>
                       <td className="sbm-text-bold" style={{ color: '#9333ea' }}>U2H</td>
                       <td>
@@ -376,17 +364,15 @@ export default function SupplierBatchManagement() {
                           2278357 <ShieldCheck size={14} color="#9333ea" />
                         </span>
                       </td>
-                      <td className="sbm-text-muted">BLACK(P) / 127cm</td>
-                      <td className="sbm-text-bold" style={{ fontFamily: 'monospace' }}>18.000.000 ₫</td>
-                      <td style={{ fontWeight: 500 }}>Kim Phượng</td>
-                      <td><span className="sbm-badge sbm-badge-gray" style={{ background: '#94a3b8', color: 'white' }}>Đã thu tiền</span></td>
                       <td><span className="sbm-badge sbm-badge-green">Đã Bán / Nguyên Kiện</span></td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button className="sbm-badge sbm-badge-purple" style={{ border: 'none', cursor: 'pointer', padding: '6px 10px', fontSize: '11px' }}>
+                          Chi tiết
+                        </button>
+                      </td>
                     </tr>
                     <tr style={{ backgroundColor: 'rgba(241, 245, 249, 0.3)' }}>
                       <td className="sbm-text-muted" style={{ fontFamily: 'monospace' }}>4790</td>
-                      <td style={{ fontWeight: 500 }}>Epco</td>
-                      <td><span className="sbm-badge sbm-badge-gray">Ep 18</span></td>
-                      <td>Piano Upright cũ</td>
                       <td className="sbm-text-bold">STEINMEYER</td>
                       <td className="sbm-text-bold" style={{ color: '#9333ea' }}>TS100</td>
                       <td>
@@ -394,17 +380,15 @@ export default function SupplierBatchManagement() {
                           910506 <ShieldCheck size={14} color="#9333ea" />
                         </span>
                       </td>
-                      <td className="sbm-text-muted">BLK / 123cm</td>
-                      <td className="sbm-text-bold" style={{ fontFamily: 'monospace' }}>8.000.000 ₫</td>
-                      <td style={{ fontWeight: 500 }}>Âm nhạc Đô thăng</td>
-                      <td><span className="sbm-badge sbm-badge-gray" style={{ background: '#94a3b8', color: 'white' }}>Đã thu tiền</span></td>
                       <td><span className="sbm-badge sbm-badge-gray">Đang Sửa Chữa</span></td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button className="sbm-badge sbm-badge-purple" style={{ border: 'none', cursor: 'pointer', padding: '6px 10px', fontSize: '11px' }}>
+                          Chi tiết
+                        </button>
+                      </td>
                     </tr>
                     <tr>
                       <td className="sbm-text-muted" style={{ fontFamily: 'monospace' }}>5272</td>
-                      <td style={{ fontWeight: 500 }}>Epco</td>
-                      <td><span className="sbm-badge sbm-badge-gray">Ep 18</span></td>
-                      <td>Piano Upright cũ</td>
                       <td className="sbm-text-bold">YAMAHA</td>
                       <td className="sbm-text-bold" style={{ color: '#9333ea' }}>U3H</td>
                       <td>
@@ -412,17 +396,15 @@ export default function SupplierBatchManagement() {
                           2025624 <ShieldCheck size={14} color="#9333ea" />
                         </span>
                       </td>
-                      <td className="sbm-text-muted">BLACK(P) / 131cm</td>
-                      <td className="sbm-text-bold" style={{ fontFamily: 'monospace' }}>24.500.000 ₫</td>
-                      <td style={{ fontWeight: 500 }}>Âm nhạc Đô thăng</td>
-                      <td><span className="sbm-badge sbm-badge-gray" style={{ background: '#94a3b8', color: 'white' }}>Đã thu tiền</span></td>
                       <td><span className="sbm-badge sbm-badge-gray" style={{ color: '#166534', fontWeight: 600 }}>Sẵn Sàng Bán</span></td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button className="sbm-badge sbm-badge-purple" style={{ border: 'none', cursor: 'pointer', padding: '6px 10px', fontSize: '11px' }}>
+                          Chi tiết
+                        </button>
+                      </td>
                     </tr>
                     <tr style={{ backgroundColor: 'rgba(241, 245, 249, 0.3)' }}>
                       <td className="sbm-text-muted" style={{ fontFamily: 'monospace' }}>4821</td>
-                      <td style={{ fontWeight: 500 }}>Epco</td>
-                      <td><span className="sbm-badge sbm-badge-gray">Ep 18</span></td>
-                      <td>Piano Upright cũ</td>
                       <td className="sbm-text-bold">VICTOR</td>
                       <td className="sbm-text-bold" style={{ color: '#9333ea' }}>V-102</td>
                       <td>
@@ -430,17 +412,15 @@ export default function SupplierBatchManagement() {
                           000237 <ShieldCheck size={14} color="#9333ea" />
                         </span>
                       </td>
-                      <td className="sbm-text-muted">WALNUT / 125cm</td>
-                      <td className="sbm-text-bold" style={{ fontFamily: 'monospace' }}>14.000.000 ₫</td>
-                      <td style={{ fontWeight: 500 }}>A Thành (Hải Phòng)</td>
-                      <td><span className="sbm-badge sbm-badge-gray" style={{ background: '#94a3b8', color: 'white' }}>Đã thu tiền</span></td>
                       <td><span className="sbm-badge sbm-badge-green">Đã Bán / Nguyên Kiện</span></td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button className="sbm-badge sbm-badge-purple" style={{ border: 'none', cursor: 'pointer', padding: '6px 10px', fontSize: '11px' }}>
+                          Chi tiết
+                        </button>
+                      </td>
                     </tr>
                     <tr>
                       <td className="sbm-text-muted" style={{ fontFamily: 'monospace' }}>5201</td>
-                      <td style={{ fontWeight: 500 }}>Epco</td>
-                      <td><span className="sbm-badge sbm-badge-gray">Ep 18</span></td>
-                      <td>Piano điện cũ</td>
                       <td className="sbm-text-bold">KORG</td>
                       <td className="sbm-text-bold" style={{ color: '#9333ea' }}>LP380Red</td>
                       <td>
@@ -448,16 +428,17 @@ export default function SupplierBatchManagement() {
                           018442 <ShieldCheck size={14} color="#9333ea" />
                         </span>
                       </td>
-                      <td className="sbm-text-muted">RED / Slim 88</td>
-                      <td className="sbm-text-bold" style={{ fontFamily: 'monospace' }}>6.500.000 ₫</td>
-                      <td style={{ fontWeight: 500 }}>Đại lý Piano Nam Định</td>
-                      <td><span className="sbm-badge sbm-badge-gray" style={{ background: '#94a3b8', color: 'white' }}>Đã thu tiền</span></td>
                       <td><span className="sbm-badge sbm-badge-gray" style={{ color: '#166534', fontWeight: 600 }}>Sẵn Sàng Bán</span></td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button className="sbm-badge sbm-badge-purple" style={{ border: 'none', cursor: 'pointer', padding: '6px 10px', fontSize: '11px' }}>
+                          Chi tiết
+                        </button>
+                      </td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-              
+
               <div className="sbm-panel-header" style={{ padding: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ fontSize: '12px', color: '#475569', fontFamily: 'monospace' }}>Tổng 5 / 15 cây hiển thị</span>
@@ -477,7 +458,7 @@ export default function SupplierBatchManagement() {
       {isMappingModalOpen && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.4)', padding: '16px' }}>
           <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)', width: '100%', maxWidth: '32rem', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            
+
             <div style={{ padding: '16px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h2 style={{ fontSize: '20px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
                 <Table color="#9333ea" size={24} />
@@ -485,27 +466,27 @@ export default function SupplierBatchManagement() {
               </h2>
               <button onClick={() => toggleModal(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}><X size={20} color="#475569" /></button>
             </div>
-            
+
             <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <p style={{ fontSize: '13px', color: '#475569', margin: 0 }}>
                 Tải lên file Excel để tự động ánh xạ và thêm dữ liệu vào lô hàng. Hệ thống sẽ kiểm tra mã tham chiếu theo chuẩn từ điển.
               </p>
-              
+
               <div style={{ border: '2px dashed #cbd5e1', borderRadius: '12px', padding: '32px', display: 'flex', flexDirection: 'column', alignItems: 'center', backgroundColor: '#f1f5f9', cursor: 'pointer', transition: 'background-color 0.2s' }}>
                 <Upload size={32} color="#475569" />
                 <span style={{ fontSize: '14px', fontWeight: 600, marginTop: '8px' }}>Chọn file Excel (.xlsx)</span>
                 <span style={{ fontSize: '13px', color: '#475569' }}>Kéo thả file vào đây hoặc click để duyệt</span>
               </div>
             </div>
-            
+
             <div style={{ padding: '16px', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-end', gap: '8px', backgroundColor: '#ffffff' }}>
               <button onClick={() => toggleModal(false)} className="sbm-btn sbm-btn-outline" style={{ border: 'none' }}>Hủy bỏ</button>
-              <button 
+              <button
                 onClick={handleSync}
                 disabled={isSyncing || isSynced}
                 className="sbm-btn"
                 style={{ backgroundColor: '#9333ea', color: 'white', opacity: (isSyncing || isSynced) ? 0.7 : 1 }}>
-                
+
                 {isSyncing ? (
                   <><RefreshCw size={18} className="sbm-animate-spin" /> Đang Đồng Bộ 15 Cây...</>
                 ) : isSynced ? (
@@ -515,7 +496,7 @@ export default function SupplierBatchManagement() {
                 )}
               </button>
             </div>
-            
+
           </div>
         </div>
       )}
@@ -524,11 +505,11 @@ export default function SupplierBatchManagement() {
       {isReceiveModalOpen && (
         <div className="sbm-modal-overlay">
           <div className="sbm-modal-container receive-modal">
-            
+
             <div className="sbm-modal-header-dark">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <h2 className="sbm-modal-title-light">
-                  📥 Tiếp Nhận Nhạc Cụ Mới / Cũ (Receive Instrument Form - IN_SCR_002)
+                  Tiếp Nhận Nhạc Cụ Mới / Cũ
                 </h2>
                 <button onClick={() => setIsReceiveModalOpen(false)} className="sbm-modal-close-light"><X size={24} /></button>
               </div>
@@ -545,9 +526,9 @@ export default function SupplierBatchManagement() {
             </div>
 
             <div className="sbm-modal-body" style={{ backgroundColor: '#f1f5f9' }}>
-              
+
               {/* Header Info */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', backgroundColor: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+              <div className="sbm-form-grid-4" style={{ backgroundColor: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <div className="sbm-form-group">
                   <label>Mã Đơn Nhập (Auto)</label>
                   <input type="text" value="RC-202610-0089" disabled className="sbm-input monospace disabled" />
@@ -572,14 +553,14 @@ export default function SupplierBatchManagement() {
               </div>
 
               {/* Comparison Section */}
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'stretch' }}>
-                
+              <div className="sbm-compare-layout">
+
                 {/* Expected Side */}
-                <div style={{ flex: 0.7, backgroundColor: 'white', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
+                <div style={{ backgroundColor: 'white', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
                   <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#475569', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px', borderBottom: '2px solid #e2e8f0', paddingBottom: '12px' }}>
                     <Database size={18} /> Dữ Liệu Từ Đơn Hàng (PO)
                   </h3>
-                  
+
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                       <div className="sbm-compare-field">
@@ -624,19 +605,19 @@ export default function SupplierBatchManagement() {
                 </div>
 
                 {/* Arrow indicator */}
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px', width: '28px' }}>
-                  <ArrowRight size={20} color="#94a3b8" />
-                  <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 'bold', transform: 'rotate(-90deg)', marginTop: '20px', whiteSpace: 'nowrap' }}>ĐỐI CHIẾU</div>
+                <div className="sbm-compare-arrow">
+                  <ArrowRight size={20} className="sbm-arrow-icon" />
+                  <div className="sbm-arrow-text">ĐỐI CHIẾU</div>
                 </div>
 
                 {/* Actual Side */}
-                <div style={{ flex: 1.8, backgroundColor: 'white', padding: '20px', borderRadius: '12px', border: '2px solid #8f55d9', boxShadow: '0 4px 6px -1px rgba(143,85,217,0.1)' }}>
+                <div style={{ backgroundColor: 'white', padding: '20px', borderRadius: '12px', border: '2px solid #8f55d9', boxShadow: '0 4px 6px -1px rgba(143,85,217,0.1)' }}>
                   <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px', borderBottom: '2px solid #e2e8f0', paddingBottom: '12px' }}>
                     <Search size={18} color="#8f55d9" /> Thực Tế Kiểm Tra Nhận Hàng
                   </h3>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                    
+
                     {/* Hàng 1 */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                       <div className="sbm-form-grid-4">
@@ -744,15 +725,13 @@ export default function SupplierBatchManagement() {
 
             <div className="sbm-modal-footer">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span className="sbm-status-preview" style={{ margin: 0, backgroundColor: '#dcfce7', borderColor: '#bbf7d0', color: '#166534' }}>
-                  <Check size={16} style={{ marginRight: '6px' }} /> Xác nhận: Dữ liệu khớp 100%
-                </span>
+
               </div>
               <div style={{ display: 'flex', gap: '12px' }}>
                 <button onClick={() => setIsReceiveModalOpen(false)} className="sbm-btn sbm-btn-outline" style={{ border: 'none', color: '#475569' }}>Hủy Bỏ</button>
                 <button className="sbm-btn" style={{ backgroundColor: '#1e1b4b', color: 'white', fontWeight: 600 }}>
-                  <Save size={18}/>
-                  Lưu Phiếu Nhập & In Mã Vạch
+                  <Save size={18} />
+                  Lưu Phiếu Nhập
                 </button>
               </div>
             </div>

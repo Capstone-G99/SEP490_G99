@@ -1,6 +1,10 @@
 
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
 
+/* ========================================
+   SIDEBAR CONTAINER
+======================================== */
+
 .app-sidebar {
   position: fixed;
   top: 0;
@@ -8,35 +12,183 @@
   bottom: 0;
   z-index: 100;
 
+  width: 250px;
+  overflow: visible;
+
+  font-family: "Inter", sans-serif;
+
+  transition: width 0.25s ease;
+}
+
+/* ========================================
+   SIDEBAR CONTENT
+======================================== */
+
+.sidebar-content {
+  position: relative;
+
   display: flex;
   flex-direction: column;
 
   width: 250px;
-  padding: 22px 12px 12px;
+  height: 100%;
+  padding: 22px 12px 78px;
 
   background: #ffffff;
-  border-right: 1px solid #f0edf4;
+  border-right: 1px solid #eeeaf4;
 
-  font-family: "Inter", sans-serif;
   color: #626174;
+  font-family: "Inter", sans-serif;
 
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
+  scrollbar-color: #ddd2ed transparent;
+
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+
+  transition:
+    transform 0.25s ease,
+    opacity 0.2s ease,
+    visibility 0.25s ease;
 }
+
+.sidebar-content::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sidebar-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-content::-webkit-scrollbar-thumb {
+  background: #ddd2ed;
+  border-radius: 10px;
+}
+
+/* Ẩn phần nội dung khi thu gọn */
+body.sidebar-collapsed .sidebar-content {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+
+body.sidebar-collapsed .app-sidebar {
+  pointer-events: none;
+}
+
+/* ========================================
+   TOGGLE BUTTON
+======================================== */
+
+.sidebar-toggle {
+  position: absolute;
+  top: 50%;
+  right: -15px;
+  left: auto;
+  z-index: 110;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 30px;
+  height: 30px;
+  padding: 0;
+
+  color: #8b5cf6;
+  background: #ffffff;
+  border: 1px solid #e9ddff;
+  border-radius: 50%;
+
+  box-shadow:
+    0 2px 6px rgb(48 37 63 / 8%),
+    0 4px 12px rgb(139 92 246 / 8%);
+
+  cursor: pointer;
+  transform: translateY(-50%);
+
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.25s ease;
+}
+
+.sidebar-toggle svg {
+  display: block;
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.sidebar-toggle:hover {
+  color: #ffffff;
+  background: #8b5cf6;
+  border-color: #8b5cf6;
+
+  box-shadow: 0 4px 12px rgb(139 92 246 / 30%);
+  transform: translateY(-50%) scale(1.08);
+}
+
+.sidebar-toggle:hover svg {
+  transform: scale(1.05);
+}
+
+.sidebar-toggle:active {
+  transform: translateY(-50%) scale(0.94);
+}
+
+.sidebar-toggle:focus-visible {
+  outline: 3px solid rgb(139 92 246 / 25%);
+  outline-offset: 3px;
+}
+
+/* Nút khi Sidebar đã thu gọn */
+body.sidebar-collapsed .sidebar-toggle {
+  right: auto;
+  left: 10px;
+  pointer-events: auto;
+
+  color: #ffffff;
+  background: #8b5cf6;
+  border-color: #8b5cf6;
+
+  transform: translateY(-50%);
+}
+
+body.sidebar-collapsed .sidebar-toggle:hover {
+  color: #ffffff;
+  background: #7c3aed;
+  border-color: #7c3aed;
+
+  box-shadow: 0 4px 12px rgb(139 92 246 / 30%);
+  transform: translateY(-50%) scale(1.08);
+}
+
+/* ========================================
+   LOGO
+======================================== */
 
 .sidebar-logo {
   display: flex;
   align-items: center;
   gap: 10px;
 
+  min-height: 40px;
   padding: 0 8px;
   margin-bottom: 25px;
 
   color: #080809;
   text-decoration: none;
+
   font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.8px;
+  white-space: nowrap;
 }
 
 .sidebar-logo-icon {
@@ -48,9 +200,13 @@
   flex-shrink: 0;
 
   background: #30253f;
-  color: #fff;
+  color: #ffffff;
   border-radius: 12px;
 }
+
+/* ========================================
+   USER INFORMATION
+======================================== */
 
 .sidebar-user {
   display: flex;
@@ -77,10 +233,11 @@
 
 .sidebar-user-detail {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 4px;
+
   min-width: 0;
-  flex: 1;
 }
 
 .sidebar-user-detail strong {
@@ -94,10 +251,16 @@
   font-size: 10px;
 }
 
+/* ========================================
+   NAVIGATION
+======================================== */
+
 .sidebar-navigation {
   display: flex;
   flex-direction: column;
   gap: 5px;
+
+  width: 100%;
 }
 
 .sidebar-link {
@@ -106,56 +269,73 @@
   justify-content: space-between;
   gap: 8px;
 
-  min-height: 40px;
+  width: 100%;
+  min-height: 42px;
   padding: 0 9px;
 
   color: #69677a;
   background: transparent;
-  border-radius: 5px;
+  border-radius: 8px;
 
   text-decoration: none;
   font-size: 12px;
   font-weight: 500;
 
-  transition: all 0.2s ease;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease;
 }
 
 .sidebar-link-label {
   display: flex;
   align-items: center;
   gap: 12px;
+
+  min-width: 0;
 }
 
-.sidebar-link-label svg {
+.sidebar-link-label > svg {
   flex-shrink: 0;
   color: #aaa0b9;
+
+  transition: color 0.2s ease;
+}
+
+.sidebar-link-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-link-chevron {
+  flex-shrink: 0;
   color: #b8adc5;
   opacity: 0;
-  transition: transform 0.2s ease;
+
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
 }
 
+/* Hover */
 .sidebar-link:hover {
-  color: #a45be9;
+  color: #8b5cf6;
   background: #faf6ff;
 }
 
-.sidebar-link:hover .sidebar-link-label svg {
-  color: #a45be9;
+.sidebar-link:hover .sidebar-link-label > svg {
+  color: #8b5cf6;
 }
 
+/* Active */
 .sidebar-link.active {
-  color: #a65af5;
-  background: #fff;
+  color: #8b5cf6;
+  background: #f5edff;
   font-weight: 600;
 }
 
-.sidebar-link.active .sidebar-link-label svg {
-  color: #a65af5;
-  fill: #a65af5;
-  fill-opacity: 0.08;
+.sidebar-link.active .sidebar-link-label > svg {
+  color: #8b5cf6;
 }
 
 .sidebar-link.active .sidebar-link-chevron {
@@ -163,6 +343,39 @@
   transform: rotate(-90deg);
 }
 
+/* ========================================
+   LOGOUT AREA
+======================================== */
+
+/* Áp dụng cho khu vực đăng xuất inline trong Sidebar.jsx */
+.sidebar-content > div[style*="position: absolute"] {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  width: 100%;
+  min-height: 62px;
+  padding: 16px 20px;
+
+  box-sizing: border-box;
+  background: #ffffff;
+  border-top: 1px solid #eeeaf4;
+}
+
+.sidebar-content > div[style*="position: absolute"] > button {
+  font-family: "Inter", sans-serif;
+  transition: color 0.2s ease;
+}
+
+.sidebar-content > div[style*="position: absolute"] > button:hover {
+  color: #b91c1c !important;
+}
+
+/* Hỗ trợ class logout cũ nếu trang khác vẫn sử dụng */
 .sidebar-bottom {
   display: flex;
   align-items: center;
@@ -171,7 +384,7 @@
   margin-top: auto;
   padding: 15px 10px 5px;
 
-  border-top: 1px solid #f0edf4;
+  border-top: 1px solid #eeeaf4;
   color: #777387;
   font-size: 11px;
 }
@@ -182,8 +395,96 @@
   color: #a69bb5;
 }
 
+.sidebar-bottom-link {
+  text-decoration: none;
+}
+
+.sidebar-bottom-link:hover {
+  text-decoration: none;
+}
+
+/* ========================================
+   DASHBOARD / OTHER PAGE COMPATIBILITY
+======================================== */
+
+body.sidebar-collapsed .dashboard-main {
+  width: 100%;
+  margin-left: 0;
+}
+
+body.sidebar-collapsed .personnel-main {
+  margin-left: 0;
+}
+
+/* ========================================
+   RESPONSIVE
+======================================== */
+
 @media (max-width: 768px) {
   .app-sidebar {
     width: 250px;
+  }
+
+  .sidebar-content {
+    width: 250px;
+  }
+
+  .sidebar-toggle {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* Giảm chuyển động theo thiết lập trợ năng */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-content,
+  .sidebar-toggle,
+  .sidebar-toggle svg,
+  .sidebar-link,
+  .sidebar-link-label > svg,
+  .sidebar-link-chevron {
+    transition: none !important;
+  }
+}
+
+/* ========================================
+   PIANOBEAUTY BOUNCING ANIMATION
+======================================== */
+
+.sidebar-logo-text {
+  display: inline-block;
+  white-space: nowrap;
+  animation: pianoBeautyBounce 1.2s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+@keyframes pianoBeautyBounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  25% {
+    transform: translateY(-4px);
+  }
+
+  50% {
+    transform: translateY(0);
+  }
+
+  75% {
+    transform: translateY(-2px);
+  }
+}
+
+/* Dừng chuyển động khi Sidebar thu gọn */
+body.sidebar-collapsed .sidebar-logo-text {
+  animation: none;
+}
+
+/* Hỗ trợ người dùng hạn chế chuyển động */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-logo-text {
+    animation: none;
   }
 }

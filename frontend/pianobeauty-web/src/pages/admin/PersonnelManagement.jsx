@@ -8,19 +8,13 @@ import {
   Clock3,
   Search,
   X,
-  Eye,
   Pencil,
   Save,
-  Bell,
-  Settings,
-  UserRound,
   Mail,
   Phone,
   MapPin,
   Download,
   Plus,
-  ClipboardList,
-  CircleUserRound,
 } from "lucide-react";
 
 import Sidebar from "../../components/sidebar/Sidebar.jsx";
@@ -32,6 +26,8 @@ import "./PersonnelManagement.css";
 const staffData = [
   {
     id: "NV-2024-001",
+    account: "nguyen.van.an",
+    password: "",
 
     name: "Nguyễn Văn An",
 
@@ -54,6 +50,8 @@ const staffData = [
 
   {
     id: "NV-2024-042",
+    account: "tran.thi.binh",
+    password: "",
 
     name: "Trần Thị Bình",
 
@@ -76,6 +74,8 @@ const staffData = [
 
   {
     id: "NV-2024-089",
+    account: "le.van.cuong",
+    password: "",
 
     name: "Lê Văn Cường",
 
@@ -98,6 +98,8 @@ const staffData = [
 
   {
     id: "NV-2024-112",
+    account: "pham.minh.duc",
+    password: "",
 
     name: "Phạm Minh Đức",
 
@@ -120,6 +122,8 @@ const staffData = [
 
   {
     id: "NV-2024-156",
+    account: "hoang.anh.tuan",
+    password: "",
 
     name: "Hoàng Anh Tuấn",
 
@@ -240,6 +244,8 @@ export default function PersonnelPage() {
 
       "Họ tên",
 
+      "Tài khoản",
+
       "Vai trò",
 
       "Kỹ năng",
@@ -259,6 +265,8 @@ export default function PersonnelPage() {
       person.id,
 
       person.name,
+
+      person.account,
 
       person.role,
 
@@ -297,7 +305,7 @@ export default function PersonnelPage() {
 
     link.click();
 
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    URL.revokeObjectURL(url);
   };
 
   const openAddModal = () => {
@@ -309,6 +317,8 @@ export default function PersonnelPage() {
       skill: "",
       status: "Đang làm việc",
       jobs: 0,
+      account: "",
+      password: "",
       email: "",
       phone: "",
       location: "",
@@ -320,7 +330,7 @@ export default function PersonnelPage() {
 
   const openStaffModal = (person, mode) => {
     setSelectedStaff(person);
-    setFormData({ ...person });
+    setFormData(mode === "edit" ? { ...person, password: "" } : { ...person });
     setFormError("");
     setModalMode(mode);
   };
@@ -338,33 +348,64 @@ export default function PersonnelPage() {
 
   const handleSaveStaff = (event) => {
     event.preventDefault();
+
     if (
       !formData.name?.trim() ||
       !formData.email?.trim() ||
-      !formData.phone?.trim()
+      !formData.phone?.trim() ||
+      !formData.account?.trim()
     ) {
-      setFormError("Vui lòng nhập họ tên, email và số điện thoại.");
+      setFormError("Vui lòng nhập họ tên, tài khoản, email và số điện thoại.");
       return;
     }
+
+    if (modalMode === "add" && !formData.password?.trim()) {
+      setFormError("Vui lòng nhập mật khẩu cho tài khoản mới.");
+      return;
+    }
+
+    const normalizedAccount = formData.account.trim();
+    const accountExists = staff.some(
+      (person) =>
+        person.account?.toLocaleLowerCase("vi") ===
+          normalizedAccount.toLocaleLowerCase("vi") &&
+        person.id !== selectedStaff?.id,
+    );
+
+    if (accountExists) {
+      setFormError(
+        "Tài khoản này đã được sử dụng. Vui lòng chọn tài khoản khác.",
+      );
+      return;
+    }
+
     if (modalMode === "add") {
       setStaff((current) => [
-        { ...formData, name: formData.name.trim() },
+        { ...formData, name: formData.name.trim(), account: normalizedAccount },
         ...current,
       ]);
     } else if (modalMode === "edit" && selectedStaff) {
       setStaff((current) =>
         current.map((person) =>
           person.id === selectedStaff.id
-            ? { ...formData, name: formData.name.trim() }
+            ? {
+                ...person,
+                ...formData,
+                name: formData.name.trim(),
+                account: normalizedAccount,
+                // Để trống mật khẩu khi sửa nghĩa là giữ nguyên mật khẩu hiện tại.
+                password: formData.password?.trim() || person.password || "",
+              }
             : person,
         ),
       );
     }
+
     closeModal();
   };
 
   return (
-    <div className="personnel-layout">
+    <div className="personnel-management-page">
       <Sidebar />
 
       <main className="personnel-main">
@@ -479,10 +520,16 @@ export default function PersonnelPage() {
                   <p>Thông tin nhân viên và công việc đang phụ trách</p>
                 </div>
               </div>
-
-              <span className="personnel-count-badge">
-                {filteredStaff.length} nhân sự
-              </span>
+              <div className="personnel-table-bottom">
+                <button
+                  type="button"
+                  className="personnel-export-button"
+                  onClick={exportCSV}
+                >
+                  <Download size={15} />
+                  Xuất danh sách (CSV)
+                </button>
+              </div>
             </div>
 
             <div className="personnel-table-scroll">
@@ -581,25 +628,14 @@ export default function PersonnelPage() {
                   ))}
 
                   {filteredStaff.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="personnel-empty">
+                    <tr className="personnel-empty-row">
+                      <td colSpan={7} className="personnel-empty">
                         Không tìm thấy nhân sự phù hợp.
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
-            </div>
-
-            <div className="personnel-table-bottom">
-              <button
-                type="button"
-                className="personnel-export-button"
-                onClick={exportCSV}
-              >
-                <Download size={15} />
-                Xuất danh sách (CSV)
-              </button>
             </div>
           </section>
         </div>
@@ -663,6 +699,12 @@ export default function PersonnelPage() {
                   </div>
                   <div className="personnel-profile-grid">
                     <div>
+                      <span>Tài khoản đăng nhập</span>
+                      <strong>
+                        {formData.account || "Chưa tạo tài khoản"}
+                      </strong>
+                    </div>
+                    <div>
                       <span>Email</span>
                       <strong>{formData.email || "Chưa cập nhật"}</strong>
                     </div>
@@ -698,7 +740,14 @@ export default function PersonnelPage() {
                     <button
                       type="button"
                       className="personnel-primary-button"
-                      onClick={() => setModalMode("edit")}
+                      onClick={() => {
+                        setFormData((current) => ({
+                          ...current,
+                          password: "",
+                        }));
+                        setFormError("");
+                        setModalMode("edit");
+                      }}
                     >
                       <Pencil size={15} /> Chỉnh sửa hồ sơ
                     </button>
@@ -721,6 +770,40 @@ export default function PersonnelPage() {
                         onChange={handleFormChange}
                         placeholder="Nhập họ và tên"
                         required
+                      />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>
+                        Tài khoản đăng nhập <b>*</b>
+                      </span>
+                      <input
+                        name="account"
+                        value={formData.account || ""}
+                        onChange={handleFormChange}
+                        placeholder="Ví dụ: nguyen.van.an"
+                        autoComplete="username"
+                        required
+                      />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>
+                        {modalMode === "add"
+                          ? "Mật khẩu"
+                          : "Đổi mật khẩu (không bắt buộc)"}{" "}
+                        {modalMode === "add" && <b>*</b>}
+                      </span>
+                      <input
+                        type="password"
+                        name="password"
+                        value={formData.password || ""}
+                        onChange={handleFormChange}
+                        placeholder={
+                          modalMode === "add"
+                            ? "Nhập mật khẩu"
+                            : "Để trống nếu không đổi"
+                        }
+                        autoComplete="new-password"
+                        required={modalMode === "add"}
                       />
                     </label>
                     <label className="personnel-modal-field">
