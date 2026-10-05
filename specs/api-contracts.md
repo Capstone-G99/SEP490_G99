@@ -160,6 +160,50 @@ Updates editable fields. Rejected when lifecycle status is terminal (`MSG12`).
 
 Returns the chronological list of `InventoryTransaction`s, `RepairOrder`s, adjustments and status transitions for the instrument.
 
+Implemented scope: **`InventoryTransaction` movements only** (`GET /api/v1/instruments/{id}/history`, permission `inventory.read`). Repair orders, inspections and status transitions are not merged into this timeline yet — they are tracked separately. The endpoint is read-only and never appends, updates or deletes (`specs/domains.md` §3 append-only rule).
+
+Ordered by `occurredAt` **ascending** (oldest first) because the FE renders a vertical timeline, unlike the movement grid in §4.4 which is newest-first. Not paged: one instrument's history is short and the FE needs the full ordering to draw the track.
+
+An instrument that has never moved returns `200` with an empty array — "no history yet" is a valid state, not a `404`.
+
+Response `200`:
+
+```json
+[
+  {
+    "inventoryTransactionId": 40,
+    "transactionType": "Receipt",
+    "fromLocation": null,
+    "toLocation": "Main Warehouse / A-02",
+    "performedByUsername": "wh.manager",
+    "occurredAt": "2026-09-26T09:00:00Z",
+    "notes": "Received against PO-2026-0042",
+    "referenceType": "ReceivingRecord",
+    "referenceId": 7
+  },
+  {
+    "inventoryTransactionId": 41,
+    "transactionType": "TransferOut",
+    "fromLocation": "Main Warehouse / A-02",
+    "toLocation": null,
+    "performedByUsername": "wh.manager",
+    "occurredAt": "2026-09-26T10:30:00Z",
+    "notes": "Move to service floor",
+    "referenceType": null,
+    "referenceId": null
+  }
+]
+```
+
+`fromLocation` / `toLocation` merge the warehouse name and the location code into a single display label (`"<Warehouse> / <LocationCode>"`) and are `null` when that side of the movement is absent.
+
+| Status | Condition |
+|---|---|
+| `400` | `id` is not a positive number. |
+| `401` | Missing or invalid token. |
+| `403` | Token without `inventory.read`. |
+| `404` | Instrument not found. |
+
 ### 3.6 `GET /api/v1/instruments/{id}/status` / `GET /api/v1/instruments/{id}/repair-status`
 
 Lightweight status endpoints for UI polling.
@@ -202,7 +246,66 @@ Request:
 
 ### 4.4 `GET /api/v1/inventory/transactions?instrumentId=&from=&to=&type=`
 
-Search the append-only transaction log.
+Search the append-only transaction log. Read-only: the log is never updated or deleted (`specs/domains.md` §3 append-only rule). Permission: `inventory.read`.
+
+Filters (combined with AND):
+
+| Param | Type | Notes |
+|---|---|---|
+| `instrumentId` | long | Exact match. |
+| `type` | string | Exact match on `TransactionType`. |
+| `from` | datetime | Inclusive lower bound on `transactionDate`. |
+| `to` | datetime | Inclusive upper bound on `transactionDate`. |
+| `warehouseId` | long | Matches the **origin or destination** warehouse. |
+| `performedBy` | long | Exact user id. |
+| `page` | int | 1-based. `< 1` clamps to `1`. |
+| `pageSize` | int | `< 1` falls back to `20`; `> 100` clamps to `100`. |
+
+Ordered by `transactionDate` descending, tie-broken by `inventoryTransactionId` descending so paging is stable when several movements share a timestamp.
+
+`type` is **not** validated against a whitelist. The values currently written by the code are `Receipt`, `TransferOut`, `TransferIn` and `Adjustment`; an unrecognised value is a valid search that simply matches nothing (HTTP `200` with an empty page), which keeps any historical row findable after the value set grows.
+
+> **Spec mismatch (open)**: `docs/SPEC/database.md` §30 still lists `RECEIVE / TRANSFER / ADJUST / RETURN / DISPOSAL`. The shipped code writes the PascalCase values above. Queries follow the code; `docs/SPEC/database.md` §30 has not been rewritten yet.
+
+Response `200`:
+
+```json
+{
+  "items": [
+    {
+      "inventoryTransactionId": 41,
+      "instrumentId": 1,
+      "inventoryNumber": "INS-20260926-0001",
+      "transactionType": "TransferOut",
+      "fromWarehouseId": 1,
+      "fromWarehouseName": "Main Warehouse",
+      "fromLocationId": 2,
+      "fromLocationCode": "A-02",
+      "toWarehouseId": null,
+      "toWarehouseName": null,
+      "toLocationId": null,
+      "toLocationCode": null,
+      "referenceType": null,
+      "referenceId": null,
+      "performedBy": 7,
+      "performedByUsername": "wh.manager",
+      "transactionDate": "2026-09-26T10:30:00Z",
+      "notes": "Move to service floor"
+    }
+  ],
+  "total": 250,
+  "page": 1,
+  "pageSize": 20
+}
+```
+
+Warehouse names, location codes and the actor username are resolved server-side so the FE never has to join.
+
+| Status | Condition |
+|---|---|
+| `400` | Malformed query parameters. |
+| `401` | Missing or invalid token. |
+| `403` | Token without `inventory.read`. |
 
 ### 4.5 `POST /api/v1/inventory/transfer`
 
