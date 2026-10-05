@@ -4,7 +4,16 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.OpenApi.Models;
+using PianoBeauty.Application;
+using PianoBeauty.Infrastructure;
 using PianoBeauty.Infrastructure.Persistence;
+using FluentValidation;
+using PianoBeauty.Application.Common.Models;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
+using PianoBeauty.Infrastructure.Identity;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,10 +37,54 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 });
 
 // ============================================================
+// Application & Infrastructure Services
+// ============================================================
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
+builder.Services.AddApplicationServices();
+builder.Services.AddInfrastructure(builder.Configuration);
+
+// ============================================================
 // MVC / Web API Configuration
 // ============================================================
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
+
+// ============================================================
+// JWT Authentication
+// ============================================================
+var jwtSection = builder.Configuration.GetSection(JwtOptions.SectionName);
+var jwtSecret = jwtSection["Secret"];
+
+if (string.IsNullOrWhiteSpace(jwtSecret))
+{
+    throw new InvalidOperationException(
+        "Jwt:Secret chưa được cấu hình. Hãy dùng dotnet user-secrets hoặc biến môi trường.");
+}
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtSection["Issuer"],
+            ValidAudience = jwtSection["Audience"],
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    // Every endpoint is protected by default. Auth login and health check opt out explicitly.
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 
 // ============================================================
 // Swagger / OpenAPI Configuration
@@ -47,6 +100,32 @@ builder.Services.AddSwaggerGen(options =>
         {
             Name = "PianoBeauty Team"
         }
+    });
+
+    // Use FullName for schemaId so DTOs with same short name (e.g. BrandDto)
+    // in different namespaces don't collide in the generated swagger.json.
+    options.CustomSchemaIds(type => type.FullName?.Replace("+", "."));
+
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Nhập JWT theo format: Bearer {token}"
+    });
+
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecurityScheme
+        {
+            Reference = new OpenApiReference
+            {
+                Type = ReferenceType.SecurityScheme,
+                Id = "Bearer"
+            }
+        }] = Array.Empty<string>()
     });
 
     var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
@@ -71,6 +150,12 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+// Seed only local development data. Production/staging data must be managed separately.
+if (app.Environment.IsDevelopment())
+{
+    await DevelopmentDataSeeder.SeedAsync(app.Services);
+}
 
 // ============================================================
 // HTTP Request Pipeline
@@ -99,6 +184,7 @@ app.UseMiddleware<PianoBeauty.API.Middleware.GlobalExceptionMiddleware>();
 
 app.UseCors("AllowAllDev");
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
@@ -112,6 +198,7 @@ app.MapGet("/health", () => Results.Ok(new
     version = "1.0.0"
 }))
 .WithName("HealthCheck")
-.WithTags("Health");
+.WithTags("Health")
+.AllowAnonymous();
 
 app.Run();

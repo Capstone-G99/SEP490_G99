@@ -6,6 +6,8 @@ namespace PianoBeauty.Domain.Entities
         public string RoleCode { get; set; } = null!;
         public string RoleName { get; set; } = null!;
         public string? Description { get; set; }
+
+        public ICollection<RolePermission> RolePermissions { get; set; } = new List<RolePermission>();
     }
 }
 

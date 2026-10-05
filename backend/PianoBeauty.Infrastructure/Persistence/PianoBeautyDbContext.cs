@@ -13,6 +13,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<User> Users { get; set; } = null!;
         public DbSet<Role> Roles { get; set; } = null!;
         public DbSet<Permission> Permissions { get; set; } = null!;
+        public DbSet<RolePermission> RolePermissions { get; set; } = null!;
         public DbSet<InstrumentType> InstrumentTypes { get; set; } = null!;
         public DbSet<Brand> Brands { get; set; } = null!;
         public DbSet<InstrumentModel> InstrumentModels { get; set; } = null!;
@@ -27,6 +28,10 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<RepairOrder> RepairOrders { get; set; } = null!;
         public DbSet<RepairDetail> RepairDetails { get; set; } = null!;
         public DbSet<RepairPart> RepairParts { get; set; } = null!;
+        public DbSet<ReceivingRecord> ReceivingRecords { get; set; } = null!;
+        public DbSet<ReceivingInstrument> ReceivingInstruments { get; set; } = null!;
+        public DbSet<ReceivingInspection> ReceivingInspections { get; set; } = null!;
+        public DbSet<StockAdjustment> StockAdjustments { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

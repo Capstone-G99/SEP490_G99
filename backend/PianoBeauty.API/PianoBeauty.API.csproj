@@ -1,30 +1,53 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Note: with central package management enabled in Directory.Build.props,
+    <PackageReference> entries DO NOT carry inline Version= attributes.
+    Versions live in Directory.Packages.props.
+  -->
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
+    <!--
+      The web SDK normally marks Web projects as executable automatically,
+      but referencing this project from PianoBeauty.API.IntegrationTests
+      (which compiles via Microsoft.NET.Sdk) can flip OutputType and trigger
+      CS8805 against Program.cs top-level statements. Forcing Exe here keeps
+      both compilation paths green.
+    -->
+    <OutputType>Exe</OutputType>
+    <UserSecretsId>ed0b16b5-498b-424f-baf7-655f0c17512e</UserSecretsId>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.0">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.0">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="8.0.0" />
-    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" />
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+    <PackageReference Include="FluentValidation.AspNetCore" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\PianoBeauty.Application\PianoBeauty.Application.csproj" />
     <ProjectReference Include="..\PianoBeauty.Domain\PianoBeauty.Domain.csproj" />
     <ProjectReference Include="..\PianoBeauty.Infrastructure\PianoBeauty.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <!--
+    ASP.NET Core SDK no longer adds this using implicitly when central package
+    management and explicit <TargetFramework> are set in Directory.Build.props.
+    Adding it here keeps every Controller file that references StatusCodes
+    (12 controllers as of KAN-32) compiling without per-file using directives.
+  -->
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Http" />
   </ItemGroup>
 
 </Project>
