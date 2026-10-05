@@ -1,5 +1,9 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Domain layer has zero project references (ADR-0003 §3.4). -->
-
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
 </Project>
+

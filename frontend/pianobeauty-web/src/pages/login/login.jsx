@@ -55,26 +55,29 @@ export default function Login() {
 
       // Redirect according to role
       switch (user.role) {
-        case "ADMIN":
-          navigate("/admin-dashboard");
-          break;
+  case "ADMIN":
+    navigate("/admin-dashboard");
+    break;
 
-        case "BUSINESS_OWNER":
-          navigate("/owner/dashboard");
-          break;
+  case "BUSINESS_OWNER":
+    navigate("/owner/dashboard");
+    break;
 
-        case "MANAGER":
-          navigate("/manager/inventory-task-assignment");
-          break;
+  case "MANAGER":
+  case "WAREHOUSE_MANAGER":
+    navigate("/manager/inventory-task-assignment");
+    break;
 
-        case "STAFF":
-          navigate("/staff/inventory-stocktake");
-          break;
+  case "STAFF":
+  case "WAREHOUSE_STAFF":
+  case "REPAIR_TECHNICIAN":
+    navigate("/staff/inventory-stocktake");
+    break;
 
-        default:
-          setError("Vai trò tài khoản không hợp lệ.");
-          localStorage.removeItem("user");
-      }
+  default:
+    setError("Vai trò tài khoản không hợp lệ.");
+    localStorage.removeItem("user");
+}
     } catch (err) {
       setError(err.message || "Đăng nhập thất bại. Vui lòng thử lại.");
     } finally {
@@ -180,3 +183,5 @@ export default function Login() {
     </main>
   );
 }
+
+

@@ -1,26 +1,28 @@
-import users from "../data/users.json";
+import axiosClient from './axiosClient';
 
 export const login = async (identifier, password) => {
-  // Simulate an API request
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  try {
+    // Assuming identifier is an email for now based on backend DTO
+    const response = await axiosClient.post('/api/v1/auth/login', {
+      email: identifier,
+      password: password
+    });
 
-  const user = users.find(
-    (item) =>
-      (item.email.toLowerCase() === identifier.trim().toLowerCase() ||
-        item.username.toLowerCase() === identifier.trim().toLowerCase()) &&
-      item.password === password
-  );
+    const { accessToken, user } = response.data;
+    
+    // Save token to localStorage
+    localStorage.setItem('token', accessToken);
 
-  if (!user) {
-    throw new Error("Email, tên đăng nhập hoặc mật khẩu không chính xác.");
+    // Return the user object so the auth context can set it
+    return user;
+  } catch (error) {
+    if (error.response && error.response.data && error.response.data.error) {
+      throw new Error(error.response.data.error.message);
+    }
+    throw new Error('Đăng nhập thất bại. Vui lòng thử lại sau.');
   }
+};
 
-  if (user.status !== "ACTIVE") {
-    throw new Error("Tài khoản đã bị khóa.");
-  }
-
-  // Do not return the password
-  const { password: _, ...safeUser } = user;
-
-  return safeUser;
+export const logout = () => {
+  localStorage.removeItem('token');
 };
