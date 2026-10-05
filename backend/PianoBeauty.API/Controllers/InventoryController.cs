@@ -140,6 +140,32 @@ public sealed class InventoryController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
+    /// <summary>
+    /// FE2.1 UC-11 / specs/api-contracts.md §4.4 — searches the append-only
+    /// movement log. Newest first; filters combine with AND.
+    /// </summary>
+    [HttpGet("transactions")]
+    [ProducesResponseType(typeof(PagedResult<InventoryTransactionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetTransactions(
+        [FromQuery] long? instrumentId = null,
+        [FromQuery] string? type = null,
+        [FromQuery] DateTime? from = null,
+        [FromQuery] DateTime? to = null,
+        [FromQuery] long? warehouseId = null,
+        [FromQuery] long? performedBy = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var result = await _mediator.Send(new GetInventoryTransactionsPagedQuery(
+            instrumentId, type, from, to, warehouseId, performedBy, page, pageSize));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
     private ActionResult Failure(int statusCode, string? message) =>
         StatusCode(statusCode, new { error = new { code = ErrorCode, message } });
 }

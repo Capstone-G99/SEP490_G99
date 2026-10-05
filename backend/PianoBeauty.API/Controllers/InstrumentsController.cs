@@ -4,6 +4,8 @@ using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Instruments.Commands;
 using PianoBeauty.Application.Features.Instruments.DTOs;
+using PianoBeauty.Application.Features.Inventory.DTOs;
+using PianoBeauty.Application.Features.Inventory.Queries;
 using PianoBeauty.Application.Features.Instruments.Queries;
 using PianoBeauty.Application.Common.Security;
 
@@ -45,6 +47,22 @@ public class InstrumentsController : ControllerBase
     public async Task<IActionResult> GetById(long id)
     {
         var result = await _mediator.Send(new GetInstrumentByIdQuery(id));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
+    /// <summary>
+    /// UC-06 / specs/api-contracts.md §3.5 — chronological movement timeline of
+    /// one instrument, oldest first. Empty list when nothing has moved yet.
+    /// </summary>
+    [HttpGet("{id}/history")]
+    [ProducesResponseType(typeof(IReadOnlyList<InstrumentHistoryEntryDto>), 200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> GetHistory(long id)
+    {
+        var result = await _mediator.Send(new GetInstrumentHistoryQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
