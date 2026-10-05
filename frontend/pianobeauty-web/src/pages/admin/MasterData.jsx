@@ -1,0 +1,438 @@
+import { useState } from "react";
+import Sidebar from "../../components/sidebar/Sidebar";
+import { Header } from "../../components/header/Header";
+import { Footer } from "../../components/footer/Footer";
+import {
+  Database,
+  Plus,
+  Upload,
+  Download,
+  Music,
+  CheckCircle,
+  TableProperties,
+  Shapes,
+  Building2,
+  Ruler,
+  Search,
+  PlusCircle,
+  Building,
+  FilePlus,
+  X,
+  RefreshCw,
+  Check,
+  Save
+} from "lucide-react";
+import "./PersonnelManagement.css"; 
+import "./InstrumentManagement.css"; 
+import "./MasterData.css"; 
+
+export default function MasterData() {
+  const [activeTab, setActiveTab] = useState("types");
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [modalType, setModalType] = useState("type");
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+
+  const openModalWith = (type) => {
+    setModalType(type);
+    setIsModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setIsModalOpen(false);
+  };
+
+  const saveMasterData = () => {
+    setIsSaving(true);
+    setTimeout(() => {
+      setIsSaving(false);
+      setIsSaved(true);
+      setTimeout(() => {
+        setIsSaved(false);
+        closeModal();
+      }, 600);
+    }, 700);
+  };
+
+  return (
+    <div className="personnel-layout">
+      <Sidebar />
+      <main className="personnel-main">
+        <Header />
+        
+        <div className="im-main-content">
+          <div className="im-container">
+            
+            {/* 1. PAGE TITLE & ACTION HEADER GROUP */}
+            <div className="im-header">
+              <div>
+                <h1 className="im-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Database size={28} className="im-text-primary" />
+                  Quản Lý Danh Mục & Dữ Liệu Gốc
+                </h1>
+                <p className="im-text-muted" style={{ marginTop: '8px', fontSize: '13px', maxWidth: '800px' }}>
+                  Thiết lập và quản lý từ điển danh mục hệ thống: Phân loại nhạc cụ, Hãng sản xuất/Maker, và Quy chuẩn kỹ thuật dòng Model (Tuân thủ nghiêm ngặt quy tắc kiểm soát trùng lặp).
+                </p>
+              </div>
+              <div className="im-header-actions">
+                <button className="im-btn im-btn-outline">
+                  <Download size={16} />
+                  Xuất Từ Điển (CSV)
+                </button>
+                <button className="im-btn im-btn-outline">
+                  <Upload size={16} />
+                  Nạp Dữ Liệu
+                </button>
+                <button onClick={() => openModalWith('type')} className="im-btn im-btn-primary">
+                  <Plus size={16} />
+                  Thêm Dữ Liệu Mới
+                </button>
+              </div>
+            </div>
+
+            {/* 2. TOP METRIC SUMMARY CARDS */}
+            <div className="im-kpi-grid">
+              <div className="im-kpi-card">
+                <div className="im-kpi-info">
+                  <span className="im-kpi-label">PHÂN LOẠI NHẠC CỤ</span>
+                  <div className="im-kpi-value">4</div>
+                  <span className="im-kpi-desc">Phân loại đang kích hoạt</span>
+                </div>
+                <div className="im-kpi-icon-wrap im-bg-primary-light im-text-primary">
+                  <Music size={20} />
+                </div>
+              </div>
+              
+              <div className="im-kpi-card">
+                <div className="im-kpi-info">
+                  <span className="im-kpi-label">THƯƠNG HIỆU (MAKERS)</span>
+                  <div className="im-kpi-value im-text-success">12</div>
+                  <span className="im-kpi-desc">Thương hiệu chính hãng</span>
+                </div>
+                <div className="im-kpi-icon-wrap im-bg-success-light im-text-success">
+                  <CheckCircle size={20} />
+                </div>
+              </div>
+
+              <div className="im-kpi-card">
+                <div className="im-kpi-info">
+                  <span className="im-kpi-label">CƠ SỞ DỮ LIỆU MODEL</span>
+                  <div className="im-kpi-value im-text-warning">85</div>
+                  <span className="im-kpi-desc">Dòng model quy chuẩn</span>
+                </div>
+                <div className="im-kpi-icon-wrap im-bg-warning-light im-text-warning">
+                  <TableProperties size={20} />
+                </div>
+              </div>
+            </div>
+
+            {/* 3. CATEGORY SEGMENTED TABS */}
+            <div className="md-tabs-wrapper">
+              <button 
+                onClick={() => setActiveTab('types')} 
+                className={`md-tab-btn ${activeTab === 'types' ? 'active' : ''}`}
+              >
+                <Shapes size={16} />
+                Phân Loại Nhạc Cụ
+                <span className="md-tab-badge">4</span>
+              </button>
+              <button 
+                onClick={() => setActiveTab('brands')} 
+                className={`md-tab-btn ${activeTab === 'brands' ? 'active' : ''}`}
+              >
+                <Building2 size={16} />
+                Thương Hiệu & Hãng Sản Xuất
+                <span className="md-tab-badge">12</span>
+              </button>
+              <button 
+                onClick={() => setActiveTab('models')} 
+                className={`md-tab-btn ${activeTab === 'models' ? 'active' : ''}`}
+              >
+                <Ruler size={16} />
+                Dòng Model & Thông Số
+                <span className="md-tab-badge">85</span>
+              </button>
+            </div>
+
+            {/* 4. TAB CONTENTS */}
+            
+            {/* TAB 1: PHÂN LOẠI NHẠC CỤ */}
+            {activeTab === 'types' && (
+              <div className="im-table-card">
+                <div className="im-filter-section" style={{ borderBottom: '1px solid #f1f5f9', borderRadius: '12px 12px 0 0', boxShadow: 'none' }}>
+                  <div className="im-search-row">
+                    <div className="im-search-box">
+                      <Search className="im-search-icon" size={16} />
+                      <input type="text" className="im-search-input" placeholder="Tìm kiếm tên phân loại, mã hoặc mô tả..." />
+                    </div>
+                    <div className="im-select-wrapper">
+                      <select className="im-select" style={{ minWidth: '150px' }}>
+                        <option>Tất cả trạng thái</option>
+                        <option>Hoạt động (Active)</option>
+                        <option>Tạm ngưng</option>
+                      </select>
+                    </div>
+                    <button onClick={() => openModalWith('type')} className="im-btn im-btn-dark" style={{ marginLeft: 'auto' }}>
+                      <PlusCircle size={14} />
+                      Thêm Loại Nhạc Cụ
+                    </button>
+                  </div>
+                </div>
+                
+                <div className="im-table-responsive">
+                  <table className="im-table">
+                    <thead>
+                      <tr>
+                        <th>MÃ PHÂN LOẠI</th>
+                        <th>TÊN LOẠI NHẠC CỤ</th>
+                        <th className="text-center">TỒN KHO LIÊN KẾT</th>
+                        <th>QUY CHUẨN VÒNG ĐỜI & BẢO DƯỠNG</th>
+                        <th className="text-center">TRẠNG THÁI</th>
+                        <th>MÔ TẢ / GHI CHÚ</th>
+                        <th className="text-center">THAO TÁC</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><span className="im-id-badge">TYPE-001</span></td>
+                        <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary"/> Piano Upright cũ</strong></td>
+                        <td className="text-center"><span className="im-location-badge">98 Cây</span></td>
+                        <td><span className="im-badge im-badge-warning">Cần Lên Dây & Bảo Dưỡng Nỉ</span></td>
+                        <td className="text-center"><span className="im-status im-status-ready">Hoạt động</span></td>
+                        <td className="im-text-muted">Đàn upright cơ qua sử dụng...</td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                      <tr>
+                        <td><span className="im-id-badge">TYPE-002</span></td>
+                        <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary"/> Piano điện cũ</strong></td>
+                        <td className="text-center"><span className="im-location-badge">142 Cây</span></td>
+                        <td><span className="im-badge im-badge-success">Kiểm Tra Mạch & Loa</span></td>
+                        <td className="text-center"><span className="im-status im-status-ready">Hoạt động</span></td>
+                        <td className="im-text-muted">Tập trung kiểm định nguồn điện...</td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                      <tr>
+                        <td><span className="im-id-badge">TYPE-003</span></td>
+                        <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary"/> Piano Grand cũ</strong></td>
+                        <td className="text-center"><span className="im-location-badge">6 Cây</span></td>
+                        <td><span className="im-badge im-badge-danger">Bảo Dưỡng Soundboard</span></td>
+                        <td className="text-center"><span className="im-status im-status-ready">Hoạt động</span></td>
+                        <td className="im-text-muted">Đại dương cầm hòa nhạc...</td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: THƯƠNG HIỆU */}
+            {activeTab === 'brands' && (
+              <div className="im-table-card">
+                <div className="im-filter-section" style={{ borderBottom: '1px solid #f1f5f9', borderRadius: '12px 12px 0 0', boxShadow: 'none' }}>
+                  <div className="im-search-row">
+                    <div className="im-search-box">
+                      <Search className="im-search-icon" size={16} />
+                      <input type="text" className="im-search-input" placeholder="Tìm kiếm thương hiệu, xuất xứ..." />
+                    </div>
+                    <div className="im-select-wrapper">
+                      <select className="im-select" style={{ minWidth: '150px' }}>
+                        <option>Tất cả xuất xứ</option>
+                        <option>Nhật Bản (Japan)</option>
+                        <option>Đức • Hoa Kỳ</option>
+                      </select>
+                    </div>
+                    <button onClick={() => openModalWith('brand')} className="im-btn im-btn-dark" style={{ marginLeft: 'auto' }}>
+                      <Building size={14} />
+                      Thêm Hãng Sản Xuất
+                    </button>
+                  </div>
+                </div>
+                
+                <div className="im-table-responsive">
+                  <table className="im-table">
+                    <thead>
+                      <tr>
+                        <th>MÃ HÃNG</th>
+                        <th>TÊN THƯƠNG HIỆU</th>
+                        <th>QUỐC GIA XUẤT XỨ</th>
+                        <th className="text-center">TỒN KHO LIÊN KẾT</th>
+                        <th className="text-center">TRẠNG THÁI</th>
+                        <th className="text-center">THAO TÁC</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><span className="im-id-badge">BRD-001</span></td>
+                        <td><strong>YAMAHA</strong></td>
+                        <td>🇯🇵 Nhật Bản (Hamamatsu)</td>
+                        <td className="text-center">112 Cây</td>
+                        <td className="text-center"><span className="im-status im-status-ready">Kích hoạt</span></td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                      <tr>
+                        <td><span className="im-id-badge">BRD-002</span></td>
+                        <td><strong>KAWAI</strong></td>
+                        <td>🇯🇵 Nhật Bản (Shizuoka)</td>
+                        <td className="text-center">45 Cây</td>
+                        <td className="text-center"><span className="im-status im-status-ready">Kích hoạt</span></td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                      <tr>
+                        <td><span className="im-id-badge">BRD-003</span></td>
+                        <td><strong>STEINWAY & SONS</strong></td>
+                        <td>🇩🇪 Đức / Hoa Kỳ</td>
+                        <td className="text-center">8 Cây</td>
+                        <td className="text-center"><span className="im-status im-status-ready">Kích hoạt</span></td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                      <tr>
+                        <td><span className="im-id-badge">BRD-004</span></td>
+                        <td><strong>KORG</strong></td>
+                        <td>🇯🇵 Nhật Bản (Tokyo)</td>
+                        <td className="text-center">32 Cây</td>
+                        <td className="text-center"><span className="im-status im-status-ready">Kích hoạt</span></td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: DÒNG MODEL */}
+            {activeTab === 'models' && (
+              <div className="im-table-card">
+                <div className="im-filter-section" style={{ borderBottom: '1px solid #f1f5f9', borderRadius: '12px 12px 0 0', boxShadow: 'none' }}>
+                  <div className="im-search-row">
+                    <div className="im-search-box">
+                      <Search className="im-search-icon" size={16} />
+                      <input type="text" className="im-search-input" placeholder="Tìm theo Model (U3H, LP380...)" />
+                    </div>
+                    <div className="im-select-wrapper">
+                      <select className="im-select">
+                        <option>Tất cả Hãng</option>
+                        <option>YAMAHA</option>
+                        <option>KAWAI</option>
+                      </select>
+                    </div>
+                    <div className="im-select-wrapper">
+                      <select className="im-select">
+                        <option>Tất cả Phân Loại</option>
+                        <option>Piano Upright cũ</option>
+                        <option>Piano điện cũ</option>
+                      </select>
+                    </div>
+                    <button onClick={() => openModalWith('model')} className="im-btn im-btn-dark" style={{ marginLeft: 'auto' }}>
+                      <FilePlus size={14} />
+                      Thêm Dòng Model
+                    </button>
+                  </div>
+                </div>
+                
+                <div className="im-table-responsive">
+                  <table className="im-table">
+                    <thead>
+                      <tr>
+                        <th>DÒNG MODEL</th>
+                        <th>HÃNG • LOẠI</th>
+                        <th>KÍCH THƯỚC CHUẨN</th>
+                        <th>MÀU SẮC</th>
+                        <th className="text-center">TỒN KHO</th>
+                        <th className="text-center">THAO TÁC</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>U3H</strong></td>
+                        <td><span className="im-text-primary">YAMAHA</span> <br/><small className="im-text-muted">Piano Upright cơ</small></td>
+                        <td className="im-font-mono">131 × 153 × 65 cm</td>
+                        <td>Đen bóng (Polished Ebony)</td>
+                        <td className="text-center im-text-success"><strong>34 Cây</strong></td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                      <tr>
+                        <td><strong>U2H</strong></td>
+                        <td><span className="im-text-primary">YAMAHA</span> <br/><small className="im-text-muted">Piano Upright cơ</small></td>
+                        <td className="im-font-mono">127 × 150 × 61 cm</td>
+                        <td>Đen bóng (Polished Ebony)</td>
+                        <td className="text-center im-text-success"><strong>18 Cây</strong></td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                      <tr>
+                        <td><strong>C660C</strong></td>
+                        <td><span className="im-text-primary">KAWAI</span> <br/><small className="im-text-muted">Piano điện cũ</small></td>
+                        <td className="im-font-mono">92 × 138 × 48 cm</td>
+                        <td>Nâu vân gỗ (Rosewood)</td>
+                        <td className="text-center im-text-success"><strong>12 Cây</strong></td>
+                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+          </div>
+        </div>
+        <Footer />
+      </main>
+
+      {/* MODAL */}
+      {isModalOpen && (
+        <div className="im-modal-overlay">
+          <div className="im-modal">
+            <div className="im-modal-header">
+              <h3 className="im-modal-title">
+                {modalType === 'type' ? <Shapes size={20} className="im-text-primary"/> : 
+                 modalType === 'brand' ? <Building size={20} className="im-text-primary"/> : 
+                 <FilePlus size={20} className="im-text-primary"/>}
+                {modalType === 'type' ? 'Thêm Phân Loại Nhạc Cụ' :
+                 modalType === 'brand' ? 'Thêm Hãng Sản Xuất' :
+                 'Thêm Dòng Model Chuẩn'}
+              </h3>
+              <button onClick={closeModal} className="im-close-btn">
+                <X size={20} />
+              </button>
+            </div>
+            
+            <div className="im-modal-body">
+              <p className="im-text-muted" style={{ fontSize: '13px', marginBottom: '16px' }}>
+                Sử dụng form này để chuẩn hóa dữ liệu Master Data. Vui lòng nhập thông tin chính xác.
+              </p>
+              
+              <div className="im-form-group" style={{ marginBottom: '16px' }}>
+                <label>Tên / Mã Dữ Liệu</label>
+                <input type="text" className="im-input" placeholder="Nhập tên..." />
+              </div>
+              
+              <div className="im-form-group">
+                <label>Mô tả / Ghi chú</label>
+                <textarea className="im-input" rows="3" placeholder="Ghi chú kỹ thuật..."></textarea>
+              </div>
+            </div>
+            
+            <div className="im-modal-footer">
+              <button onClick={closeModal} className="im-btn im-btn-outline">
+                Hủy bỏ
+              </button>
+              <button 
+                onClick={saveMasterData} 
+                disabled={isSaving || isSaved}
+                className="im-btn im-btn-primary"
+              >
+                {isSaving ? (
+                  <><RefreshCw size={16} className="animate-spin" /> Đang thẩm định...</>
+                ) : isSaved ? (
+                  <><Check size={16} /> Đã Lưu Chuẩn Hóa!</>
+                ) : (
+                  <><Save size={16} /> Lưu Dữ Liệu Master</>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

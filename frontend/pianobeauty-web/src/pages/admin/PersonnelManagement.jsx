@@ -1,0 +1,910 @@
+import { useMemo, useState } from "react";
+
+import {
+  Users,
+  Wrench,
+  ShieldCheck,
+  Check,
+  Clock3,
+  Search,
+  X,
+  Pencil,
+  Save,
+  Mail,
+  Phone,
+  MapPin,
+  Download,
+  Plus,
+} from "lucide-react";
+
+import Sidebar from "../../components/sidebar/Sidebar.jsx";
+import { Header } from "../../components/header/Header.jsx";
+import { Footer } from "../../components/footer/Footer.jsx";
+
+import "./PersonnelManagement.css";
+
+const staffData = [
+  {
+    id: "NV-2024-001",
+    account: "nguyen.van.an",
+    password: "",
+
+    name: "Nguyễn Văn An",
+
+    role: "Kỹ thuật viên",
+
+    skill: "Phục hồi bộ máy",
+
+    status: "Đang làm việc",
+
+    jobs: 4,
+
+    email: "an.nguyen@pianobeauty.vn",
+
+    phone: "0901-234-567",
+
+    location: "Xưởng sửa chữa",
+
+    date: "15/01/2022",
+  },
+
+  {
+    id: "NV-2024-042",
+    account: "tran.thi.binh",
+    password: "",
+
+    name: "Trần Thị Bình",
+
+    role: "Kỹ thuật viên",
+
+    skill: "Chỉnh âm",
+
+    status: "Đang làm việc",
+
+    jobs: 2,
+
+    email: "binh.tran@pianobeauty.vn",
+
+    phone: "0902-345-678",
+
+    location: "Phòng trưng bày",
+
+    date: "02/03/2023",
+  },
+
+  {
+    id: "NV-2024-089",
+    account: "le.van.cuong",
+    password: "",
+
+    name: "Lê Văn Cường",
+
+    role: "Kỹ thuật viên",
+
+    skill: "Sơn mới & Vô đàn",
+
+    status: "Nghỉ phép",
+
+    jobs: 0,
+
+    email: "cuong.le@pianobeauty.vn",
+
+    phone: "0903-456-789",
+
+    location: "Xưởng sơn",
+
+    date: "20/11/2021",
+  },
+
+  {
+    id: "NV-2024-112",
+    account: "pham.minh.duc",
+    password: "",
+
+    name: "Phạm Minh Đức",
+
+    role: "Quản lý kho",
+
+    skill: "Kiểm định linh kiện",
+
+    status: "Đang làm việc",
+
+    jobs: 1,
+
+    email: "duc.pham@pianobeauty.vn",
+
+    phone: "0904-567-890",
+
+    location: "Kho A",
+
+    date: "10/05/2024",
+  },
+
+  {
+    id: "NV-2024-156",
+    account: "hoang.anh.tuan",
+    password: "",
+
+    name: "Hoàng Anh Tuấn",
+
+    role: "Kỹ thuật viên",
+
+    skill: "Lên dây",
+
+    status: "Đang làm việc",
+
+    jobs: 5,
+
+    email: "tuan.hoang@pianobeauty.vn",
+
+    phone: "0905-678-901",
+
+    location: "Xưởng sửa chữa",
+
+    date: "12/08/2022",
+  },
+];
+
+const statsConfig = [
+  {
+    title: "Tổng nhân sự",
+
+    icon: Users,
+
+    color: "purple",
+
+    getValue: (staff) => staff.length,
+  },
+
+  {
+    title: "Kỹ thuật viên",
+
+    icon: Wrench,
+
+    color: "blue",
+
+    getValue: (staff) => staff.filter((p) => p.role === "Kỹ thuật viên").length,
+  },
+
+  {
+    title: "Quản lý",
+
+    icon: ShieldCheck,
+
+    color: "green",
+
+    getValue: (staff) => staff.filter((p) => p.role.includes("Quản lý")).length,
+  },
+
+  {
+    title: "Đang làm việc",
+
+    icon: Check,
+
+    color: "orange",
+
+    getValue: (staff) =>
+      staff.filter((p) => p.status === "Đang làm việc").length,
+  },
+
+  {
+    title: "Nghỉ phép",
+
+    icon: Clock3,
+
+    color: "pink",
+
+    getValue: (staff) => staff.filter((p) => p.status === "Nghỉ phép").length,
+  },
+];
+
+export default function PersonnelPage() {
+  const [keyword, setKeyword] = useState("");
+
+  const [role, setRole] = useState("all");
+
+  const [status, setStatus] = useState("all");
+  const [staff, setStaff] = useState(staffData);
+  const [modalMode, setModalMode] = useState(null); // "add" | "view" | "edit"
+  const [selectedStaff, setSelectedStaff] = useState(null);
+  const [formData, setFormData] = useState({});
+  const [formError, setFormError] = useState("");
+
+  const filteredStaff = useMemo(() => {
+    const q = keyword.trim().toLocaleLowerCase("vi");
+
+    return staff.filter((person) => {
+      const searchableText = [
+        person.name,
+
+        person.id,
+
+        person.phone,
+
+        person.email,
+      ]
+
+        .join(" ")
+
+        .toLocaleLowerCase("vi");
+
+      const matchesKeyword = searchableText.includes(q);
+
+      const matchesRole = role === "all" || person.role === role;
+
+      const matchesStatus = status === "all" || person.status === status;
+
+      return matchesKeyword && matchesRole && matchesStatus;
+    });
+  }, [staff, keyword, role, status]);
+
+  const exportCSV = () => {
+    const headers = [
+      "Mã nhân viên",
+
+      "Họ tên",
+
+      "Tài khoản",
+
+      "Vai trò",
+
+      "Kỹ năng",
+
+      "Trạng thái",
+
+      "Email",
+
+      "Số điện thoại",
+
+      "Địa điểm",
+
+      "Ngày gia nhập",
+    ];
+
+    const rows = filteredStaff.map((person) => [
+      person.id,
+
+      person.name,
+
+      person.account,
+
+      person.role,
+
+      person.skill,
+
+      person.status,
+
+      person.email,
+
+      person.phone,
+
+      person.location,
+
+      person.date,
+    ]);
+
+    const escapeCSV = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+
+    const csvContent = [
+      headers.map(escapeCSV).join(","),
+
+      ...rows.map((row) => row.map(escapeCSV).join(",")),
+    ].join("\r\n");
+
+    const blob = new Blob(["\uFEFF" + csvContent], {
+      type: "text/csv;charset=utf-8;",
+    });
+
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement("a");
+
+    link.href = url;
+
+    link.download = "danh-sach-nhan-su.csv";
+
+    link.click();
+
+    URL.revokeObjectURL(url);
+  };
+
+  const openAddModal = () => {
+    setSelectedStaff(null);
+    setFormData({
+      id: `NV-${new Date().getFullYear()}-${String(staff.length + 1).padStart(3, "0")}`,
+      name: "",
+      role: "Kỹ thuật viên",
+      skill: "",
+      status: "Đang làm việc",
+      jobs: 0,
+      account: "",
+      password: "",
+      email: "",
+      phone: "",
+      location: "",
+      date: new Date().toLocaleDateString("vi-VN"),
+    });
+    setFormError("");
+    setModalMode("add");
+  };
+
+  const openStaffModal = (person, mode) => {
+    setSelectedStaff(person);
+    setFormData(mode === "edit" ? { ...person, password: "" } : { ...person });
+    setFormError("");
+    setModalMode(mode);
+  };
+
+  const closeModal = () => {
+    setModalMode(null);
+    setSelectedStaff(null);
+    setFormError("");
+  };
+
+  const handleFormChange = (event) => {
+    const { name, value } = event.target;
+    setFormData((current) => ({ ...current, [name]: value }));
+  };
+
+  const handleSaveStaff = (event) => {
+    event.preventDefault();
+
+    if (
+      !formData.name?.trim() ||
+      !formData.email?.trim() ||
+      !formData.phone?.trim() ||
+      !formData.account?.trim()
+    ) {
+      setFormError("Vui lòng nhập họ tên, tài khoản, email và số điện thoại.");
+      return;
+    }
+
+    if (modalMode === "add" && !formData.password?.trim()) {
+      setFormError("Vui lòng nhập mật khẩu cho tài khoản mới.");
+      return;
+    }
+
+    const normalizedAccount = formData.account.trim();
+    const accountExists = staff.some(
+      (person) =>
+        person.account?.toLocaleLowerCase("vi") ===
+          normalizedAccount.toLocaleLowerCase("vi") &&
+        person.id !== selectedStaff?.id,
+    );
+
+    if (accountExists) {
+      setFormError(
+        "Tài khoản này đã được sử dụng. Vui lòng chọn tài khoản khác.",
+      );
+      return;
+    }
+
+    if (modalMode === "add") {
+      setStaff((current) => [
+        { ...formData, name: formData.name.trim(), account: normalizedAccount },
+        ...current,
+      ]);
+    } else if (modalMode === "edit" && selectedStaff) {
+      setStaff((current) =>
+        current.map((person) =>
+          person.id === selectedStaff.id
+            ? {
+                ...person,
+                ...formData,
+                name: formData.name.trim(),
+                account: normalizedAccount,
+                // Để trống mật khẩu khi sửa nghĩa là giữ nguyên mật khẩu hiện tại.
+                password: formData.password?.trim() || person.password || "",
+              }
+            : person,
+        ),
+      );
+    }
+
+    closeModal();
+  };
+
+  return (
+    <div className="personnel-management-page">
+      <Sidebar />
+
+      <main className="personnel-main">
+        <Header />
+        <div className="personnel-content">
+          <section className="personnel-heading">
+            <div className="personnel-title">
+              <span className="personnel-title-mark" />
+
+              <div>
+                <h1>Quản lý nhân sự</h1>
+
+                <p>Hệ thống PianoBeauty / Module nhân sự / Quản trị viên</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="personnel-primary-button"
+              onClick={openAddModal}
+            >
+              <Plus size={17} />
+
+              <span>Thêm nhân sự mới</span>
+            </button>
+          </section>
+
+          <section className="personnel-stats">
+            {statsConfig.map((item) => {
+              const Icon = item.icon;
+
+              return (
+                <article
+                  className={`personnel-stat-card stat-${item.color}`}
+                  key={item.title}
+                >
+                  <div className="personnel-stat-info">
+                    <span>{item.title}</span>
+
+                    <strong>
+                      {String(item.getValue(staff)).padStart(2, "0")}
+                    </strong>
+                  </div>
+
+                  <div className="personnel-stat-icon">
+                    <Icon size={21} strokeWidth={2.1} />
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+
+          <section className="personnel-filters">
+            <div className="personnel-filter-row personnel-filter-top">
+              <label className="personnel-field">
+                <span>Tìm kiếm nhân sự</span>
+
+                <div className="personnel-input-wrapper">
+                  <Search size={17} />
+
+                  <input
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                    placeholder="Tìm theo tên, mã nhân viên, số điện thoại..."
+                  />
+                </div>
+              </label>
+
+              <label className="personnel-field">
+                <span>Vai trò / Chức vụ</span>
+
+                <select value={role} onChange={(e) => setRole(e.target.value)}>
+                  <option value="all">Tất cả vai trò</option>
+
+                  <option value="Kỹ thuật viên">Kỹ thuật viên</option>
+
+                  <option value="Quản lý">Quản lý</option>
+
+                  <option value="Quản lý kho">Quản lý kho</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="personnel-filter-row personnel-filter-bottom">
+              <label className="personnel-field">
+                <span>Trạng thái làm việc</span>
+
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                >
+                  <option value="all">Tất cả trạng thái</option>
+
+                  <option value="Đang làm việc">Đang làm việc</option>
+
+                  <option value="Nghỉ phép">Nghỉ phép</option>
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section className="personnel-table-card">
+            <div className="personnel-table-heading">
+              <div className="personnel-table-title">
+                <div className="personnel-table-title-icon">
+                  <Users size={19} />
+                </div>
+
+                <div>
+                  <h2>Danh sách nhân sự</h2>
+
+                  <p>Thông tin nhân viên và công việc đang phụ trách</p>
+                </div>
+              </div>
+              <div className="personnel-table-bottom">
+                <button
+                  type="button"
+                  className="personnel-export-button"
+                  onClick={exportCSV}
+                >
+                  <Download size={15} />
+                  Xuất danh sách (CSV)
+                </button>
+              </div>
+            </div>
+
+            <div className="personnel-table-scroll">
+              <table className="personnel-table">
+                <thead>
+                  <tr>
+                    <th>Ảnh</th>
+
+                    <th>Họ tên & Mã số</th>
+
+                    <th>Vai trò</th>
+
+                    <th>Trạng thái</th>
+
+                    <th>Liên hệ & Địa điểm</th>
+
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {filteredStaff.map((person, index) => (
+                    <tr key={person.id}>
+                      <td>
+                        <div className={`personnel-avatar avatar-${index % 5}`}>
+                          {person.name.split(" ").pop().charAt(0)}
+                        </div>
+                      </td>
+
+                      <td>
+                        <strong className="personnel-name">
+                          {person.name}
+                        </strong>
+
+                        <span className="personnel-id">{person.id}</span>
+
+                        <span className="personnel-date">
+                          Gia nhập: {person.date}
+                        </span>
+                      </td>
+
+                      <td>
+                        <strong className="personnel-role">
+                          {person.role}
+                        </strong>
+
+                        <span className="personnel-muted">{person.skill}</span>
+                      </td>
+
+                      <td>
+                        <span
+                          className={`personnel-status ${
+                            person.status === "Nghỉ phép"
+                              ? "personnel-status-leave"
+                              : "personnel-status-working"
+                          }`}
+                        >
+                          <span className="personnel-status-dot" />
+
+                          {person.status}
+                        </span>
+                      </td>
+
+                      <td>
+                        <div className="personnel-contact-list">
+                          <span className="personnel-contact">
+                            <Mail size={13} />
+
+                            {person.email}
+                          </span>
+
+                          <span className="personnel-contact">
+                            <Phone size={13} />
+
+                            {person.phone}
+                          </span>
+
+                          <span className="personnel-contact">
+                            <MapPin size={13} />
+
+                            {person.location}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td>
+                        <button
+                          type="button"
+                          className="personnel-outline-button"
+                          onClick={() => openStaffModal(person, "view")}
+                        >
+                          Hồ sơ
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+
+                  {filteredStaff.length === 0 && (
+                    <tr className="personnel-empty-row">
+                      <td colSpan={7} className="personnel-empty">
+                        Không tìm thấy nhân sự phù hợp.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <Footer />
+
+        {modalMode && (
+          <div
+            className="personnel-modal-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) closeModal();
+            }}
+          >
+            <section
+              className="personnel-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="personnel-modal-title"
+            >
+              <div className="personnel-modal-header">
+                <div>
+                  <span className="personnel-modal-eyebrow">
+                    PIANOBEAUTY · NHÂN SỰ
+                  </span>
+                  <h2 id="personnel-modal-title">
+                    {modalMode === "add"
+                      ? "Thêm nhân sự mới"
+                      : modalMode === "edit"
+                        ? "Chỉnh sửa hồ sơ"
+                        : "Hồ sơ nhân sự"}
+                  </h2>
+                  <p>
+                    {modalMode === "view"
+                      ? "Thông tin chi tiết của nhân viên."
+                      : "Vui lòng điền đầy đủ thông tin bên dưới."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="personnel-modal-close"
+                  onClick={closeModal}
+                  aria-label="Đóng modal"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              {modalMode === "view" ? (
+                <div className="personnel-profile-content">
+                  <div className="personnel-profile-hero">
+                    <div className="personnel-profile-avatar">
+                      {formData.name?.split(" ").pop()?.charAt(0)}
+                    </div>
+                    <div>
+                      <h3>{formData.name}</h3>
+                      <span>{formData.id}</span>
+                      <div className="personnel-profile-tags">
+                        <span>{formData.role}</span>
+                        <span>{formData.status}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="personnel-profile-grid">
+                    <div>
+                      <span>Tài khoản đăng nhập</span>
+                      <strong>
+                        {formData.account || "Chưa tạo tài khoản"}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Email</span>
+                      <strong>{formData.email || "Chưa cập nhật"}</strong>
+                    </div>
+                    <div>
+                      <span>Số điện thoại</span>
+                      <strong>{formData.phone || "Chưa cập nhật"}</strong>
+                    </div>
+                    <div>
+                      <span>Kỹ năng chuyên môn</span>
+                      <strong>{formData.skill || "Chưa cập nhật"}</strong>
+                    </div>
+                    <div>
+                      <span>Địa điểm làm việc</span>
+                      <strong>{formData.location || "Chưa cập nhật"}</strong>
+                    </div>
+                    <div>
+                      <span>Ngày gia nhập</span>
+                      <strong>{formData.date || "Chưa cập nhật"}</strong>
+                    </div>
+                    <div>
+                      <span>Công việc đang phụ trách</span>
+                      <strong>{formData.jobs ?? 0} công việc</strong>
+                    </div>
+                  </div>
+                  <div className="personnel-modal-footer">
+                    <button
+                      type="button"
+                      className="personnel-secondary-button"
+                      onClick={closeModal}
+                    >
+                      Đóng
+                    </button>
+                    <button
+                      type="button"
+                      className="personnel-primary-button"
+                      onClick={() => {
+                        setFormData((current) => ({
+                          ...current,
+                          password: "",
+                        }));
+                        setFormError("");
+                        setModalMode("edit");
+                      }}
+                    >
+                      <Pencil size={15} /> Chỉnh sửa hồ sơ
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSaveStaff}>
+                  <div className="personnel-form-grid">
+                    <label className="personnel-modal-field">
+                      <span>Mã nhân viên</span>
+                      <input name="id" value={formData.id || ""} readOnly />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>
+                        Họ và tên <b>*</b>
+                      </span>
+                      <input
+                        name="name"
+                        value={formData.name || ""}
+                        onChange={handleFormChange}
+                        placeholder="Nhập họ và tên"
+                        required
+                      />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>
+                        Tài khoản đăng nhập <b>*</b>
+                      </span>
+                      <input
+                        name="account"
+                        value={formData.account || ""}
+                        onChange={handleFormChange}
+                        placeholder="Ví dụ: nguyen.van.an"
+                        autoComplete="username"
+                        required
+                      />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>
+                        {modalMode === "add"
+                          ? "Mật khẩu"
+                          : "Đổi mật khẩu (không bắt buộc)"}{" "}
+                        {modalMode === "add" && <b>*</b>}
+                      </span>
+                      <input
+                        type="password"
+                        name="password"
+                        value={formData.password || ""}
+                        onChange={handleFormChange}
+                        placeholder={
+                          modalMode === "add"
+                            ? "Nhập mật khẩu"
+                            : "Để trống nếu không đổi"
+                        }
+                        autoComplete="new-password"
+                        required={modalMode === "add"}
+                      />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>Vai trò / Chức vụ</span>
+                      <select
+                        name="role"
+                        value={formData.role || "Kỹ thuật viên"}
+                        onChange={handleFormChange}
+                      >
+                        <option>Kỹ thuật viên</option>
+                        <option>Quản lý</option>
+                        <option>Quản lý kho</option>
+                        <option>Nhân viên kho</option>
+                      </select>
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>Trạng thái</span>
+                      <select
+                        name="status"
+                        value={formData.status || "Đang làm việc"}
+                        onChange={handleFormChange}
+                      >
+                        <option>Đang làm việc</option>
+                        <option>Nghỉ phép</option>
+                      </select>
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>
+                        Email <b>*</b>
+                      </span>
+                      <input
+                        type="email"
+                        name="email"
+                        value={formData.email || ""}
+                        onChange={handleFormChange}
+                        placeholder="name@pianobeauty.vn"
+                        required
+                      />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>
+                        Số điện thoại <b>*</b>
+                      </span>
+                      <input
+                        name="phone"
+                        value={formData.phone || ""}
+                        onChange={handleFormChange}
+                        placeholder="Nhập số điện thoại"
+                        required
+                      />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>Kỹ năng chuyên môn</span>
+                      <input
+                        name="skill"
+                        value={formData.skill || ""}
+                        onChange={handleFormChange}
+                        placeholder="Ví dụ: Chỉnh âm"
+                      />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>Địa điểm làm việc</span>
+                      <input
+                        name="location"
+                        value={formData.location || ""}
+                        onChange={handleFormChange}
+                        placeholder="Ví dụ: Xưởng sửa chữa"
+                      />
+                    </label>
+                    <label className="personnel-modal-field">
+                      <span>Ngày gia nhập</span>
+                      <input
+                        name="date"
+                        value={formData.date || ""}
+                        onChange={handleFormChange}
+                        placeholder="dd/mm/yyyy"
+                      />
+                    </label>
+                  </div>
+                  {formError && (
+                    <p className="personnel-form-error">{formError}</p>
+                  )}
+                  <div className="personnel-modal-footer">
+                    <button
+                      type="button"
+                      className="personnel-secondary-button"
+                      onClick={closeModal}
+                    >
+                      Hủy
+                    </button>
+                    <button type="submit" className="personnel-primary-button">
+                      <Save size={15} />{" "}
+                      {modalMode === "add" ? "Thêm nhân sự" : "Lưu thay đổi"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
