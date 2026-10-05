@@ -48,6 +48,61 @@ public class RejectStockAdjustmentDto
     public string RejectionReason { get; set; } = null!;
 }
 
+/// <summary>
+/// Flat projection of one append-only <c>InventoryTransaction</c> row for the
+/// movement search screen (specs/api-contracts.md §4.4). Resolves the warehouse /
+/// location / actor navigation to display codes so the FE never has to join.
+/// </summary>
+public class InventoryTransactionDto
+{
+    public long InventoryTransactionId { get; set; }
+    public long InstrumentId { get; set; }
+    public string InventoryNumber { get; set; } = null!;
+
+    /// <summary>
+    /// One of the values actually written by the code:
+    /// <c>Receipt</c>, <c>TransferOut</c>, <c>TransferIn</c>, <c>Adjustment</c>.
+    /// </summary>
+    public string TransactionType { get; set; } = null!;
+
+    public long? FromWarehouseId { get; set; }
+    public string? FromWarehouseName { get; set; }
+    public long? FromLocationId { get; set; }
+    public string? FromLocationCode { get; set; }
+    public long? ToWarehouseId { get; set; }
+    public string? ToWarehouseName { get; set; }
+    public long? ToLocationId { get; set; }
+    public string? ToLocationCode { get; set; }
+    public string? ReferenceType { get; set; }
+    public long? ReferenceId { get; set; }
+    public long PerformedBy { get; set; }
+    public string? PerformedByUsername { get; set; }
+    public DateTime TransactionDate { get; set; }
+    public string? Notes { get; set; }
+}
+
+/// <summary>
+/// One chronological row of the per-instrument history timeline
+/// (FE1.2 / UC-06, specs/api-contracts.md §3.5).
+/// </summary>
+public class InstrumentHistoryEntryDto
+{
+    public long InventoryTransactionId { get; set; }
+    public string TransactionType { get; set; } = null!;
+
+    /// <summary>Human-readable origin, e.g. <c>Main Warehouse / A-02</c>; null when the row has no origin.</summary>
+    public string? FromLocation { get; set; }
+
+    /// <summary>Human-readable destination, e.g. <c>Service / B-01</c>; null when the row has no destination.</summary>
+    public string? ToLocation { get; set; }
+
+    public string? PerformedByUsername { get; set; }
+    public DateTime OccurredAt { get; set; }
+    public string? Notes { get; set; }
+    public string? ReferenceType { get; set; }
+    public long? ReferenceId { get; set; }
+}
+
 /// <summary>Outbound view of a single stock adjustment, including its review outcome.</summary>
 public class StockAdjustmentDto
 {
