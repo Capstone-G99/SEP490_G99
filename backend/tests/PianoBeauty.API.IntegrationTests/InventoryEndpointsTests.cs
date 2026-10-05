@@ -1,0 +1,465 @@
+using System;
+using System.Linq;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using PianoBeauty.Infrastructure.Persistence;
+
+namespace PianoBeauty.API.IntegrationTests;
+
+/// <summary>
+/// HTTP-level integration tests for the inventory transfer and stock-adjustment
+/// endpoints, running against a real MySQL 8 container (see
+/// <see cref="MySqlApiFactory"/>).
+///
+/// These cover the parts the unit tests cannot: the <c>[PermissionAuthorize]</c>
+/// gate on <c>inventory.adjustment.approve</c> (staff may file an adjustment but
+/// only a manager can approve it), the real <c>ExecuteInTransactionAsync</c>
+/// wrapper around the paired transfer writes, and the fact that approval
+/// genuinely appends one <c>Adjustment</c> row to the immutable transaction log.
+///
+/// Every test early-returns when Docker is unavailable, matching the convention
+/// of <c>ReceivingEndpointsTests</c>.
+/// </summary>
+[Collection(ReceivingApiCollection.Name)]
+public sealed class InventoryEndpointsTests : IAsyncLifetime
+{
+    private const string ManagerRole = "WAREHOUSE_MANAGER";
+    private const string ReadOnlyRole = "WAREHOUSE_STAFF";
+    private const string AdjusterRole = "WAREHOUSE_CLERK";
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly MySqlApiFactory _factory;
+
+    public InventoryEndpointsTests(MySqlApiFactory factory)
+    {
+        _factory = factory;
+    }
+
+    public async Task InitializeAsync()
+    {
+        if (_factory.IsDockerAvailable)
+        {
+            await _factory.SeedAsync();
+            await _factory.ResetInstrumentAsync();
+        }
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private bool Skip => !_factory.IsDockerAvailable;
+
+    private HttpClient ManagerClient() =>
+        _factory.CreateAuthenticatedClient(_factory.Seeded.ManagerUserId, ManagerRole);
+
+    private HttpClient ReadOnlyClient() =>
+        _factory.CreateAuthenticatedClient(_factory.Seeded.ReadOnlyUserId, ReadOnlyRole);
+
+    private HttpClient AdjusterClient() =>
+        _factory.CreateAuthenticatedClient(_factory.Seeded.AdjusterUserId, AdjusterRole);
+
+    private static object TransferBody(long instrumentId, long toLocationId) => new
+    {
+        instrumentId,
+        toLocationId,
+        notes = "Integration test transfer"
+    };
+
+    private static object AdjustmentBody(long instrumentId, string type, string reason) => new
+    {
+        instrumentId,
+        adjustmentType = type,
+        quantity = 1,
+        reason
+    };
+
+    /// <summary>Files a Damaged adjustment and returns its id.</summary>
+    private async Task<long> FileAdjustmentAsync(HttpClient client, string type = "Damaged")
+    {
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/inventory/adjustments",
+            AdjustmentBody(_factory.Seeded.InstrumentId, type, "Integration test adjustment"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        return body.GetProperty("stockAdjustmentId").GetInt64();
+    }
+
+    // ---------- transfer ----------
+
+    [Fact]
+    public async Task Transfer_Returns401_WhenNoTokenIsProvided()
+    {
+        if (Skip) return;
+
+        var response = await _factory.CreateClient().PostAsJsonAsync(
+            "/api/v1/inventory/transfer",
+            TransferBody(_factory.Seeded.InstrumentId, _factory.Seeded.TargetLocationId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Transfer_Returns403_WhenRoleLacksInventoryWrite()
+    {
+        if (Skip) return;
+
+        var response = await ReadOnlyClient().PostAsJsonAsync(
+            "/api/v1/inventory/transfer",
+            TransferBody(_factory.Seeded.InstrumentId, _factory.Seeded.TargetLocationId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Transfer_AppendsPairedTransactions_AndRelocatesInstrument()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        var response = await ManagerClient().PostAsJsonAsync(
+            "/api/v1/inventory/transfer",
+            TransferBody(_factory.Seeded.InstrumentId, _factory.Seeded.TargetLocationId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        body.GetProperty("toLocationId").GetInt64().Should().Be(_factory.Seeded.TargetLocationId);
+        body.GetProperty("transferOutTransactionId").GetInt64()
+            .Should().NotBe(body.GetProperty("transferInTransactionId").GetInt64());
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+
+        var instrument = await db.Instruments.AsNoTracking()
+            .SingleAsync(i => i.InstrumentId == _factory.Seeded.InstrumentId);
+        instrument.LocationId.Should().Be(_factory.Seeded.TargetLocationId);
+        instrument.WarehouseId.Should().Be(_factory.Seeded.ServiceWarehouseId);
+
+        var moves = await db.InventoryTransactions.AsNoTracking()
+            .Where(t => t.InstrumentId == _factory.Seeded.InstrumentId
+                        && t.TransactionType.StartsWith("Transfer"))
+            .ToListAsync();
+        moves.Should().HaveCount(2);
+        moves.Select(t => t.TransactionType).Should()
+            .BeEquivalentTo(new[] { "TransferOut", "TransferIn" });
+    }
+
+    [Fact]
+    public async Task Transfer_ToCurrentLocation_Returns400()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        var response = await ManagerClient().PostAsJsonAsync(
+            "/api/v1/inventory/transfer",
+            TransferBody(_factory.Seeded.InstrumentId, _factory.Seeded.OriginLocationId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Transfer_UnknownInstrument_Returns404()
+    {
+        if (Skip) return;
+
+        var response = await ManagerClient().PostAsJsonAsync(
+            "/api/v1/inventory/transfer",
+            TransferBody(999_999, _factory.Seeded.TargetLocationId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    // ---------- adjustment creation ----------
+
+    [Fact]
+    public async Task CreateAdjustment_Returns201_WithPendingStatus_AndNoTransaction()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+
+        // The transaction log is append-only, so rows left by earlier tests stay in
+        // place. Measure the delta rather than the absolute count, otherwise this
+        // test would fail depending on test order.
+        var before = await CountAdjustmentTransactionsAsync();
+
+        var response = await AdjusterClient().PostAsJsonAsync(
+            "/api/v1/inventory/adjustments",
+            AdjustmentBody(_factory.Seeded.InstrumentId, "Damaged", "Hammer felt torn"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        body.GetProperty("status").GetString().Should().Be("Pending");
+        body.GetProperty("adjustmentCode").GetString().Should().MatchRegex(@"^ADJ-\d{8}-\d{4}$");
+        body.GetProperty("referenceTransactionId").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // Filing the header must not touch the append-only transaction log.
+        (await CountAdjustmentTransactionsAsync()).Should().Be(before);
+    }
+
+    private async Task<int> CountAdjustmentTransactionsAsync()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        return await db.InventoryTransactions.AsNoTracking()
+            .CountAsync(t => t.TransactionType == "Adjustment"
+                             && t.InstrumentId == _factory.Seeded.InstrumentId);
+    }
+
+    [Fact]
+    public async Task CreateAdjustment_Returns400_WhenQuantityIsNotOne()
+    {
+        if (Skip) return;
+
+        var response = await AdjusterClient().PostAsJsonAsync(
+            "/api/v1/inventory/adjustments",
+            new
+            {
+                instrumentId = _factory.Seeded.InstrumentId,
+                adjustmentType = "Lost",
+                quantity = 4,
+                reason = "Batched adjustment is not supported in v1"
+            });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CreateAdjustment_Returns400_WhenTypeIsUnknown()
+    {
+        if (Skip) return;
+
+        var response = await AdjusterClient().PostAsJsonAsync(
+            "/api/v1/inventory/adjustments",
+            AdjustmentBody(_factory.Seeded.InstrumentId, "Stolen", "Not a supported type"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CreateAdjustment_Returns400_WhenReasonIsBlank()
+    {
+        if (Skip) return;
+
+        var response = await AdjusterClient().PostAsJsonAsync(
+            "/api/v1/inventory/adjustments",
+            AdjustmentBody(_factory.Seeded.InstrumentId, "Lost", "   "));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CreateAdjustment_Returns409_WhenOneIsAlreadyPending()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        await FileAdjustmentAsync(AdjusterClient());
+
+        var response = await AdjusterClient().PostAsJsonAsync(
+            "/api/v1/inventory/adjustments",
+            AdjustmentBody(_factory.Seeded.InstrumentId, "Lost", "Second pending request"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task GetAdjustments_Returns401_WhenNoTokenIsProvided()
+    {
+        if (Skip) return;
+
+        var response = await _factory.CreateClient().GetAsync("/api/v1/inventory/adjustments");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetAdjustments_Returns200_AndFiltersByStatus()
+    {
+        if (Skip) return;
+
+        var pending = await FileAdjustmentAsync(AdjusterClient());
+
+        var response = await ReadOnlyClient().GetAsync(
+            $"/api/v1/inventory/adjustments?status=Pending&instrumentId={_factory.Seeded.InstrumentId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        body.GetProperty("total").GetInt32().Should().BeGreaterThanOrEqualTo(1);
+
+        var items = body.GetProperty("items").EnumerateArray().ToList();
+        items.Should().OnlyContain(i => i.GetProperty("status").GetString() == "Pending");
+    }
+
+    [Fact]
+    public async Task GetAdjustmentById_Returns404_ForUnknownId()
+    {
+        if (Skip) return;
+
+        var response = await ReadOnlyClient().GetAsync("/api/v1/inventory/adjustments/999999");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    // ---------- approval gate ----------
+
+    [Fact]
+    public async Task Approve_Returns403_WhenRoleLacksApprovalPermission()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        var adjustmentId = await FileAdjustmentAsync(AdjusterClient());
+
+        // The clerk holds inventory.write (it just filed the adjustment) but not
+        // inventory.adjustment.approve, so the policy must refuse.
+        var response = await AdjusterClient()
+            .PostAsync($"/api/v1/inventory/adjustments/{adjustmentId}/approve", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Approve_Returns409_ForAlreadyRejectedAdjustment()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        var adjustmentId = await FileAdjustmentAsync(AdjusterClient());
+
+        var reject = await ManagerClient().PostAsJsonAsync(
+            $"/api/v1/inventory/adjustments/{adjustmentId}/reject",
+            new { rejectionReason = "Found during recount" });
+        reject.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var approve = await ManagerClient()
+            .PostAsync($"/api/v1/inventory/adjustments/{adjustmentId}/approve", null);
+        approve.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    // ---------- approval side effects ----------
+
+    [Fact]
+    public async Task Approve_Damaged_AppendsTransaction_AndKeepsInstrumentStatus()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        var adjustmentId = await FileAdjustmentAsync(AdjusterClient(), "Damaged");
+
+        var response = await ManagerClient()
+            .PostAsync($"/api/v1/inventory/adjustments/{adjustmentId}/approve", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        body.GetProperty("status").GetString().Should().Be("Approved");
+        body.GetProperty("referenceTransactionId").GetInt64().Should().BeGreaterThan(0);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+
+        var instrument = await db.Instruments.AsNoTracking()
+            .SingleAsync(i => i.InstrumentId == _factory.Seeded.InstrumentId);
+        instrument.Status.Should().Be("Available");
+        instrument.Notes.Should().Contain("Damaged:");
+
+        var transaction = await db.InventoryTransactions.AsNoTracking()
+            .SingleAsync(t => t.InventoryTransactionId == body.GetProperty("referenceTransactionId").GetInt64());
+        transaction.TransactionType.Should().Be("Adjustment");
+        transaction.ReferenceType.Should().Be("StockAdjustment");
+        transaction.ReferenceId.Should().Be(adjustmentId);
+    }
+
+    [Fact]
+    public async Task Approve_Lost_ScrapsInstrument_AndIsNotRepeatable()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        var adjustmentId = await FileAdjustmentAsync(AdjusterClient(), "Lost");
+
+        var first = await ManagerClient()
+            .PostAsync($"/api/v1/inventory/adjustments/{adjustmentId}/approve", null);
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        var instrument = await db.Instruments.AsNoTracking()
+            .SingleAsync(i => i.InstrumentId == _factory.Seeded.InstrumentId);
+        instrument.Status.Should().Be("Scrapped");
+
+        // Terminal status: neither a second approval nor a new adjustment is allowed.
+        var second = await ManagerClient()
+            .PostAsync($"/api/v1/inventory/adjustments/{adjustmentId}/approve", null);
+        second.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var another = await AdjusterClient().PostAsJsonAsync(
+            "/api/v1/inventory/adjustments",
+            AdjustmentBody(_factory.Seeded.InstrumentId, "Lost", "Should not be accepted"));
+        another.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Reject_Returns200_AndLeavesStockUntouched()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        var adjustmentId = await FileAdjustmentAsync(AdjusterClient(), "Lost");
+
+        var response = await ManagerClient().PostAsJsonAsync(
+            $"/api/v1/inventory/adjustments/{adjustmentId}/reject",
+            new { rejectionReason = "Found in aisle C during the recount" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        body.GetProperty("status").GetString().Should().Be("Rejected");
+        body.GetProperty("rejectionReason").GetString().Should().Contain("aisle C");
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+
+        var instrument = await db.Instruments.AsNoTracking()
+            .SingleAsync(i => i.InstrumentId == _factory.Seeded.InstrumentId);
+        instrument.Status.Should().Be("Available");
+
+        var adjustmentTransactions = await db.InventoryTransactions.AsNoTracking()
+            .CountAsync(t => t.ReferenceType == "StockAdjustment" && t.ReferenceId == adjustmentId);
+        adjustmentTransactions.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Reject_Returns400_WhenReasonIsBlank()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        var adjustmentId = await FileAdjustmentAsync(AdjusterClient());
+
+        var response = await ManagerClient().PostAsJsonAsync(
+            $"/api/v1/inventory/adjustments/{adjustmentId}/reject",
+            new { rejectionReason = "" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Reject_Returns403_WhenRoleLacksApprovalPermission()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        var adjustmentId = await FileAdjustmentAsync(AdjusterClient());
+
+        var response = await AdjusterClient().PostAsJsonAsync(
+            $"/api/v1/inventory/adjustments/{adjustmentId}/reject",
+            new { rejectionReason = "Not my call" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+}

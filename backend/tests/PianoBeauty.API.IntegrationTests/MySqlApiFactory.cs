@@ -61,15 +61,19 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
 
     public async Task InitializeAsync()
     {
-        _container = new MySqlBuilder()
-            .WithImage(MySqlImage)
-            .WithDatabase(DatabaseName)
-            .WithUsername("root")
-            .WithPassword(RootPassword)
-            .Build();
-
+        // Build() itself probes the Docker endpoint and throws when the daemon is
+        // unreachable, so it has to sit inside the try: otherwise IsDockerAvailable
+        // is never set to false and every test in the class fails instead of
+        // skipping (see the class-level doc contract).
         try
         {
+            _container = new MySqlBuilder()
+                .WithImage(MySqlImage)
+                .WithDatabase(DatabaseName)
+                .WithUsername("root")
+                .WithPassword(RootPassword)
+                .Build();
+
             await _container.StartAsync();
             IsDockerAvailable = true;
             ConnectionString = _container.GetConnectionString();
@@ -159,12 +163,27 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
             PermissionName = "Write inventory",
             Description = "Create receiving records and materialise instruments"
         };
-        context.Permissions.AddRange(inventoryRead, inventoryWrite);
+        // Granted to the manager only — WAREHOUSE_STAFF must be refused by the
+        // approve/reject endpoints (UC-66, UC-67).
+        var inventoryAdjustApprove = new Permission
+        {
+            PermissionCode = PermissionCodes.InventoryAdjustApprove,
+            PermissionName = "Approve stock adjustments",
+            Description = "Approve or reject one-off stock adjustments"
+        };
+        context.Permissions.AddRange(inventoryRead, inventoryWrite, inventoryAdjustApprove);
         await context.SaveChangesAsync();
 
         var managerRole = new Role { RoleCode = "WAREHOUSE_MANAGER", RoleName = "Warehouse Manager" };
         var readOnlyRole = new Role { RoleCode = "WAREHOUSE_STAFF", RoleName = "Warehouse Staff" };
-        context.Roles.AddRange(managerRole, readOnlyRole);
+        // Fixture-only role: stands in for the warehouse staff who may FILE an
+        // adjustment (inventory.write) but still need a manager to approve it
+        // (specs/user-roles.md §4 — "Stock Discrepancy / Approve Stock
+        // Adjustment" is Full for WAREHOUSE_MANAGER only). It exists purely to
+        // prove the approve gate is role-based, so it is not part of the
+        // production role set in AGENT.md §3.
+        var adjusterRole = new Role { RoleCode = "WAREHOUSE_CLERK", RoleName = "Warehouse Clerk" };
+        context.Roles.AddRange(managerRole, readOnlyRole, adjusterRole);
         await context.SaveChangesAsync();
 
         context.RolePermissions.AddRange(
@@ -180,8 +199,24 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
             },
             new RolePermission
             {
+                RoleId = managerRole.RoleId,
+                PermissionId = inventoryAdjustApprove.PermissionId
+            },
+            new RolePermission
+            {
                 RoleId = readOnlyRole.RoleId,
                 PermissionId = inventoryRead.PermissionId
+            },
+            // Clerk files adjustments but cannot approve them.
+            new RolePermission
+            {
+                RoleId = adjusterRole.RoleId,
+                PermissionId = inventoryRead.PermissionId
+            },
+            new RolePermission
+            {
+                RoleId = adjusterRole.RoleId,
+                PermissionId = inventoryWrite.PermissionId
             });
         await context.SaveChangesAsync();
 
@@ -203,7 +238,16 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
             RoleId = readOnlyRole.RoleId,
             IsActive = true
         };
-        context.Users.AddRange(managerUser, readOnlyUser);
+        var adjusterUser = new User
+        {
+            Username = "wh.clerk",
+            Email = "wh.clerk@pianobeauty.local",
+            PasswordHash = "!not-a-real-hash-tests-sign-their-own-jwt!",
+            FullName = "Warehouse Clerk",
+            RoleId = adjusterRole.RoleId,
+            IsActive = true
+        };
+        context.Users.AddRange(managerUser, readOnlyUser, adjusterUser);
         await context.SaveChangesAsync();
 
         var warehouse = new Warehouse
@@ -246,15 +290,110 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
         context.InstrumentModels.Add(model);
         await context.SaveChangesAsync();
 
+        // A second warehouse with its own location so the transfer tests can move
+        // an instrument across warehouses, not just across bins.
+        var serviceWarehouse = new Warehouse
+        {
+            WarehouseCode = "WH-SVC",
+            WarehouseName = "Service Warehouse",
+            Status = "Active"
+        };
+        context.Warehouses.Add(serviceWarehouse);
+        await context.SaveChangesAsync();
+
+        var originLocation = new WarehouseLocation
+        {
+            WarehouseId = warehouse.WarehouseId,
+            LocationCode = "A-01",
+            LocationName = "Main warehouse aisle A",
+            IsActive = true
+        };
+        var targetLocation = new WarehouseLocation
+        {
+            WarehouseId = serviceWarehouse.WarehouseId,
+            LocationCode = "S-01",
+            LocationName = "Service floor staging",
+            IsActive = true
+        };
+        context.WarehouseLocations.AddRange(originLocation, targetLocation);
+        await context.SaveChangesAsync();
+
+        // A free instrument parked at the origin location: the transfer test moves
+        // it, and the adjustment tests operate on it. Each test resets its status
+        // so ordering inside the class does not matter.
+        var instrument = new Instrument
+        {
+            InventoryNumber = "INS-TEST-0001",
+            InstrumentTypeId = instrumentType.InstrumentTypeId,
+            ModelId = model.ModelId,
+            SerialNumber = "SN-TEST-0001",
+            Condition = "Used",
+            Status = "Available",
+            WarehouseId = warehouse.WarehouseId,
+            LocationId = originLocation.LocationId,
+            PurchasePrice = 1000.00m,
+            CurrentCostPrice = 1000.00m
+        };
+        context.Instruments.Add(instrument);
+        await context.SaveChangesAsync();
+
         Seeded = new SeededIds
         {
             ManagerUserId = managerUser.UserId,
             ReadOnlyUserId = readOnlyUser.UserId,
+            AdjusterUserId = adjusterUser.UserId,
             WarehouseId = warehouse.WarehouseId,
+            ServiceWarehouseId = serviceWarehouse.WarehouseId,
             SupplierId = supplier.SupplierId,
             InstrumentTypeId = instrumentType.InstrumentTypeId,
-            ModelId = model.ModelId
+            ModelId = model.ModelId,
+            OriginLocationId = originLocation.LocationId,
+            TargetLocationId = targetLocation.LocationId,
+            InstrumentId = instrument.InstrumentId
         };
+    }
+
+    /// <summary>
+    /// Restores the seeded instrument to <c>Available</c> at the origin location and
+    /// clears every adjustment filed for it, so each test starts from a known state
+    /// regardless of what earlier tests in the class did.
+    /// </summary>
+    /// <remarks>
+    /// Clearing the adjustments matters as much as resetting the instrument:
+    /// <c>CreateStockAdjustmentCommandHandler</c> refuses a second <c>Pending</c>
+    /// adjustment for the same instrument (409), so a leftover pending header from a
+    /// previous test would make every later filing fail. Rows are deleted rather than
+    /// transitioned to <c>Rejected</c> so <c>CountForDateAsync</c> — which derives
+    /// the <c>ADJ-</c> sequence — starts from a clean slate for the transfer and
+    /// approve tests that assert on a fresh code.
+    /// </remarks>
+    public async Task ResetInstrumentAsync()
+    {
+        if (!IsDockerAvailable)
+        {
+            return;
+        }
+
+        await using var scope = Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+
+        var instrument = await context.Instruments
+            .SingleAsync(i => i.InstrumentId == Seeded.InstrumentId);
+
+        instrument.Status = "Available";
+        instrument.WarehouseId = Seeded.WarehouseId;
+        instrument.LocationId = Seeded.OriginLocationId;
+        instrument.Notes = null;
+
+        // The transaction log is append-only, so the Adjustment rows written by an
+        // approval are left in place (that is the point of the invariant) — only
+        // the StockAdjustment headers that would block a new filing are removed.
+        var pending = await context.StockAdjustments
+            .Where(a => a.InstrumentId == Seeded.InstrumentId)
+            .ToListAsync();
+        context.StockAdjustments.RemoveRange(pending);
+
+        await context.SaveChangesAsync();
     }
 
     /// <summary>
@@ -298,10 +437,15 @@ public sealed class SeededIds
 {
     public long ManagerUserId { get; init; }
     public long ReadOnlyUserId { get; init; }
+    public long AdjusterUserId { get; init; }
     public long WarehouseId { get; init; }
+    public long ServiceWarehouseId { get; init; }
     public long SupplierId { get; init; }
     public long InstrumentTypeId { get; init; }
     public long ModelId { get; init; }
+    public long OriginLocationId { get; init; }
+    public long TargetLocationId { get; init; }
+    public long InstrumentId { get; init; }
 }
 
 /// <summary>

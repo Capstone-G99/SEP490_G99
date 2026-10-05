@@ -1,0 +1,219 @@
+using FluentAssertions;
+using Moq;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Features.Inventory.Commands;
+using PianoBeauty.Application.Features.Inventory.DTOs;
+using PianoBeauty.Domain.Entities;
+
+namespace PianoBeauty.Application.UnitTests.Features.Inventory;
+
+/// <summary>
+/// Unit tests for <see cref="TransferInventoryCommandHandler"/> — covers UC-16
+/// rules and the AGENT.md §4 append-only contract:
+///   - Caller must be authenticated (401)
+///   - Instrument must exist (404)
+///   - Terminal statuses Sold / Scrapped cannot be moved (409)
+///   - Target location must exist (404) and be active (409)
+///   - Moving to the current location is rejected (400)
+///   - On success: a paired TransferOut / TransferIn is appended and the
+///     instrument's warehouse + location are updated in the same transaction
+/// </summary>
+public sealed class TransferInventoryCommandTests
+{
+    private const long UserId = 42;
+    private const long FromWarehouseId = 1;
+    private const long FromLocationId = 10;
+    private const long ToWarehouseId = 2;
+    private const long ToLocationId = 20;
+
+    private readonly Mock<IUnitOfWork> _uow = new(MockBehavior.Loose);
+    private readonly Mock<IInstrumentRepository> _instruments = new(MockBehavior.Loose);
+    private readonly Mock<IWarehouseLocationRepository> _locations = new(MockBehavior.Loose);
+    private readonly Mock<IInventoryTransactionRepository> _transactions = new(MockBehavior.Loose);
+    private readonly Mock<ICurrentUserService> _currentUser = new(MockBehavior.Loose);
+    private TransferInventoryCommandHandler Sut => new(_uow.Object, _currentUser.Object);
+
+    private long _nextTransactionId = 900;
+
+    public TransferInventoryCommandTests()
+    {
+        _uow.Setup(u => u.Instruments).Returns(_instruments.Object);
+        _uow.Setup(u => u.WarehouseLocations).Returns(_locations.Object);
+        _uow.Setup(u => u.InventoryTransactions).Returns(_transactions.Object);
+        _currentUser.Setup(c => c.IsAuthenticated).Returns(true);
+        _currentUser.Setup(c => c.UserId).Returns(UserId);
+
+        _transactions
+            .Setup(t => t.AddAsync(It.IsAny<InventoryTransaction>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((InventoryTransaction tx, CancellationToken _) =>
+            {
+                tx.InventoryTransactionId = _nextTransactionId++;
+                return tx;
+            });
+        _instruments
+            .Setup(i => i.UpdateAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        _uow.Setup(u => u.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<CancellationToken, Task> operation, CancellationToken _) => operation(CancellationToken.None));
+    }
+
+    private static Instrument BuildInstrument(string status = "Available", long? locationId = FromLocationId) => new()
+    {
+        InstrumentId = 100,
+        InventoryNumber = "INS-20260307-0001",
+        InstrumentTypeId = 2,
+        ModelId = 3,
+        Condition = "Used",
+        Status = status,
+        WarehouseId = FromWarehouseId,
+        LocationId = locationId
+    };
+
+    private static WarehouseLocation BuildTargetLocation(bool isActive = true) => new()
+    {
+        LocationId = ToLocationId,
+        WarehouseId = ToWarehouseId,
+        LocationCode = "B-01",
+        IsActive = isActive,
+        Warehouse = new Warehouse { WarehouseId = ToWarehouseId, WarehouseName = "Service" }
+    };
+
+    private Task SeedHappyPath()
+    {
+        _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
+        _locations.Setup(l => l.GetByIdWithWarehouseAsync(ToLocationId)).ReturnsAsync(BuildTargetLocation());
+        return Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Handle_MovesInstrument_AppendsPairedTransferTransactions()
+    {
+        await SeedHappyPath();
+                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId,
+            Notes = "Move to service floor"
+        }));
+
+        result.IsSuccess.Should().BeTrue();
+        result.StatusCode.Should().Be(201);
+        result.Data!.InventoryNumber.Should().Be("INS-20260307-0001");
+        result.Data.FromLocationId.Should().Be(FromLocationId);
+        result.Data.ToLocationId.Should().Be(ToLocationId);
+        result.Data.ToWarehouseId.Should().Be(ToWarehouseId);
+        result.Data.TransferOutTransactionId.Should().NotBe(result.Data.TransferInTransactionId);
+
+        _transactions.Verify(t => t.AddAsync(
+            It.Is<InventoryTransaction>(x =>
+                x.TransactionType == "TransferOut" &&
+                x.FromLocationId == FromLocationId &&
+                x.FromWarehouseId == FromWarehouseId &&
+                x.ToLocationId == null),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        _transactions.Verify(t => t.AddAsync(
+            It.Is<InventoryTransaction>(x =>
+                x.TransactionType == "TransferIn" &&
+                x.ToLocationId == ToLocationId &&
+                x.ToWarehouseId == ToWarehouseId &&
+                x.FromLocationId == null),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        _instruments.Verify(i => i.UpdateAsync(
+            It.Is<Instrument>(x => x.LocationId == ToLocationId && x.WarehouseId == ToWarehouseId),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_Unauthenticated_Returns401()
+    {
+        _currentUser.Setup(c => c.IsAuthenticated).Returns(false);
+                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId
+        }));
+
+        result.IsSuccess.Should().BeFalse();
+        result.StatusCode.Should().Be(401);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_UnknownInstrument_Returns404()
+    {
+        _instruments.Setup(i => i.GetByIdAsync(999)).ReturnsAsync((Instrument?)null);
+                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 999,
+            ToLocationId = ToLocationId
+        }));
+
+        result.StatusCode.Should().Be(404);
+    }
+
+    [Theory]
+    [InlineData("Sold")]
+    [InlineData("Scrapped")]
+    public async Task Handle_TerminalInstrumentStatus_Returns409(string status)
+    {
+        _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument(status));
+                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId
+        }));
+
+        result.StatusCode.Should().Be(409);
+        _transactions.Verify(t => t.AddAsync(
+            It.IsAny<InventoryTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_TargetLocationMissing_Returns404()
+    {
+        _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
+        _locations.Setup(l => l.GetByIdWithWarehouseAsync(ToLocationId)).ReturnsAsync((WarehouseLocation?)null);
+                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId
+        }));
+
+        result.StatusCode.Should().Be(404);
+    }
+
+    [Fact]
+    public async Task Handle_TargetLocationInactive_Returns409()
+    {
+        _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
+        _locations.Setup(l => l.GetByIdWithWarehouseAsync(ToLocationId))
+            .ReturnsAsync(BuildTargetLocation(isActive: false));
+                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId
+        }));
+
+        result.StatusCode.Should().Be(409);
+    }
+
+    [Fact]
+    public async Task Handle_AlreadyAtTargetLocation_Returns400()
+    {
+        _instruments.Setup(i => i.GetByIdAsync(100))
+            .ReturnsAsync(BuildInstrument(locationId: ToLocationId));
+                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId
+        }));
+
+        result.StatusCode.Should().Be(400);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+}
