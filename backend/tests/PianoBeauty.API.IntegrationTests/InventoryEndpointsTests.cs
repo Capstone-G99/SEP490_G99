@@ -122,6 +122,12 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
         if (Skip) return;
 
         await _factory.ResetInstrumentAsync();
+
+        // The transaction log is append-only, so rows left by the search and
+        // history tests in this class stay in place. Measure the delta rather than
+        // the absolute count, otherwise this test would fail depending on test order.
+        var before = await CountTransferTransactionsAsync();
+
         var response = await ManagerClient().PostAsJsonAsync(
             "/api/v1/inventory/transfer",
             TransferBody(_factory.Seeded.InstrumentId, _factory.Seeded.TargetLocationId));
@@ -144,9 +150,18 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
             .Where(t => t.InstrumentId == _factory.Seeded.InstrumentId
                         && t.TransactionType.StartsWith("Transfer"))
             .ToListAsync();
-        moves.Should().HaveCount(2);
-        moves.Select(t => t.TransactionType).Should()
+        moves.Should().HaveCount(before + 2);
+        moves.TakeLast(2).Select(t => t.TransactionType).Should()
             .BeEquivalentTo(new[] { "TransferOut", "TransferIn" });
+    }
+
+    private async Task<int> CountTransferTransactionsAsync()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        return await db.InventoryTransactions.AsNoTracking()
+            .CountAsync(t => t.InstrumentId == _factory.Seeded.InstrumentId
+                             && t.TransactionType.StartsWith("Transfer"));
     }
 
     [Fact]
@@ -461,5 +476,214 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
             new { rejectionReason = "Not my call" });
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    // ---------- transaction search (specs/api-contracts.md §4.4) ----------
+
+    [Fact]
+    public async Task GetTransactions_Returns401_WhenNoTokenIsProvided()
+    {
+        if (Skip) return;
+
+        var response = await _factory.CreateClient().GetAsync("/api/v1/inventory/transactions");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetTransactions_Returns403_WhenRoleLacksInventoryRead()
+    {
+        if (Skip) return;
+
+        // A JWT whose role holds no inventory permission proves the
+        // PermissionPolicyProvider gate without adding another fixture role.
+        var response = await _factory.CreateAuthenticatedClient(
+                _factory.Seeded.AdjusterUserId, "ROLE_WITHOUT_INVENTORY_PERMISSIONS")
+            .GetAsync("/api/v1/inventory/transactions");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task GetTransactions_Returns200_AndOnlyRowsOfTheRequestedInstrument()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        // Produce a known movement for the seeded instrument, then look it up.
+        await ManagerClient().PostAsJsonAsync(
+            "/api/v1/inventory/transfer",
+            TransferBody(_factory.Seeded.InstrumentId, _factory.Seeded.TargetLocationId));
+
+        var response = await ReadOnlyClient().GetAsync(
+            $"/api/v1/inventory/transactions?instrumentId={_factory.Seeded.InstrumentId}&pageSize=100");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var items = body.GetProperty("items").EnumerateArray().ToList();
+        items.Should().NotBeEmpty();
+        items.Should().OnlyContain(i => i.GetProperty("instrumentId").GetInt64() == _factory.Seeded.InstrumentId);
+
+        // Navigation is projected to display codes, not just raw ids.
+        var transferOut = items.First(i => i.GetProperty("transactionType").GetString() == "TransferOut");
+        transferOut.GetProperty("fromLocationCode").GetString().Should().Be("A-01");
+        transferOut.GetProperty("toLocationId").ValueKind.Should().Be(JsonValueKind.Null);
+        transferOut.GetProperty("performedByUsername").GetString().Should().Be("wh.manager");
+    }
+
+    [Fact]
+    public async Task GetTransactions_FiltersByTypeAndDateWindow()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        await ManagerClient().PostAsJsonAsync(
+            "/api/v1/inventory/transfer",
+            TransferBody(_factory.Seeded.InstrumentId, _factory.Seeded.TargetLocationId));
+
+        var byType = await ReadOnlyClient().GetAsync(
+            $"/api/v1/inventory/transactions?instrumentId={_factory.Seeded.InstrumentId}&type=TransferIn");
+        byType.StatusCode.Should().Be(HttpStatusCode.OK);
+        var typedItems = (await byType.Content.ReadFromJsonAsync<JsonElement>(JsonOptions))
+            .GetProperty("items").EnumerateArray().ToList();
+        typedItems.Should().NotBeEmpty();
+        typedItems.Should().OnlyContain(i => i.GetProperty("transactionType").GetString() == "TransferIn");
+
+        // A window that ends before the transfer was written must exclude it.
+        var pastWindow = await ReadOnlyClient().GetAsync(
+            $"/api/v1/inventory/transactions?instrumentId={_factory.Seeded.InstrumentId}" +
+            "&from=2000-01-01T00:00:00Z&to=2000-01-02T00:00:00Z");
+        pastWindow.StatusCode.Should().Be(HttpStatusCode.OK);
+        var windowBody = await pastWindow.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        windowBody.GetProperty("total").GetInt32().Should().Be(0);
+        windowBody.GetProperty("items").EnumerateArray().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetTransactions_ClampsPageSizeAboveTheCap()
+    {
+        if (Skip) return;
+
+        var response = await ReadOnlyClient()
+            .GetAsync("/api/v1/inventory/transactions?page=0&pageSize=9999");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        body.GetProperty("page").GetInt32().Should().Be(1);
+        body.GetProperty("pageSize").GetInt32().Should().Be(100);
+    }
+
+    [Fact]
+    public async Task GetTransactions_UnknownType_Returns200WithEmptyPage()
+    {
+        if (Skip) return;
+
+        // transactionType is deliberately not whitelisted, so an unknown value is
+        // a valid search that matches nothing — not a 400. This is what keeps the
+        // pre-existing RECEIVE/TRANSFER rows in docs/SPEC/database.md §30 findable.
+        var response = await ReadOnlyClient()
+            .GetAsync("/api/v1/inventory/transactions?type=RECEIVE");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        body.GetProperty("items").EnumerateArray().Should().BeEmpty();
+    }
+
+    // ---------- instrument history (FE1.2 UC-06, specs/api-contracts.md §3.5) ----------
+
+    [Fact]
+    public async Task GetInstrumentHistory_Returns401_WhenNoTokenIsProvided()
+    {
+        if (Skip) return;
+
+        var response = await _factory.CreateClient()
+            .GetAsync($"/api/v1/instruments/{_factory.Seeded.InstrumentId}/history");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetInstrumentHistory_Returns200_WithAscendingTimeline()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        // The log is append-only, so measure the delta rather than the absolute
+        // count — earlier tests in this class have already moved the instrument.
+        var before = await CountTransactionsAsync(_factory.Seeded.InstrumentId);
+
+        await ManagerClient().PostAsJsonAsync(
+            "/api/v1/inventory/transfer",
+            TransferBody(_factory.Seeded.InstrumentId, _factory.Seeded.TargetLocationId));
+
+        var response = await ReadOnlyClient()
+            .GetAsync($"/api/v1/instruments/{_factory.Seeded.InstrumentId}/history");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var entries = (await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions))
+            .EnumerateArray().ToList();
+
+        entries.Count.Should().BeGreaterThan(before);
+        entries.Select(e => e.GetProperty("occurredAt").GetDateTime())
+            .Should().BeInAscendingOrder();
+
+        // The paired transfer shows up as a chronological out-then-in pair.
+        entries.Select(e => e.GetProperty("transactionType").GetString())
+            .Should().ContainInOrder("TransferOut", "TransferIn");
+    }
+
+    [Fact]
+    public async Task GetInstrumentHistory_UnknownInstrument_Returns404()
+    {
+        if (Skip) return;
+
+        var response = await ReadOnlyClient().GetAsync("/api/v1/instruments/999999/history");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        body.GetProperty("error").GetProperty("message").GetString().Should().Contain("999999");
+    }
+
+    [Fact]
+    public async Task GetInstrumentHistory_InstrumentWithoutMovements_Returns200Empty()
+    {
+        if (Skip) return;
+
+        long freshInstrumentId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+
+            // A brand-new instrument has never moved, which is a valid state: the
+            // timeline is empty, not missing.
+            var fresh = new PianoBeauty.Domain.Entities.Instrument
+            {
+                InventoryNumber = "INS-TEST-HISTORY-0001",
+                InstrumentTypeId = _factory.Seeded.InstrumentTypeId,
+                ModelId = _factory.Seeded.ModelId,
+                Condition = "Used",
+                Status = "Available",
+                WarehouseId = _factory.Seeded.WarehouseId,
+                LocationId = _factory.Seeded.OriginLocationId
+            };
+            db.Instruments.Add(fresh);
+            await db.SaveChangesAsync();
+            freshInstrumentId = fresh.InstrumentId;
+        }
+
+        var response = await ReadOnlyClient()
+            .GetAsync($"/api/v1/instruments/{freshInstrumentId}/history");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions))
+            .EnumerateArray().Should().BeEmpty();
+    }
+
+    private async Task<int> CountTransactionsAsync(long instrumentId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        return await db.InventoryTransactions.AsNoTracking()
+            .CountAsync(t => t.InstrumentId == instrumentId);
     }
 }
