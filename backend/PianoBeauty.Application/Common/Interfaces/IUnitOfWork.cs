@@ -18,6 +18,7 @@ public interface IUnitOfWork : IDisposable
     IReceivingInstrumentRepository ReceivingInstruments { get; }
     IReceivingInspectionRepository ReceivingInspections { get; }
     IInventoryTransactionRepository InventoryTransactions { get; }
+    IStockAdjustmentRepository StockAdjustments { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

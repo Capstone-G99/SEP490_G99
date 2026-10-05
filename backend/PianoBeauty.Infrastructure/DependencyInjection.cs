@@ -43,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<IReceivingInstrumentRepository, ReceivingInstrumentRepository>();
         services.AddScoped<IReceivingInspectionRepository, ReceivingInspectionRepository>();
         services.AddScoped<IInventoryTransactionRepository, InventoryTransactionRepository>();
+        services.AddScoped<IStockAdjustmentRepository, StockAdjustmentRepository>();
 
         return services;
     }

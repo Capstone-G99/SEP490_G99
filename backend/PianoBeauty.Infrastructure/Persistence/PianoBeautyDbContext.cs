@@ -31,6 +31,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<ReceivingRecord> ReceivingRecords { get; set; } = null!;
         public DbSet<ReceivingInstrument> ReceivingInstruments { get; set; } = null!;
         public DbSet<ReceivingInspection> ReceivingInspections { get; set; } = null!;
+        public DbSet<StockAdjustment> StockAdjustments { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
