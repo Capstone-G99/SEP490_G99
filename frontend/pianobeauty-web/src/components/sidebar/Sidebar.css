@@ -76,6 +76,10 @@ body.sidebar-collapsed .sidebar-content {
   pointer-events: none;
 }
 
+body.sidebar-collapsed .app-sidebar {
+  pointer-events: none;
+}
+
 /* ========================================
    TOGGLE BUTTON
 ======================================== */
@@ -147,6 +151,7 @@ body.sidebar-collapsed .sidebar-content {
 body.sidebar-collapsed .sidebar-toggle {
   right: auto;
   left: 10px;
+  pointer-events: auto;
 
   color: #ffffff;
   background: #8b5cf6;
@@ -439,5 +444,47 @@ body.sidebar-collapsed .personnel-main {
   .sidebar-link-label > svg,
   .sidebar-link-chevron {
     transition: none !important;
+  }
+}
+
+/* ========================================
+   PIANOBEAUTY BOUNCING ANIMATION
+======================================== */
+
+.sidebar-logo-text {
+  display: inline-block;
+  white-space: nowrap;
+  animation: pianoBeautyBounce 1.2s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+@keyframes pianoBeautyBounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  25% {
+    transform: translateY(-4px);
+  }
+
+  50% {
+    transform: translateY(0);
+  }
+
+  75% {
+    transform: translateY(-2px);
+  }
+}
+
+/* Dừng chuyển động khi Sidebar thu gọn */
+body.sidebar-collapsed .sidebar-logo-text {
+  animation: none;
+}
+
+/* Hỗ trợ người dùng hạn chế chuyển động */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-logo-text {
+    animation: none;
   }
 }

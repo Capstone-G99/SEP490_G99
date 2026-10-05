@@ -119,7 +119,7 @@ export default function Login() {
                   id="email"
                   name="email"
                   type="text"
-                  placeholder="admin@pianobeauty.vn"
+                  placeholder="Nhập email hoặc tên đăng nhập"
                   value={form.email}
                   onChange={handleChange}
                   autoComplete="username"

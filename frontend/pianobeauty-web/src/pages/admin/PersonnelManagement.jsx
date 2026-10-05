@@ -405,7 +405,7 @@ export default function PersonnelPage() {
   };
 
   return (
-    <div className="personnel-layout">
+    <div className="personnel-management-page">
       <Sidebar />
 
       <main className="personnel-main">
@@ -628,7 +628,7 @@ export default function PersonnelPage() {
                   ))}
 
                   {filteredStaff.length === 0 && (
-                    <tr>
+                    <tr className="personnel-empty-row">
                       <td colSpan={7} className="personnel-empty">
                         Không tìm thấy nhân sự phù hợp.
                       </td>

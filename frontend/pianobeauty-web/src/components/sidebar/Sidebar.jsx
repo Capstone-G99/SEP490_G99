@@ -48,8 +48,9 @@ const menuByRole = {
   ],
 
   MANAGER: [
+    { label: "Thống kê", path: "/manager-dashboard", icon: LayoutDashboard },
     {
-      label: "Phân công công việc",
+      label: "Phân công kiểm kho",
       path: "/manager/inventory-task-assignment",
       icon: ClipboardList,
     },
@@ -59,8 +60,8 @@ const menuByRole = {
 
   STAFF: [
     { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
-    { label: "Công việc được giao", path: "/assignments", icon: ClipboardList },
-  ],
+    { label: "Công việc được giao", path: "/staff/inventory-stocktake", icon: ClipboardList },
+  ],  
 };
 
 export default function Sidebar() {
@@ -101,9 +102,8 @@ export default function Sidebar() {
             <span className="sidebar-logo-icon">
               <Music size={22} />
             </span>
-            <span>PianoBeauty</span>
+            <span className="sidebar-logo-text">PianoBeauty</span>
           </div>
-
           <nav className="sidebar-navigation">
             {menuItems.map(({ label, path, icon: Icon }) => (
               <NavLink
@@ -123,7 +123,6 @@ export default function Sidebar() {
               </NavLink>
             ))}
           </nav>
-
           <div
             style={{
               position: "absolute",
