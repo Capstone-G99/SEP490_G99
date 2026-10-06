@@ -419,8 +419,7 @@ export default function MasterData() {
                       <tr>
                         <th>DÒNG MODEL</th>
                         <th>HÃNG • LOẠI</th>
-                        <th>KÍCH THƯỚC CHUẨN</th>
-                        <th>MÀU SẮC</th>
+                        <th className="text-center">TRẠNG THÁI</th>
                         <th className="text-center">TỒN KHO</th>
                         <th className="text-center">THAO TÁC</th>
                       </tr>
@@ -430,8 +429,7 @@ export default function MasterData() {
                         <tr key={model.modelId}>
                           <td><strong>{model.modelName}</strong></td>
                           <td><span className="im-text-primary">{brands.find((brand) => brand.brandId === model.brandId)?.brandName || '—'}</span><br/><small className="im-text-muted">{types.find((type) => type.instrumentTypeId === model.instrumentTypeId)?.typeName || '—'}</small></td>
-                          <td className="im-font-mono">—</td>
-                          <td>—</td>
+                          <td className="text-center"><span className={`im-status ${model.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{model.isActive ? 'Kích hoạt' : 'Tạm ngưng'}</span></td>
                           <td className="text-center im-text-success"><strong>{instruments.filter((item) => item.modelId === model.modelId).length} cây</strong></td>
                           <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('model', model)}><Search size={14}/></button></td>
                         </tr>
