@@ -19,3 +19,4 @@ if (!jsxContent.includes('Mã Phân Loại (Tùy chọn)')) {
 } else {
   console.log('Already added');
 }
+

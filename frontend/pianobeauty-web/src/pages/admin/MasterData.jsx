@@ -40,7 +40,7 @@ export default function MasterData() {
   const [brandFilter, setBrandFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ name: "", description: "", brandId: "", instrumentTypeId: "", typeCode: "" });
+  const [form, setForm] = useState({ name: "", description: "", brandId: "", instrumentTypeId: "", typeCode: "", brandCode: "" });
   const [editingItem, setEditingItem] = useState(null);
   const [activeTab, setActiveTab] = useState("types");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -57,6 +57,7 @@ export default function MasterData() {
       brandId: item?.brandId || "",
       instrumentTypeId: item?.instrumentTypeId || "",
       typeCode: item?.typeCode || "",
+        brandCode: item?.brandCode || "",
     });
     setIsModalOpen(true);
   };
@@ -151,8 +152,8 @@ export default function MasterData() {
         if (editingItem) await instrumentTypeService.update(editingItem.instrumentTypeId, { ...payload, isActive: editingItem.isActive });
         else await instrumentTypeService.create(payload);
       } else if (modalType === "brand") {
-        const payload = { brandName: form.name.trim(), description: form.description };
-        if (editingItem) await brandService.update(editingItem.brandId, { ...payload, brandCode: editingItem.brandCode, isActive: editingItem.isActive });
+        const payload = { brandName: form.name.trim(), description: form.description, brandCode: form.brandCode };
+          if (editingItem) await brandService.update(editingItem.brandId, { ...payload, isActive: editingItem.isActive });
         else await brandService.create(payload);
       } else {
         if (!form.brandId || !form.instrumentTypeId) throw new Error("Vui lòng chọn hãng và phân loại.");
@@ -470,9 +471,15 @@ export default function MasterData() {
               </p>
               
               <div className="im-form-group" style={{ marginBottom: '16px' }}>
-                <label>Tên / Mã Dữ Liệu</label>
-                <input type="text" className="im-input" placeholder="Nhập tên..." value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-              </div>
+                  <label>{modalType === 'brand' ? 'Tên hãng (BrandName)' : 'Tên / Mã Dữ Liệu'}</label>
+                  <input type="text" className="im-input" placeholder="Nhập tên..." value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+                </div>
+                {modalType === 'brand' && (
+                  <div className="im-form-group" style={{ marginBottom: '16px' }}>
+                    <label>Mã hãng (BrandCode)</label>
+                    <input type="text" className="im-input" placeholder="VD: YAM, KAW..." value={form.brandCode || ""} onChange={(event) => setForm({ ...form, brandCode: event.target.value })} />
+                  </div>
+                )}
               {modalType === 'type' && (
                 <div className="im-form-group" style={{ marginBottom: '16px' }}>
                   <label>Mã Phân Loại (Tùy chọn)</label>
@@ -481,9 +488,9 @@ export default function MasterData() {
               )}
               
               <div className="im-form-group">
-                <label>Mô tả / Ghi chú</label>
-                <textarea className="im-input" rows="3" placeholder="Ghi chú kỹ thuật..." value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}></textarea>
-              </div>
+                  <label>{modalType === 'brand' ? 'Mô tả (Description)' : 'Mô tả / Ghi chú'}</label>
+                  <textarea className="im-input" rows="3" placeholder="Ghi chú kỹ thuật..." value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}></textarea>
+                </div>
               {modalType === "model" && <>
                 <div className="im-form-group"><label>Thương hiệu</label><select className="im-select" value={form.brandId} onChange={(event) => setForm({ ...form, brandId: event.target.value })}><option value="">Chọn thương hiệu</option>{brands.map((brand) => <option key={brand.brandId} value={brand.brandId}>{brand.brandName}</option>)}</select></div>
                 <div className="im-form-group"><label>Phân loại</label><select className="im-select" value={form.instrumentTypeId} onChange={(event) => setForm({ ...form, instrumentTypeId: event.target.value })}><option value="">Chọn phân loại</option>{types.map((type) => <option key={type.instrumentTypeId} value={type.instrumentTypeId}>{type.typeName}</option>)}</select></div>

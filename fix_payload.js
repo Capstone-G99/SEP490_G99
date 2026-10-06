@@ -14,3 +14,4 @@ jsxContent = jsxContent.replace(
 
 fs.writeFileSync(jsxPath, jsxContent, 'utf8');
 console.log('Fixed payload');
+
