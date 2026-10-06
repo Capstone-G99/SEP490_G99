@@ -855,7 +855,7 @@ button {
 
   width: 100%;
 
-  min-width: 1050px;
+  /* removed min-width 1050px to avoid horizontal scrollbar */
 
   border-collapse: collapse;
 

@@ -150,7 +150,7 @@ export default function SupplierBatchManagement() {
             <div className="sbm-kpi-card">
               <div className="sbm-kpi-top">
                 <div>
-                  <span className="sbm-kpi-label">�?i T�c Xu?t Xu?ng</span>
+                  <span className="sbm-kpi-label">Đối Tác Xuất Xưởng</span>
                   <div className="sbm-kpi-value">{suppliers.length}</div>
                 </div>
                 <div className="sbm-kpi-icon blue"><Building2 size={22} /></div>
@@ -160,7 +160,7 @@ export default function SupplierBatchManagement() {
             <div className="sbm-kpi-card">
               <div className="sbm-kpi-top">
                 <div>
-                  <span className="sbm-kpi-label">L� �� Ghi Danh V�o H? Th?ng</span>
+                  <span className="sbm-kpi-label">Lô Đã Ghi Danh Vào Hệ Thống</span>
                   <div className="sbm-kpi-value">{batches.length}</div>
                 </div>
                 <div className="sbm-kpi-icon blue"><Warehouse size={22} /></div>
@@ -307,7 +307,7 @@ export default function SupplierBatchManagement() {
                 <div>
                   <div className="sbm-panel-title">
                     <Table color="#9333ea" size={22} />
-                    <span>Chi Ti?t L� H�ng & V�ng �?i Nh?c C?</span>
+                    <span>Chi Tiết Lô Hàng & Vòng Đời Nhạc Cụ</span>
                     <span className="sbm-badge sbm-badge-purple" style={{ background: '#8f55d9', color: 'white' }}>Batch: {selectedBatch?.batchCode || "-"}</span>
                   </div>
                   <div className="sbm-subtitle" style={{ fontSize: '13px', marginTop: '4px' }}>
@@ -320,7 +320,7 @@ export default function SupplierBatchManagement() {
               </div>
 
               <div className="sbm-table-wrapper">
-                <table className="sbm-table" style={{ whiteSpace: 'nowrap' }}>
+                <table className="sbm-table" >
                   <thead>
                     <tr>
                       <th>STT</th>
@@ -352,7 +352,7 @@ export default function SupplierBatchManagement() {
                 </div>
                 <button className="sbm-btn sbm-btn-outline" style={{ padding: '6px 12px' }}>
                   <Save size={16} />
-                  <span>Xu?t Excel C�y ��n N�y</span>
+                  <span>Xuất Excel Cây Đàn Này</span>
                 </button>
               </div>
             </div>

@@ -308,7 +308,7 @@
 .im-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 1000px;
+  /* removed min-width 1000px to avoid horizontal scrollbar */
 }
 .im-table th {
   background: #f8fafc;
