@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { login } from "../../api/authService";
+import { login, logout } from "../../api/authService";
 import {
   Music2,
   Mail,
@@ -49,9 +49,7 @@ export default function Login() {
 
     try {
       const user = await login(form.email, form.password);
-
-      // Save demo session for frontend testing
-      localStorage.setItem("user", JSON.stringify(user));
+      localStorage.removeItem("sidebar-collapsed");
 
       // Redirect according to role
       switch (user.role) {
@@ -76,7 +74,7 @@ export default function Login() {
 
   default:
     setError("Vai trò tài khoản không hợp lệ.");
-    localStorage.removeItem("user");
+    logout();
 }
     } catch (err) {
       setError(err.message || "Đăng nhập thất bại. Vui lòng thử lại.");
@@ -114,15 +112,15 @@ export default function Login() {
 
           <form onSubmit={handleSubmit}>
             <div className="form-group">
-              <label htmlFor="email">EMAIL HOẶC TÊN ĐĂNG NHẬP</label>
+              <label htmlFor="email">EMAIL</label>
 
               <div className="input-wrapper">
                 <Mail size={19} />
                 <input
                   id="email"
                   name="email"
-                  type="text"
-                  placeholder="Nhập email hoặc tên đăng nhập"
+                  type="email"
+                  placeholder="Nhập email"
                   value={form.email}
                   onChange={handleChange}
                   autoComplete="username"

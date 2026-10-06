@@ -1,28 +1,28 @@
 import axiosClient from './axiosClient';
+import { API_ENDPOINTS } from './endpoints';
+import { clearSession, saveSession } from './authStorage';
+
+export { getAccessToken, getCurrentUser, hasSession } from './authStorage';
 
 export const login = async (identifier, password) => {
   try {
-    // Assuming identifier is an email for now based on backend DTO
-    const response = await axiosClient.post('/api/v1/auth/login', {
-      email: identifier,
+    const response = await axiosClient.post(`${API_ENDPOINTS.auth}/login`, {
+      email: identifier.trim(),
       password: password
     });
 
     const { accessToken, user } = response.data;
+    if (!accessToken || !user) throw new Error('Phản hồi đăng nhập không hợp lệ.');
     
-    // Save token to localStorage
-    localStorage.setItem('token', accessToken);
+    saveSession(accessToken, user);
 
     // Return the user object so the auth context can set it
     return user;
   } catch (error) {
-    if (error.response && error.response.data && error.response.data.error) {
-      throw new Error(error.response.data.error.message);
-    }
-    throw new Error('Đăng nhập thất bại. Vui lòng thử lại sau.');
+    throw new Error(error.response?.data?.error?.message || error.response?.data?.message || error.message || 'Đăng nhập thất bại.');
   }
 };
 
 export const logout = () => {
-  localStorage.removeItem('token');
+  clearSession();
 };

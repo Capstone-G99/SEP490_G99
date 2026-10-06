@@ -1,8 +1,10 @@
 import { useState, useEffect } from "react";
+import { getCurrentUser } from "../../api/authService";
 import "./Header.css";
 
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
+  const user = getCurrentUser();
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 4);
@@ -40,8 +42,8 @@ export function Header() {
 
           <div className="header-user-profile">
             <div className="header-user-info">
-              <div className="header-user-name">Admin Root</div>
-              <div className="header-user-role">Super Administrator</div>
+              <div className="header-user-name">{user?.fullName || user?.username || "Người dùng"}</div>
+              <div className="header-user-role">{user?.role || ""}</div>
             </div>
             <div className="header-user-avatar-wrapper">
               <div className="header-user-avatar">

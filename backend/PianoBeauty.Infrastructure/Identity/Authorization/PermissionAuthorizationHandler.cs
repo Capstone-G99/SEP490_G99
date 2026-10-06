@@ -23,9 +23,9 @@ public sealed class PermissionAuthorizationHandler : AuthorizationHandler<Permis
             .Select(claim => claim.Value)
             .Concat(context.User.FindAll("role").Select(claim => claim.Value))
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+            .ToList();
 
-        if (roleCodes.Length == 0)
+        if (roleCodes.Count == 0)
         {
             return;
         }

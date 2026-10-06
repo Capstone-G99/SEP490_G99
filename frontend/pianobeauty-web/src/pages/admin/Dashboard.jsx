@@ -1,5 +1,7 @@
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import dashboardService from "../../api/dashboardService";
+import { apiErrorMessage } from "../../api/apiError";
 import {
   CalendarDays,
   Download,
@@ -22,152 +24,15 @@ import { Header } from "../../components/header/Header.jsx";
 import { Footer } from "../../components/footer/Footer.jsx";
 import "./Dashboard.css";
 
-const stats = [
-  {
-    title: "Tổng doanh thu",
-    value: "₫485.200.000",
-    change: "+12,8%",
-    positive: true,
-    icon: DollarSign,
-    color: "blue",
-    description: "So với kỳ trước",
-  },
-  {
-    title: "Đơn hàng",
-    value: "128",
-    change: "+8,2%",
-    positive: true,
-    icon: ShoppingCart,
-    color: "purple",
-    description: "So với kỳ trước",
-  },
-  {
-    title: "Đàn piano trong kho",
-    value: "246",
-    change: "+5,4%",
-    positive: true,
-    icon: Package,
-    color: "green",
-    description: "Tổng số đàn hiện có",
-  },
-  {
-    title: "Đang sửa chữa",
-    value: "18",
-    change: "-3,1%",
-    positive: true,
-    icon: Wrench,
-    color: "orange",
-    description: "So với kỳ trước",
-  },
-  {
-    title: "Đơn chờ xử lý",
-    value: "12",
-    change: "+2",
-    positive: false,
-    icon: Clock3,
-    color: "pink",
-    description: "Cần được kiểm tra",
-  },
-  {
-    title: "Chi phí vận hành",
-    value: "₫86.500.000",
-    change: "-4,6%",
-    positive: true,
-    icon: CircleDollarSign,
-    color: "teal",
-    description: "So với kỳ trước",
-  },
-];
 
-const revenueData = [
-  { month: "Tháng 5", revenue: 280, profit: 95 },
-  { month: "Tháng 6", revenue: 330, profit: 115 },
-  { month: "Tháng 7", revenue: 295, profit: 105 },
-  { month: "Tháng 8", revenue: 390, profit: 145 },
-  { month: "Tháng 9", revenue: 355, profit: 130 },
-  { month: "Tháng 10", revenue: 485, profit: 185 },
-];
 
-const costGroups = [
-  { name: "Nhập hàng", amount: 42, color: "#6366f1" },
-  { name: "Sửa chữa", amount: 25, color: "#14b8a6" },
-  { name: "Vận chuyển", amount: 18, color: "#f59e0b" },
-  { name: "Vận hành khác", amount: 15, color: "#f472b6" },
-];
+const revenueData = [];
 
-const operationStatuses = [
-  {
-    title: "Đơn hàng mới",
-    description: "Đơn hàng cần xác nhận",
-    count: 8,
-    icon: ShoppingCart,
-    color: "purple",
-  },
-  {
-    title: "Đang sửa chữa",
-    description: "Đàn piano đang được xử lý",
-    count: 18,
-    icon: Wrench,
-    color: "orange",
-  },
-  {
-    title: "Chờ nhập kho",
-    description: "Đàn piano đang chờ kiểm tra",
-    count: 6,
-    icon: Truck,
-    color: "blue",
-  },
-  {
-    title: "Hoàn thành",
-    description: "Công việc đã hoàn tất",
-    count: 32,
-    icon: CheckCircle2,
-    color: "green",
-  },
-];
+const costGroups = [];
 
-const topPianos = [
-  {
-    id: "PN001",
-    name: "Yamaha U1",
-    category: "Upright Piano",
-    sold: 18,
-    revenue: 540000000,
-    status: "Còn hàng",
-  },
-  {
-    id: "PN002",
-    name: "Yamaha U3",
-    category: "Upright Piano",
-    sold: 14,
-    revenue: 630000000,
-    status: "Còn hàng",
-  },
-  {
-    id: "PN003",
-    name: "Kawai K-300",
-    category: "Upright Piano",
-    sold: 11,
-    revenue: 385000000,
-    status: "Sắp hết",
-  },
-  {
-    id: "PN004",
-    name: "Roland RP30",
-    category: "Digital Piano",
-    sold: 9,
-    revenue: 225000000,
-    status: "Còn hàng",
-  },
-  {
-    id: "PN005",
-    name: "Casio AP-470",
-    category: "Digital Piano",
-    sold: 7,
-    revenue: 154000000,
-    status: "Sắp hết",
-  },
-];
+
+
+
 
 const formatMoney = (amount) =>
   new Intl.NumberFormat("vi-VN", {
@@ -177,6 +42,7 @@ const formatMoney = (amount) =>
   }).format(amount);
 
 function RevenueChart({ data, type }) {
+  if (data.length === 0) return <div className="chart-empty">Chưa có dữ liệu doanh thu từ backend.</div>;
   const width = 640;
   const height = 250;
   const left = 42;
@@ -284,6 +150,7 @@ function RevenueChart({ data, type }) {
 }
 
 function CostChart() {
+  if (costGroups.length === 0) return <div className="chart-empty">Chưa có dữ liệu chi phí từ backend.</div>;
   let accumulated = 0;
 
   const gradient = costGroups
@@ -328,12 +195,41 @@ export default function Dashboard() {
   const [period, setPeriod] = useState("6months");
   const [chartType, setChartType] = useState("revenue");
   const [search, setSearch] = useState("");
+  const [overview, setOverview] = useState(null);
+  const [error, setError] = useState("");
 
-  const displayedRevenueData = useMemo(() => {
-    if (period === "3months") return revenueData.slice(-3);
-    if (period === "6months") return revenueData;
-    return revenueData.slice(-1);
-  }, [period]);
+  useEffect(() => {
+    dashboardService.getOverview().then(setOverview).catch((cause) => setError(apiErrorMessage(cause)));
+  }, []);
+  const instruments = overview?.instruments || [];
+  const repairOrders = overview?.repairOrders || [];
+  const repairingCount = instruments.filter((item) => item.status === "Out-for-repair").length;
+  const stats = [
+    { title: "Tổng doanh thu", value: "—", icon: DollarSign, color: "blue", description: "Chưa có API doanh thu" },
+    { title: "Đơn hàng", value: "—", icon: ShoppingCart, color: "purple", description: "Chưa có API bán hàng" },
+    { title: "Đàn piano trong kho", value: String(instruments.length), icon: Package, color: "green", description: "Tổng số đàn hiện có" },
+    { title: "Đang sửa chữa", value: String(repairingCount), icon: Wrench, color: "orange", description: "Theo trạng thái nhạc cụ" },
+    { title: "Đơn chờ xử lý", value: String(overview?.receiving?.total || 0), icon: Clock3, color: "pink", description: "Phiếu tiếp nhận" },
+    { title: "Chi phí vận hành", value: "—", icon: CircleDollarSign, color: "teal", description: "Chưa có API tổng hợp" },
+  ];
+  const operationStatuses = [
+    { title: "Đang sửa chữa", description: "Đàn piano đang được xử lý", count: repairingCount, icon: Wrench, color: "orange" },
+    { title: "Phiếu tiếp nhận", description: "Phiếu đã ghi nhận", count: overview?.receiving?.total || 0, icon: Truck, color: "blue" },
+    { title: "Lệnh sửa chữa", description: "Đã hoàn thành", count: repairOrders.filter((item) => item.status === "Completed").length, icon: CheckCircle2, color: "green" },
+  ];
+  const topPianos = instruments.slice(0, 10).map((item) => {
+    const model = overview.models.find((entry) => entry.modelId === item.modelId);
+    const brand = overview.brands.find((entry) => entry.brandId === model?.brandId);
+    const type = overview.types.find((entry) => entry.instrumentTypeId === item.instrumentTypeId);
+    return {
+      id: item.inventoryNumber,
+      name: [brand?.brandName, model?.modelName].filter(Boolean).join(" ") || item.inventoryNumber,
+      category: type?.typeName || "-",
+      sold: 1,
+      revenue: item.currentCostPrice,
+      status: item.status === "Available" ? "Còn hàng" : item.status,
+    };
+  });
 
   const filteredPianos = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -346,7 +242,7 @@ export default function Dashboard() {
         piano.name.toLowerCase().includes(keyword) ||
         piano.category.toLowerCase().includes(keyword)
     );
-  }, [search]);
+  }, [search, topPianos]);
 
   const handleExport = () => {
     const headers = [
@@ -396,6 +292,7 @@ export default function Dashboard() {
         <Header />
 
         <div className="dashboard-content">
+          {error && <p className="login-error" role="alert">{error}</p>}
           <section className="dashboard-toolbar">
             <div>
               <div className="dashboard-breadcrumb">Trang chủ / Dashboard</div>
@@ -441,7 +338,7 @@ export default function Dashboard() {
                       <Icon size={21} />
                     </div>
 
-                    <span
+                    {stat.change && <span
                       className={`stat-change ${
                         stat.positive ? "change-positive" : "change-negative"
                       }`}
@@ -452,7 +349,7 @@ export default function Dashboard() {
                         <ArrowDownRight size={15} />
                       )}
                       {stat.change}
-                    </span>
+                    </span>}
                   </div>
 
                   <p className="stat-title">{stat.title}</p>
@@ -491,14 +388,11 @@ export default function Dashboard() {
 
               <div className="revenue-summary">
                 <strong>
-                  {chartType === "revenue" ? "₫485.200.000" : "₫185.000.000"}
+                  —
                 </strong>
-                <span className="summary-positive">
-                  <TrendingUp size={15} /> +12,8%
-                </span>
               </div>
 
-              <RevenueChart data={displayedRevenueData} type={chartType} />
+              <RevenueChart data={revenueData} type={chartType} />
             </article>
 
             <article className="dashboard-panel cost-panel">
@@ -564,15 +458,15 @@ export default function Dashboard() {
             <article className="dashboard-panel top-pianos-panel">
               <div className="panel-heading top-pianos-heading">
                 <div>
-                  <h2>Đàn piano nổi bật</h2>
-                  <p>Các mẫu đàn có doanh thu cao</p>
+                  <h2>Nhạc cụ trong kho</h2>
+                  <p>Dữ liệu nhạc cụ từ backend</p>
                 </div>
 
                 <button
                   type="button"
                   className="panel-link panel-link-button"
                   onClick={() => {
-                    window.location.href = "/inventory";
+                    window.location.href = "/instrument-management";
                   }}
                 >
                   Xem tất cả <ArrowUpRight size={15} />
@@ -594,8 +488,8 @@ export default function Dashboard() {
                   <thead>
                     <tr>
                       <th>Thông tin đàn</th>
-                      <th>Đã bán</th>
-                      <th>Doanh thu</th>
+                      <th>Số lượng</th>
+                      <th>Giá trị kho</th>
                       <th>Trạng thái</th>
                     </tr>
                   </thead>

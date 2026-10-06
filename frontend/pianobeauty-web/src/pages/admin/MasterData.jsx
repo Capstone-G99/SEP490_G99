@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { brandService, instrumentModelService, instrumentTypeService } from "../../api/masterDataService";
+import { apiErrorMessage } from "../../api/apiError";
+import instrumentService from "../../api/instrumentService";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import { Footer } from "../../components/footer/Footer";
@@ -27,31 +30,94 @@ import "./InstrumentManagement.css";
 import "./MasterData.css"; 
 
 export default function MasterData() {
+  const [types, setTypes] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [models, setModels] = useState([]);
+  const [instruments, setInstruments] = useState([]);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [brandFilter, setBrandFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({ name: "", description: "", brandId: "", instrumentTypeId: "" });
+  const [editingItem, setEditingItem] = useState(null);
   const [activeTab, setActiveTab] = useState("types");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalType, setModalType] = useState("type");
   const [isSaving, setIsSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
 
-  const openModalWith = (type) => {
+  const openModalWith = (type, item = null) => {
     setModalType(type);
+    setEditingItem(item);
+    setForm({
+      name: item?.typeName || item?.brandName || item?.modelName || "",
+      description: item?.description || "",
+      brandId: item?.brandId || "",
+      instrumentTypeId: item?.instrumentTypeId || "",
+    });
     setIsModalOpen(true);
   };
+
+  const loadData = async () => {
+    setError("");
+    try {
+      const [typeResult, brandResult, modelResult, instrumentResult] = await Promise.all([
+        instrumentTypeService.getAll(),
+        brandService.getAll(),
+        instrumentModelService.getAll(),
+        instrumentService.getEveryItem(),
+      ]);
+      setTypes(typeResult);
+      setBrands(brandResult);
+      setModels(modelResult);
+      setInstruments(instrumentResult);
+    } catch (cause) {
+      setError(apiErrorMessage(cause));
+    }
+  };
+
+  useEffect(() => { loadData(); }, []);
 
   const closeModal = () => {
     setIsModalOpen(false);
   };
 
-  const saveMasterData = () => {
+  const saveMasterData = async () => {
     setIsSaving(true);
-    setTimeout(() => {
+    setError("");
+    try {
+      if (!form.name.trim()) throw new Error("Vui lòng nhập tên dữ liệu.");
+      if (modalType === "type") {
+        const payload = { typeName: form.name.trim(), description: form.description };
+        if (editingItem) await instrumentTypeService.update(editingItem.instrumentTypeId, { ...payload, typeCode: editingItem.typeCode, isActive: editingItem.isActive });
+        else await instrumentTypeService.create(payload);
+      } else if (modalType === "brand") {
+        const payload = { brandName: form.name.trim(), description: form.description };
+        if (editingItem) await brandService.update(editingItem.brandId, { ...payload, brandCode: editingItem.brandCode, isActive: editingItem.isActive });
+        else await brandService.create(payload);
+      } else {
+        if (!form.brandId || !form.instrumentTypeId) throw new Error("Vui lòng chọn hãng và phân loại.");
+        const payload = {
+          modelName: form.name.trim(),
+          brandId: Number(form.brandId),
+          instrumentTypeId: Number(form.instrumentTypeId),
+          description: form.description,
+        };
+        if (editingItem) await instrumentModelService.update(editingItem.modelId, { ...payload, isActive: editingItem.isActive });
+        else await instrumentModelService.create(payload);
+      }
+      await loadData();
       setIsSaving(false);
       setIsSaved(true);
       setTimeout(() => {
         setIsSaved(false);
         closeModal();
       }, 600);
-    }, 700);
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể lưu dữ liệu."));
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -95,7 +161,7 @@ export default function MasterData() {
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
                   <span className="im-kpi-label">PHÂN LOẠI NHẠC CỤ</span>
-                  <div className="im-kpi-value">4</div>
+                  <div className="im-kpi-value">{types.length}</div>
                   <span className="im-kpi-desc">Phân loại đang kích hoạt</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-primary-light im-text-primary">
@@ -106,7 +172,7 @@ export default function MasterData() {
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
                   <span className="im-kpi-label">THƯƠNG HIỆU (MAKERS)</span>
-                  <div className="im-kpi-value im-text-success">12</div>
+                  <div className="im-kpi-value im-text-success">{brands.length}</div>
                   <span className="im-kpi-desc">Thương hiệu chính hãng</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-success-light im-text-success">
@@ -117,7 +183,7 @@ export default function MasterData() {
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
                   <span className="im-kpi-label">CƠ SỞ DỮ LIỆU MODEL</span>
-                  <div className="im-kpi-value im-text-warning">85</div>
+                  <div className="im-kpi-value im-text-warning">{models.length}</div>
                   <span className="im-kpi-desc">Dòng model quy chuẩn</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-warning-light im-text-warning">
@@ -129,31 +195,32 @@ export default function MasterData() {
             {/* 3. CATEGORY SEGMENTED TABS */}
             <div className="md-tabs-wrapper">
               <button 
-                onClick={() => setActiveTab('types')} 
+                onClick={() => { setActiveTab('types'); setSearch(""); setStatusFilter(""); }}
                 className={`md-tab-btn ${activeTab === 'types' ? 'active' : ''}`}
               >
                 <Shapes size={16} />
                 Phân Loại Nhạc Cụ
-                <span className="md-tab-badge">4</span>
+                <span className="md-tab-badge">{types.length}</span>
               </button>
               <button 
-                onClick={() => setActiveTab('brands')} 
+                onClick={() => { setActiveTab('brands'); setSearch(""); setStatusFilter(""); }}
                 className={`md-tab-btn ${activeTab === 'brands' ? 'active' : ''}`}
               >
                 <Building2 size={16} />
                 Thương Hiệu & Hãng Sản Xuất
-                <span className="md-tab-badge">12</span>
+                <span className="md-tab-badge">{brands.length}</span>
               </button>
               <button 
-                onClick={() => setActiveTab('models')} 
+                onClick={() => { setActiveTab('models'); setSearch(""); setStatusFilter(""); }}
                 className={`md-tab-btn ${activeTab === 'models' ? 'active' : ''}`}
               >
                 <Ruler size={16} />
                 Dòng Model & Thông Số
-                <span className="md-tab-badge">85</span>
+                <span className="md-tab-badge">{models.length}</span>
               </button>
             </div>
 
+            {error && <p className="login-error" role="alert">{error}</p>}
             {/* 4. TAB CONTENTS */}
             
             {/* TAB 1: PHÂN LOẠI NHẠC CỤ */}
@@ -163,13 +230,13 @@ export default function MasterData() {
                   <div className="im-search-row">
                     <div className="im-search-box">
                       <Search className="im-search-icon" size={16} />
-                      <input type="text" className="im-search-input" placeholder="Tìm kiếm tên phân loại, mã hoặc mô tả..." />
+                      <input type="text" className="im-search-input" placeholder="Tìm kiếm tên phân loại, mã hoặc mô tả..." value={search} onChange={(event) => setSearch(event.target.value)} />
                     </div>
                     <div className="im-select-wrapper">
-                      <select className="im-select" style={{ minWidth: '150px' }}>
-                        <option>Tất cả trạng thái</option>
-                        <option>Hoạt động (Active)</option>
-                        <option>Tạm ngưng</option>
+                      <select className="im-select" style={{ minWidth: '150px' }} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                        <option value="">Tất cả trạng thái</option>
+                        <option value="active">Hoạt động</option>
+                        <option value="inactive">Tạm ngưng</option>
                       </select>
                     </div>
                     <button onClick={() => openModalWith('type')} className="im-btn im-btn-dark" style={{ marginLeft: 'auto' }}>
@@ -193,33 +260,17 @@ export default function MasterData() {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr>
-                        <td><span className="im-id-badge">TYPE-001</span></td>
-                        <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary"/> Piano Upright cũ</strong></td>
-                        <td className="text-center"><span className="im-location-badge">98 Cây</span></td>
-                        <td><span className="im-badge im-badge-warning">Cần Lên Dây & Bảo Dưỡng Nỉ</span></td>
-                        <td className="text-center"><span className="im-status im-status-ready">Hoạt động</span></td>
-                        <td className="im-text-muted">Đàn upright cơ qua sử dụng...</td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
-                      <tr>
-                        <td><span className="im-id-badge">TYPE-002</span></td>
-                        <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary"/> Piano điện cũ</strong></td>
-                        <td className="text-center"><span className="im-location-badge">142 Cây</span></td>
-                        <td><span className="im-badge im-badge-success">Kiểm Tra Mạch & Loa</span></td>
-                        <td className="text-center"><span className="im-status im-status-ready">Hoạt động</span></td>
-                        <td className="im-text-muted">Tập trung kiểm định nguồn điện...</td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
-                      <tr>
-                        <td><span className="im-id-badge">TYPE-003</span></td>
-                        <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary"/> Piano Grand cũ</strong></td>
-                        <td className="text-center"><span className="im-location-badge">6 Cây</span></td>
-                        <td><span className="im-badge im-badge-danger">Bảo Dưỡng Soundboard</span></td>
-                        <td className="text-center"><span className="im-status im-status-ready">Hoạt động</span></td>
-                        <td className="im-text-muted">Đại dương cầm hòa nhạc...</td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
+                      {types.filter((type) => (!statusFilter || type.isActive === (statusFilter === "active")) && [type.typeName, type.typeCode, type.description].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((type) => (
+                        <tr key={type.instrumentTypeId}>
+                          <td><span className="im-id-badge">{type.typeCode || type.instrumentTypeId}</span></td>
+                          <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary" /> {type.typeName}</strong></td>
+                          <td className="text-center"><span className="im-location-badge">{instruments.filter((item) => item.instrumentTypeId === type.instrumentTypeId).length} cây</span></td>
+                          <td><span className="im-badge im-badge-warning">—</span></td>
+                          <td className="text-center"><span className="im-status im-status-ready">{type.isActive ? 'Hoạt động' : 'Tạm ngưng'}</span></td>
+                          <td className="im-text-muted">{type.description || '—'}</td>
+                          <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('type', type)}><Search size={14}/></button></td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -233,13 +284,13 @@ export default function MasterData() {
                   <div className="im-search-row">
                     <div className="im-search-box">
                       <Search className="im-search-icon" size={16} />
-                      <input type="text" className="im-search-input" placeholder="Tìm kiếm thương hiệu, xuất xứ..." />
+                      <input type="text" className="im-search-input" placeholder="Tìm kiếm thương hiệu..." value={search} onChange={(event) => setSearch(event.target.value)} />
                     </div>
                     <div className="im-select-wrapper">
-                      <select className="im-select" style={{ minWidth: '150px' }}>
-                        <option>Tất cả xuất xứ</option>
-                        <option>Nhật Bản (Japan)</option>
-                        <option>Đức • Hoa Kỳ</option>
+                      <select className="im-select" style={{ minWidth: '150px' }} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                        <option value="">Tất cả trạng thái</option>
+                        <option value="active">Kích hoạt</option>
+                        <option value="inactive">Tạm ngưng</option>
                       </select>
                     </div>
                     <button onClick={() => openModalWith('brand')} className="im-btn im-btn-dark" style={{ marginLeft: 'auto' }}>
@@ -262,38 +313,16 @@ export default function MasterData() {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr>
-                        <td><span className="im-id-badge">BRD-001</span></td>
-                        <td><strong>YAMAHA</strong></td>
-                        <td>🇯🇵 Nhật Bản (Hamamatsu)</td>
-                        <td className="text-center">112 Cây</td>
-                        <td className="text-center"><span className="im-status im-status-ready">Kích hoạt</span></td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
-                      <tr>
-                        <td><span className="im-id-badge">BRD-002</span></td>
-                        <td><strong>KAWAI</strong></td>
-                        <td>🇯🇵 Nhật Bản (Shizuoka)</td>
-                        <td className="text-center">45 Cây</td>
-                        <td className="text-center"><span className="im-status im-status-ready">Kích hoạt</span></td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
-                      <tr>
-                        <td><span className="im-id-badge">BRD-003</span></td>
-                        <td><strong>STEINWAY & SONS</strong></td>
-                        <td>🇩🇪 Đức / Hoa Kỳ</td>
-                        <td className="text-center">8 Cây</td>
-                        <td className="text-center"><span className="im-status im-status-ready">Kích hoạt</span></td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
-                      <tr>
-                        <td><span className="im-id-badge">BRD-004</span></td>
-                        <td><strong>KORG</strong></td>
-                        <td>🇯🇵 Nhật Bản (Tokyo)</td>
-                        <td className="text-center">32 Cây</td>
-                        <td className="text-center"><span className="im-status im-status-ready">Kích hoạt</span></td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
+                      {brands.filter((brand) => (!statusFilter || brand.isActive === (statusFilter === "active")) && [brand.brandName, brand.brandCode].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((brand) => (
+                        <tr key={brand.brandId}>
+                          <td><span className="im-id-badge">{brand.brandCode || brand.brandId}</span></td>
+                          <td><strong>{brand.brandName}</strong></td>
+                          <td>—</td>
+                          <td className="text-center">{instruments.filter((item) => models.find((model) => model.modelId === item.modelId)?.brandId === brand.brandId).length} cây</td>
+                          <td className="text-center"><span className="im-status im-status-ready">{brand.isActive ? 'Kích hoạt' : 'Tạm ngưng'}</span></td>
+                          <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('brand', brand)}><Search size={14}/></button></td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -307,20 +336,18 @@ export default function MasterData() {
                   <div className="im-search-row">
                     <div className="im-search-box">
                       <Search className="im-search-icon" size={16} />
-                      <input type="text" className="im-search-input" placeholder="Tìm theo Model (U3H, LP380...)" />
+                      <input type="text" className="im-search-input" placeholder="Tìm theo Model (U3H, LP380...)" value={search} onChange={(event) => setSearch(event.target.value)} />
                     </div>
                     <div className="im-select-wrapper">
-                      <select className="im-select">
-                        <option>Tất cả Hãng</option>
-                        <option>YAMAHA</option>
-                        <option>KAWAI</option>
+                      <select className="im-select" value={brandFilter} onChange={(event) => setBrandFilter(event.target.value)}>
+                        <option value="">Tất cả Hãng</option>
+                        {brands.map((brand) => <option key={brand.brandId} value={brand.brandId}>{brand.brandName}</option>)}
                       </select>
                     </div>
                     <div className="im-select-wrapper">
-                      <select className="im-select">
-                        <option>Tất cả Phân Loại</option>
-                        <option>Piano Upright cũ</option>
-                        <option>Piano điện cũ</option>
+                      <select className="im-select" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+                        <option value="">Tất cả Phân Loại</option>
+                        {types.map((type) => <option key={type.instrumentTypeId} value={type.instrumentTypeId}>{type.typeName}</option>)}
                       </select>
                     </div>
                     <button onClick={() => openModalWith('model')} className="im-btn im-btn-dark" style={{ marginLeft: 'auto' }}>
@@ -343,30 +370,16 @@ export default function MasterData() {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr>
-                        <td><strong>U3H</strong></td>
-                        <td><span className="im-text-primary">YAMAHA</span> <br/><small className="im-text-muted">Piano Upright cơ</small></td>
-                        <td className="im-font-mono">131 × 153 × 65 cm</td>
-                        <td>Đen bóng (Polished Ebony)</td>
-                        <td className="text-center im-text-success"><strong>34 Cây</strong></td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
-                      <tr>
-                        <td><strong>U2H</strong></td>
-                        <td><span className="im-text-primary">YAMAHA</span> <br/><small className="im-text-muted">Piano Upright cơ</small></td>
-                        <td className="im-font-mono">127 × 150 × 61 cm</td>
-                        <td>Đen bóng (Polished Ebony)</td>
-                        <td className="text-center im-text-success"><strong>18 Cây</strong></td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
-                      <tr>
-                        <td><strong>C660C</strong></td>
-                        <td><span className="im-text-primary">KAWAI</span> <br/><small className="im-text-muted">Piano điện cũ</small></td>
-                        <td className="im-font-mono">92 × 138 × 48 cm</td>
-                        <td>Nâu vân gỗ (Rosewood)</td>
-                        <td className="text-center im-text-success"><strong>12 Cây</strong></td>
-                        <td className="text-center"><button className="im-icon-btn"><Search size={14}/></button></td>
-                      </tr>
+                      {models.filter((model) => (!brandFilter || model.brandId === Number(brandFilter)) && (!typeFilter || model.instrumentTypeId === Number(typeFilter)) && model.modelName.toLowerCase().includes(search.toLowerCase())).map((model) => (
+                        <tr key={model.modelId}>
+                          <td><strong>{model.modelName}</strong></td>
+                          <td><span className="im-text-primary">{brands.find((brand) => brand.brandId === model.brandId)?.brandName || '—'}</span><br/><small className="im-text-muted">{types.find((type) => type.instrumentTypeId === model.instrumentTypeId)?.typeName || '—'}</small></td>
+                          <td className="im-font-mono">—</td>
+                          <td>—</td>
+                          <td className="text-center im-text-success"><strong>{instruments.filter((item) => item.modelId === model.modelId).length} cây</strong></td>
+                          <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('model', model)}><Search size={14}/></button></td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -387,7 +400,7 @@ export default function MasterData() {
                 {modalType === 'type' ? <Shapes size={20} className="im-text-primary"/> : 
                  modalType === 'brand' ? <Building size={20} className="im-text-primary"/> : 
                  <FilePlus size={20} className="im-text-primary"/>}
-                {modalType === 'type' ? 'Thêm Phân Loại Nhạc Cụ' :
+                {editingItem ? 'Chỉnh sửa dữ liệu' : modalType === 'type' ? 'Thêm Phân Loại Nhạc Cụ' :
                  modalType === 'brand' ? 'Thêm Hãng Sản Xuất' :
                  'Thêm Dòng Model Chuẩn'}
               </h3>
@@ -403,13 +416,17 @@ export default function MasterData() {
               
               <div className="im-form-group" style={{ marginBottom: '16px' }}>
                 <label>Tên / Mã Dữ Liệu</label>
-                <input type="text" className="im-input" placeholder="Nhập tên..." />
+                <input type="text" className="im-input" placeholder="Nhập tên..." value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
               </div>
               
               <div className="im-form-group">
                 <label>Mô tả / Ghi chú</label>
-                <textarea className="im-input" rows="3" placeholder="Ghi chú kỹ thuật..."></textarea>
+                <textarea className="im-input" rows="3" placeholder="Ghi chú kỹ thuật..." value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}></textarea>
               </div>
+              {modalType === "model" && <>
+                <div className="im-form-group"><label>Thương hiệu</label><select className="im-select" value={form.brandId} onChange={(event) => setForm({ ...form, brandId: event.target.value })}><option value="">Chọn thương hiệu</option>{brands.map((brand) => <option key={brand.brandId} value={brand.brandId}>{brand.brandName}</option>)}</select></div>
+                <div className="im-form-group"><label>Phân loại</label><select className="im-select" value={form.instrumentTypeId} onChange={(event) => setForm({ ...form, instrumentTypeId: event.target.value })}><option value="">Chọn phân loại</option>{types.map((type) => <option key={type.instrumentTypeId} value={type.instrumentTypeId}>{type.typeName}</option>)}</select></div>
+              </>}
             </div>
             
             <div className="im-modal-footer">

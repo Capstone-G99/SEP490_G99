@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearSession, getAccessToken } from './authStorage';
 
 const axiosClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000',
@@ -10,7 +11,7 @@ const axiosClient = axios.create({
 // Add a request interceptor
 axiosClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('token');
+    const token = getAccessToken();
     if (token) {
       config.headers.Authorization = "Bearer " + token;
     }
@@ -27,7 +28,10 @@ axiosClient.interceptors.response.use(
     return response;
   },
   (error) => {
-    // Handle global errors here
+    if (error.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
+      clearSession();
+      window.location.replace('/login');
+    }
     return Promise.reject(error);
   }
 );

@@ -1,21 +1,16 @@
 import { useEffect, useState, useRef } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
+import { getCurrentUser, logout } from "../../api/authService";
 import {
   LayoutDashboard,
   PanelsTopLeft,
   Package,
-  Wrench,
-  ChartNoAxesColumn,
   Users,
   ClipboardList,
-  Bell,
-  Settings,
-  UserRound,
   ChevronDown,
   Music,
   LogOut,
   MapPin,
-  History,
   ChevronsLeft,
   ChevronsRight,
 } from "lucide-react";
@@ -38,13 +33,7 @@ const menuByRole = {
     },
     { label: "Quản lý đàn", path: "/instrument-management", icon: Music },
     { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
-    { label: "Inventory", path: "/inventory", icon: Package },
-    { label: "Repairs", path: "/repairs", icon: Wrench },
-    { label: "Reports", path: "/reports", icon: ChartNoAxesColumn },
     { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
-    { label: "Phân công công việc", path: "/assignments", icon: ClipboardList },
-    { label: "Thông báo", path: "/notifications", icon: Bell },
-    { label: "Cài đặt", path: "/settings", icon: Settings },
   ],
 
   MANAGER: [
@@ -54,8 +43,6 @@ const menuByRole = {
       path: "/manager/inventory-task-assignment",
       icon: ClipboardList,
     },
-    { label: "Báo cáo", path: "/reports", icon: ChartNoAxesColumn },
-    { label: "Thông báo", path: "/notifications", icon: Bell },
   ],
 
   STAFF: [
@@ -63,6 +50,13 @@ const menuByRole = {
     { label: "Công việc được giao", path: "/staff/inventory-stocktake", icon: ClipboardList },
   ],
 };
+
+menuByRole.BUSINESS_OWNER = [
+  { label: "Thống kê", path: "/owner/dashboard", icon: LayoutDashboard },
+];
+menuByRole.WAREHOUSE_MANAGER = menuByRole.MANAGER;
+menuByRole.WAREHOUSE_STAFF = menuByRole.STAFF;
+menuByRole.REPAIR_TECHNICIAN = menuByRole.STAFF;
 
 export default function Sidebar() {
   const navigate = useNavigate();
@@ -87,15 +81,14 @@ export default function Sidebar() {
   }, []);
 
   // Lấy user đã đăng nhập
-  const user = JSON.parse(localStorage.getItem("user") || "null");
-  const role = user?.role;
+  const user = getCurrentUser();
+  const role = user?.role?.trim().toUpperCase();
 
   // Nếu role không hợp lệ thì không hiển thị menu
   const menuItems = menuByRole[role] || [];
 
   const handleLogout = () => {
-    localStorage.removeItem("user");
-    localStorage.removeItem("accessToken");
+    logout();
     navigate("/login", { replace: true });
   };
 

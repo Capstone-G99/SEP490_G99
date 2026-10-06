@@ -1,5 +1,9 @@
 import React, { useState } from 'react';
 import Sidebar from "../../components/sidebar/Sidebar.jsx";
+import { useEffect } from "react";
+import instrumentService from "../../api/instrumentService";
+import { warehouseLocationService, warehouseService } from "../../api/masterDataService";
+import { apiErrorMessage } from "../../api/apiError";
 import { Header } from "../../components/header/Header.jsx";
 import { Footer } from "../../components/footer/Footer.jsx";
 import { 
@@ -14,7 +18,7 @@ const Bin = ({ label, status, isSelected, onClick }) => {
   return (
     <div 
       className={`wl-bin ${status} ${isSelected ? 'selected' : ''}`}
-      title={`${label}: ${status === 'empty' ? 'Còn trống' : status === 'almost' ? 'Sắp đầy' : 'Đã đầy'}`}
+      title={`${label}: ${status === 'empty' ? 'Còn trống' : 'Có đàn'}`}
       onClick={onClick}
     >
       {label}
@@ -22,116 +26,70 @@ const Bin = ({ label, status, isSelected, onClick }) => {
   );
 };
 
-const getBinStatus = (binId) => {
-  if (binId === "B2-3") return "empty";
-  if (binId.endsWith("-1") || binId.endsWith("-6")) return (binId.includes("A2") || binId.includes("B6") || binId.includes("B8") || binId.includes("A6") || binId.includes("A1-4")) ? "empty" : "full";
-  if (binId.endsWith("-5")) return (binId.includes("A2") || binId.includes("A3") || binId.includes("A8") || binId.includes("B2")) ? "empty" : (binId.includes("A7") || binId.includes("B5") || binId.includes("B7") || binId.includes("B8") || binId.includes("A1") || binId.includes("B1")) ? "almost" : "full";
-  if (binId.endsWith("-4")) return (binId.includes("A1") || binId.includes("A4") || binId.includes("A7") || binId.includes("A8") || binId.includes("B4") || binId.includes("B6") || binId.includes("B7")) ? "empty" : (binId.includes("A3") || binId.includes("A5") || binId.includes("A6") || binId.includes("B2") || binId.includes("B5")) ? "almost" : "full";
-  if (binId.endsWith("-3")) return (binId.includes("A2") || binId.includes("A5") || binId.includes("A6") || binId.includes("A7") || binId.includes("A8") || binId.includes("B1") || binId.includes("B5")) ? "empty" : (binId.includes("A1") || binId.includes("A3") || binId.includes("B3") || binId.includes("B7") || binId.includes("B8")) ? "almost" : "full";
-  if (binId.endsWith("-2")) return (binId.includes("A1") || binId.includes("A3") || binId.includes("A4") || binId.includes("A5") || binId.includes("A6") || binId.includes("B1") || binId.includes("B6") || binId.includes("B8")) ? "empty" : (binId.includes("A8") || binId.includes("B4") || binId.includes("B5")) ? "almost" : "full";
-  return (binId.includes("A2") || binId.includes("A7") || binId.includes("A8") || binId.includes("B1") || binId.includes("B2") || binId.includes("B4") || binId.includes("B7") || binId.includes("B8")) ? "empty" : (binId.includes("A4") || binId.includes("B5")) ? "almost" : "full";
-};
-
-const generateBinData = (binId) => {
-  const isBlock1 = binId.startsWith('A');
-  const type = isBlock1 ? 'Piano Điện / Electone' : 'Piano Cơ (Upright/Grand)';
-  const status = getBinStatus(binId);
-  let itemName = "Không có đàn";
-  let quantity = 0;
-  let capacity = isBlock1 ? "8 Đàn" : "4 Đàn";
-  let maxQuantity = isBlock1 ? 8 : 4; 
-  
-  const hash = binId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-  const block1Items = ["KORG C660C", "YAMAHA CVP202", "KAWAI CA18C", "CASIO AP200", "ELECTONE ELS 01U"];
-  const block2Items = ["YAMAHA U2H (Upright)", "ATLAS NA305 (Upright)", "YAMAHA U3H (Upright)", "YAMAHA UX", "STEINMEYER TS100"];
-
-  if (status === "full") {
-    itemName = isBlock1 ? block1Items[hash % block1Items.length] : block2Items[hash % block2Items.length];
-    quantity = maxQuantity;
-  } else if (status === "almost") {
-    itemName = isBlock1 ? block1Items[(hash + 1) % block1Items.length] : block2Items[(hash + 1) % block2Items.length];
-    quantity = Math.floor(maxQuantity * 0.7) + (hash % 2);
-  }
-
-  const [, row] = binId.split('-');
-  const coord = `Dãy ${binId.substring(0, 2)} • Hàng ${row} • Tầng ${row}`;
-  
-  let statusText = "Trống 100% (Khả dụng ngay)";
-  let statusColor = "var(--green)";
-  let statusBg = "var(--green-light)";
-  
-  if (status === "full") {
-    statusText = "Đã Đầy (100%)";
-    statusColor = "var(--text-secondary)";
-    statusBg = "var(--border-light)";
-  } else if (status === "almost") {
-    statusText = `Sắp đầy (${Math.round((quantity/maxQuantity)*100)}%)`;
-    statusColor = "var(--orange)";
-    statusBg = "var(--orange-light)";
-  }
-
-  return {
-    id: binId,
-    status,
-    statusText,
-    statusColor,
-    statusBg,
-    zone: isBlock1 ? "Block 1 (Phía Bắc) • Zone 1" : "Block 2 (Phía Nam) • Zone 2",
-    type,
-    itemName,
-    quantity,
-    maxQuantity,
-    capacity,
-    unit: "Đàn",
-    coord
-  };
-};
-
 export default function WarehouseLocation() {
-  const [selectedBin, setSelectedBin] = useState("B2-3");
+  const [warehouses, setWarehouses] = useState([]);
+  const [locations, setLocations] = useState([]);
+  const [instruments, setInstruments] = useState([]);
+  const [selectedBin, setSelectedBin] = useState(null);
+  const [warehouseFilter, setWarehouseFilter] = useState(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [locationForm, setLocationForm] = useState({ warehouseId: "", locationCode: "", locationName: "" });
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const binData = generateBinData(selectedBin);
+  const [error, setError] = useState("");
 
-  const handleBinClick = (binId) => {
-    setSelectedBin(binId);
+  const loadData = async () => {
+    setError("");
+    try {
+      const [warehouseResult, locationResult, instrumentResult] = await Promise.all([
+        warehouseService.getAll(),
+        warehouseLocationService.getAll(),
+        instrumentService.getEveryItem(),
+      ]);
+      setWarehouses(warehouseResult);
+      setLocations(locationResult);
+      setInstruments(instrumentResult);
+      setSelectedBin((current) => current || locationResult[0]?.locationId || null);
+    } catch (cause) {
+      setError(apiErrorMessage(cause));
+    }
+  };
+  useEffect(() => { loadData(); }, []);
+
+  const getCount = (locationId) => instruments.filter((item) => item.locationId === locationId).length;
+  const selectedLocation = locations.find((item) => item.locationId === selectedBin);
+  const quantity = selectedLocation ? getCount(selectedLocation.locationId) : 0;
+  const occupiedLocations = locations.filter((item) => getCount(item.locationId) > 0).length;
+  const binData = {
+    id: selectedLocation?.locationCode || "-",
+    status: quantity > 0 ? "full" : "empty",
+    statusColor: quantity > 0 ? "var(--text-secondary)" : "var(--green)",
+    statusBg: quantity > 0 ? "var(--border-light)" : "var(--green-light)",
+    coord: selectedLocation?.locationCode || "-",
+    zone: warehouses.find((item) => item.warehouseId === selectedLocation?.warehouseId)?.warehouseName || "-",
+    itemName: instruments.filter((item) => item.locationId === selectedBin).map((item) => item.inventoryNumber).join(", ") || "Khong co nhac cu",
+    quantity,
+    statusText: quantity > 0 ? "Dang luu tru" : "Con trong",
+  };
+
+  const handleBinClick = (locationId) => {
+    setSelectedBin(locationId);
     setIsModalOpen(true);
   };
-
-  const renderRow = (rowNum, blockId, isSelectedRow) => {
-    const r = `R0${rowNum}`;
-    const p = blockId === 1 ? 'A' : 'B';
-    const isSelected = (binId) => selectedBin === binId;
-    const getStatus = (binId) => getBinStatus(binId);
-
-    return (
-      <div className={`wl-row ${isSelectedRow ? 'selected' : ''}`} key={rowNum}>
-        <div className={`wl-row-label ${isSelectedRow ? 'selected' : ''}`}>T.0{rowNum}</div>
-        <div className="wl-row-content">
-          <div className="wl-bin-single">
-            <Bin label={`${p}1-${rowNum}`} status={getStatus(`${p}1-${rowNum}`)} isSelected={isSelected(`${p}1-${rowNum}`)} onClick={() => handleBinClick(`${p}1-${rowNum}`)} />
-          </div>
-          <div className="wl-path-divider">|</div>
-          <div className="wl-bin-double">
-            <Bin label={`${p}2-${rowNum}`} status={getStatus(`${p}2-${rowNum}`)} isSelected={isSelected(`${p}2-${rowNum}`)} onClick={() => handleBinClick(`${p}2-${rowNum}`)} />
-            <Bin label={`${p}3-${rowNum}`} status={getStatus(`${p}3-${rowNum}`)} isSelected={isSelected(`${p}3-${rowNum}`)} onClick={() => handleBinClick(`${p}3-${rowNum}`)} />
-          </div>
-          <div className="wl-path-divider">|</div>
-          <div className="wl-bin-double">
-            <Bin label={`${p}4-${rowNum}`} status={getStatus(`${p}4-${rowNum}`)} isSelected={isSelected(`${p}4-${rowNum}`)} onClick={() => handleBinClick(`${p}4-${rowNum}`)} />
-            <Bin label={`${p}5-${rowNum}`} status={getStatus(`${p}5-${rowNum}`)} isSelected={isSelected(`${p}5-${rowNum}`)} onClick={() => handleBinClick(`${p}5-${rowNum}`)} />
-          </div>
-          <div className="wl-path-divider">|</div>
-          <div className="wl-bin-double">
-            <Bin label={`${p}6-${rowNum}`} status={getStatus(`${p}6-${rowNum}`)} isSelected={isSelected(`${p}6-${rowNum}`)} onClick={() => handleBinClick(`${p}6-${rowNum}`)} />
-            <Bin label={`${p}7-${rowNum}`} status={getStatus(`${p}7-${rowNum}`)} isSelected={isSelected(`${p}7-${rowNum}`)} onClick={() => handleBinClick(`${p}7-${rowNum}`)} />
-          </div>
-          <div className="wl-path-divider">|</div>
-          <div className="wl-bin-single">
-            <Bin label={`${p}8-${rowNum}`} status={getStatus(`${p}8-${rowNum}`)} isSelected={isSelected(`${p}8-${rowNum}`)} onClick={() => handleBinClick(`${p}8-${rowNum}`)} />
-          </div>
-        </div>
-      </div>
-    );
+  const createLocation = async (event) => {
+    event.preventDefault();
+    setError("");
+    try {
+      await warehouseLocationService.create({
+        warehouseId: Number(locationForm.warehouseId),
+        locationCode: locationForm.locationCode.trim(),
+        locationName: locationForm.locationName.trim() || null,
+      });
+      setIsCreateOpen(false);
+      setLocationForm({ warehouseId: "", locationCode: "", locationName: "" });
+      await loadData();
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể tạo vị trí."));
+    }
   };
 
   return (
@@ -141,13 +99,14 @@ export default function WarehouseLocation() {
         <Header />
         
         <div className="personnel-content">
+          {error && <p className="login-error" role="alert">{error}</p>}
           {/* Header Section */}
           <div className="wl-header">
             <div className="wl-title-wrapper">
               <div className="wl-title-mark" />
               <div className="wl-title-content">
                 <h1>Sơ Đồ Kho Trung Tâm & Quản Lý Vị Trí Lưu Kho</h1>
-                <p>Bản đồ mặt bằng trực quan theo thời gian thực, giám sát công suất, vị trí lắp đầy, ô lưu trữ và điều chuyển nội bộ trong Tổng Kho Đàn Piano.</p>
+                <p>Danh sách kho và vị trí lưu trữ được cập nhật từ backend.</p>
               </div>
             </div>
             <div className="wl-actions">
@@ -159,7 +118,7 @@ export default function WarehouseLocation() {
                 <ArrowRightLeft size={18} />
                 Điều Chuyển Vị Trí Lưu Kho
               </button>
-              <button className="wl-btn wl-btn-accent">
+              <button className="wl-btn wl-btn-accent" onClick={() => setIsCreateOpen(true)}>
                 <Plus size={18} />
                 Thiết Lập Vị Trí Mới
               </button>
@@ -170,37 +129,37 @@ export default function WarehouseLocation() {
           <div className="wl-kpi-grid">
             <div className="wl-kpi-card">
               <div className="wl-kpi-header">
-                <span className="wl-kpi-title">Tổng Công Suất Kho</span>
+                <span className="wl-kpi-title">Vị trí đang sử dụng</span>
                 <div className="wl-kpi-icon wl-kpi-icon-1"><Warehouse size={20} /></div>
               </div>
               <div className="wl-kpi-value-row">
-                <span className="wl-kpi-value">252</span>
-                <span className="wl-kpi-unit">/ 300 Bins</span>
+                <span className="wl-kpi-value">{occupiedLocations}</span>
+                <span className="wl-kpi-unit">/ {locations.length} vị trí</span>
               </div>
               <div className="wl-progress-bg">
-                <div className="wl-progress-fill" style={{ width: '84%', background: '#904d00' }}></div>
+                <div className="wl-progress-fill" style={{ width: locations.length ? `${occupiedLocations / locations.length * 100}%` : '0%', background: '#904d00' }}></div>
               </div>
               <div className="wl-kpi-footer">
-                <span>Tỷ lệ lấp đầy tổng thể</span>
-                <span style={{ color: '#904d00', fontWeight: '600' }}>84.0%</span>
+                <span>Tỷ lệ vị trí có đàn</span>
+                <span style={{ color: '#904d00', fontWeight: '600' }}>{locations.length ? Math.round(occupiedLocations / locations.length * 100) : 0}%</span>
               </div>
             </div>
 
             <div className="wl-kpi-card">
               <div className="wl-kpi-header">
-                <span className="wl-kpi-title">Khu Vực Quá Tải (&gt;90%)</span>
+                <span className="wl-kpi-title">Sức chứa tối đa</span>
                 <div className="wl-kpi-icon wl-kpi-icon-2"><AlertTriangle size={20} /></div>
               </div>
               <div className="wl-kpi-value-row">
-                <span className="wl-kpi-value warning">18</span>
+                <span className="wl-kpi-value warning">—</span>
                 <span className="wl-kpi-unit">Ô lưu trữ</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div className="wl-kpi-badge" style={{ alignSelf: 'flex-start' }}>
-                  <ArrowUp size={14} /> Ưu tiên Dãy A2, B2 (Còn trống)
+                  <ArrowUp size={14} /> Chưa có dữ liệu sức chứa
                 </div>
                 <div className="wl-kpi-text-info" style={{ fontSize: '10px' }}>
-                  <span style={{ color: 'var(--orange)', fontWeight: '700' }}>Không nên chuyển:</span> Dãy A1, A3, B4 (Đã đầy 100%)
+                  <span style={{ color: 'var(--orange)', fontWeight: '700' }}>Hiện có {locations.length} vị trí từ backend</span>
                 </div>
               </div>
             </div>
@@ -215,19 +174,17 @@ export default function WarehouseLocation() {
                     <div className="wl-map-title-dot" />
                     Bản Đồ Mặt Bằng Tổng Thể Kho Hàng (Warehouse Grid Layout)
                   </div>
-                  <div className="wl-map-desc">Sơ đồ trực quan các dãy kệ pallet & bins phân chia theo Block 1 và Block 2.</div>
+                  <div className="wl-map-desc">Các vị trí hiện có trong từng kho.</div>
                 </div>
                 <div className="wl-legend">
                   <div className="wl-legend-item"><div className="wl-legend-color" style={{ background: '#6fc276' }}/> Còn trống</div>
-                  <div className="wl-legend-item"><div className="wl-legend-color" style={{ background: '#f7d679' }}/> Sắp đầy</div>
-                  <div className="wl-legend-item"><div className="wl-legend-color" style={{ background: '#d1d5db' }}/> Đã đầy</div>
+                  <div className="wl-legend-item"><div className="wl-legend-color" style={{ background: '#d1d5db' }}/> Có đàn</div>
                 </div>
               </div>
               <div className="wl-map-controls">
                 <span>Hiển thị:</span>
-                <button className="wl-map-filter active">Tất cả dãy</button>
-                <button className="wl-map-filter">Block 1</button>
-                <button className="wl-map-filter">Block 2</button>
+                <button className={`wl-map-filter ${warehouseFilter === null ? "active" : ""}`} onClick={() => setWarehouseFilter(null)}>Tất cả dãy</button>
+                {warehouses.slice(0, 2).map((warehouse, index) => <button key={warehouse.warehouseId} className={`wl-map-filter ${warehouseFilter === warehouse.warehouseId ? "active" : ""}`} onClick={() => setWarehouseFilter(warehouse.warehouseId)}>Kho {index + 1}</button>)}
                 <div className="wl-map-divider" />
                 <button className="wl-map-zoom" title="Phóng to"><ZoomIn size={18} /></button>
                 <button className="wl-map-zoom" title="Thu nhỏ"><ZoomOut size={18} /></button>
@@ -239,65 +196,28 @@ export default function WarehouseLocation() {
               <div className="wl-canvas">
                 <div className="wl-canvas-inner">
                   
-                  {/* Block 1 */}
-                  <div className="wl-block">
-                    <div className="wl-block-header">
-                      <div className="wl-block-title">
-                        <span className="wl-block-badge wl-block-badge-1">Block 1</span>
-                        <span className="wl-block-name">Khu Vực Phía Bắc (Kho Piano Điện & Electone)</span>
+                  {warehouses.filter((warehouse) => warehouseFilter === null || warehouse.warehouseId === warehouseFilter).map((warehouse, index) => (
+                    <div className="wl-block" key={warehouse.warehouseId}>
+                      <div className="wl-block-header">
+                        <div className="wl-block-title">
+                          <span className={`wl-block-badge wl-block-badge-${index % 2 + 1}`}>Kho {index + 1}</span>
+                          <span className="wl-block-name">{warehouse.warehouseName}</span>
+                        </div>
+                        <span className="wl-block-meta">{locations.filter((item) => item.warehouseId === warehouse.warehouseId).length} vi tri</span>
                       </div>
-                      <span className="wl-block-meta">6 Hàng (Tầng 1-6) × 7 Dãy Kệ</span>
-                    </div>
-
-                    <div className="wl-col-headers">
-                      <div className="wl-col-row-label">Hàng</div>
-                      <div className="wl-col-aisle-narrow">Dãy A1</div>
-                      <div className="wl-col-path">Lối 1</div>
-                      <div className="wl-col-aisle-wide">Dãy A2 - A3</div>
-                      <div className="wl-col-path">Lối 2</div>
-                      <div className="wl-col-aisle-wide">Dãy A4 - A5</div>
-                      <div className="wl-col-path">Lối 3</div>
-                      <div className="wl-col-aisle-wide">Dãy A6 - A7</div>
-                      <div className="wl-col-path">Lối 4</div>
-                      <div className="wl-col-aisle-narrow">Dãy A8</div>
-                    </div>
-
-                    <div className="wl-row-group">
-                      {[6, 5, 4, 3, 2, 1].map(r => renderRow(r, 1, false))}
-                    </div>
-
-                    <div className="wl-main-path">
-                      LỐI ĐI CHÍNH (MAIN AISLE FOR PIANO MOVING) • PHÂN ĐỊNH ZONE 1 & ZONE 2
-                    </div>
-                  </div>
-
-                  {/* Block 2 */}
-                  <div className="wl-block">
-                    <div className="wl-block-header">
-                      <div className="wl-block-title">
-                        <span className="wl-block-badge wl-block-badge-2">Block 2</span>
-                        <span className="wl-block-name">Khu Vực Phía Nam (Kho Piano Cơ Upright & Grand)</span>
+                      <div className="wl-row-group">
+                        <div className="wl-row">
+                          <div className="wl-row-content">
+                            {locations.filter((item) => item.warehouseId === warehouse.warehouseId).map((location) => (
+                              <div className="wl-bin-single" key={location.locationId}>
+                                <Bin label={location.locationCode} status={getCount(location.locationId) > 0 ? "full" : "empty"} isSelected={selectedBin === location.locationId} onClick={() => handleBinClick(location.locationId)} />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
                       </div>
-                      <span className="wl-block-meta">6 Hàng (Tầng 1-6) × 7 Dãy Kệ</span>
                     </div>
-
-                    <div className="wl-col-headers">
-                      <div className="wl-col-row-label">Hàng</div>
-                      <div className="wl-col-aisle-narrow">Dãy B1</div>
-                      <div className="wl-col-path">Lối 1</div>
-                      <div className="wl-col-aisle-wide">Dãy B2 - B3</div>
-                      <div className="wl-col-path">Lối 2</div>
-                      <div className="wl-col-aisle-wide">Dãy B4 - B5</div>
-                      <div className="wl-col-path">Lối 3</div>
-                      <div className="wl-col-aisle-wide">Dãy B6 - B7</div>
-                      <div className="wl-col-path">Lối 4</div>
-                      <div className="wl-col-aisle-narrow">Dãy B8</div>
-                    </div>
-
-                    <div className="wl-row-group">
-                      {[6, 5, 4, 3, 2, 1].map(r => renderRow(r, 2, r === 3 && selectedBin.includes("B2-3")))}
-                    </div>
-                  </div>
+                  ))}
 
                 </div>
               </div>
@@ -315,7 +235,7 @@ export default function WarehouseLocation() {
                         <LibraryBig size={18} /> Chi Tiết Ô Kệ Đang Chọn
                       </div>
                       <span className="wl-inspector-status" style={{ color: binData.statusColor, backgroundColor: binData.statusBg, borderColor: binData.statusColor }}>
-                        {binData.status === "empty" ? "Còn Trống" : binData.status === "almost" ? "Sắp Đầy" : "Đã Đầy"}
+                        {binData.status === "empty" ? "Còn Trống" : "Có Đàn"}
                       </span>
                     </div>
                     <div className="wl-detail-list">
@@ -327,7 +247,7 @@ export default function WarehouseLocation() {
                         <span className="wl-detail-label">Hệ tọa độ giao:</span>
                         <span className="wl-detail-value">
                           {binData.coord}
-                          <span className="wl-detail-sub">Tọa độ chuẩn: {binData.id}-H0{binData.id.split('-')[1]}-T0{binData.id.split('-')[1]}</span>
+                          <span className="wl-detail-sub">Mã vị trí trong hệ thống</span>
                         </span>
                       </div>
                       <div className="wl-detail-row">
@@ -342,12 +262,12 @@ export default function WarehouseLocation() {
                       </div>
                       <div className="wl-detail-row">
                         <span className="wl-detail-label">Sức chứa tối đa:</span>
-                        <span className="wl-detail-value">{binData.capacity}</span>
+                        <span className="wl-detail-value">Chưa cấu hình</span>
                       </div>
                       <div className="wl-detail-row">
                         <span className="wl-detail-label">Số lượng hiện tại:</span>
                         <span className="wl-detail-value">
-                          {binData.quantity} / {binData.maxQuantity} <span style={{ fontWeight: 'normal', color: 'var(--text-muted)' }}>{binData.unit}</span>
+                          {binData.quantity} <span style={{ fontWeight: 'normal', color: 'var(--text-muted)' }}>đàn</span>
                         </span>
                       </div>
                       <div className="wl-detail-row">
@@ -371,24 +291,24 @@ export default function WarehouseLocation() {
                 <div className="wl-stats-card">
                   <div className="wl-stats-header">
                     Tổng Hợp 2 Khối Kệ
-                    <span className="wl-stats-meta">120 Ô Bins</span>
+                    <span className="wl-stats-meta">{locations.length} vị trí</span>
                   </div>
                   <div className="wl-stat-row">
                     <div className="wl-stat-labels">
-                      <span className="wl-stat-label">Block 1 (Phía Bắc)</span>
-                      <span className="wl-stat-val">54 / 60 ô (90%)</span>
+                      <span className="wl-stat-label">{warehouses[0]?.warehouseName || "Kho 1"}</span>
+                      <span className="wl-stat-val">{warehouses[0] ? locations.filter((item) => item.warehouseId === warehouses[0].warehouseId && getCount(item.locationId) > 0).length : 0} / {warehouses[0] ? locations.filter((item) => item.warehouseId === warehouses[0].warehouseId).length : 0}</span>
                     </div>
                     <div className="wl-stat-bar-bg">
-                      <div className="wl-stat-bar-fill-1" style={{ width: '90%' }}></div>
+                      <div className="wl-stat-bar-fill-1" style={{ width: warehouses[0] ? `${100 * locations.filter((item) => item.warehouseId === warehouses[0].warehouseId && getCount(item.locationId) > 0).length / Math.max(1, locations.filter((item) => item.warehouseId === warehouses[0].warehouseId).length)}%` : '0%' }}></div>
                     </div>
                   </div>
                   <div className="wl-stat-row">
                     <div className="wl-stat-labels">
-                      <span className="wl-stat-label">Block 2 (Phía Nam)</span>
-                      <span className="wl-stat-val">46 / 60 ô (76.7%)</span>
+                      <span className="wl-stat-label">{warehouses[1]?.warehouseName || "Kho 2"}</span>
+                      <span className="wl-stat-val">{warehouses[1] ? locations.filter((item) => item.warehouseId === warehouses[1].warehouseId && getCount(item.locationId) > 0).length : 0} / {warehouses[1] ? locations.filter((item) => item.warehouseId === warehouses[1].warehouseId).length : 0}</span>
                     </div>
                     <div className="wl-stat-bar-bg">
-                      <div className="wl-stat-bar-fill-2" style={{ width: '76.7%' }}></div>
+                      <div className="wl-stat-bar-fill-2" style={{ width: warehouses[1] ? `${100 * locations.filter((item) => item.warehouseId === warehouses[1].warehouseId && getCount(item.locationId) > 0).length / Math.max(1, locations.filter((item) => item.warehouseId === warehouses[1].warehouseId).length)}%` : '0%' }}></div>
                     </div>
                   </div>
                 </div>
@@ -400,6 +320,19 @@ export default function WarehouseLocation() {
 
         <Footer />
       </main>
+      {isCreateOpen && (
+        <div className="im-modal-overlay">
+          <form className="im-modal" onSubmit={createLocation}>
+            <div className="im-modal-header"><h3 className="im-modal-title">Thiết lập vị trí mới</h3><button type="button" className="im-close-btn" onClick={() => setIsCreateOpen(false)}><X size={20} /></button></div>
+            <div className="im-modal-body">
+              <div className="im-form-group"><label>Kho</label><select required className="im-select" value={locationForm.warehouseId} onChange={(event) => setLocationForm({ ...locationForm, warehouseId: event.target.value })}><option value="">Chọn kho</option>{warehouses.map((warehouse) => <option key={warehouse.warehouseId} value={warehouse.warehouseId}>{warehouse.warehouseName}</option>)}</select></div>
+              <div className="im-form-group"><label>Mã vị trí</label><input required className="im-input" value={locationForm.locationCode} onChange={(event) => setLocationForm({ ...locationForm, locationCode: event.target.value })} /></div>
+              <div className="im-form-group"><label>Tên vị trí</label><input className="im-input" value={locationForm.locationName} onChange={(event) => setLocationForm({ ...locationForm, locationName: event.target.value })} /></div>
+            </div>
+            <div className="im-modal-footer"><button type="button" className="im-btn im-btn-outline" onClick={() => setIsCreateOpen(false)}>Hủy</button><button type="submit" className="im-btn im-btn-primary">Lưu</button></div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import dashboardService from "../../api/dashboardService";
+import { apiErrorMessage } from "../../api/apiError";
 import {
   Package,
   Wrench,
@@ -24,116 +26,19 @@ import "./ManagerDashboard.css";
    INVENTORY DATA
 ========================= */
 
-const inventoryData = [
-  {
-    id: "PIA-001",
-    name: "Yamaha U1",
-    category: "Upright Piano",
-    warehouse: "Kho Piano Hà Nội",
-    shelf: "Kệ A-01",
-    status: "good",
-    quantity: 3,
-  },
-  {
-    id: "PIA-002",
-    name: "Kawai K-300",
-    category: "Upright Piano",
-    warehouse: "Kho Piano Hà Nội",
-    shelf: "Kệ A-01",
-    status: "repair",
-    quantity: 2,
-  },
-  {
-    id: "PIA-003",
-    name: "Yamaha P-125",
-    category: "Digital Piano",
-    warehouse: "Kho Piano Hà Nội",
-    shelf: "Kệ A-02",
-    status: "good",
-    quantity: 4,
-  },
-  {
-    id: "PIA-004",
-    name: "Roland RP30",
-    category: "Digital Piano",
-    warehouse: "Kho Piano Hà Nội",
-    shelf: "Kệ B-01",
-    status: "damaged",
-    quantity: 1,
-  },
-  {
-    id: "PIA-005",
-    name: "Casio PX-770",
-    category: "Digital Piano",
-    warehouse: "Kho Piano Hà Nội",
-    shelf: "Kệ B-01",
-    status: "good",
-    quantity: 2,
-  },
-];
+
 
 /* =========================
    STOCKTAKE TASKS
 ========================= */
 
-const stocktakeTasks = [
-  {
-    id: "ST-2026-001",
-    staff: "Nguyễn Văn A",
-    location: "Kho Piano Hà Nội · Kệ A01",
-    deadline: "08/10/2026",
-    status: "in_progress",
-  },
-  {
-    id: "ST-2026-002",
-    staff: "Trần Văn B",
-    location: "Kho Piano Hà Nội · Kệ B02",
-    deadline: "10/10/2026",
-    status: "pending",
-  },
-  {
-    id: "ST-2026-003",
-    staff: "Lê Văn C",
-    location: "Kho Piano Hà Nội · Kệ A02",
-    deadline: "06/10/2026",
-    status: "completed",
-  },
-];
+const stocktakeTasks = [];
 
 /* =========================
    RECENT ACTIVITIES
 ========================= */
 
-const activities = [
-  {
-    icon: Package,
-    title: "Nhập kho Yamaha U1",
-    description: "PIA-001 · Kho Piano Hà Nội · Kệ A01",
-    time: "10 phút trước",
-    type: "in",
-  },
-  {
-    icon: Wrench,
-    title: "Cập nhật trạng thái sửa chữa",
-    description: "Kawai K-300 · Đang sửa chữa",
-    time: "35 phút trước",
-    type: "repair",
-  },
-  {
-    icon: ClipboardCheck,
-    title: "Hoàn thành kiểm kê",
-    description: "Khu vực A · Nguyễn Văn A",
-    time: "1 giờ trước",
-    type: "check",
-  },
-  {
-    icon: ShoppingCart,
-    title: "Tạo đề xuất mua hàng",
-    description: "12 linh kiện cần bổ sung",
-    time: "2 giờ trước",
-    type: "purchase",
-  },
-];
+const activities = [];
 
 /* =========================
    STATUS MAP
@@ -178,6 +83,31 @@ const taskStatusMap = {
 ========================= */
 
 export default function ManagerDashboard() {
+  const [inventoryData, setInventoryData] = useState([]);
+  const [error, setError] = useState("");
+  const loadData = async () => {
+    setError("");
+    try {
+      const overview = await dashboardService.getOverview();
+      setInventoryData(overview.instruments.map((item) => {
+        const model = overview.models.find((entry) => entry.modelId === item.modelId);
+        const brand = overview.brands.find((entry) => entry.brandId === model?.brandId);
+        const type = overview.types.find((entry) => entry.instrumentTypeId === item.instrumentTypeId);
+        return {
+          id: item.inventoryNumber,
+          name: [brand?.brandName, model?.modelName].filter(Boolean).join(" ") || item.inventoryNumber,
+          category: type?.typeName || "-",
+          warehouse: overview.warehouses.find((entry) => entry.warehouseId === item.warehouseId)?.warehouseName || "-",
+          shelf: overview.locations.find((entry) => entry.locationId === item.locationId)?.locationCode || "-",
+          status: item.status === "Out-for-repair" ? "repair" : item.condition === "Damaged" ? "damaged" : "good",
+          quantity: 1,
+        };
+      }));
+    } catch (cause) {
+      setError(apiErrorMessage(cause));
+    }
+  };
+  useEffect(() => { loadData(); }, []);
   const stats = useMemo(() => {
     const total = inventoryData.reduce(
       (sum, item) => sum + item.quantity,
@@ -202,17 +132,11 @@ export default function ManagerDashboard() {
       damaged,
       stocktake,
     };
-  }, []);
+  }, [inventoryData]);
 
-  /*
-   * Hệ thống chỉ có 1 kho.
-   * Sức chứa hiện tại của kho là 20 đàn.
-   */
-  const warehouseCapacity = 20;
+  const warehouseCapacity = "—";
 
-  const warehousePercentage = Math.round(
-    (stats.total / warehouseCapacity) * 100
-  );
+  const warehousePercentage = 0;
 
   return (
     <div className="dashboard-layout">
@@ -222,6 +146,7 @@ export default function ManagerDashboard() {
         <Header />
 
         <div className="dashboard-content">
+          {error && <p className="login-error" role="alert">{error}</p>}
 
           {/* =========================
               PAGE HEADER
@@ -241,7 +166,7 @@ export default function ManagerDashboard() {
             </div>
 
             <div className="dashboard-heading-actions">
-              <button className="dashboard-refresh-btn">
+              <button className="dashboard-refresh-btn" onClick={loadData}>
                 <RefreshCw size={16} />
                 Làm mới
               </button>
@@ -390,7 +315,7 @@ export default function ManagerDashboard() {
                       </span>
 
                       <strong>
-                        {warehousePercentage}%
+                        —
                       </strong>
                     </div>
 
@@ -426,7 +351,7 @@ export default function ManagerDashboard() {
                 </div>
 
                 <span className="inventory-total-badge">
-                  {warehousePercentage}% đã sử dụng
+                  Chưa có dữ liệu sức chứa
                 </span>
 
               </div>
@@ -709,7 +634,7 @@ export default function ManagerDashboard() {
 
                     <span>
                       Công suất hiện tại đạt{" "}
-                      {warehousePercentage}%.
+                      Chưa có dữ liệu sức chứa.
                     </span>
                   </div>
 

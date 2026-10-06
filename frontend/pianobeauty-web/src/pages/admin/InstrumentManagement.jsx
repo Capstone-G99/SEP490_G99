@@ -1,4 +1,8 @@
 import { useState, useEffect } from "react";
+import instrumentService from "../../api/instrumentService";
+import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
+import { apiErrorMessage } from "../../api/apiError";
+import { toInstrumentView } from "../../api/instrumentAdapter";
 import { Header } from "../../components/header/Header";
 import { Footer } from "../../components/footer/Footer";
 import Sidebar from "../../components/sidebar/Sidebar";
@@ -27,16 +31,14 @@ import {
 import "./PersonnelManagement.css";
 import "./InstrumentManagement.css";
 
-const mockData = [
-  { id: "PB-1024", brand: "Yamaha", name: "YAMAHA U1", model: "U1", serial: "YU123456", condition: "Tốt", status: "CÓ SẴN", location: "A1-2", updatedAt: "19/05/2024" },
-  { id: "PB-1025", brand: "Steinway & Sons", name: "STEINWAY & SONS MODEL D", model: "Model D", serial: "SS598231", condition: "Hư hỏng", status: "ĐANG SỬA CHỮA", location: "B4-3", updatedAt: "18/05/2024" },
-  { id: "PB-1026", brand: "Kawai", name: "KAWAI K-300", model: "K-300", serial: "KW271822", condition: "Tốt", status: "ĐANG LƯU KHO", location: "A6-5", updatedAt: "20/05/2024" },
-  { id: "PB-1027", brand: "Bösendorfer", name: "BÖSENDORFER 214VC", model: "214VC", serial: "BD51092", condition: "Trung bình", status: "CÓ SẴN", location: "B1-6", updatedAt: "21/05/2024" },
-  { id: "PB-1028", brand: "Yamaha", name: "YAMAHA C7X", model: "C7X", serial: "YU998877", condition: "Tốt", status: "CÓ SẴN", location: "A8-1", updatedAt: "22/05/2024" },
-];
-
 export default function InstrumentManagement() {
-  const [data, setData] = useState(mockData);
+  const [data, setData] = useState([]);
+  const [catalogs, setCatalogs] = useState({ brands: [], models: [], locations: [] });
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   const [activeDropdown, setActiveDropdown] = useState(null);
 
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -50,9 +52,33 @@ export default function InstrumentManagement() {
 
   const [formData, setFormData] = useState({});
 
+  const loadData = async (targetPage = page, query = search) => {
+    setLoading(true);
+    setError("");
+    try {
+      const [result, brands, models, locations] = await Promise.all([
+        instrumentService.getAll({ page: targetPage, pageSize: 20, search: query || undefined }),
+        brandService.getAll(),
+        instrumentModelService.getAll(),
+        warehouseLocationService.getAll(),
+      ]);
+      const nextCatalogs = { brands, models, locations };
+      setCatalogs(nextCatalogs);
+      setData(result.items.map((item) => toInstrumentView(item, nextCatalogs)));
+      setTotal(result.total);
+      setPage(result.page);
+    } catch (cause) {
+      setError(apiErrorMessage(cause));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { loadData(1, ""); }, []);
+
   const handleAddClick = () => {
     setEditingItem(null);
-    setFormData({ condition: "Tốt", status: "CÓ SẴN", name: "", brand: "", model: "", serial: "", location: "", image: undefined });
+    setFormData({ condition: "Tốt", status: "CÓ SẴN", id: "", modelId: "", serial: "", locationId: "", purchasePrice: 0, currentCostPrice: 0 });
     setIsFormModalOpen(true);
   };
 
@@ -71,26 +97,51 @@ export default function InstrumentManagement() {
     }
   };
 
-  const handleSave = () => {
-    const dateStr = new Date().toLocaleDateString("vi-VN");
-    if (editingItem) {
-      setData(data.map((i) => (i.id === editingItem.id ? { ...i, ...formData, updatedAt: dateStr } : i)));
-    } else {
-      const newItem = {
-        ...formData,
-        id: `PB-${Math.floor(Math.random() * 9000) + 1000}`,
-        updatedAt: dateStr,
-      };
-      setData([newItem, ...data]);
+  const handleSave = async () => {
+    const model = catalogs.models.find((item) => item.modelId === Number(formData.modelId));
+    if (!model || (!editingItem && !formData.id?.trim())) {
+      setError("Vui lòng chọn model và nhập mã đàn.");
+      return;
     }
-    setIsFormModalOpen(false);
+    const payload = {
+      instrumentTypeId: model.instrumentTypeId,
+      modelId: model.modelId,
+      serialNumber: formData.serial || null,
+      condition: formData.condition === "Tốt" ? "New" : formData.condition === "Trung bình" ? "Used" : formData.condition,
+      purchasePrice: Number(formData.purchasePrice) || 0,
+      currentCostPrice: Number(formData.currentCostPrice) || 0,
+      warehouseId: catalogs.locations.find((item) => item.locationId === Number(formData.locationId))?.warehouseId || formData.raw?.warehouseId || null,
+      locationId: Number(formData.locationId) || null,
+      notes: formData.raw?.notes || null,
+    };
+    try {
+      if (editingItem) {
+        await instrumentService.update(editingItem.instrumentId, {
+          ...payload,
+          status: { "CÓ SẴN": "Available", "ĐANG LƯU KHO": "Reserved", "ĐANG SỬA CHỮA": "Out-for-repair" }[formData.status] || formData.raw?.status || "Available",
+          color: formData.raw?.color || null,
+          size: formData.raw?.size || null,
+        });
+      } else {
+        await instrumentService.create({ ...payload, inventoryNumber: formData.id.trim() });
+      }
+      setIsFormModalOpen(false);
+      await loadData(page);
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể lưu nhạc cụ."));
+    }
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (deletingItem) {
-      setData(data.filter((i) => i.id !== deletingItem.id));
-      setIsDeleteModalOpen(false);
-      setDeletingItem(null);
+      try {
+        await instrumentService.remove(deletingItem.instrumentId);
+        setIsDeleteModalOpen(false);
+        setDeletingItem(null);
+        await loadData(page);
+      } catch (cause) {
+        setError(apiErrorMessage(cause, "Không thể xóa nhạc cụ."));
+      }
     }
   };
 
@@ -119,7 +170,7 @@ export default function InstrumentManagement() {
     }
     return (
       <span className="im-badge im-badge-danger">
-        <span className="im-badge-dot im-bg-danger"></span>Hư hỏng
+          <span className="im-badge-dot im-bg-danger"></span>{condition || "—"}
       </span>
     );
   }
@@ -130,7 +181,7 @@ export default function InstrumentManagement() {
     } else if (status === "ĐANG SỬA CHỮA") {
       return <span className="im-status im-status-repair">ĐANG SỬA CHỮA</span>;
     }
-    return <span className="im-status im-status-storage">ĐANG LƯU KHO</span>;
+    return <span className="im-status im-status-storage">{status}</span>;
   }
 
   return (
@@ -145,7 +196,7 @@ export default function InstrumentManagement() {
             <div className="im-header">
               <h1 className="im-title">Quản Lý Nhạc Cụ Piano</h1>
               <div className="im-header-actions">
-                <button className="im-btn im-btn-outline">
+                <button className="im-btn im-btn-outline" onClick={() => loadData(1, search)}>
                   <RefreshCw size={14} />
                   Làm mới
                 </button>
@@ -160,7 +211,7 @@ export default function InstrumentManagement() {
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
                   <span className="im-kpi-label">TỔNG NHẠC CỤ</span>
-                  <div className="im-kpi-value">{data.length}</div>
+                  <div className="im-kpi-value">{total}</div>
                   <span className="im-kpi-trend im-text-success">
                     <TrendingUp size={12} /> +1 tuần này
                   </span>
@@ -219,9 +270,9 @@ export default function InstrumentManagement() {
               <div className="im-search-row">
                 <div className="im-search-box">
                   <Search className="im-search-icon" size={16} />
-                  <input type="text" className="im-search-input" placeholder="Tìm theo tên đàn, model, số serial..." />
+                  <input type="text" className="im-search-input" placeholder="Tìm theo tên đàn, model, số serial..." value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") loadData(1, search); }} />
                 </div>
-                <button className="im-btn im-btn-dark">
+                <button className="im-btn im-btn-dark" onClick={() => loadData(1, search)}>
                   <Filter size={14} />
                   LỌC
                 </button>
@@ -291,6 +342,8 @@ export default function InstrumentManagement() {
             </div>
 
             <div className="im-table-card">
+              {error && <p className="login-error" role="alert">{error}</p>}
+              {loading && <p>Đang tải nhạc cụ...</p>}
               <div className="im-table-responsive">
                 <table className="im-table">
                   <thead>
@@ -361,13 +414,12 @@ export default function InstrumentManagement() {
               <div className="im-pagination-bar">
                 <div className="im-pagination-info">
                   <span className="im-dot"></span>
-                  <span>Hiển thị <strong>1 - {data.length}</strong> trên tổng số <strong>{data.length}</strong> nhạc cụ</span>
+                  <span>Hiển thị <strong>{data.length ? (page - 1) * 20 + 1 : 0} - {(page - 1) * 20 + data.length}</strong> trên tổng số <strong>{total}</strong> nhạc cụ</span>
                 </div>
                 <div className="im-pagination-controls">
-                  <button className="im-page-btn">‹</button>
-                  <button className="im-page-btn active">1</button>
-                  <button className="im-page-btn">2</button>
-                  <button className="im-page-btn">›</button>
+                  <button className="im-page-btn" disabled={page <= 1} onClick={() => loadData(page - 1, search)}>‹</button>
+                  <button className="im-page-btn active">{page}</button>
+                  <button className="im-page-btn" disabled={page * 20 >= total} onClick={() => loadData(page + 1, search)}>›</button>
                 </div>
                 <button className="im-btn im-btn-outline im-btn-sm">
                   <Download size={14} />
@@ -423,16 +475,29 @@ export default function InstrumentManagement() {
 
               <div className="im-form-grid">
                 <div className="im-form-group">
+                  <label>Mã đàn</label>
+                  <input className="im-input" value={formData.id || ""} disabled={Boolean(editingItem)} onChange={(event) => setFormData({ ...formData, id: event.target.value })} />
+                </div>
+                <div className="im-form-group">
                   <label>Thương hiệu</label>
-                  <input type="text" value={formData.brand || ""} onChange={(e) => setFormData({ ...formData, brand: e.target.value })} className="im-input" placeholder="VD: Yamaha" />
+                  <select className="im-select" value={formData.brand || ""} onChange={(event) => setFormData({ ...formData, brand: event.target.value, modelId: "" })}>
+                    <option value="">Chọn thương hiệu</option>
+                    {catalogs.brands.map((brand) => <option key={brand.brandId} value={brand.brandName}>{brand.brandName}</option>)}
+                  </select>
                 </div>
                 <div className="im-form-group">
                   <label>Tên Đàn</label>
-                  <input type="text" value={formData.name || ""} onChange={(e) => setFormData({ ...formData, name: e.target.value })} className="im-input" placeholder="VD: YAMAHA U1" />
+                  <input type="text" value={formData.name || ""} className="im-input" readOnly placeholder="Chọn model để hiển thị tên đàn" />
                 </div>
                 <div className="im-form-group">
                   <label>Model</label>
-                  <input type="text" value={formData.model || ""} onChange={(e) => setFormData({ ...formData, model: e.target.value })} className="im-input" placeholder="VD: U1" />
+                  <select className="im-select" value={formData.modelId || ""} onChange={(event) => {
+                    const model = catalogs.models.find((item) => item.modelId === Number(event.target.value));
+                    setFormData({ ...formData, modelId: event.target.value, model: model?.modelName || "", name: [formData.brand, model?.modelName].filter(Boolean).join(" ") });
+                  }}>
+                    <option value="">Chọn model</option>
+                    {catalogs.models.filter((model) => !formData.brand || catalogs.brands.find((brand) => brand.brandId === model.brandId)?.brandName === formData.brand).map((model) => <option key={model.modelId} value={model.modelId}>{model.modelName}</option>)}
+                  </select>
                 </div>
                 <div className="im-form-group">
                   <label>Số Serial</label>
@@ -440,7 +505,10 @@ export default function InstrumentManagement() {
                 </div>
                 <div className="im-form-group full-width">
                   <label>Vị trí</label>
-                  <input type="text" value={formData.location || ""} onChange={(e) => setFormData({ ...formData, location: e.target.value })} className="im-input" placeholder="VD: A1-6" />
+                  <select className="im-select" value={formData.locationId || ""} onChange={(event) => setFormData({ ...formData, locationId: event.target.value })}>
+                    <option value="">Chọn vị trí</option>
+                    {catalogs.locations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}</option>)}
+                  </select>
                 </div>
                 <div className="im-form-group">
                   <label>Tình trạng</label>
@@ -465,6 +533,7 @@ export default function InstrumentManagement() {
                   </div>
                 </div>
               </div>
+              {error && <p className="login-error" role="alert">{error}</p>}
             </div>
             <div className="im-modal-footer">
               <button onClick={() => setIsFormModalOpen(false)} className="im-btn im-btn-outline">Hủy</button>

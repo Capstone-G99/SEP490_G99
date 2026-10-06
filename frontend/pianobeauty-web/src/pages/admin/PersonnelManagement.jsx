@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import userService from "../../api/userService.js";
+import { apiErrorMessage } from "../../api/apiError.js";
 
 import {
   Users,
@@ -23,127 +25,16 @@ import { Footer } from "../../components/footer/Footer.jsx";
 
 import "./PersonnelManagement.css";
 
-const staffData = [
-  {
-    id: "NV-2024-001",
-    account: "nguyen.van.an",
-    password: "",
+const roleLabels = {
+  ADMIN: "Quản trị viên",
+  BUSINESS_OWNER: "Chủ doanh nghiệp",
+  WAREHOUSE_MANAGER: "Quản lý kho",
+  WAREHOUSE_STAFF: "Nhân viên kho",
+  REPAIR_TECHNICIAN: "Kỹ thuật viên",
+  STAFF: "Nhân viên",
+};
 
-    name: "Nguyễn Văn An",
 
-    role: "Kỹ thuật viên",
-
-    skill: "Phục hồi bộ máy",
-
-    status: "Đang làm việc",
-
-    jobs: 4,
-
-    email: "an.nguyen@pianobeauty.vn",
-
-    phone: "0901-234-567",
-
-    location: "Xưởng sửa chữa",
-
-    date: "15/01/2022",
-  },
-
-  {
-    id: "NV-2024-042",
-    account: "tran.thi.binh",
-    password: "",
-
-    name: "Trần Thị Bình",
-
-    role: "Kỹ thuật viên",
-
-    skill: "Chỉnh âm",
-
-    status: "Đang làm việc",
-
-    jobs: 2,
-
-    email: "binh.tran@pianobeauty.vn",
-
-    phone: "0902-345-678",
-
-    location: "Phòng trưng bày",
-
-    date: "02/03/2023",
-  },
-
-  {
-    id: "NV-2024-089",
-    account: "le.van.cuong",
-    password: "",
-
-    name: "Lê Văn Cường",
-
-    role: "Kỹ thuật viên",
-
-    skill: "Sơn mới & Vô đàn",
-
-    status: "Nghỉ phép",
-
-    jobs: 0,
-
-    email: "cuong.le@pianobeauty.vn",
-
-    phone: "0903-456-789",
-
-    location: "Xưởng sơn",
-
-    date: "20/11/2021",
-  },
-
-  {
-    id: "NV-2024-112",
-    account: "pham.minh.duc",
-    password: "",
-
-    name: "Phạm Minh Đức",
-
-    role: "Quản lý kho",
-
-    skill: "Kiểm định linh kiện",
-
-    status: "Đang làm việc",
-
-    jobs: 1,
-
-    email: "duc.pham@pianobeauty.vn",
-
-    phone: "0904-567-890",
-
-    location: "Kho A",
-
-    date: "10/05/2024",
-  },
-
-  {
-    id: "NV-2024-156",
-    account: "hoang.anh.tuan",
-    password: "",
-
-    name: "Hoàng Anh Tuấn",
-
-    role: "Kỹ thuật viên",
-
-    skill: "Lên dây",
-
-    status: "Đang làm việc",
-
-    jobs: 5,
-
-    email: "tuan.hoang@pianobeauty.vn",
-
-    phone: "0905-678-901",
-
-    location: "Xưởng sửa chữa",
-
-    date: "12/08/2022",
-  },
-];
 
 const statsConfig = [
   {
@@ -188,13 +79,13 @@ const statsConfig = [
   },
 
   {
-    title: "Nghỉ phép",
+    title: "Ngừng hoạt động",
 
     icon: Clock3,
 
     color: "pink",
 
-    getValue: (staff) => staff.filter((p) => p.status === "Nghỉ phép").length,
+    getValue: (staff) => staff.filter((p) => p.status === "Ngừng hoạt động").length,
   },
 ];
 
@@ -204,11 +95,65 @@ export default function PersonnelPage() {
   const [role, setRole] = useState("all");
 
   const [status, setStatus] = useState("all");
-  const [staff, setStaff] = useState(staffData);
+  const [staff, setStaff] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+
+  const [pagination, setPagination] = useState({
+    total: 0,
+    page: 1,
+    pageSize: 10,
+    totalPages: 0,
+    hasPreviousPage: false,
+    hasNextPage: false,
+  });
   const [modalMode, setModalMode] = useState(null); // "add" | "view" | "edit"
   const [selectedStaff, setSelectedStaff] = useState(null);
   const [formData, setFormData] = useState({});
   const [formError, setFormError] = useState("");
+  const [roles, setRoles] = useState([]);
+
+  const loadStaff = async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [result, roleResult] = await Promise.all([
+        userService.getEveryUser(),
+        userService.getRoles(),
+      ]);
+      setRoles(roleResult.map((item) => ({ ...item, displayName: roleLabels[item.roleCode] || item.roleName })));
+      setPagination({
+        total: result.total,
+        page: result.page,
+        pageSize: result.pageSize,
+        totalPages: result.totalPages,
+        hasPreviousPage: result.hasPreviousPage,
+        hasNextPage: result.hasNextPage,
+      });
+      setStaff(result.items.map((item) => ({
+        id: item.userId,
+        account: item.username,
+        name: item.fullName,
+        role: roleLabels[item.roleCode] || item.roleName,
+        roleId: item.roleId,
+        skill: "",
+        status: item.isActive ? "Đang làm việc" : "Ngừng hoạt động",
+        jobs: 0,
+        email: item.email || "",
+        phone: item.phone || "",
+        location: "",
+        date: new Date(item.createdAt).toLocaleDateString("vi-VN"),
+      })));
+    } catch (error) {
+      setLoadError(apiErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadStaff();
+  }, []);
 
   const filteredStaff = useMemo(() => {
     const q = keyword.trim().toLocaleLowerCase("vi");
@@ -311,9 +256,10 @@ export default function PersonnelPage() {
   const openAddModal = () => {
     setSelectedStaff(null);
     setFormData({
-      id: `NV-${new Date().getFullYear()}-${String(staff.length + 1).padStart(3, "0")}`,
+      id: "",
       name: "",
-      role: "Kỹ thuật viên",
+      role: roles[0]?.displayName || "",
+      roleId: roles[0]?.roleId || 0,
       skill: "",
       status: "Đang làm việc",
       jobs: 0,
@@ -343,10 +289,14 @@ export default function PersonnelPage() {
 
   const handleFormChange = (event) => {
     const { name, value } = event.target;
-    setFormData((current) => ({ ...current, [name]: value }));
+    setFormData((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === "role" ? { roleId: roles.find((item) => item.displayName === value)?.roleId || 0 } : {}),
+    }));
   };
 
-  const handleSaveStaff = (event) => {
+  const handleSaveStaff = async (event) => {
     event.preventDefault();
 
     if (
@@ -379,29 +329,33 @@ export default function PersonnelPage() {
       return;
     }
 
-    if (modalMode === "add") {
-      setStaff((current) => [
-        { ...formData, name: formData.name.trim(), account: normalizedAccount },
-        ...current,
-      ]);
-    } else if (modalMode === "edit" && selectedStaff) {
-      setStaff((current) =>
-        current.map((person) =>
-          person.id === selectedStaff.id
-            ? {
-                ...person,
-                ...formData,
-                name: formData.name.trim(),
-                account: normalizedAccount,
-                // Để trống mật khẩu khi sửa nghĩa là giữ nguyên mật khẩu hiện tại.
-                password: formData.password?.trim() || person.password || "",
-              }
-            : person,
-        ),
-      );
+    try {
+      if (modalMode === "add") {
+        await userService.create({
+          username: normalizedAccount,
+          email: formData.email.trim(),
+          password: formData.password,
+          fullName: formData.name.trim(),
+          phone: formData.phone.trim(),
+          roleId: formData.roleId,
+        });
+      } else if (modalMode === "edit" && selectedStaff) {
+        await userService.update(selectedStaff.id, {
+          username: normalizedAccount,
+          email: formData.email.trim(),
+          fullName: formData.name.trim(),
+          phone: formData.phone.trim(),
+          isActive: formData.status === "Đang làm việc",
+        });
+        if (selectedStaff.roleId !== formData.roleId) {
+          await userService.assignRole(selectedStaff.id, formData.roleId);
+        }
+      }
+      closeModal();
+      await loadStaff();
+    } catch (error) {
+      setFormError(apiErrorMessage(error, "Không thể lưu nhân sự."));
     }
-
-    closeModal();
   };
 
   return (
@@ -457,6 +411,8 @@ export default function PersonnelPage() {
               );
             })}
           </section>
+          {loadError && <p className="personnel-form-error" role="alert">{loadError}</p>}
+          {loading && <p>Đang tải nhân sự...</p>}
 
           <section className="personnel-filters">
             <div className="personnel-filter-row personnel-filter-top">
@@ -501,7 +457,7 @@ export default function PersonnelPage() {
 
                   <option value="Đang làm việc">Đang làm việc</option>
 
-                  <option value="Nghỉ phép">Nghỉ phép</option>
+                  <option value="Ngừng hoạt động">Ngừng hoạt động</option>
                 </select>
               </label>
             </div>
@@ -582,7 +538,7 @@ export default function PersonnelPage() {
                       <td>
                         <span
                           className={`personnel-status ${
-                            person.status === "Nghỉ phép"
+                            person.status === "Ngừng hoạt động"
                               ? "personnel-status-leave"
                               : "personnel-status-working"
                           }`}
@@ -789,7 +745,7 @@ export default function PersonnelPage() {
                       <span>
                         {modalMode === "add"
                           ? "Mật khẩu"
-                          : "Đổi mật khẩu (không bắt buộc)"}{" "}
+                          : "Đổi mật khẩu (backend chưa hỗ trợ)"}{" "}
                         {modalMode === "add" && <b>*</b>}
                       </span>
                       <input
@@ -804,19 +760,17 @@ export default function PersonnelPage() {
                         }
                         autoComplete="new-password"
                         required={modalMode === "add"}
+                        disabled={modalMode !== "add"}
                       />
                     </label>
                     <label className="personnel-modal-field">
                       <span>Vai trò / Chức vụ</span>
                       <select
                         name="role"
-                        value={formData.role || "Kỹ thuật viên"}
+                        value={formData.role || ""}
                         onChange={handleFormChange}
                       >
-                        <option>Kỹ thuật viên</option>
-                        <option>Quản lý</option>
-                        <option>Quản lý kho</option>
-                        <option>Nhân viên kho</option>
+                        {roles.map((item) => <option key={item.roleId} value={item.displayName}>{item.displayName}</option>)}
                       </select>
                     </label>
                     <label className="personnel-modal-field">
@@ -827,7 +781,7 @@ export default function PersonnelPage() {
                         onChange={handleFormChange}
                       >
                         <option>Đang làm việc</option>
-                        <option>Nghỉ phép</option>
+                        <option>Ngừng hoạt động</option>
                       </select>
                     </label>
                     <label className="personnel-modal-field">
@@ -859,6 +813,7 @@ export default function PersonnelPage() {
                       <span>Kỹ năng chuyên môn</span>
                       <input
                         name="skill"
+                        disabled
                         value={formData.skill || ""}
                         onChange={handleFormChange}
                         placeholder="Ví dụ: Chỉnh âm"
@@ -868,6 +823,7 @@ export default function PersonnelPage() {
                       <span>Địa điểm làm việc</span>
                       <input
                         name="location"
+                        disabled
                         value={formData.location || ""}
                         onChange={handleFormChange}
                         placeholder="Ví dụ: Xưởng sửa chữa"
@@ -877,6 +833,7 @@ export default function PersonnelPage() {
                       <span>Ngày gia nhập</span>
                       <input
                         name="date"
+                        disabled
                         value={formData.date || ""}
                         onChange={handleFormChange}
                         placeholder="dd/mm/yyyy"
