@@ -9,6 +9,8 @@ import WarehouseLocation from "./pages/admin/WarehouseLocation";
 import InstrumentManagement from "./pages/admin/InstrumentManagement";
 import MasterData from "./pages/admin/MasterData";
 import SupplierBatchManagement from "./pages/admin/SupplierBatchManagement";
+import RepairManagement from "./pages/admin/RepairManagement";
+import ReportManagement from "./pages/admin/ReportManagement";
 import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
 import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
 import ManagerDashboard from "./pages/manager/ManagerDashboard";
@@ -34,6 +36,8 @@ export default function App() {
           <Route path="/instrument-management" element={<InstrumentManagement />} />
           <Route path="/master-data" element={<MasterData />} />
           <Route path="/supplier-batch-management" element={<SupplierBatchManagement />} />
+          <Route path="/repair" element={<RepairManagement />} />
+          <Route path="/report" element={<ReportManagement />} />
           <Route path="/manager-dashboard" element={<ManagerDashboard />} />
           <Route path="/manager/inventory-task-assignment" element={<InventoryTaskAssignment />} />
           <Route path="/staff/inventory-stocktake" element={<InventoryTaskStaff />} />

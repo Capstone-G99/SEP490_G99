@@ -1,0 +1,100 @@
+
+.repair-container {
+  padding: 24px;
+  background-color: #f8fafc;
+  min-height: calc(100vh - 120px);
+  font-family: 'Inter', sans-serif;
+}
+
+.repair-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.repair-header h1 {
+  font-size: 24px;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0;
+}
+
+.repair-btn-primary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background-color: #9333ea;
+  color: white;
+  border: none;
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.repair-btn-primary:hover {
+  background-color: #7e22ce;
+}
+
+.repair-table-wrapper {
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+  overflow: hidden;
+}
+
+.repair-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.repair-table th, .repair-table td {
+  padding: 16px;
+  text-align: left;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.repair-table th {
+  background-color: #f1f5f9;
+  color: #475569;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.repair-table td {
+  color: #1e293b;
+  font-size: 14px;
+}
+
+.repair-badge {
+  padding: 4px 12px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.repair-badge-green {
+  background-color: #dcfce7;
+  color: #166534;
+}
+
+.repair-badge-orange {
+  background-color: #ffedd5;
+  color: #c2410c;
+}
+
+.repair-icon-btn {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  padding: 4px;
+  transition: color 0.2s;
+}
+
+.repair-icon-btn:hover {
+  color: #9333ea;
+}
+

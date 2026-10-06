@@ -13,6 +13,8 @@ import {
   MapPin,
   ChevronsLeft,
   ChevronsRight,
+  Wrench,
+  ChartNoAxesColumn,
 } from "lucide-react";
 
 import "./Sidebar.css";
@@ -34,6 +36,10 @@ const menuByRole = {
     { label: "Quản lý đàn", path: "/instrument-management", icon: Music },
     { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
     { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
+    { label: "Phân công kiểm kho", path: "/manager/inventory-task-assignment", icon: ClipboardList },
+    { label: "Thực hiện kiểm kho", path: "/staff/inventory-stocktake", icon: ClipboardList },
+    { label: "Sửa chữa", path: "/repair", icon: Wrench },
+    { label: "Báo cáo", path: "/report", icon: ChartNoAxesColumn },
   ],
 
   MANAGER: [
