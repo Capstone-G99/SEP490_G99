@@ -19,3 +19,4 @@ css = css.replace('.im-id-badge {', '.im-id-badge { display: inline-block; text-
 
 fs.writeFileSync(cssPath, css, 'utf8');
 console.log('Fixed im-id-badge CSS');
+

@@ -9,3 +9,4 @@ css = css.replace('bottom: -22px;', 'bottom: 0;');
 
 fs.writeFileSync(cssPath, css, 'utf8');
 console.log('Fixed Sidebar CSS');
+

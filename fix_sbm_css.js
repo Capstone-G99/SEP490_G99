@@ -13,3 +13,4 @@ css = css.replace(/display:\s*block\s*!important;/g, '');
 
 fs.writeFileSync(cssPath, css, 'utf8');
 console.log('Fixed CSS');
+

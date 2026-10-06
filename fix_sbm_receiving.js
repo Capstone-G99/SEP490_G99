@@ -82,3 +82,4 @@ if (!content.includes('receivingService')) {
 
 fs.writeFileSync(jsxPath, content, 'utf8');
 console.log('Done replacing receiving form');
+

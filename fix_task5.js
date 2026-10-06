@@ -44,3 +44,4 @@ const replacement = `            <div className="stocktake-panel-heading stockta
 content = content.replace(targetSection, replacement);
 fs.writeFileSync(filePath, content, 'utf8');
 console.log('Done');
+

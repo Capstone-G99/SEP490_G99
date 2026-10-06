@@ -19,3 +19,4 @@ content = content.replace(
 );
 
 // Actually, regex with weird characters might fail. Let's do it using exact match from what we know or just write a more robust regex.
+

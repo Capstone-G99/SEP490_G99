@@ -44,3 +44,4 @@ for (const [bad, good] of Object.entries(replacements)) {
 
 fs.writeFileSync(filePath, content, 'utf8');
 console.log('Fixed encoding in SupplierBatchManagement.jsx');
+

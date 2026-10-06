@@ -23,3 +23,4 @@ const replacement = `.stocktake-toolbar {
 content = content.replace(targetSection, replacement);
 fs.writeFileSync(filePath, content, 'utf8');
 console.log('Done CSS');
+
