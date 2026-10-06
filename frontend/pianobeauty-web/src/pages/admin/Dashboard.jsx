@@ -1,5 +1,6 @@
 
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import dashboardService from "../../api/dashboardService";
 import { apiErrorMessage } from "../../api/apiError";
 import {
@@ -192,6 +193,7 @@ function CostChart() {
 }
 
 export default function Dashboard() {
+  const navigate = useNavigate();
   const [period, setPeriod] = useState("6months");
   const [chartType, setChartType] = useState("revenue");
   const [search, setSearch] = useState("");
@@ -457,10 +459,10 @@ export default function Dashboard() {
                 type="button"
                 className="panel-link"
                 onClick={() => {
-                  window.location.href = "/inventory";
+                  navigate("/instrument-management");
                 }}
               >
-                Xem quản lý kho <ArrowUpRight size={16} />
+                Xem quản lý đàn <ArrowUpRight size={16} />
               </button>
             </article>
 
