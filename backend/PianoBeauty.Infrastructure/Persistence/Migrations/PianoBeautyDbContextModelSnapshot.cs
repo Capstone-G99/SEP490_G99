@@ -968,6 +968,9 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("varchar(30)");
 
+                    b.Property<bool>("ResetPasswordRequested")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<long>("RoleId")
                         .HasColumnType("bigint");
 

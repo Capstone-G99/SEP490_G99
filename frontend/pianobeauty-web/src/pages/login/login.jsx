@@ -157,7 +157,7 @@ export default function Login() {
               </div>
 
               <Link to="/forgot-password" className="forgot-link">
-                Quên mật khẩu?
+                Yêu cầu cấp lại mật khẩu
               </Link>
             </div>
             {error && (
@@ -171,11 +171,6 @@ export default function Login() {
               <ArrowRight size={20} />
             </button>
           </form>
-
-          <Link to="/" className="back-home">
-            <ArrowLeft size={17} />
-            <span>QUAY LẠI TRANG CHỦ</span>
-          </Link>
         </section>
       </section>
     </main>

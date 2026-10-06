@@ -41,6 +41,10 @@ const userService = {
     const { data } = await axiosClient.get(API_ENDPOINTS.roles);
     return data;
   },
+  async resetPassword(id) {
+    const { data } = await axiosClient.post(`${url}/${id}/reset-password`);
+    return data;
+  },
 };
 
 export default userService;

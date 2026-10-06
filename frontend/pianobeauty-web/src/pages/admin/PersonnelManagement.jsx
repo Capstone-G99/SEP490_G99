@@ -253,6 +253,18 @@ export default function PersonnelPage() {
     URL.revokeObjectURL(url);
   };
 
+  const handleResetPassword = async (userId) => {
+    try {
+      if (window.confirm("Bạn có chắc chắn muốn cấp lại mật khẩu cho nhân viên này?")) {
+        const result = await userService.resetPassword(userId);
+        alert(`Mật khẩu mới đã được tạo:\n\n${result.newPassword}\n\nVui lòng cung cấp mật khẩu này cho nhân viên.`);
+        loadStaff();
+      }
+    } catch (error) {
+      alert("Lỗi khi cấp lại mật khẩu: " + apiErrorMessage(error));
+    }
+  };
+
   const openAddModal = () => {
     setSelectedStaff(null);
     setFormData({
@@ -546,6 +558,11 @@ export default function PersonnelPage() {
 
                           {person.status}
                         </span>
+                        {person.resetPasswordRequested && (
+                          <span style={{ display: "inline-block", marginLeft: "8px", padding: "2px 6px", fontSize: "11px", backgroundColor: "#ffc107", color: "#000", borderRadius: "4px", fontWeight: "bold" }}>
+                            Yêu cầu cấp lại MK
+                          </span>
+                        )}
                       </td>
 
                       <td>
@@ -571,13 +588,24 @@ export default function PersonnelPage() {
                       </td>
 
                       <td>
-                        <button
-                          type="button"
-                          className="personnel-outline-button"
-                          onClick={() => openStaffModal(person, "view")}
-                        >
-                          Hồ sơ
-                        </button>
+                        <div style={{ display: "flex", gap: "8px" }}>
+                          <button
+                            type="button"
+                            className="personnel-outline-button"
+                            onClick={() => openStaffModal(person, "view")}
+                          >
+                            Hồ sơ
+                          </button>
+                          {person.resetPasswordRequested && (
+                            <button
+                              type="button"
+                              className="personnel-primary-button"
+                              onClick={() => handleResetPassword(person.id)}
+                            >
+                              Cấp lại MK
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}

@@ -39,4 +39,11 @@ public sealed class AuthController : ControllerBase
                 }
             });
     }
+    [AllowAnonymous]
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequestDto dto, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new RequestPasswordResetCommand(dto.Email), cancellationToken);
+        return result.IsSuccess ? Ok() : StatusCode(result.StatusCode, result.Error);
+    }
 }

@@ -26,3 +26,8 @@ export const login = async (identifier, password) => {
 export const logout = () => {
   clearSession();
 };
+
+export const requestPasswordReset = async (email) => {
+  const response = await axiosClient.post(`${API_ENDPOINTS.auth}/forgot-password`, { email: email.trim() });
+  return response.data;
+};

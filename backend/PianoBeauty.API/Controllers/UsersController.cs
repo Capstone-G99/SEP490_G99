@@ -106,3 +106,4 @@ public sealed class UsersController : ControllerBase
         return new { error = new { code, message } };
     }
 }
+
