@@ -44,12 +44,14 @@
 @media (min-width: 1024px) {
   .sbm-header {
     flex-direction: row;
-    align-items: flex-end;
+    align-items: flex-start;
+    flex-wrap: wrap;
   }
 }
 
 .sbm-header>div:first-child {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 250px;
 }
 
 .sbm-title {
@@ -118,13 +120,13 @@
 
 /* KPI Grid */
 .sbm-kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  display: flex;
+  overflow-x: auto; flex-wrap: nowrap; scroll-snap-type: x mandatory; padding-bottom: 8px;
   gap: 16px;
   animation: fadeInUp 0.5s ease-out;
 }
 
-.sbm-kpi-card {
+.sbm-kpi-card { flex: 0 0 auto; min-width: 220px; scroll-snap-align: start; 
   background: rgba(255, 255, 255, 0.7);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -389,7 +391,7 @@
 /* Tables */
 .sbm-table-wrapper {
   flex: 1;
-  overflow-x: auto;
+  overflow-x: hidden;
   overflow-y: auto;
   width: 100%;
 }
@@ -431,7 +433,7 @@
 
 .sbm-table tbody tr:hover {
   background-color: rgba(248, 250, 252, 0.8);
-  transform: scale(1.002);
+  /* removed transform scale */
 }
 
 .sbm-table tbody tr.active-row {
@@ -1030,4 +1032,14 @@ select.sbm-input {
   }
   .sbm-compare-layout > div:first-child { flex: 0.7; }
   .sbm-compare-layout > div:last-child { flex: 1.3; }
+}.sbm-table td, .sbm-table th {
+  white-space: normal !important;
+  word-break: break-word !important;
 }
+
+
+
+@media (max-width: 768px) { .sbm-title { font-size: 24px; } }
+
+
+

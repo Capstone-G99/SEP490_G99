@@ -1959,3 +1959,10 @@ button {
     flex-basis: 70px;
   }
 }
+
+
+
+.pm-table td, .pm-table th { white-space: normal !important; word-break: break-word !important; }
+
+
+

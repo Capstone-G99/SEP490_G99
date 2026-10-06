@@ -149,10 +149,7 @@ export default function MasterData() {
                   <Upload size={16} />
                   Nạp Dữ Liệu
                 </button>
-                <button onClick={() => openModalWith('type')} className="im-btn im-btn-primary">
-                  <Plus size={16} />
-                  Thêm Dữ Liệu Mới
-                </button>
+                
               </div>
             </div>
 
@@ -250,7 +247,7 @@ export default function MasterData() {
                   <table className="im-table">
                     <thead>
                       <tr>
-                        <th>MÃ PHÂN LOẠI</th>
+                        <th className="text-center">MÃ PHÂN LOẠI</th>
                         <th>TÊN LOẠI NHẠC CỤ</th>
                         <th className="text-center">TỒN KHO LIÊN KẾT</th>
                         <th>QUY CHUẨN VÒNG ĐỜI & BẢO DƯỠNG</th>
@@ -262,7 +259,7 @@ export default function MasterData() {
                     <tbody>
                       {types.filter((type) => (!statusFilter || type.isActive === (statusFilter === "active")) && [type.typeName, type.typeCode, type.description].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((type) => (
                         <tr key={type.instrumentTypeId}>
-                          <td><span className="im-id-badge">{type.typeCode || type.instrumentTypeId}</span></td>
+                          <td className="text-center"><span className="im-id-badge">{type.typeCode || type.instrumentTypeId}</span></td>
                           <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary" /> {type.typeName}</strong></td>
                           <td className="text-center"><span className="im-location-badge">{instruments.filter((item) => item.instrumentTypeId === type.instrumentTypeId).length} cây</span></td>
                           <td><span className="im-badge im-badge-warning">—</span></td>
@@ -304,7 +301,7 @@ export default function MasterData() {
                   <table className="im-table">
                     <thead>
                       <tr>
-                        <th>MÃ HÃNG</th>
+                        <th className="text-center">MÃ HÃNG</th>
                         <th>TÊN THƯƠNG HIỆU</th>
                         <th>QUỐC GIA XUẤT XỨ</th>
                         <th className="text-center">TỒN KHO LIÊN KẾT</th>
@@ -315,7 +312,7 @@ export default function MasterData() {
                     <tbody>
                       {brands.filter((brand) => (!statusFilter || brand.isActive === (statusFilter === "active")) && [brand.brandName, brand.brandCode].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((brand) => (
                         <tr key={brand.brandId}>
-                          <td><span className="im-id-badge">{brand.brandCode || brand.brandId}</span></td>
+                          <td className="text-center"><span className="im-id-badge">{brand.brandCode || brand.brandId}</span></td>
                           <td><strong>{brand.brandName}</strong></td>
                           <td>—</td>
                           <td className="text-center">{instruments.filter((item) => models.find((model) => model.modelId === item.modelId)?.brandId === brand.brandId).length} cây</td>

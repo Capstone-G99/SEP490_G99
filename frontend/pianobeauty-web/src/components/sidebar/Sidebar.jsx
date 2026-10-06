@@ -135,36 +135,13 @@ export default function Sidebar() {
               </NavLink>
             ))}
           </nav>
-          <div
-            style={{
-              position: "absolute",
-              bottom: 0,
-              left: 0,
-              width: "100%",
-              boxSizing: "border-box",
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              padding: "16px 20px",
-              borderTop: "1px solid #e5e7eb",
-              backgroundColor: "#fff",
-            }}
-          >
+          <div className="sidebar-logout-container">
             <LogOut size={17} color="#dc2626" />
 
             <button
               type="button"
+              className="sidebar-logout-btn"
               onClick={handleLogout}
-              style={{
-                background: "none",
-                border: "none",
-                padding: 0,
-                color: "#dc2626",
-                fontSize: "14px",
-                fontWeight: 500,
-                cursor: "pointer",
-                fontFamily: "inherit",
-              }}
             >
               Đăng xuất
             </button>

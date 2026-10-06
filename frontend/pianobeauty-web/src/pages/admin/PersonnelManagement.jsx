@@ -435,12 +435,11 @@ export default function PersonnelPage() {
 
                 <select value={role} onChange={(e) => setRole(e.target.value)}>
                   <option value="all">Tất cả vai trò</option>
-
-                  <option value="Kỹ thuật viên">Kỹ thuật viên</option>
-
-                  <option value="Quản lý">Quản lý</option>
-
-                  <option value="Quản lý kho">Quản lý kho</option>
+                  {roles.map((item) => (
+                    <option key={item.roleId} value={item.displayName}>
+                      {item.displayName}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { useEffect } from "react";
-import { supplierService, batchService } from "../../api/supplyService";
+import { supplierService, batchService, receivingService } from "../../api/supplyService";
 import instrumentService from "../../api/instrumentService";
 import { apiErrorMessage } from "../../api/apiError";
 import { brandService, instrumentTypeService } from "../../api/masterDataService";
@@ -46,7 +46,8 @@ export default function SupplierBatchManagement() {
   const [selectedInstruments, setSelectedInstruments] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+  const [isReceivingModalOpen, setIsReceivingModalOpen] = useState(false);
+const [receivingForm, setReceivingForm] = useState({ supplierId: "", warehouseId: 1, notes: "" });
   const [batchForm, setBatchForm] = useState({ batchCode: "", supplierId: "", source: "", notes: "" });
 
   const loadData = async () => {
@@ -79,22 +80,23 @@ export default function SupplierBatchManagement() {
   const selectedBatch = batchDetails[selectedBatchId];
   const selectedSupplier = suppliers.find((item) => item.supplierId === selectedBatch?.supplierId);
   const instrumentCount = Object.values(batchDetails).reduce((sum, detail) => sum + detail.instrumentCount, 0);
-  const createBatch = async (event) => {
+  const createReceiving = async (event) => {
     event.preventDefault();
     setError("");
+    setLoading(true);
     try {
-      await batchService.create({
-        batchCode: batchForm.batchCode.trim(),
-        supplierId: Number(batchForm.supplierId) || null,
-        source: batchForm.source.trim() || null,
-        notes: batchForm.notes.trim() || null,
+      await receivingService.create({
+        supplierId: Number(receivingForm.supplierId) || null,
+        warehouseId: Number(receivingForm.warehouseId),
+        notes: receivingForm.notes.trim() || null,
       });
-      setIsBatchModalOpen(false);
-      setBatchForm({ batchCode: "", supplierId: "", source: "", notes: "" });
-      await loadData();
+      setIsReceivingModalOpen(false);
+      setReceivingForm({ supplierId: "", warehouseId: 1, notes: "" });
+      alert("Tạo phiếu tiếp nhận thành công. Vui lòng chuyển sang module Kho để nhập chi tiết đàn (sẽ được mở rộng trong phiên bản tiếp theo).");
     } catch (cause) {
-      setError(apiErrorMessage(cause, "Không thể tạo lô hàng."));
+      setError(apiErrorMessage(cause));
     }
+    setLoading(false);
   };
   const visibleInstruments = selectedInstruments.filter((item) =>
     (!typeFilter || item.instrumentTypeId === Number(typeFilter)) &&
@@ -131,16 +133,9 @@ export default function SupplierBatchManagement() {
                 <Table size={18} color="#9333ea" />
                 <span>Nhập Dữ Liệu Excel Thông Minh</span>
               </button>
-              <button
-                disabled
-                title="Biểu mẫu tiếp nhận chi tiết chưa được nối với API"
-                className="sbm-btn sbm-btn-outline" type="button">
-                <Piano size={18} color="#0f172a" />
+              <button className="sbm-btn sbm-btn-primary" type="button" onClick={() => setIsReceivingModalOpen(true)}>
+                <Piano size={18} color="#ffffff" />
                 <span>Tiếp Nhận Nhạc Cụ (Mới/Cũ)</span>
-              </button>
-              <button className="sbm-btn sbm-btn-primary" type="button" onClick={() => setIsBatchModalOpen(true)}>
-                <PlusCircle size={18} />
-                <span>+ Tạo Lô Hàng Mới</span>
               </button>
             </div>
           </div>
@@ -362,19 +357,36 @@ export default function SupplierBatchManagement() {
       </main>
 
       {/* Modal - Import Excel */}
-      {isBatchModalOpen && (
-        <div className="sbm-modal-overlay">
-          <div className="sbm-modal-container" style={{ maxWidth: "480px" }}>
+      {isReceivingModalOpen && (
+        <div className="sbm-modal-backdrop">
+          <div className="sbm-modal-container" style={{ maxWidth: "580px" }}>
             <div className="sbm-modal-header-dark">
-              <h2 className="sbm-modal-title-light">Tạo lô hàng mới</h2>
-              <button type="button" className="sbm-modal-close-light" onClick={() => setIsBatchModalOpen(false)}><X size={24} /></button>
+              <h2 className="sbm-modal-title-light">Tiếp nhận nhạc cụ</h2>
+              <button type="button" className="sbm-modal-close-light" onClick={() => setIsReceivingModalOpen(false)}><X size={24} /></button>
             </div>
-            <form className="sbm-modal-body" onSubmit={createBatch}>
-              <div className="sbm-form-group"><label>Mã lô</label><input className="sbm-input" required value={batchForm.batchCode} onChange={(event) => setBatchForm({ ...batchForm, batchCode: event.target.value })} /></div>
-              <div className="sbm-form-group"><label>Nhà cung cấp</label><select className="sbm-input" value={batchForm.supplierId} onChange={(event) => setBatchForm({ ...batchForm, supplierId: event.target.value })}><option value="">Chọn nhà cung cấp</option>{suppliers.map((supplier) => <option key={supplier.supplierId} value={supplier.supplierId}>{supplier.supplierName}</option>)}</select></div>
-              <div className="sbm-form-group"><label>Nguồn</label><input className="sbm-input" value={batchForm.source} onChange={(event) => setBatchForm({ ...batchForm, source: event.target.value })} /></div>
-              <div className="sbm-form-group"><label>Ghi chú</label><input className="sbm-input" value={batchForm.notes} onChange={(event) => setBatchForm({ ...batchForm, notes: event.target.value })} /></div>
-              <div className="sbm-modal-footer"><button type="button" className="sbm-btn sbm-btn-outline" onClick={() => setIsBatchModalOpen(false)}>Hủy</button><button type="submit" className="sbm-btn sbm-btn-primary">Lưu</button></div>
+            <form className="sbm-modal-body" onSubmit={createReceiving}>
+              <div className="sbm-form-group">
+                <label>Nhà cung cấp</label>
+                <select className="sbm-input" required value={receivingForm.supplierId} onChange={(event) => setReceivingForm({ ...receivingForm, supplierId: event.target.value })}>
+                  <option value="">Chọn nhà cung cấp</option>
+                  {suppliers.map((supplier) => <option key={supplier.supplierId} value={supplier.supplierId}>{supplier.supplierName}</option>)}
+                </select>
+              </div>
+              <div className="sbm-form-group">
+                <label>Kho hàng</label>
+                <select className="sbm-input" required value={receivingForm.warehouseId} onChange={(event) => setReceivingForm({ ...receivingForm, warehouseId: event.target.value })}>
+                  <option value="1">Kho Chính (Q7)</option>
+                  <option value="2">Kho Trưng Bày</option>
+                </select>
+              </div>
+              <div className="sbm-form-group">
+                <label>Ghi chú lô hàng</label>
+                <input className="sbm-input" value={receivingForm.notes} onChange={(event) => setReceivingForm({ ...receivingForm, notes: event.target.value })} />
+              </div>
+              <div className="sbm-modal-footer">
+                <button type="button" className="sbm-btn sbm-btn-outline" onClick={() => setIsReceivingModalOpen(false)}>Hủy</button>
+                <button type="submit" className="sbm-btn sbm-btn-primary" disabled={loading}>{loading ? "Đang xử lý..." : "Tạo Phiếu Nhập"}</button>
+              </div>
             </form>
           </div>
         </div>

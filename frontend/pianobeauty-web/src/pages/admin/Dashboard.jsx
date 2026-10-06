@@ -227,7 +227,16 @@ export default function Dashboard() {
       category: type?.typeName || "-",
       sold: 1,
       revenue: item.currentCostPrice,
-      status: item.status === "Available" ? "Còn hàng" : item.status,
+      status: (() => {
+        switch (item.status) {
+          case "Available": return "Có sẵn";
+          case "Reserved": return "Đang lưu kho";
+          case "Out-for-repair": return "Đang sửa chữa";
+          case "Sold": return "Đã bán";
+          case "In-transit": return "Đang vận chuyển";
+          default: return item.status;
+        }
+      })(),
     };
   });
 
@@ -511,7 +520,7 @@ export default function Dashboard() {
                           <td>
                             <span
                               className={`piano-status ${
-                                piano.status === "Còn hàng"
+                                piano.status === "Có sẵn"
                                   ? "status-available"
                                   : "status-low"
                               }`}

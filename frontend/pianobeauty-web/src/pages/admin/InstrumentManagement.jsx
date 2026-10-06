@@ -39,6 +39,9 @@ export default function InstrumentManagement() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [filterBrand, setFilterBrand] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+  const [filterLocation, setFilterLocation] = useState("");
   const [activeDropdown, setActiveDropdown] = useState(null);
 
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -280,36 +283,11 @@ export default function InstrumentManagement() {
               
               <div className="im-filter-grid">
                 <div className="im-filter-item">
-                  <label>LOẠI ĐÀN</label>
-                  <div className="im-select-wrapper">
-                    <select className="im-select">
-                      <option>Tất cả Loại đàn</option>
-                      <option>Grand Piano</option>
-                      <option>Upright Piano</option>
-                    </select>
-                    <ChevronDown className="im-select-icon" size={14} />
-                  </div>
-                </div>
-                <div className="im-filter-item">
                   <label>THƯƠNG HIỆU</label>
                   <div className="im-select-wrapper">
-                    <select className="im-select">
-                      <option>Tất cả Thương hiệu</option>
-                      <option>Yamaha</option>
-                      <option>Steinway & Sons</option>
-                      <option>Kawai</option>
-                    </select>
-                    <ChevronDown className="im-select-icon" size={14} />
-                  </div>
-                </div>
-                <div className="im-filter-item">
-                  <label>TÌNH TRẠNG</label>
-                  <div className="im-select-wrapper">
-                    <select className="im-select">
-                      <option>Tất cả Tình trạng</option>
-                      <option>Tốt</option>
-                      <option>Trung bình</option>
-                      <option>Hư hỏng</option>
+                    <select className="im-select" value={filterBrand} onChange={(e) => setFilterBrand(e.target.value)}>
+                      <option value="">Tất cả Thương hiệu</option>
+                      {catalogs.brands.map(b => <option key={b.brandId} value={b.brandName}>{b.brandName}</option>)}
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -317,11 +295,11 @@ export default function InstrumentManagement() {
                 <div className="im-filter-item">
                   <label>TRẠNG THÁI</label>
                   <div className="im-select-wrapper">
-                    <select className="im-select">
-                      <option>Tất cả Trạng thái</option>
-                      <option>Có sẵn</option>
-                      <option>Đang sửa chữa</option>
-                      <option>Đang lưu kho</option>
+                    <select className="im-select" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+                      <option value="">Tất cả Trạng thái</option>
+                      <option value="CÓ SẴN">Có sẵn</option>
+                      <option value="ĐANG SỬA CHỮA">Đang sửa chữa</option>
+                      <option value="ĐANG LƯU KHO">Đang lưu kho</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -329,11 +307,9 @@ export default function InstrumentManagement() {
                 <div className="im-filter-item">
                   <label>VỊ TRÍ</label>
                   <div className="im-select-wrapper">
-                    <select className="im-select">
-                      <option>Tất cả Vị trí</option>
-                      <option>Block A</option>
-                      <option>Block B</option>
-                      <option>Khu sửa chữa</option>
+                    <select className="im-select" value={filterLocation} onChange={(e) => setFilterLocation(e.target.value)}>
+                      <option value="">Tất cả Vị trí</option>
+                      {catalogs.locations.map(l => <option key={l.locationId} value={l.locationId}>{l.locationCode}</option>)}
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -358,7 +334,12 @@ export default function InstrumentManagement() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.map((item) => (
+                    {data.filter(item => {
+                      if (filterBrand && item.brand !== filterBrand) return false;
+                      if (filterStatus && item.status !== filterStatus) return false;
+                      if (filterLocation && item.locationId !== Number(filterLocation)) return false;
+                      return true;
+                    }).map((item) => (
                       <tr key={item.id}>
                         <td className="text-center"><input type="checkbox" className="im-checkbox" /></td>
                         <td className="text-center">

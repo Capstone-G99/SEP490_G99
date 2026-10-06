@@ -268,7 +268,7 @@ body.sidebar-collapsed .sidebar-toggle:active {
    NAVIGATION
 ======================================== */
 
-.sidebar-navigation {
+.sidebar-navigation { padding-bottom: 30px;
   display: flex;
   flex-direction: column;
   gap: 5px;

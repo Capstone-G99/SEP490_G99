@@ -117,13 +117,13 @@
 }
 
 .stocktake-stat-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  overflow-x: auto; flex-wrap: nowrap; scroll-snap-type: x mandatory; padding-bottom: 8px;
   gap: 14px;
   margin-bottom: 20px;
 }
 
-.stocktake-stat-card {
+.stocktake-stat-card { flex: 0 0 auto; min-width: 220px; scroll-snap-align: start; 
   display: flex;
   align-items: center;
   gap: 12px;
@@ -675,9 +675,7 @@
 }
 
 @media (max-width: 1100px) {
-  .stocktake-stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  
 
   .stocktake-report-info-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -720,9 +718,7 @@
 }
 
 @media (max-width: 650px) {
-  .stocktake-stat-grid {
-    grid-template-columns: 1fr;
-  }
+  
 
   .stocktake-panel {
     padding: 15px;
