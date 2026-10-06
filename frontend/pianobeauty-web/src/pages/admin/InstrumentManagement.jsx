@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import instrumentService from "../../api/instrumentService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
@@ -38,8 +39,11 @@ export default function InstrumentManagement() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [filterBrand, setFilterBrand] = useState("");
+  const location = useLocation();
+  const [search, setSearch] = useState(location.state?.search || "");
+  const [filterBrandId, setFilterBrandId] = useState(location.state?.filterBrandId || "");
+  const [filterTypeId, setFilterTypeId] = useState(location.state?.filterTypeId || "");
+  const [filterModelId, setFilterModelId] = useState(location.state?.filterModelId || "");
   const [filterStatus, setFilterStatus] = useState("");
   const [filterLocation, setFilterLocation] = useState("");
   const [activeDropdown, setActiveDropdown] = useState(null);
@@ -60,7 +64,7 @@ export default function InstrumentManagement() {
     setError("");
     try {
       const [result, brands, models, locations] = await Promise.all([
-        instrumentService.getAll({ page: targetPage, pageSize: 20, search: query || undefined }),
+        instrumentService.getAll({ page: targetPage, pageSize: 20, search: query || undefined, brandId: filterBrandId || undefined, typeId: filterTypeId || undefined, modelId: filterModelId || undefined, status: filterStatus || undefined, locationId: filterLocation || undefined }),
         brandService.getAll(),
         instrumentModelService.getAll(),
         warehouseLocationService.getAll(),
@@ -77,7 +81,7 @@ export default function InstrumentManagement() {
     }
   };
 
-  useEffect(() => { loadData(1, ""); }, []);
+  useEffect(() => { loadData(1, search); }, []);
 
   const handleAddClick = () => {
     setEditingItem(null);
@@ -285,9 +289,9 @@ export default function InstrumentManagement() {
                 <div className="im-filter-item">
                   <label>THƯƠNG HIỆU</label>
                   <div className="im-select-wrapper">
-                    <select className="im-select" value={filterBrand} onChange={(e) => setFilterBrand(e.target.value)}>
+                    <select className="im-select" value={filterBrandId} onChange={(e) => setFilterBrandId(e.target.value)}>
                       <option value="">Tất cả Thương hiệu</option>
-                      {catalogs.brands.map(b => <option key={b.brandId} value={b.brandName}>{b.brandName}</option>)}
+                      {catalogs.brands.map(b => <option key={b.brandId} value={b.brandId}>{b.brandName}</option>)}
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -334,12 +338,7 @@ export default function InstrumentManagement() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.filter(item => {
-                      if (filterBrand && item.brand !== filterBrand) return false;
-                      if (filterStatus && item.status !== filterStatus) return false;
-                      if (filterLocation && item.locationId !== Number(filterLocation)) return false;
-                      return true;
-                    }).map((item) => (
+                    {data.map((item) => (
                       <tr key={item.id}>
                         <td className="text-center"><input type="checkbox" className="im-checkbox" /></td>
                         <td className="text-center">

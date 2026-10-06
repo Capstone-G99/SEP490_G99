@@ -120,13 +120,14 @@
 
 /* KPI Grid */
 .sbm-kpi-grid {
-  display: flex;
-  overflow-x: auto; flex-wrap: nowrap; scroll-snap-type: x mandatory; padding-bottom: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  padding-bottom: 8px;
   gap: 16px;
   animation: fadeInUp 0.5s ease-out;
 }
 
-.sbm-kpi-card { flex: 0 0 auto; min-width: 220px; scroll-snap-align: start; 
+.sbm-kpi-card { 
   background: rgba(255, 255, 255, 0.7);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);

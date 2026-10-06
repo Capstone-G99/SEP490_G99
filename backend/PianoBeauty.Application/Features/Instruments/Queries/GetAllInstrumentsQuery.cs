@@ -8,6 +8,7 @@ namespace PianoBeauty.Application.Features.Instruments.Queries;
 public record GetAllInstrumentsQuery(
     long? TypeId = null,
     long? BrandId = null,
+    long? ModelId = null,
     long? WarehouseId = null,
     string? Status = null,
     long? LocationId = null,
@@ -38,6 +39,11 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
         if (request.BrandId.HasValue)
         {
             instruments = instruments.Where(i => i.Model.BrandId == request.BrandId.Value).ToList();
+        }
+
+        if (request.ModelId.HasValue)
+        {
+            instruments = instruments.Where(i => i.ModelId == request.ModelId.Value).ToList();
         }
 
         if (request.WarehouseId.HasValue)

@@ -68,3 +68,4 @@ jsxContent = jsxContent.replace(descFieldRegex, newDescField);
 
 fs.writeFileSync(jsxPath, jsxContent, 'utf8');
 console.log('Fixed brand modal fields');
+

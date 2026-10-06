@@ -358,7 +358,7 @@ const [receivingForm, setReceivingForm] = useState({ supplierId: "", warehouseId
 
       {/* Modal - Import Excel */}
       {isReceivingModalOpen && (
-        <div className="sbm-modal-backdrop">
+        <div className="sbm-modal-overlay">
           <div className="sbm-modal-container" style={{ maxWidth: "580px" }}>
             <div className="sbm-modal-header-dark">
               <h2 className="sbm-modal-title-light">Tiếp nhận nhạc cụ</h2>

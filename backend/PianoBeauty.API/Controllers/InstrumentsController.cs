@@ -28,6 +28,7 @@ public class InstrumentsController : ControllerBase
     public async Task<IActionResult> GetAll(
         [FromQuery] long? typeId = null,
         [FromQuery] long? brandId = null,
+        [FromQuery] long? modelId = null,
         [FromQuery] long? warehouseId = null,
         [FromQuery] string? status = null,
         [FromQuery] long? locationId = null,
@@ -36,7 +37,7 @@ public class InstrumentsController : ControllerBase
         [FromQuery] int pageSize = 20)
     {
         var result = await _mediator.Send(new GetAllInstrumentsQuery(
-            typeId, brandId, warehouseId, status, locationId, search, page, pageSize));
+            typeId, brandId, modelId, warehouseId, status, locationId, search, page, pageSize));
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
