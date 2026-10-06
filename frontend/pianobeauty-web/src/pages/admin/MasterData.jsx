@@ -23,7 +23,8 @@ import {
   X,
   RefreshCw,
   Check,
-  Save
+  Save,
+  Trash2
 } from "lucide-react";
 import "./PersonnelManagement.css"; 
 import "./InstrumentManagement.css"; 
@@ -81,6 +82,31 @@ export default function MasterData() {
 
   const closeModal = () => {
     setIsModalOpen(false);
+  };
+
+  
+  const handleDelete = async () => {
+    if (!editingItem) return;
+    if (!window.confirm(`Bạn có chắc chắn muốn chuyển ${modalType === 'type' ? 'phân loại' : modalType === 'brand' ? 'thương hiệu' : 'dòng model'} này sang trạng thái NGỪNG HOẠT ĐỘNG?`)) return;
+    
+    setIsSaving(true);
+    setError("");
+    try {
+      if (modalType === "type") {
+        await instrumentTypeService.remove(editingItem.instrumentTypeId);
+      } else if (modalType === "brand") {
+        await brandService.remove(editingItem.brandId);
+      } else {
+        await instrumentModelService.remove(editingItem.modelId);
+      }
+      
+      await loadData();
+      setIsSaving(false);
+      closeModal();
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể chuyển trạng thái dữ liệu."));
+      setIsSaving(false);
+    }
   };
 
   const saveMasterData = async () => {
@@ -426,23 +452,30 @@ export default function MasterData() {
               </>}
             </div>
             
-            <div className="im-modal-footer">
-              <button onClick={closeModal} className="im-btn im-btn-outline">
-                Hủy bỏ
-              </button>
-              <button 
-                onClick={saveMasterData} 
-                disabled={isSaving || isSaved}
-                className="im-btn im-btn-primary"
-              >
-                {isSaving ? (
-                  <><RefreshCw size={16} className="animate-spin" /> Đang thẩm định...</>
-                ) : isSaved ? (
-                  <><Check size={16} /> Đã Lưu Chuẩn Hóa!</>
-                ) : (
-                  <><Save size={16} /> Lưu Dữ Liệu Master</>
-                )}
-              </button>
+            <div className="im-modal-footer" style={{ display: 'flex', justifyContent: editingItem ? 'space-between' : 'flex-end', width: '100%' }}>
+              {editingItem && (
+                <button onClick={handleDelete} disabled={isSaving} className="im-btn" style={{ background: '#fee2e2', color: '#ef4444', border: 'none' }}>
+                  <Trash2 size={16} /> Xóa / Ngừng hoạt động
+                </button>
+              )}
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button onClick={closeModal} className="im-btn im-btn-outline">
+                  Hủy bỏ
+                </button>
+                <button 
+                  onClick={saveMasterData} 
+                  disabled={isSaving || isSaved}
+                  className="im-btn im-btn-primary"
+                >
+                  {isSaving ? (
+                    <><RefreshCw size={16} className="animate-spin" /> Đang thẩm định...</>
+                  ) : isSaved ? (
+                    <><Check size={16} /> Đã Lưu Chuẩn Hóa!</>
+                  ) : (
+                    <><Save size={16} /> Lưu Dữ Liệu Master</>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -70,3 +70,11 @@
 .animate-spin {
   animation: spin 1s linear infinite;
 }
+
+
+.im-search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
