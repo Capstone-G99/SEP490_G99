@@ -40,7 +40,7 @@ export default function MasterData() {
   const [brandFilter, setBrandFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ name: "", description: "", brandId: "", instrumentTypeId: "" });
+  const [form, setForm] = useState({ name: "", description: "", brandId: "", instrumentTypeId: "", typeCode: "" });
   const [editingItem, setEditingItem] = useState(null);
   const [activeTab, setActiveTab] = useState("types");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -56,6 +56,7 @@ export default function MasterData() {
       description: item?.description || "",
       brandId: item?.brandId || "",
       instrumentTypeId: item?.instrumentTypeId || "",
+      typeCode: item?.typeCode || "",
     });
     setIsModalOpen(true);
   };
@@ -85,19 +86,50 @@ export default function MasterData() {
   };
 
   
-  const handleDelete = async () => {
+  const handleToggleActive = async () => {
     if (!editingItem) return;
-    if (!window.confirm(`Bạn có chắc chắn muốn chuyển ${modalType === 'type' ? 'phân loại' : modalType === 'brand' ? 'thương hiệu' : 'dòng model'} này sang trạng thái NGỪNG HOẠT ĐỘNG?`)) return;
+    const isCurrentlyActive = editingItem.isActive !== false; // handle case where it's undefined (meaning active)
+    const actionText = isCurrentlyActive ? 'NGỪNG HOẠT ĐỘNG' : 'KÍCH HOẠT';
+    
+    if (!window.confirm(`Bạn có chắc chắn muốn chuyển ${modalType === 'type' ? 'phân loại' : modalType === 'brand' ? 'thương hiệu' : 'dòng model'} này sang trạng thái ${actionText}?`)) return;
     
     setIsSaving(true);
     setError("");
     try {
       if (modalType === "type") {
-        await instrumentTypeService.remove(editingItem.instrumentTypeId);
+        if (isCurrentlyActive) {
+          await instrumentTypeService.remove(editingItem.instrumentTypeId);
+        } else {
+          await instrumentTypeService.update(editingItem.instrumentTypeId, { 
+            typeName: editingItem.typeName, 
+            description: editingItem.description, 
+            typeCode: editingItem.typeCode, 
+            isActive: true 
+          });
+        }
       } else if (modalType === "brand") {
-        await brandService.remove(editingItem.brandId);
+        if (isCurrentlyActive) {
+          await brandService.remove(editingItem.brandId);
+        } else {
+          await brandService.update(editingItem.brandId, {
+            brandName: editingItem.brandName,
+            description: editingItem.description,
+            brandCode: editingItem.brandCode,
+            isActive: true
+          });
+        }
       } else {
-        await instrumentModelService.remove(editingItem.modelId);
+        if (isCurrentlyActive) {
+          await instrumentModelService.remove(editingItem.modelId);
+        } else {
+          await instrumentModelService.update(editingItem.modelId, {
+            modelName: editingItem.modelName,
+            brandId: editingItem.brandId,
+            instrumentTypeId: editingItem.instrumentTypeId,
+            description: editingItem.description,
+            isActive: true
+          });
+        }
       }
       
       await loadData();
@@ -115,8 +147,8 @@ export default function MasterData() {
     try {
       if (!form.name.trim()) throw new Error("Vui lòng nhập tên dữ liệu.");
       if (modalType === "type") {
-        const payload = { typeName: form.name.trim(), description: form.description };
-        if (editingItem) await instrumentTypeService.update(editingItem.instrumentTypeId, { ...payload, typeCode: editingItem.typeCode, isActive: editingItem.isActive });
+        const payload = { typeName: form.name.trim(), description: form.description, typeCode: form.typeCode };
+        if (editingItem) await instrumentTypeService.update(editingItem.instrumentTypeId, { ...payload, isActive: editingItem.isActive });
         else await instrumentTypeService.create(payload);
       } else if (modalType === "brand") {
         const payload = { brandName: form.name.trim(), description: form.description };
@@ -289,7 +321,7 @@ export default function MasterData() {
                           <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary" /> {type.typeName}</strong></td>
                           <td className="text-center"><span className="im-location-badge">{instruments.filter((item) => item.instrumentTypeId === type.instrumentTypeId).length} cây</span></td>
                           <td><span className="im-badge im-badge-warning">—</span></td>
-                          <td className="text-center"><span className="im-status im-status-ready">{type.isActive ? 'Hoạt động' : 'Tạm ngưng'}</span></td>
+                          <td className="text-center"><span className={`im-status ${type.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{type.isActive ? 'Hoạt động' : 'Tạm ngưng'}</span></td>
                           <td className="im-text-muted">{type.description || '—'}</td>
                           <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('type', type)}><Search size={14}/></button></td>
                         </tr>
@@ -342,7 +374,7 @@ export default function MasterData() {
                           <td><strong>{brand.brandName}</strong></td>
                           <td>—</td>
                           <td className="text-center">{instruments.filter((item) => models.find((model) => model.modelId === item.modelId)?.brandId === brand.brandId).length} cây</td>
-                          <td className="text-center"><span className="im-status im-status-ready">{brand.isActive ? 'Kích hoạt' : 'Tạm ngưng'}</span></td>
+                          <td className="text-center"><span className={`im-status ${brand.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{brand.isActive ? 'Kích hoạt' : 'Tạm ngưng'}</span></td>
                           <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('brand', brand)}><Search size={14}/></button></td>
                         </tr>
                       ))}
@@ -441,6 +473,12 @@ export default function MasterData() {
                 <label>Tên / Mã Dữ Liệu</label>
                 <input type="text" className="im-input" placeholder="Nhập tên..." value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
               </div>
+              {modalType === 'type' && (
+                <div className="im-form-group" style={{ marginBottom: '16px' }}>
+                  <label>Mã Phân Loại (Tùy chọn)</label>
+                  <input type="text" className="im-input" placeholder="VD: U, UX, CF..." value={form.typeCode || ""} onChange={(event) => setForm({ ...form, typeCode: event.target.value })} />
+                </div>
+              )}
               
               <div className="im-form-group">
                 <label>Mô tả / Ghi chú</label>
@@ -454,8 +492,19 @@ export default function MasterData() {
             
             <div className="im-modal-footer" style={{ display: 'flex', justifyContent: editingItem ? 'space-between' : 'flex-end', width: '100%' }}>
               {editingItem && (
-                <button onClick={handleDelete} disabled={isSaving} className="im-btn" style={{ background: '#fee2e2', color: '#ef4444', border: 'none' }}>
-                  <Trash2 size={16} /> Xóa / Ngừng hoạt động
+                <button 
+                  onClick={handleToggleActive} 
+                  disabled={isSaving} 
+                  className="im-btn" 
+                  style={{ 
+                    background: editingItem.isActive !== false ? '#fee2e2' : '#dcfce3', 
+                    color: editingItem.isActive !== false ? '#ef4444' : '#16a34a', 
+                    border: 'none' 
+                  }}
+                >
+                  <Trash2 size={16} style={{ display: editingItem.isActive !== false ? 'inline' : 'none' }} /> 
+                  <Check size={16} style={{ display: editingItem.isActive !== false ? 'none' : 'inline' }} /> 
+                  {editingItem.isActive !== false ? ' Xóa / Ngừng hoạt động' : ' Kích hoạt lại'}
                 </button>
               )}
               <div style={{ display: 'flex', gap: '8px' }}>

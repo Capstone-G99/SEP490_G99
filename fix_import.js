@@ -7,3 +7,4 @@ content = content.replace('Save\r\n} from "lucide-react";', 'Save,\r\n  Trash2\r
 
 fs.writeFileSync(filePath, content, 'utf8');
 console.log('Fixed imports');
+
