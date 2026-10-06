@@ -371,6 +371,15 @@
   box-shadow: 0 0 0 2px #ffffff;
 }
 
+.header-sidebar-toggle {
+  transition: opacity 0.2s ease;
+}
+
+body.sidebar-collapsed .header-sidebar-toggle {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Responsiveness */
 @media (max-width: 768px) {
   .header-divider,

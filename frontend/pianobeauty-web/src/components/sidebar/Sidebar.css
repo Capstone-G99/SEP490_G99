@@ -116,7 +116,9 @@ body.sidebar-collapsed .app-sidebar {
     color 0.2s ease,
     border-color 0.2s ease,
     box-shadow 0.2s ease,
-    transform 0.25s ease;
+    transform 0.25s ease,
+    top 0.25s ease,
+    left 0.25s ease;
 }
 
 .sidebar-toggle svg {
@@ -147,26 +149,37 @@ body.sidebar-collapsed .app-sidebar {
   outline-offset: 3px;
 }
 
-/* Nút khi Sidebar đã thu gọn */
+/* Nút cố định ở vị trí trên cùng bên trái khi Sidebar đã thu gọn */
 body.sidebar-collapsed .sidebar-toggle {
+  position: fixed;
+  top: 14px;
+  left: 16px;
   right: auto;
-  left: 10px;
+  z-index: 1000;
   pointer-events: auto;
+
+  width: 34px;
+  height: 34px;
 
   color: #ffffff;
   background: #8b5cf6;
-  border-color: #8b5cf6;
+  border: 1px solid #7c3aed;
 
-  transform: translateY(-50%);
+  box-shadow: 0 4px 14px rgb(139 92 246 / 40%);
+  transform: none;
 }
 
 body.sidebar-collapsed .sidebar-toggle:hover {
   color: #ffffff;
   background: #7c3aed;
-  border-color: #7c3aed;
+  border-color: #6d28d9;
 
-  box-shadow: 0 4px 12px rgb(139 92 246 / 30%);
-  transform: translateY(-50%) scale(1.08);
+  box-shadow: 0 6px 16px rgb(124 58 237 / 50%);
+  transform: scale(1.08);
+}
+
+body.sidebar-collapsed .sidebar-toggle:active {
+  transform: scale(0.94);
 }
 
 /* ========================================

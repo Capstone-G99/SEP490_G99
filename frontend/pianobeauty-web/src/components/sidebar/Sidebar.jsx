@@ -70,17 +70,6 @@ export default function Sidebar() {
     () => localStorage.getItem("sidebar-collapsed") === "true",
   );
 
-  const [buttonTop, setButtonTop] = useState(() => {
-    const saved = localStorage.getItem("sidebar-btn-top");
-    return saved ? parseInt(saved, 10) : window.innerHeight / 2;
-  });
-
-  const buttonTopRef = useRef(buttonTop);
-  const dragStartYRef = useRef(0);
-  const initialTopRef = useRef(0);
-  const isDraggingRef = useRef(false);
-  const hasDraggedRef = useRef(false);
-
   useEffect(() => {
     document.body.classList.toggle("sidebar-collapsed", isCollapsed);
     localStorage.setItem("sidebar-collapsed", String(isCollapsed));
@@ -88,18 +77,13 @@ export default function Sidebar() {
     return () => document.body.classList.remove("sidebar-collapsed");
   }, [isCollapsed]);
 
-  // Handle window resize to keep button in bounds
+  // Lắng nghe sự kiện toggle từ Header hoặc các component khác
   useEffect(() => {
-    const handleResize = () => {
-      const maxTop = window.innerHeight - 30;
-      if (buttonTopRef.current > maxTop) {
-        setButtonTop(maxTop);
-        buttonTopRef.current = maxTop;
-        localStorage.setItem("sidebar-btn-top", maxTop.toString());
-      }
+    const handleToggleEvent = () => {
+      setIsCollapsed((prev) => !prev);
     };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    window.addEventListener("toggle-sidebar", handleToggleEvent);
+    return () => window.removeEventListener("toggle-sidebar", handleToggleEvent);
   }, []);
 
   // Lấy user đã đăng nhập
@@ -115,42 +99,7 @@ export default function Sidebar() {
     navigate("/login", { replace: true });
   };
 
-  const onPointerDown = (e) => {
-    if (!isCollapsed) return;
-    e.target.setPointerCapture(e.pointerId);
-    isDraggingRef.current = true;
-    hasDraggedRef.current = false;
-    dragStartYRef.current = e.clientY;
-    initialTopRef.current = buttonTopRef.current;
-  };
-
-  const onPointerMove = (e) => {
-    if (!isDraggingRef.current) return;
-    const deltaY = e.clientY - dragStartYRef.current;
-    if (Math.abs(deltaY) > 5) {
-      hasDraggedRef.current = true;
-    }
-    let newTop = initialTopRef.current + deltaY;
-    newTop = Math.max(30, Math.min(window.innerHeight - 30, newTop));
-    setButtonTop(newTop);
-    buttonTopRef.current = newTop;
-  };
-
-  const onPointerUp = (e) => {
-    if (!isDraggingRef.current) return;
-    isDraggingRef.current = false;
-    e.target.releasePointerCapture(e.pointerId);
-    if (hasDraggedRef.current) {
-      localStorage.setItem("sidebar-btn-top", buttonTopRef.current.toString());
-    }
-  };
-
-  const handleClick = (e) => {
-    if (hasDraggedRef.current) {
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
+  const toggleSidebar = () => {
     setIsCollapsed((collapsed) => !collapsed);
   };
 
@@ -226,12 +175,7 @@ export default function Sidebar() {
         <button
           type="button"
           className={`sidebar-toggle ${isCollapsed ? "is-collapsed" : ""}`}
-          onClick={handleClick}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          style={isCollapsed ? { top: `${buttonTop}px` } : {}}
+          onClick={toggleSidebar}
           aria-label={
             isCollapsed ? "Mở thanh điều hướng" : "Thu gọn thanh điều hướng"
           }
@@ -242,9 +186,9 @@ export default function Sidebar() {
           }
         >
           {isCollapsed ? (
-            <ChevronsRight size={17} strokeWidth={2.2} style={{ pointerEvents: 'none' }} />
+            <ChevronsRight size={18} strokeWidth={2.2} style={{ pointerEvents: 'none' }} />
           ) : (
-            <ChevronsLeft size={17} strokeWidth={2.2} style={{ pointerEvents: 'none' }} />
+            <ChevronsLeft size={18} strokeWidth={2.2} style={{ pointerEvents: 'none' }} />
           )}
         </button>
       </aside>
