@@ -1,16 +1,14 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { requestPasswordReset } from "../../api/authService";
 import {
   Music2,
   Mail,
   ArrowRight,
   ArrowLeft,
-  Info,
   CheckCircle,
 } from "lucide-react";
-import "./Login.css";
-import "./ForgotPassword.css";
-import { requestPasswordReset } from "../../api/authService";
+import "./login.css";
 
 export default function ForgotPassword() {
   const navigate = useNavigate();
@@ -36,67 +34,62 @@ export default function ForgotPassword() {
       await requestPasswordReset(normalizedEmail);
       setSuccess(true);
     } catch (err) {
-      setError(
-        err.message ||
-          "Không thể gửi yêu cầu. Vui lòng thử lại."
-      );
+      setError(err.message || "Không thể gửi yêu cầu. Vui lòng thử lại.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <main className="auth-layout">
-      <section className="auth-illustration">
-        <div className="auth-illustration-content">
-          <h1>Khôi phục tài khoản</h1>
-          <p>
-            Đừng lo lắng, chúng tôi sẽ hỗ trợ bạn thiết lập lại mật khẩu an toàn
-            cho tài khoản PianoBeauty của mình.
-          </p>
-        </div>
-      </section>
+    <main className="login-page">
+      <div className="login-overlay" />
 
-      <section className="auth-form-container">
-        <section className="auth-form-wrapper">
-          <header className="auth-header">
-            <Link to="/" className="auth-logo">
-              <div className="auth-logo-icon">
-                <Music2 size={24} />
-              </div>
-              <span className="auth-logo-text">PianoBeauty</span>
-            </Link>
+      <div className="login-decoration login-decoration-top" />
+      <div className="login-decoration login-decoration-bottom" />
 
-            <h2 className="auth-title">Yêu cầu cấp lại mật khẩu</h2>
-            <p className="auth-subtitle">
+      <section className="login-content">
+        <header className="brand">
+          <div className="brand-icon">
+            <Music2 size={31} strokeWidth={2} />
+          </div>
+
+          <h1 className="brand-name">PIANOBEAUTY</h1>
+
+          <div className="brand-subtitle">MANAGEMENT SYSTEM</div>
+        </header>
+
+        <section className="login-card">
+          <div className="login-heading">
+            <h2>YÊU CẦU CẤP LẠI MẬT KHẨU</h2>
+            <p>
               Nhập email liên kết với tài khoản. Hệ thống sẽ gửi yêu cầu cấp lại mật khẩu đến Quản trị viên để cấp mới mật khẩu cho bạn.
             </p>
-          </header>
+          </div>
 
           {success ? (
-            <div className="auth-success-message">
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', padding: '32px 0' }}>
-                <CheckCircle size={64} color="#10b981" />
-                <h3 style={{ fontSize: '20px', fontWeight: 'bold', color: '#0f172a', margin: 0 }}>Yêu cầu đã được gửi!</h3>
-                <p style={{ textAlign: 'center', color: '#64748b', fontSize: '15px', lineHeight: '1.6' }}>
-                  Quản trị viên đã nhận được yêu cầu cấp lại mật khẩu cho tài khoản <strong>{email}</strong>. 
-                  <br/><br/>
-                  Một email chứa mật khẩu mới sẽ được tự động gửi đến bạn ngay sau khi yêu cầu được phê duyệt.
-                </p>
-                <Link to="/login" className="login-submit" style={{ marginTop: '16px', textDecoration: 'none' }}>
-                  QUAY LẠI ĐĂNG NHẬP
-                </Link>
-              </div>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', padding: '16px 0 0 0' }}>
+              <CheckCircle size={64} color="#10b981" />
+              <h3 style={{ fontSize: '20px', fontWeight: 'bold', color: '#0f172a', margin: 0 }}>Yêu cầu đã được gửi!</h3>
+              <p style={{ textAlign: 'center', color: '#64748b', fontSize: '14px', lineHeight: '1.6' }}>
+                Quản trị viên đã nhận được yêu cầu cấp lại mật khẩu cho tài khoản <strong>{email}</strong>. 
+                <br/><br/>
+                Quản trị viên sẽ cung cấp mật khẩu mới cho bạn sau khi yêu cầu được phê duyệt.
+              </p>
+              <Link to="/login" className="login-button" style={{ marginTop: '16px', textDecoration: 'none', display: 'flex', justifyContent: 'center', width: '100%' }}>
+                <ArrowLeft size={20} style={{ marginRight: '8px' }} />
+                <span>QUAY LẠI ĐĂNG NHẬP</span>
+              </Link>
             </div>
           ) : (
-            <form className="login-form" onSubmit={handleSubmit}>
+            <form onSubmit={handleSubmit}>
               <div className="form-group">
-                <label htmlFor="email">Địa chỉ Email</label>
-                <div className="input-with-icon">
-                  <Mail size={18} className="input-icon" />
+                <label htmlFor="email">EMAIL</label>
+                <div className="input-wrapper">
+                  <Mail size={19} />
                   <input
-                    type="email"
                     id="email"
+                    name="email"
+                    type="email"
                     placeholder="VD: nv.khoa@pianobeauty.vn"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -106,28 +99,25 @@ export default function ForgotPassword() {
               </div>
 
               {error && (
-                <div className="form-error">
-                  <Info size={16} />
-                  <span>{error}</span>
+                <div className="login-error" role="alert">
+                  {error}
                 </div>
               )}
 
-              <button
-                type="submit"
-                className="login-submit"
-                disabled={loading}
-              >
-                <span>{loading ? "ĐANG GỬI YÊU CẦU..." : "GỬI YÊU CẦU CẤP LẠI MẬT KHẨU"}</span>
+              <button type="submit" className="login-button" disabled={loading} style={{ marginTop: "24px" }}>
+                <span>{loading ? "ĐANG GỬI YÊU CẦU..." : "GỬI YÊU CẦU"}</span>
                 {!loading && <ArrowRight size={20} />}
               </button>
             </form>
           )}
 
           {!success && (
-            <Link to="/login" className="back-home">
-              <ArrowLeft size={17} />
-              <span>QUAY LẠI TRANG ĐĂNG NHẬP</span>
-            </Link>
+            <div style={{ marginTop: "20px", textAlign: "center" }}>
+              <Link to="/login" className="forgot-link" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                <ArrowLeft size={16} />
+                Quay lại trang đăng nhập
+              </Link>
+            </div>
           )}
         </section>
       </section>

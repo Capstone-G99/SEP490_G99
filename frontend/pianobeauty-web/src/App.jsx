@@ -2,7 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom
 import Login from "./pages/login/login";
 import PersonnelManagement from "./pages/admin/PersonnelManagement";
 import Dashboard from "./pages/admin/Dashboard";
-import ForgotPassword from "./pages/login/ForgotPassword";
+import ForgotPassword from "./pages/login/forgotPassword";
 import ResetPassword from "./pages/login/ResetPassword";
 import VerifyOTP from "./pages/login/VerifyOTP";
 import WarehouseLocation from "./pages/admin/WarehouseLocation";

@@ -144,3 +144,4 @@ export default function ForgotPassword() {
 
 fs.writeFileSync(jsxPath, replacement, 'utf8');
 console.log('Fixed ForgotPassword.jsx');
+
