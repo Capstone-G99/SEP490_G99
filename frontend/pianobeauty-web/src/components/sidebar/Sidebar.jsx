@@ -38,6 +38,7 @@ const menuByRole = {
     },
     { label: "Quản lý đàn", path: "/instrument-management", icon: Music },
     { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
+    { label: "Sổ nhật ký kho", path: "/inventory-history", icon: History },
     { label: "Inventory", path: "/inventory", icon: Package },
     { label: "Repairs", path: "/repairs", icon: Wrench },
     { label: "Reports", path: "/reports", icon: ChartNoAxesColumn },
