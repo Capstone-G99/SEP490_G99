@@ -39,7 +39,24 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
             Source = request.Dto.Source,
             SupplierId = request.Dto.SupplierId,
             ReceivedDate = request.Dto.ReceivedDate,
-            Notes = request.Dto.Notes
+            Notes = request.Dto.Notes,
+            OrderDate = request.Dto.OrderDate,
+            WarehouseId = request.Dto.WarehouseId,
+            PaymentMethod = request.Dto.PaymentMethod,
+            ExpectedShipDate = request.Dto.ExpectedShipDate,
+            TotalQuantity = request.Dto.TotalQuantity,
+            Status = request.Dto.Status,
+            BatchItems = request.Dto.BatchItems.Select(item => new BatchItem
+            {
+                Condition = item.Condition,
+                InstrumentTypeId = item.InstrumentTypeId,
+                ModelId = item.ModelId,
+                SerialNumber = item.SerialNumber,
+                Quantity = item.Quantity,
+                Year = item.Year,
+                Origin = item.Origin,
+                ProposedPurchasePrice = item.ProposedPurchasePrice
+            }).ToList()
         };
 
         var created = await _repository.AddAsync(batch);
@@ -52,6 +69,12 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
             SupplierId = created.SupplierId,
             ReceivedDate = created.ReceivedDate,
             Notes = created.Notes,
+            OrderDate = created.OrderDate,
+            WarehouseId = created.WarehouseId,
+            PaymentMethod = created.PaymentMethod,
+            ExpectedShipDate = created.ExpectedShipDate,
+            TotalQuantity = created.TotalQuantity,
+            Status = created.Status,
             CreatedAt = created.CreatedAt,
             UpdatedAt = created.UpdatedAt
         };

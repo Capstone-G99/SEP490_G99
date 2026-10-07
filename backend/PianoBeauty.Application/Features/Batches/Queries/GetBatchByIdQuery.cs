@@ -45,7 +45,26 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
                 InstrumentId = i.InstrumentId,
                 InventoryNumber = i.InventoryNumber,
                 Status = i.Status
-            }).ToList() ?? new List<InstrumentSummaryDto>()
+            }).ToList() ?? new List<InstrumentSummaryDto>(),
+            BatchItems = batch.BatchItems?.Select(i => new BatchItemDto
+            {
+                BatchItemId = i.BatchItemId,
+                BatchId = i.BatchId,
+                Condition = i.Condition,
+                InstrumentTypeId = i.InstrumentTypeId,
+                ModelId = i.ModelId,
+                SerialNumber = i.SerialNumber,
+                Quantity = i.Quantity,
+                Year = i.Year,
+                Origin = i.Origin,
+                ProposedPurchasePrice = i.ProposedPurchasePrice
+            }).ToList() ?? new List<BatchItemDto>(),
+            OrderDate = batch.OrderDate,
+            WarehouseId = batch.WarehouseId,
+            PaymentMethod = batch.PaymentMethod,
+            ExpectedShipDate = batch.ExpectedShipDate,
+            TotalQuantity = batch.TotalQuantity,
+            Status = batch.Status
         };
 
         return Result<BatchDetailDto>.Success(dto);

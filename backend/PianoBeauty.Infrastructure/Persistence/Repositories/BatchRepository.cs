@@ -24,6 +24,7 @@ public class BatchRepository : IBatchRepository
         return await _context.Batches
             .Include(b => b.Supplier)
             .Include(b => b.Instruments)
+            .Include(b => b.BatchItems)
             .FirstOrDefaultAsync(b => b.BatchId == id);
     }
 

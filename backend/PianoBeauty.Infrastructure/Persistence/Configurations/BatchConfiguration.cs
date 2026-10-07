@@ -19,6 +19,16 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
                 .WithMany()
                 .HasForeignKey(e => e.SupplierId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasOne(e => e.Warehouse)
+                .WithMany()
+                .HasForeignKey(e => e.WarehouseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasMany(e => e.BatchItems)
+                .WithOne(e => e.Batch)
+                .HasForeignKey(e => e.BatchId)
+                .OnDelete(DeleteBehavior.Cascade);
         }
     }
 }

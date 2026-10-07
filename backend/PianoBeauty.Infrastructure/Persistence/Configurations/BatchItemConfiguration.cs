@@ -1,0 +1,29 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using PianoBeauty.Domain.Entities;
+
+namespace PianoBeauty.Infrastructure.Persistence.Configurations
+{
+    public class BatchItemConfiguration : IEntityTypeConfiguration<BatchItem>
+    {
+        public void Configure(EntityTypeBuilder<BatchItem> builder)
+        {
+            builder.HasKey(e => e.BatchItemId);
+
+            builder.HasOne(e => e.Batch)
+                .WithMany(b => b.BatchItems)
+                .HasForeignKey(e => e.BatchId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.HasOne(e => e.InstrumentType)
+                .WithMany()
+                .HasForeignKey(e => e.InstrumentTypeId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasOne(e => e.InstrumentModel)
+                .WithMany()
+                .HasForeignKey(e => e.ModelId)
+                .OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+}

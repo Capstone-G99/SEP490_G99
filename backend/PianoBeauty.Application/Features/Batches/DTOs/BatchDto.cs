@@ -10,6 +10,13 @@ public class BatchDto
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+    
+    public DateTime? OrderDate { get; set; }
+    public long? WarehouseId { get; set; }
+    public string? PaymentMethod { get; set; }
+    public DateTime? ExpectedShipDate { get; set; }
+    public int TotalQuantity { get; set; }
+    public string Status { get; set; } = null!;
 }
 
 public class BatchDetailDto : BatchDto
@@ -17,6 +24,7 @@ public class BatchDetailDto : BatchDto
     public SupplierDto? Supplier { get; set; }
     public int InstrumentCount { get; set; }
     public List<InstrumentSummaryDto> Instruments { get; set; } = new();
+    public List<BatchItemDto> BatchItems { get; set; } = new();
 }
 
 public class SupplierDto
@@ -30,4 +38,18 @@ public class InstrumentSummaryDto
     public long InstrumentId { get; set; }
     public string InventoryNumber { get; set; } = null!;
     public string Status { get; set; } = null!;
+}
+
+public class BatchItemDto
+{
+    public long BatchItemId { get; set; }
+    public long BatchId { get; set; }
+    public string Condition { get; set; } = null!;
+    public long InstrumentTypeId { get; set; }
+    public long ModelId { get; set; }
+    public string? SerialNumber { get; set; }
+    public int Quantity { get; set; }
+    public int? Year { get; set; }
+    public string? Origin { get; set; }
+    public decimal ProposedPurchasePrice { get; set; }
 }
