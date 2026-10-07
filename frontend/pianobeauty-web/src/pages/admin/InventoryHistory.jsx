@@ -3,13 +3,12 @@ import Sidebar from "../../components/sidebar/Sidebar.jsx";
 import { Header } from "../../components/header/Header.jsx";
 import { Footer } from "../../components/footer/Footer.jsx";
 import {
-  History, ShieldCheck, AlertCircle, Warehouse, 
+  History, ShieldCheck, AlertCircle, Warehouse,
   ArrowRightLeft, FileSearch, ArrowRight, Download,
   Filter, Calendar, X, User, Lock, Search
 } from "lucide-react";
 import "./InventoryHistory.css";
 
-// mock data for the ledger
 const transactions = [
   {
     id: "TXN-261007-001",
@@ -94,7 +93,7 @@ export default function InventoryHistory() {
       <Sidebar />
       <main className="ih-main">
         <Header />
-        
+
         <div className="ih-container">
           <div className="ih-header">
             <div>
@@ -111,7 +110,6 @@ export default function InventoryHistory() {
           </div>
 
           <div className="ih-dashboard">
-            {/* Widget 1: Aging Alert */}
             <div className="ih-widget danger">
               <AlertCircle className="ih-widget-icon" size={80} color="#dc2626" />
               <div className="ih-widget-title"><AlertCircle size={16} /> Cảnh báo tuổi hàng (FIFO)</div>
@@ -122,7 +120,6 @@ export default function InventoryHistory() {
               </div>
             </div>
 
-            {/* Widget 2: Occupancy Rate */}
             <div className="ih-widget info">
               <Warehouse className="ih-widget-icon" size={80} color="#2563eb" />
               <div className="ih-widget-title"><Warehouse size={16} /> Tỷ lệ lấp đầy kho</div>
@@ -133,7 +130,6 @@ export default function InventoryHistory() {
               </div>
             </div>
 
-            {/* Widget 3: Today's Txns */}
             <div className="ih-widget">
               <ArrowRightLeft className="ih-widget-icon" size={80} color="var(--text-muted)" />
               <div className="ih-widget-title"><ArrowRightLeft size={16} /> Biến động trong ngày</div>
@@ -166,11 +162,11 @@ export default function InventoryHistory() {
                 <Filter className="ih-input-icon" size={16} />
                 <select>
                   <option>Tất cả loại hình</option>
-                  <option>🟢 Nhập Kho (Receipt)</option>
-                  <option>🔴 Xuất Kho (Outbound)</option>
-                  <option>🔵 Điều Chuyển (Transfer)</option>
-                  <option>🟠 Điều Chỉnh (Adjustment)</option>
-                  <option>🟣 Khách Trả (Return)</option>
+                  <option>Nhập Kho (Receipt)</option>
+                  <option>Xuất Kho (Outbound)</option>
+                  <option>Điều Chuyển (Transfer)</option>
+                  <option>Điều Chỉnh (Adjustment)</option>
+                  <option>Khách Trả (Return)</option>
                 </select>
               </div>
             </div>
@@ -190,7 +186,7 @@ export default function InventoryHistory() {
               </div>
               <div className="ih-audit-badge">
                 <ShieldCheck size={16} />
-                🔒 Read-only / Audit Verified
+                Read-only / Audit Verified
               </div>
             </div>
             <div style={{ overflowX: 'auto' }}>
@@ -248,13 +244,12 @@ export default function InventoryHistory() {
               </table>
             </div>
           </div>
-          
+
         </div>
 
         <Footer />
       </main>
 
-      {/* Slide-over Drawer for Transaction Details */}
       <div className={`ih-drawer-overlay ${selectedTxn ? 'open' : ''}`} onClick={closeDrawer}></div>
       <div className={`ih-drawer ${selectedTxn ? 'open' : ''}`}>
         <div className="ih-drawer-header">
@@ -266,10 +261,10 @@ export default function InventoryHistory() {
           </div>
           <button className="wl-modal-close" onClick={closeDrawer}><X size={20} /></button>
         </div>
-        
+
         {selectedTxn && (
           <div className="ih-drawer-body">
-            
+
             <div className="ih-info-block">
               <div className="ih-info-title">Thông Tin Cơ Bản</div>
               <div className="ih-info-row">
@@ -323,19 +318,19 @@ export default function InventoryHistory() {
             <div className="ih-info-block">
               <div className="ih-info-title">Ghi chú / Lý do (Nếu có)</div>
               <div className="ih-info-box">
-                {selectedTxn.type === 'Adjustment' 
-                  ? "Phát hiện vết xước nhỏ ở góc trái đàn trong quá trình kiểm kê định kỳ tháng 10. (Yêu cầu đánh bóng lại)" 
+                {selectedTxn.type === 'Adjustment'
+                  ? "Phát hiện vết xước nhỏ ở góc trái đàn trong quá trình kiểm kê định kỳ tháng 10. (Yêu cầu đánh bóng lại)"
                   : selectedTxn.type === 'Transfer'
-                  ? "Luân chuyển ra Showroom theo yêu cầu trưng bày của quản lý cửa hàng (SO-2026-110)."
-                  : "Hoàn tất nhập kho theo đơn hàng PO-2026-089."}
+                    ? "Luân chuyển ra Showroom theo yêu cầu trưng bày của quản lý cửa hàng (SO-2026-110)."
+                    : "Hoàn tất nhập kho theo đơn hàng PO-2026-089."}
               </div>
             </div>
 
           </div>
         )}
-        
+
         <div style={{ padding: '20px 24px', borderTop: '1px solid var(--border-light)', display: 'flex', justifyContent: 'flex-end' }}>
-           <button className="wl-btn wl-btn-outline" onClick={closeDrawer}>Đóng Drawer</button>
+          <button className="wl-btn wl-btn-outline" onClick={closeDrawer}>Đóng Drawer</button>
         </div>
       </div>
 
