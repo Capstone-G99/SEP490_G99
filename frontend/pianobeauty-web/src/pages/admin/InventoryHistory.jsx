@@ -243,6 +243,18 @@ export default function InventoryHistory() {
                 </tbody>
               </table>
             </div>
+            <div className="ih-pagination">
+              <span className="ih-page-info">Hiển thị 1 - 5 của 128 giao dịch</span>
+              <div className="ih-page-controls">
+                <button className="ih-page-btn" disabled>Trước</button>
+                <button className="ih-page-btn active">1</button>
+                <button className="ih-page-btn">2</button>
+                <button className="ih-page-btn">3</button>
+                <span className="ih-page-dots">...</span>
+                <button className="ih-page-btn">26</button>
+                <button className="ih-page-btn">Sau</button>
+              </div>
+            </div>
           </div>
 
         </div>

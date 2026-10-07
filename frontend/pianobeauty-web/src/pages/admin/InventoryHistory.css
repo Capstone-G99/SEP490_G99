@@ -82,3 +82,13 @@
 .ih-info-label { color: var(--text-muted); font-weight: 500; }
 .ih-info-value { color: var(--text); font-weight: 600; text-align: right; }
 .ih-info-box { background: #f8fafc; border: 1px solid var(--border-light); padding: 16px; border-radius: 8px; font-size: 13px; color: var(--text); line-height: 1.5; }
+
+/* Pagination */
+.ih-pagination { padding: 16px 20px; border-top: 1px solid var(--border-light); display: flex; justify-content: space-between; align-items: center; background: var(--white); }
+.ih-page-info { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+.ih-page-controls { display: flex; gap: 4px; align-items: center; }
+.ih-page-btn { padding: 6px 12px; border: 1px solid var(--border); background: var(--white); border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); cursor: pointer; transition: all 0.2s; }
+.ih-page-btn:hover:not(:disabled) { background: #f8fafc; border-color: var(--text-muted); color: var(--text); }
+.ih-page-btn.active { background: var(--primary); color: var(--white); border-color: var(--primary); }
+.ih-page-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ih-page-dots { padding: 0 4px; color: var(--text-muted); }
