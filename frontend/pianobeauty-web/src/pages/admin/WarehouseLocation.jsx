@@ -5,11 +5,10 @@ import { Footer } from "../../components/footer/Footer.jsx";
 import { 
   Download, ArrowRightLeft, Plus, Warehouse, AlertTriangle, 
   Clock, Verified, ZoomIn, ZoomOut, ArrowUp, CheckCircle, 
-  LibraryBig, QrCode, X
+  LibraryBig, QrCode, X, ChevronDown
 } from "lucide-react";
 import "./WarehouseLocation.css";
 
-// Helper components for the Grid Map
 const Bin = ({ label, status, isSelected, onClick }) => {
   return (
     <div 
@@ -90,6 +89,8 @@ const generateBinData = (binId) => {
 export default function WarehouseLocation() {
   const [selectedBin, setSelectedBin] = useState("B2-3");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
   const binData = generateBinData(selectedBin);
 
   const handleBinClick = (binId) => {
@@ -302,7 +303,6 @@ export default function WarehouseLocation() {
                 </div>
               </div>
 
-              {/* Inspector Panel */}
               <div className="wl-sidebar">
                 <div className={`wl-inspector-wrapper ${isModalOpen ? 'open' : ''}`}>
                   <div className="wl-inspector-modal-overlay" onClick={() => setIsModalOpen(false)}></div>
@@ -358,8 +358,23 @@ export default function WarehouseLocation() {
                       </div>
                     </div>
                     <div className="wl-inspector-actions">
-                      <button className="wl-btn wl-btn-primary wl-btn-full">
-                        <ArrowRightLeft size={16} /> Điều chuyển đàn vào ô này
+                      <button 
+                        className="wl-btn wl-btn-primary wl-btn-full"
+                        onClick={() => {
+                          setIsModalOpen(false);
+                          setIsTransferModalOpen(true);
+                        }}
+                      >
+                        <ArrowRightLeft size={16} /> Điều chuyển đàn từ ô này
+                      </button>
+                      <button 
+                        className="wl-btn wl-btn-outline wl-btn-full"
+                        onClick={() => {
+                          setIsModalOpen(false);
+                          setIsAdjustModalOpen(true);
+                        }}
+                      >
+                        <AlertTriangle size={16} /> Ghi nhận hao hụt / Điều chỉnh
                       </button>
                       <button className="wl-btn wl-btn-outline wl-btn-full">
                         <QrCode size={16} /> In Tem Mã Vạch Tọa Độ
@@ -397,6 +412,117 @@ export default function WarehouseLocation() {
             </div>
           </div>
         </div>
+
+        {isTransferModalOpen && (
+          <div className="wl-modal-overlay">
+            <div className="wl-modal-container">
+              <div className="wl-modal-header">
+                <h2 className="wl-modal-title"><ArrowRightLeft size={20} color="var(--primary)" /> Luân Chuyển Tồn Kho</h2>
+                <button className="wl-modal-close" onClick={() => setIsTransferModalOpen(false)}><X size={20} /></button>
+              </div>
+              <div className="wl-modal-body">
+                <div className="wl-transfer-info">
+                  <div className="wl-transfer-direction">
+                    <div className="wl-transfer-bin">
+                      <div className="wl-transfer-bin-label">Từ vị trí gốc</div>
+                      <div className="wl-transfer-bin-value">{binData.id}</div>
+                    </div>
+                    <div className="wl-transfer-arrow">
+                      <ArrowRightLeft size={20} />
+                    </div>
+                    <div className="wl-transfer-bin" style={{ background: '#f0fdf4', borderColor: '#bbf7d0' }}>
+                      <div className="wl-transfer-bin-label" style={{ color: 'var(--green)' }}>Đến vị trí đích</div>
+                      <div className="wl-select-wrapper" style={{ marginTop: '4px' }}>
+                        <select className="wl-form-control" style={{ fontWeight: 800, color: 'var(--green)', border: 'none', background: 'transparent', padding: '0', textAlign: 'center' }} defaultValue="Showroom">
+                          <option>A1-2 (Tầng 2)</option>
+                          <option>B4-1 (Tầng 1)</option>
+                          <option>Showroom</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="wl-form-group">
+                  <label>Chọn mặt hàng cần chuyển ({binData.quantity} sản phẩm khả dụng)</label>
+                  <div className="wl-item-picker">
+                    {Array.from({ length: Math.min(binData.quantity, 3) }).map((_, idx) => (
+                      <label key={idx} className={`wl-item-row ${idx === 0 ? 'selected' : ''}`}>
+                        <input type="checkbox" className="wl-checkbox" defaultChecked={idx === 0} />
+                        <div className="wl-item-details">
+                          <span className="wl-item-name">{binData.itemName}</span>
+                          <span className="wl-item-serial">Serial: SR-{Math.floor(Math.random() * 1000000)}</span>
+                        </div>
+                      </label>
+                    ))}
+                    {binData.quantity === 0 && (
+                      <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>Không có sản phẩm nào để chuyển.</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="wl-form-group">
+                  <label>Ghi chú (Không bắt buộc)</label>
+                  <textarea className="wl-form-control wl-note-area" placeholder="Lý do chuyển, người yêu cầu..."></textarea>
+                </div>
+              </div>
+              <div className="wl-modal-footer">
+                <button className="wl-btn wl-btn-outline" onClick={() => setIsTransferModalOpen(false)}>Hủy Bỏ</button>
+                <button className="wl-btn wl-btn-primary" onClick={() => setIsTransferModalOpen(false)} disabled={binData.quantity === 0}>Xác Nhận Chuyển</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isAdjustModalOpen && (
+          <div className="wl-modal-overlay">
+            <div className="wl-modal-container">
+              <div className="wl-modal-header">
+                <h2 className="wl-modal-title"><AlertTriangle size={20} color="var(--orange)" /> Ghi Nhận Hao Hụt & Điều Chỉnh</h2>
+                <button className="wl-modal-close" onClick={() => setIsAdjustModalOpen(false)}><X size={20} /></button>
+              </div>
+              <div className="wl-modal-body">
+                <div className="wl-form-group">
+                  <label>Vị trí kiểm kê</label>
+                  <input type="text" className="wl-form-control" value={binData.id} disabled />
+                </div>
+                
+                <div className="wl-form-group">
+                  <label>Sản phẩm bị ảnh hưởng</label>
+                  <div className="wl-select-wrapper">
+                    <select className="wl-form-control">
+                      {Array.from({ length: Math.max(1, binData.quantity) }).map((_, idx) => (
+                        <option key={`adj-${idx}`}>{binData.itemName} - Serial: SR-{Math.floor(Math.random() * 1000000)}</option>
+                      ))}
+                    </select>
+                    <ChevronDown size={16} className="wl-select-icon" />
+                  </div>
+                </div>
+
+                <div className="wl-form-group">
+                  <label>Loại điều chỉnh</label>
+                  <div className="wl-select-wrapper">
+                    <select className="wl-form-control" defaultValue="damage">
+                      <option value="missing">Mất mát / Thất thoát (-1)</option>
+                      <option value="damage">Hư hỏng / Trầy xước (Cập nhật tình trạng)</option>
+                      <option value="found">Tìm thấy thừa (+1)</option>
+                    </select>
+                    <ChevronDown size={16} className="wl-select-icon" />
+                  </div>
+                </div>
+
+                <div className="wl-form-group">
+                  <label>Mô tả chi tiết nguyên nhân</label>
+                  <textarea className="wl-form-control wl-note-area" placeholder="Ví dụ: Đàn bị xước sơn góc phải do vận chuyển..."></textarea>
+                </div>
+              </div>
+              <div className="wl-modal-footer">
+                <button className="wl-btn wl-btn-outline" onClick={() => setIsAdjustModalOpen(false)}>Hủy Bỏ</button>
+                <button className="wl-btn wl-btn-accent" onClick={() => setIsAdjustModalOpen(false)} style={{ background: 'var(--orange)', borderColor: 'var(--orange)' }}>Lưu Biên Bản Điều Chỉnh</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <Footer />
       </main>
