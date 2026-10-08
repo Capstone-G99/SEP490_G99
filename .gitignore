@@ -28,10 +28,17 @@
 .vscode/
 .idea/
 
-# OS
+# OS & Office Temp
 .DS_Store
 Thumbs.db
 Desktop.ini
+~$*.doc*
+~$*.xls*
+~$*.ppt*
+* (1).*
+* (2).*
+*(1).*
+*(2).*
 
 # --- Local-only project artifacts (NEVER commit) ---
 
