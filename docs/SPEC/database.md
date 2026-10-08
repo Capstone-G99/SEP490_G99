@@ -1867,7 +1867,7 @@ When implementing or modifying the database, the AI MUST:
 
 ---
 
-# 58. Definition of Done
+# 59. Definition of Done
 
 A database feature is complete when:
 
@@ -1893,7 +1893,7 @@ A database feature is complete when:
 
 ---
 
-# 59. Source of Truth
+# 60. Source of Truth
 
 For database structure and database design decisions:
 
