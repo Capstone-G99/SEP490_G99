@@ -1,11 +1,11 @@
 import { useState, useEffect } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import instrumentService from "../../api/instrumentService";
+import repairService from "../../api/repairService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import { toInstrumentView } from "../../api/instrumentAdapter";
 import { Header } from "../../components/header/Header";
-import { Footer } from "../../components/footer/Footer";
 import Sidebar from "../../components/sidebar/Sidebar";
 import {
   RefreshCw,
@@ -45,6 +45,7 @@ export default function InstrumentManagement() {
   const [filterTypeId, setFilterTypeId] = useState(location.state?.filterTypeId || "");
   const [filterModelId, setFilterModelId] = useState(location.state?.filterModelId || "");
   const [filterStatus, setFilterStatus] = useState("");
+  const [filterCondition, setFilterCondition] = useState("");
   const [filterLocation, setFilterLocation] = useState("");
   const [activeDropdown, setActiveDropdown] = useState(null);
 
@@ -53,18 +54,20 @@ export default function InstrumentManagement() {
 
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [viewingItem, setViewingItem] = useState(null);
+  const [repairContext, setRepairContext] = useState({ loading: false, error: "", activeOrder: null, completedOrder: null, cost: null });
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deletingItem, setDeletingItem] = useState(null);
 
   const [formData, setFormData] = useState({});
+  const navigate = useNavigate();
 
   const loadData = async (targetPage = page, query = search) => {
     setLoading(true);
     setError("");
     try {
       const [result, brands, models, locations] = await Promise.all([
-        instrumentService.getAll({ page: targetPage, pageSize: 20, search: query || undefined, brandId: filterBrandId || undefined, typeId: filterTypeId || undefined, modelId: filterModelId || undefined, status: filterStatus || undefined, locationId: filterLocation || undefined }),
+        instrumentService.getAll({ page: targetPage, pageSize: 20, search: query || undefined, brandId: filterBrandId || undefined, typeId: filterTypeId || undefined, modelId: filterModelId || undefined, status: filterStatus || undefined, condition: filterCondition || undefined, locationId: filterLocation || undefined }),
         brandService.getAll(),
         instrumentModelService.getAll(),
         warehouseLocationService.getAll(),
@@ -96,6 +99,40 @@ export default function InstrumentManagement() {
     setActiveDropdown(null);
   };
 
+  const handleViewDetails = async (item) => {
+    setViewingItem(item);
+    setIsDetailModalOpen(true);
+    setRepairContext({ loading: false, error: "", activeOrder: null, completedOrder: null, cost: null });
+
+    if (item.raw?.condition?.toLowerCase() !== "used") return;
+
+    setRepairContext({ loading: true, error: "", activeOrder: null, completedOrder: null, cost: null });
+    try {
+      const orders = await repairService.getOrders({ instrumentId: item.instrumentId });
+      const activeOrder = orders.find((order) => ["PENDING", "IN_PROGRESS"].includes(order.status));
+      const completedOrder = orders.find((order) => order.status === "COMPLETED");
+      const selectedOrder = activeOrder || completedOrder;
+      let cost = null;
+      let costError = "";
+      try {
+        cost = selectedOrder
+          ? await repairService.getCostByOrder(selectedOrder.repairOrderId)
+          : await repairService.getCostByInstrument(item.instrumentId);
+      } catch (cause) {
+        costError = apiErrorMessage(cause, "Không thể tải chi phí sửa chữa.");
+      }
+      setRepairContext({
+        loading: false,
+        error: costError,
+        activeOrder: activeOrder || null,
+        completedOrder: completedOrder || null,
+        cost,
+      });
+    } catch (cause) {
+      setRepairContext({ loading: false, error: apiErrorMessage(cause, "Không thể tải thông tin sửa chữa."), activeOrder: null, completedOrder: null, cost: null });
+    }
+  };
+
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -125,7 +162,7 @@ export default function InstrumentManagement() {
       if (editingItem) {
         await instrumentService.update(editingItem.instrumentId, {
           ...payload,
-          status: { "CÓ SẴN": "Available", "ĐANG LƯU KHO": "Reserved", "ĐANG SỬA CHỮA": "Out-for-repair" }[formData.status] || formData.raw?.status || "Available",
+          status: { "CÓ SẴN": "Available", "ĐANG LƯU KHO": "Reserved", "CHƯA SỬA CHỮA": "Out-for-repair" }[formData.status] || formData.raw?.status || "Available",
           color: formData.raw?.color || null,
           size: formData.raw?.size || null,
         });
@@ -185,11 +222,31 @@ export default function InstrumentManagement() {
   function renderStatus(status) {
     if (status === "CÓ SẴN") {
       return <span className="im-status im-status-ready">CÓ SẴN</span>;
-    } else if (status === "ĐANG SỬA CHỮA") {
-      return <span className="im-status im-status-repair">ĐANG SỬA CHỮA</span>;
+    } else if (status === "CHƯA SỬA CHỮA") {
+      return <span className="im-status im-status-repair">CHƯA SỬA CHỮA</span>;
     }
     return <span className="im-status im-status-storage">{status}</span>;
   }
+
+  function renderInstrumentType(item) {
+    const isUsed = item.raw?.condition?.toLowerCase() === "used";
+    return (
+      <span className={`im-type-badge ${isUsed ? "im-type-used" : "im-type-new"}`}>
+        {isUsed ? "Đàn cũ" : "Đàn mới"}
+      </span>
+    );
+  }
+
+  const formatCurrency = (value) => `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
+  const viewingIsUsed = viewingItem?.raw?.condition?.toLowerCase() === "used";
+  const viewingPurchasePrice = Number(viewingItem?.raw?.purchasePrice) || 0;
+  const activeRepairPartsCost = Number(repairContext.cost?.repairOrderPartsCost) || 0;
+  const completedRepairPartsCost = Number(repairContext.cost?.repairOrderPartsCost)
+    || Number(repairContext.cost?.totalRepairPartsCost)
+    || Math.max(0, (Number(viewingItem?.raw?.currentCostPrice) || 0) - viewingPurchasePrice);
+  const priceAfterRepair = repairContext.activeOrder
+    ? (Number(repairContext.cost?.currentCostPrice) || viewingPurchasePrice) + activeRepairPartsCost
+    : Number(repairContext.cost?.currentCostPrice) || Number(viewingItem?.raw?.currentCostPrice) || viewingPurchasePrice;
 
   return (
     <div className="personnel-layout">
@@ -241,9 +298,9 @@ export default function InstrumentManagement() {
 
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
-                  <span className="im-kpi-label">ĐANG SỬA CHỮA</span>
-                  <div className="im-kpi-value im-text-warning">{data.filter(i => i.status === "ĐANG SỬA CHỮA").length}</div>
-                  <span className="im-kpi-desc im-text-warning">Tiến độ 60%</span>
+                  <span className="im-kpi-label">CHƯA SỬA CHỮA</span>
+                  <div className="im-kpi-value im-text-warning">{data.filter(i => i.status === "CHƯA SỬA CHỮA").length}</div>
+                  <span className="im-kpi-desc im-text-warning">Đàn cũ chờ sửa chữa</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-warning-light im-text-warning">
                   <Wrench size={20} />
@@ -301,9 +358,20 @@ export default function InstrumentManagement() {
                   <div className="im-select-wrapper">
                     <select className="im-select" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
                       <option value="">Tất cả Trạng thái</option>
-                      <option value="CÓ SẴN">Có sẵn</option>
-                      <option value="ĐANG SỬA CHỮA">Đang sửa chữa</option>
-                      <option value="ĐANG LƯU KHO">Đang lưu kho</option>
+                      <option value="Available">Có sẵn</option>
+                      <option value="Out-for-repair">Chưa sửa chữa</option>
+                      <option value="Reserved">Đang lưu kho</option>
+                    </select>
+                    <ChevronDown className="im-select-icon" size={14} />
+                  </div>
+                </div>
+                <div className="im-filter-item">
+                  <label>PHÂN LOẠI ĐÀN</label>
+                  <div className="im-select-wrapper">
+                    <select className="im-select" value={filterCondition} onChange={(e) => setFilterCondition(e.target.value)}>
+                      <option value="">Tất cả phân loại</option>
+                      <option value="New">Đàn mới</option>
+                      <option value="Used">Đàn cũ</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -333,6 +401,7 @@ export default function InstrumentManagement() {
                       <th>TÊN ĐÀN & THƯƠNG HIỆU</th>
                       <th>MODEL</th>
                       <th>SỐ SERIAL</th>
+                      <th className="text-center">PHÂN LOẠI</th>
                       <th className="text-center">TRẠNG THÁI</th>
                       <th className="text-center">THAO TÁC</th>
                     </tr>
@@ -361,10 +430,11 @@ export default function InstrumentManagement() {
                         </td>
                         <td className="im-font-mono">{item.model}</td>
                         <td className="im-font-mono im-font-bold">{item.serial}</td>
+                        <td className="text-center">{renderInstrumentType(item)}</td>
                         <td className="text-center">{renderStatus(item.status)}</td>
                         <td className="text-center im-dropdown-container">
                           <div className="im-actions">
-                            <button onClick={() => { setViewingItem(item); setIsDetailModalOpen(true); }} className="im-icon-btn" title="Xem chi tiết">
+                            <button onClick={() => handleViewDetails(item)} className="im-icon-btn" title="Xem chi tiết">
                               <Eye size={16} />
                             </button>
                             <button onClick={() => handleEditClick(item)} className="im-icon-btn" title="Chỉnh sửa">
@@ -409,7 +479,6 @@ export default function InstrumentManagement() {
             </div>
           </div>
         </div>
-        <Footer />
       </main>
 
       {isFormModalOpen && (
@@ -506,7 +575,7 @@ export default function InstrumentManagement() {
                   <div className="im-select-wrapper">
                     <select value={formData.status || "CÓ SẴN"} onChange={(e) => setFormData({ ...formData, status: e.target.value })} className="im-select">
                       <option value="CÓ SẴN">CÓ SẴN</option>
-                      <option value="ĐANG SỬA CHỮA">ĐANG SỬA CHỮA</option>
+                      <option value="CHƯA SỬA CHỮA">CHƯA SỬA CHỮA</option>
                       <option value="ĐANG LƯU KHO">ĐANG LƯU KHO</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
@@ -525,7 +594,7 @@ export default function InstrumentManagement() {
 
       {isDetailModalOpen && viewingItem && (
         <div className="im-modal-overlay">
-          <div className="im-modal im-modal-sm">
+          <div className="im-modal im-detail-modal">
             <button onClick={() => setIsDetailModalOpen(false)} className="im-close-btn absolute">
               <X size={20} />
             </button>
@@ -539,7 +608,10 @@ export default function InstrumentManagement() {
               )}
               <h2 className="im-detail-name">{viewingItem.name}</h2>
               <p className="im-detail-brand">{viewingItem.brand} • {viewingItem.model}</p>
-              <span className="im-detail-id">{viewingItem.id}</span>
+              <div className="im-detail-header-badges">
+                <span className="im-detail-id">{viewingItem.id}</span>
+                {renderInstrumentType(viewingItem)}
+              </div>
             </div>
 
             <div className="im-detail-list">
@@ -559,6 +631,88 @@ export default function InstrumentManagement() {
                 <span>Vị trí</span>
                 <strong><MapPin size={16} style={{marginRight: '4px'}}/> {viewingItem.location}</strong>
               </div>
+              <div className="im-detail-row border-top">
+                <span>Giá nhập</span>
+                <strong className="im-price-value">{formatCurrency(viewingPurchasePrice)}</strong>
+              </div>
+
+              {viewingIsUsed && repairContext.loading && (
+                <div className="im-repair-loading"><RefreshCw size={15} className="im-spin" /> Đang tải thông tin sửa chữa...</div>
+              )}
+
+              {viewingIsUsed && repairContext.error && (
+                <div className="im-repair-error">{repairContext.error}</div>
+              )}
+
+              {viewingIsUsed && !repairContext.loading && repairContext.activeOrder && (
+                <div className="im-active-repair-card">
+                  <div className="im-active-repair-heading">
+                    <div>
+                      <span className="im-active-repair-label">Đơn sửa chữa đang thực hiện</span>
+                      <strong>#{repairContext.activeOrder.repairOrderId}</strong>
+                    </div>
+                    <span className="im-repair-status-badge">
+                      {repairContext.activeOrder.status === "IN_PROGRESS" ? "Đang sửa chữa" : "Chờ sửa chữa"}
+                    </span>
+                  </div>
+                  <div className="im-repair-meta-grid">
+                    <div><span>Kỹ thuật viên</span><strong>{repairContext.activeOrder.technicianUsername || "Chưa phân công"}</strong></div>
+                    <div><span>Ngày bắt đầu</span><strong>{repairContext.activeOrder.startDate ? new Date(repairContext.activeOrder.startDate).toLocaleDateString("vi-VN") : "Chưa bắt đầu"}</strong></div>
+                    <div><span>Chi phí linh kiện</span><strong>{formatCurrency(activeRepairPartsCost)}</strong></div>
+                    <div><span>Giá dự kiến sau sửa</span><strong className="im-price-value">{formatCurrency(priceAfterRepair)}</strong></div>
+                  </div>
+                  <button
+                    type="button"
+                    className="im-view-repair-button"
+                    onClick={() => navigate(`/repair/${repairContext.activeOrder.repairOrderId}`, {
+                      state: {
+                        repairOrderId: repairContext.activeOrder.repairOrderId,
+                        instrumentId: viewingItem.instrumentId,
+                      },
+                    })}
+                  >
+                    <Wrench size={15} /> Xem chi tiết trên trang Sửa chữa
+                  </button>
+                </div>
+              )}
+
+              {viewingIsUsed && !repairContext.loading && !repairContext.activeOrder && repairContext.completedOrder && (
+                <div className="im-active-repair-card im-completed-repair-card">
+                  <div className="im-active-repair-heading">
+                    <div>
+                      <span className="im-active-repair-label">Lần sửa chữa gần nhất</span>
+                      <strong>#{repairContext.completedOrder.repairOrderId}</strong>
+                    </div>
+                    <span className="im-repair-status-badge im-repair-status-completed">Đã sửa chữa</span>
+                  </div>
+                  <div className="im-repair-meta-grid">
+                    <div><span>Kỹ thuật viên</span><strong>{repairContext.completedOrder.technicianUsername || "Chưa cập nhật"}</strong></div>
+                    <div><span>Ngày hoàn thành</span><strong>{repairContext.completedOrder.completionDate ? new Date(repairContext.completedOrder.completionDate).toLocaleDateString("vi-VN") : "Chưa cập nhật"}</strong></div>
+                    <div><span>Chi phí phụ tùng</span><strong>{formatCurrency(completedRepairPartsCost)}</strong></div>
+                    <div><span>Giá sau sửa chữa</span><strong className="im-price-value">{formatCurrency(priceAfterRepair)}</strong></div>
+                  </div>
+                  <button
+                    type="button"
+                    className="im-view-repair-button"
+                    onClick={() => navigate(`/repair/${repairContext.completedOrder.repairOrderId}`, {
+                      state: {
+                        repairOrderId: repairContext.completedOrder.repairOrderId,
+                        instrumentId: viewingItem.instrumentId,
+                      },
+                    })}
+                  >
+                    <Wrench size={15} /> Xem hạng mục và phụ tùng đã sửa chữa
+                  </button>
+                </div>
+              )}
+
+              {viewingIsUsed && !repairContext.loading && !repairContext.activeOrder && !repairContext.completedOrder && (
+                <div className="im-detail-row">
+                  <span>Sửa chữa</span>
+                  <strong>Chưa sửa chữa</strong>
+                </div>
+              )}
+
               <div className="im-detail-row border-top">
                 <span>Cập nhật cuối</span>
                 <span>{viewingItem.updatedAt}</span>

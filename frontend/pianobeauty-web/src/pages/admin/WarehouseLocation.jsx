@@ -5,7 +5,6 @@ import instrumentService from "../../api/instrumentService";
 import { warehouseLocationService, warehouseService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import { Header } from "../../components/header/Header.jsx";
-import { Footer } from "../../components/footer/Footer.jsx";
 import { 
   Download, ArrowRightLeft, Plus, Warehouse, AlertTriangle, 
   Clock, Verified, ZoomIn, ZoomOut, ArrowUp, CheckCircle, 
@@ -318,7 +317,6 @@ export default function WarehouseLocation() {
           </div>
         </div>
 
-        <Footer />
       </main>
       {isCreateOpen && (
         <div className="im-modal-overlay">

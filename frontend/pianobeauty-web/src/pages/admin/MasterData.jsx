@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { brandService, instrumentModelService, instrumentTypeService } from "../../api/masterDataService";
+import {
+  brandService,
+  instrumentModelService,
+  instrumentTypeService,
+} from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import instrumentService from "../../api/instrumentService";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
-import { Footer } from "../../components/footer/Footer";
 import {
   Database,
   Plus,
@@ -88,7 +91,6 @@ export default function MasterData() {
     setIsModalOpen(false);
   };
 
-  
   const handleToggleActive = async () => {
     if (!editingItem) return;
     const isCurrentlyActive = editingItem.isActive !== false; // handle case where it's undefined (meaning active)
@@ -311,7 +313,6 @@ export default function MasterData() {
                         <th className="text-center">MÃ PHÂN LOẠI</th>
                         <th>TÊN LOẠI NHẠC CỤ</th>
                         <th className="text-center">TỒN KHO LIÊN KẾT</th>
-                        <th>QUY CHUẨN VÒNG ĐỜI & BẢO DƯỠNG</th>
                         <th className="text-center">TRẠNG THÁI</th>
                         <th>MÔ TẢ / GHI CHÚ</th>
                         <th className="text-center">THAO TÁC</th>
@@ -323,10 +324,9 @@ export default function MasterData() {
                           <td className="text-center"><span className="im-id-badge">{type.typeCode || type.instrumentTypeId}</span></td>
                           <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary" /> {type.typeName}</strong></td>
                           <td className="text-center"><button className="im-btn im-btn-outline" style={{ padding: '4px 12px', fontSize: '12px', minHeight: 'unset', height: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '0 auto' }} onClick={() => navigate('/instrument-management', { state: { filterTypeId: type.instrumentTypeId } })} title="Xem các đàn"><Search size={12} /> {instruments.filter((item) => item.instrumentTypeId === type.instrumentTypeId).length} cây</button></td>
-                          <td><span className="im-badge im-badge-warning">—</span></td>
                           <td className="text-center"><span className={`im-status ${type.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{type.isActive ? 'Hoạt động' : 'Tạm ngưng'}</span></td>
                           <td className="im-text-muted">{type.description || '—'}</td>
-                          <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('type', type)}><Search size={14}/></button></td>
+                          <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('type', type)} title="Xem và chỉnh sửa phân loại"><Search size={14}/></button></td>
                         </tr>
                       ))}
                     </tbody>
@@ -433,7 +433,7 @@ export default function MasterData() {
                           <td><span className="im-text-primary">{brands.find((brand) => brand.brandId === model.brandId)?.brandName || '—'}</span><br/><small className="im-text-muted">{types.find((type) => type.instrumentTypeId === model.instrumentTypeId)?.typeName || '—'}</small></td>
                           <td className="text-center"><span className={`im-status ${model.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{model.isActive ? 'Kích hoạt' : 'Tạm ngưng'}</span></td>
                           <td className="text-center"><button className="im-btn im-btn-outline" style={{ padding: '4px 12px', fontSize: '12px', minHeight: 'unset', height: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '0 auto' }} onClick={() => navigate('/instrument-management', { state: { filterModelId: model.modelId } })} title="Xem các đàn"><Search size={12} /> {instruments.filter((item) => item.modelId === model.modelId).length} cây</button></td>
-                          <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('model', model)}><Search size={14}/></button></td>
+                          <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('model', model)} title="Xem và chỉnh sửa thông tin model"><Search size={14}/></button></td>
                         </tr>
                       ))}
                     </tbody>
@@ -444,7 +444,6 @@ export default function MasterData() {
 
           </div>
         </div>
-        <Footer />
       </main>
 
       {/* MODAL */}
@@ -536,6 +535,7 @@ export default function MasterData() {
           </div>
         </div>
       )}
+
     </div>
   );
 }

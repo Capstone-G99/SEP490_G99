@@ -38,6 +38,132 @@
   background-color: #7e22ce;
 }
 
+.repair-linked-card {
+  margin-bottom: 20px;
+  padding: 20px;
+  border: 1px solid #c4b5fd;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ffffff 0%, #f5f3ff 100%);
+  box-shadow: 0 8px 24px rgba(124, 58, 237, 0.08);
+}
+
+.repair-linked-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.repair-linked-header span {
+  color: #7c3aed;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.repair-linked-header h2 {
+  margin: 4px 0 0;
+  color: #4c1d95;
+  font-family: "Inter", sans-serif;
+  font-size: 22px;
+}
+
+.repair-linked-header button {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: #ede9fe;
+  color: #6d28d9;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.repair-linked-message,
+.repair-linked-error {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.repair-linked-message { background: #eff6ff; color: #1d4ed8; }
+.repair-linked-error { background: #fef2f2; color: #b91c1c; }
+
+.repair-linked-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.repair-linked-grid > div {
+  padding: 11px 12px;
+  border: 1px solid #ede9fe;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.85);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.repair-linked-grid span {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.repair-linked-grid strong {
+  color: #1e293b;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.repair-linked-notes {
+  margin: 14px 0 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.repair-linked-details {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.repair-linked-details > div {
+  padding: 10px 12px;
+  border-left: 3px solid #8b5cf6;
+  border-radius: 6px;
+  background: #ffffff;
+  display: grid;
+  grid-template-columns: minmax(140px, 0.7fr) minmax(200px, 2fr) auto;
+  gap: 12px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.repair-linked-details span { color: #475569; }
+.repair-linked-details em { color: #7c3aed; font-style: normal; font-weight: 700; }
+
+@media (max-width: 760px) {
+  .repair-linked-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .repair-linked-details > div {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+}
+
 .repair-table-wrapper {
   background: white;
   border-radius: 12px;
@@ -96,5 +222,483 @@
 
 .repair-icon-btn:hover {
   color: #9333ea;
+}
+
+.repair-table-message {
+  padding: 28px !important;
+  color: #64748b !important;
+  text-align: center !important;
+  font-weight: 600;
+}
+
+.repair-table-error {
+  color: #b91c1c !important;
+}
+
+.repair-detail-page {
+  min-height: calc(100vh - 72px);
+  padding: 26px clamp(18px, 3vw, 42px) 48px;
+  background: #f8fafc;
+  color: #1e293b;
+}
+
+.repair-back-button {
+  margin-bottom: 20px;
+  padding: 9px 13px;
+  border: 1px solid #d8dee9;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.repair-back-button:hover {
+  border-color: #a78bfa;
+  color: #7c3aed;
+}
+
+.repair-detail-state {
+  padding: 28px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #475569;
+  text-align: center;
+  font-weight: 600;
+}
+
+.repair-detail-state-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.repair-detail-hero {
+  padding: 24px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #172033 0%, #283650 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+}
+
+.repair-detail-title {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.repair-detail-icon {
+  width: 54px;
+  height: 54px;
+  flex: 0 0 54px;
+  border-radius: 14px;
+  background: rgba(167, 139, 250, 0.18);
+  color: #c4b5fd;
+  display: grid;
+  place-items: center;
+}
+
+.repair-detail-title span {
+  color: #c4b5fd;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.75px;
+}
+
+.repair-detail-title h1 {
+  margin: 3px 0;
+  font-size: clamp(23px, 3vw, 31px);
+}
+
+.repair-detail-title p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 14px;
+}
+
+.repair-detail-status,
+.repair-work-status {
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.repair-detail-status-completed,
+.repair-work-status-completed {
+  background: #d1fae5;
+  color: #047857;
+}
+
+.repair-detail-status-cancelled,
+.repair-work-status-cancelled {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.repair-summary-grid {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.repair-summary-grid article {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 9px;
+  align-items: center;
+}
+
+.repair-summary-grid svg {
+  grid-row: span 2;
+  color: #8b5cf6;
+}
+
+.repair-summary-grid span {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.repair-summary-grid strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.repair-note-card,
+.repair-detail-section,
+.repair-cost-summary {
+  margin-top: 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.repair-note-card {
+  padding: 16px 18px;
+}
+
+.repair-note-card span {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.repair-note-card p {
+  margin: 7px 0 0;
+  color: #334155;
+  line-height: 1.6;
+}
+
+.repair-detail-section {
+  padding: 20px;
+}
+
+.repair-section-heading {
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.repair-section-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #7c3aed;
+}
+
+.repair-section-heading h2 {
+  margin: 0;
+  color: #1e293b;
+  font-size: 18px;
+}
+
+.repair-section-heading > span {
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.repair-empty-state {
+  padding: 24px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  color: #64748b;
+  text-align: center;
+}
+
+.repair-work-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.repair-work-card {
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fafafa;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 13px;
+}
+
+.repair-work-index {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #ede9fe;
+  color: #6d28d9;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+}
+
+.repair-work-content {
+  min-width: 0;
+}
+
+.repair-work-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.repair-work-header > div > span {
+  color: #7c3aed;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.repair-work-header h3 {
+  margin: 4px 0 0;
+  color: #1e293b;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.repair-work-note {
+  margin: 10px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.repair-work-parts {
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.repair-work-parts > strong {
+  margin-bottom: 8px;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.repair-work-parts > p {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.repair-inline-part {
+  padding: 8px 0;
+  border-top: 1px dashed #e2e8f0;
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(150px, auto) minmax(100px, auto);
+  gap: 12px;
+  color: #475569;
+  font-size: 12px;
+}
+
+.repair-inline-part strong {
+  color: #047857;
+  text-align: right;
+}
+
+.repair-parts-table-wrap {
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.repair-parts-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.repair-parts-table th,
+.repair-parts-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.repair-parts-table th {
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.repair-parts-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.repair-parts-table th:nth-child(1) { width: 18%; }
+.repair-parts-table th:nth-child(2) { width: 22%; }
+.repair-parts-table th:nth-child(3) { width: 10%; }
+.repair-parts-table th:nth-child(4) { width: 15%; }
+.repair-parts-table th:nth-child(5) { width: 15%; }
+.repair-parts-table th:nth-child(6) { width: 20%; }
+
+.repair-cost-summary {
+  padding: 18px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.repair-cost-summary > div {
+  padding: 13px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.repair-cost-summary span {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.repair-cost-summary strong {
+  color: #1e293b;
+  font-size: 17px;
+}
+
+.repair-cost-summary .repair-cost-total {
+  background: #ecfdf5;
+}
+
+.repair-cost-summary .repair-cost-total strong {
+  color: #047857;
+}
+
+@media (max-width: 900px) {
+  .repair-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .repair-cost-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .repair-detail-page {
+    padding: 18px 12px 32px;
+  }
+
+  .repair-detail-hero,
+  .repair-work-header,
+  .repair-section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .repair-summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .repair-detail-section {
+    padding: 14px;
+  }
+
+  .repair-inline-part {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+
+  .repair-inline-part strong {
+    text-align: left;
+  }
+
+  .repair-parts-table-wrap {
+    border: 0;
+    overflow: visible;
+  }
+
+  .repair-parts-table,
+  .repair-parts-table tbody,
+  .repair-parts-table tr,
+  .repair-parts-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .repair-parts-table thead {
+    display: none;
+  }
+
+  .repair-parts-table tr {
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #ffffff;
+  }
+
+  .repair-parts-table td {
+    padding: 7px 0;
+    border: 0;
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .repair-parts-table td::before {
+    content: attr(data-label);
+    color: #64748b;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+  }
 }
 
