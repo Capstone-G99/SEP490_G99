@@ -226,7 +226,7 @@
 .header-search-shortcut kbd {
   padding: 2px 6px;
   font-size: 10px;
-  font-family: monospace;
+  font-family: "Inter", sans-serif;
   color: #94a3b8;
   background-color: #ffffff;
   border: 1px solid #e2e8f0;

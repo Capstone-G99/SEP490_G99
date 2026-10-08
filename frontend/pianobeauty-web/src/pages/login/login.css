@@ -165,7 +165,7 @@ button {
   border-top: 1px solid rgba(255, 255, 255, 0.8);
   border-bottom: 1px solid rgba(255, 255, 255, 0.8);
 
-  font-family: Georgia, serif;
+  font-family: "Inter", sans-serif;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 3px;

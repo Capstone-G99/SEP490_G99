@@ -58,34 +58,45 @@
 
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 html,
-
 body,
-
 #root {
-
   width: 100%;
-
   min-height: 100%;
-
   margin: 0;
-
 }
 
 body {
-
   min-height: 100vh;
-
   overflow-x: hidden;
-
-  overflow-y: auto;
-
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
   color: var(--text);
-
   background: var(--white);
-
   font-family: "Inter", Arial, sans-serif;
+}
 
+/* Custom Sleek Scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }
 
 button,
