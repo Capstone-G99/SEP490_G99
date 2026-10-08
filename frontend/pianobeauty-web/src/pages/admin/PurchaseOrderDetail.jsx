@@ -1,0 +1,128 @@
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Download, PackageSearch, ExternalLink } from "lucide-react";
+import Sidebar from "../../components/sidebar/Sidebar";
+import { Header } from "../../components/header/Header";
+import { batchService, supplierService } from "../../api/supplyService";
+import purchaseProposalService from "../../api/purchaseProposalService";
+import { brandService, instrumentModelService, warehouseService } from "../../api/masterDataService";
+import { apiErrorMessage } from "../../api/apiError";
+import "./PersonnelManagement.css";
+import "./SupplierBatchManagement.css";
+
+const purchaseOrderStatusLabels = {
+  AwaitingDelivery: "Chờ giao hàng",
+  PartiallyReceived: "Đã nhận một phần",
+  Inspecting: "Đang kiểm hàng",
+  Completed: "Hoàn tất",
+  Draft: "Chờ giao hàng",
+  Pending: "Chờ giao hàng",
+};
+
+export default function PurchaseOrderDetail() {
+  const { batchId } = useParams();
+  const navigate = useNavigate();
+  const [batch, setBatch] = useState(null);
+  const [suppliers, setSuppliers] = useState([]);
+  const [models, setModels] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [warehouses, setWarehouses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const load = async () => {
+      setLoading(true); setError("");
+      try {
+        const [detail, supplierData, modelData, brandData, warehouseData] = await Promise.all([
+          batchService.getById(batchId), supplierService.getAll(), instrumentModelService.getAll(), brandService.getAll(), warehouseService.getAll(),
+        ]);
+        setBatch(detail); setSuppliers(supplierData); setModels(modelData); setBrands(brandData); setWarehouses(warehouseData);
+      } catch (cause) { setError(apiErrorMessage(cause, "Không thể tải chi tiết đơn nhập hàng.")); }
+      finally { setLoading(false); }
+    };
+    load();
+  }, [batchId]);
+
+  const handleNavigateToProposal = async () => {
+    const proposalId = batch?.purchaseProposalId || batch?.proposalId;
+    if (proposalId) {
+      navigate(`/purchase-proposals/${proposalId}`);
+      return;
+    }
+    const code = batch?.purchaseProposalCode || batch?.proposalCode;
+    if (!code || code === "PO tạo thủ công") return;
+    try {
+      const list = await purchaseProposalService.getAll();
+      const items = Array.isArray(list) ? list : (list?.items || []);
+      const match = items.find(
+        (item) => item.proposalCode === code || String(item.purchaseProposalId) === String(code)
+      );
+      if (match) {
+        navigate(`/purchase-proposals/${match.purchaseProposalId || match.proposalId}`);
+      } else {
+        navigate(`/purchase-proposals/${code}`);
+      }
+    } catch (e) {
+      navigate(`/purchase-proposals/${code}`);
+    }
+  };
+
+  const formatDate = (value) => value ? new Intl.DateTimeFormat("vi-VN").format(new Date(value)) : "—";
+  const formatPrice = (value) => Number.isFinite(Number(value)) ? new Intl.NumberFormat("vi-VN").format(Number(value)) : "—";
+  const supplier = suppliers.find((item) => Number(item.supplierId) === Number(batch?.supplierId));
+  const warehouse = warehouses.find((item) => Number(item.warehouseId) === Number(batch?.warehouseId));
+  const items = batch?.batchItems || [];
+
+  return <div className="personnel-layout"><Sidebar /><main className="personnel-main"><Header /><div className="sbm-container sbm-detail-page">
+    <div className="sbm-detail-page-header">
+      <div><button type="button" className="sbm-back-link" onClick={() => navigate("/supplier-batch-management")}><ArrowLeft size={17} /> Quay lại danh sách</button><div className="sbm-detail-page-title"><PackageSearch size={28} /><div><h1>Chi tiết đơn nhập hàng</h1><p>{batch?.batchCode || "Purchase Order"}</p></div></div></div>
+      {batch && <button type="button" className="sbm-btn sbm-btn-outline" onClick={() => batchService.exportExcel(batch.batchId, `${batch.batchCode}.xls`).catch((cause) => setError(apiErrorMessage(cause, "Không thể xuất Excel.")))}><Download size={17} /> Xuất Excel</button>}
+    </div>
+    {error && <p className="login-error" role="alert">{error}</p>}
+    {loading ? <div className="sbm-page-loading">Đang tải chi tiết đơn hàng...</div> : batch && <>
+      <section className="sbm-detail-section">
+        <h2 className="sbm-section-title">Thông tin đơn hàng</h2>
+        <div className="sbm-detail-grid">
+          <div className="sbm-detail-field"><span>Mã PO</span><strong>{batch.batchCode}</strong></div>
+          <div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{supplier?.supplierName || batch.supplier?.supplierName || "—"}</strong></div>
+          <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className="sbm-badge sbm-badge-purple">{purchaseOrderStatusLabels[batch.status] || batch.status || "Chờ giao hàng"}</span></strong></div>
+          <div className="sbm-detail-field"><span>Kho đích</span><strong>{warehouse?.warehouseName || "—"}</strong></div>
+          <div className="sbm-detail-field"><span>Ngày tạo</span><strong>{formatDate(batch.orderDate)}</strong></div>
+          <div className="sbm-detail-field"><span>Dự kiến giao</span><strong>{formatDate(batch.expectedShipDate)}</strong></div>
+          <div className="sbm-detail-field"><span>Phương thức thanh toán</span><strong>{batch.paymentMethod || "—"}</strong></div>
+          <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} cây</strong></div>
+          <div className="sbm-detail-field">
+            <span>Purchase Proposal nguồn</span>
+            <strong>
+              {batch.purchaseProposalCode || batch.proposalCode || batch.purchaseProposalId ? (
+                <span
+                  style={{ color: "#7c3aed", cursor: "pointer", textDecoration: "underline", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                  onClick={handleNavigateToProposal}
+                >
+                  {batch.purchaseProposalCode || batch.proposalCode || `PP #${batch.purchaseProposalId}`}
+                  <ExternalLink size={14} />
+                </span>
+              ) : (
+                "PO tạo thủ công"
+              )}
+            </strong>
+          </div>
+          {batch.parentBatchCode && <div className="sbm-detail-field"><span>PO cần bổ sung</span><strong>{batch.parentBatchCode}</strong></div>}
+        </div>
+        {batch.notes && <div className="sbm-detail-notes"><span>Ghi chú</span><p>{batch.notes}</p></div>}
+      </section>
+
+      <section className="sbm-detail-section">
+        <div className="sbm-detail-section-heading"><h2 className="sbm-section-title">Danh sách sản phẩm</h2><span className="sbm-badge sbm-badge-purple">{items.length} dòng</span></div>
+        <div className="sbm-detail-table-wrapper"><table className="sbm-table sbm-detail-table"><thead><tr><th>STT</th><th>Thương hiệu</th><th>Model</th><th>Tên đàn</th><th>Tình trạng</th><th>SL</th><th>Năm SX</th><th>Xuất xứ</th><th>Giá dự kiến</th><th>Serial</th></tr></thead><tbody>
+          {items.length === 0 ? <tr><td colSpan="10" className="sbm-empty-cell">Đơn hàng chưa có sản phẩm.</td></tr> : items.map((item, index) => {
+            const model = models.find((entry) => Number(entry.modelId) === Number(item.modelId));
+            const brand = brands.find((entry) => Number(entry.brandId) === Number(model?.brandId));
+            return <tr key={item.batchItemId}><td data-label="STT">{index + 1}</td><td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "—"}</td><td data-label="Model">{model?.modelName || "—"}</td><td data-label="Tên đàn" className="sbm-text-bold">{item.instrumentName || model?.modelName || "—"}</td><td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{item.condition || "—"}</span></td><td data-label="Số lượng" className="sbm-text-bold">{item.quantity}</td><td data-label="Năm SX">{item.year || "—"}</td><td data-label="Xuất xứ">{item.origin || "—"}</td><td data-label="Giá dự kiến">{formatPrice(item.proposedPurchasePrice)}</td><td data-label="Serial">{item.serialNumber || "—"}</td></tr>;
+          })}
+        </tbody></table></div>
+      </section>
+    </>}
+  </div></main></div>;
+}

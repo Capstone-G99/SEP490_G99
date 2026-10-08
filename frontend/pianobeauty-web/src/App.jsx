@@ -6,10 +6,17 @@ import ForgotPassword from "./pages/login/forgotPassword";
 import ResetPassword from "./pages/login/ResetPassword";
 import VerifyOTP from "./pages/login/VerifyOTP";
 import WarehouseLocation from "./pages/admin/WarehouseLocation";
+import WarehouseManagement from "./pages/admin/WarehouseManagement";
+import PurchaseProposalManagement from "./pages/admin/PurchaseProposalAutocompleteWorkflow";
+import PurchaseProposalCreate from "./pages/admin/PurchaseProposalCreate";
+import PurchaseProposalDetail from "./pages/admin/PurchaseProposalDetail";
 import InstrumentManagement from "./pages/admin/InstrumentManagement";
 import MasterData from "./pages/admin/MasterData";
-import SupplierBatchManagement from "./pages/admin/SupplierBatchManagement";
+import SupplierBatchManagement, { PurchaseOrderCreate } from "./pages/admin/SupplierBatchManagement";
+import PurchaseOrderDetail from "./pages/admin/PurchaseOrderDetail";
+import ReceivingRecordDetail from "./pages/admin/ReceivingRecordDetail";
 import RepairManagement from "./pages/admin/RepairManagement";
+import RepairDetail from "./pages/admin/RepairDetail";
 import ReportManagement from "./pages/admin/ReportManagement";
 import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
 import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
@@ -33,10 +40,18 @@ export default function App() {
           <Route path="/admin-dashboard" element={<Dashboard />} />
           <Route path="/owner/dashboard" element={<Dashboard />} />
           <Route path="/warehouse-location" element={<WarehouseLocation />} />
+          <Route path="/warehouse-management" element={<WarehouseManagement />} />
+          <Route path="/purchase-proposals" element={<PurchaseProposalManagement />} />
+          <Route path="/purchase-proposals/create" element={<PurchaseProposalCreate />} />
+          <Route path="/purchase-proposals/:proposalId" element={<PurchaseProposalDetail />} />
           <Route path="/instrument-management" element={<InstrumentManagement />} />
           <Route path="/master-data" element={<MasterData />} />
           <Route path="/supplier-batch-management" element={<SupplierBatchManagement />} />
+          <Route path="/supplier-batch-management/create" element={<PurchaseOrderCreate />} />
+          <Route path="/supplier-batch-management/orders/:batchId" element={<PurchaseOrderDetail />} />
+          <Route path="/supplier-batch-management/receiving/:receivingRecordId" element={<ReceivingRecordDetail />} />
           <Route path="/repair" element={<RepairManagement />} />
+          <Route path="/repair/:repairOrderId" element={<RepairDetail />} />
           <Route path="/report" element={<ReportManagement />} />
           <Route path="/manager-dashboard" element={<ManagerDashboard />} />
           <Route path="/manager/inventory-task-assignment" element={<InventoryTaskAssignment />} />

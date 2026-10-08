@@ -24,7 +24,18 @@ const collection = (url) => ({
 });
 
 export const supplierService = collection(API_ENDPOINTS.suppliers);
-export const batchService = collection(API_ENDPOINTS.batches);
+export const batchService = {
+  ...collection(API_ENDPOINTS.batches),
+  async exportExcel(id, fileName = `purchase-order-${id}.xls`) {
+    const response = await axiosClient.get(`${API_ENDPOINTS.batches}/${id}/export`, { responseType: 'blob' });
+    const url = URL.createObjectURL(response.data);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  },
+};
 
 export const receivingService = {
   async getAll(params = {}) {
@@ -43,8 +54,39 @@ export const receivingService = {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/instruments`, payload);
     return data;
   },
+  async addQuantityEntry(id, payload) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-entries`, payload);
+    return data;
+  },
+  async updateQuantityEntry(id, entryId, payload) {
+    const { data } = await axiosClient.put(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-entries/${entryId}`, payload);
+    return data;
+  },
+  async deleteQuantityEntry(id, entryId) {
+    const { data } = await axiosClient.delete(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-entries/${entryId}`);
+    return data;
+  },
+  async confirmQuantity(id) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/confirm-quantity`);
+    return data;
+  },
   async inspect(id, payload) {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/inspect`, payload);
+    return data;
+  },
+  async reportQuantityDiscrepancy(id, notes) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-discrepancy`, { notes });
+    return data;
+  },
+};
+
+export const discrepancyService = {
+  async getAll() {
+    const { data } = await axiosClient.get(API_ENDPOINTS.receivingDiscrepancies);
+    return data;
+  },
+  async decide(id, decision, notes = null) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingDiscrepancies}/${id}/decision`, { decision, notes });
     return data;
   },
 };
