@@ -39,6 +39,7 @@ Desktop.ini
 AGENT.md
 Session_Sumary.md
 Session_*.md
+**/.agents/
 
 # Local API run logs (backend manual testing)
 backend/api-run.log
