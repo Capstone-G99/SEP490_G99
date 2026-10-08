@@ -22,7 +22,6 @@ import {
 
 import Sidebar from "../../components/sidebar/Sidebar.jsx";
 import { Header } from "../../components/header/Header.jsx";
-import { Footer } from "../../components/footer/Footer.jsx";
 import "./Dashboard.css";
 
 
@@ -546,7 +545,6 @@ export default function Dashboard() {
           </section>
         </div>
 
-        <Footer />
       </main>
     </div>
   );

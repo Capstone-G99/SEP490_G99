@@ -21,7 +21,6 @@ import {
 
 import Sidebar from "../../components/sidebar/Sidebar.jsx";
 import { Header } from "../../components/header/Header.jsx";
-import { Footer } from "../../components/footer/Footer.jsx";
 
 import "./PersonnelManagement.css";
 
@@ -623,7 +622,6 @@ export default function PersonnelPage() {
           </section>
         </div>
 
-        <Footer />
 
         {modalMode && (
           <div

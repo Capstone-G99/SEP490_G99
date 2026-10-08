@@ -15,7 +15,6 @@
 
   import Sidebar from "../../components/sidebar/Sidebar.jsx";
   import { Header } from "../../components/header/Header.jsx";
-  import { Footer } from "../../components/footer/Footer.jsx";
   import "./InventoryTaskStaff.css";
 
   const TASK_KEY = "stocktakeTasks";
@@ -678,7 +677,6 @@
             )}
           </div>
 
-          <Footer />
         </main>
       </div>
     );

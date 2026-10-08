@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar.jsx";
 import { Header } from "../../components/header/Header.jsx";
-import { Footer } from "../../components/footer/Footer.jsx";
 import "./InventoryTaskAssignment.css";
 
 const TASK_KEY = "stocktakeTasks";
@@ -647,7 +646,6 @@ export default function InventoryTaskAssignment() {
           </section>
         </div>
 
-        <Footer />
       </main>
 
       {selectedReport && (

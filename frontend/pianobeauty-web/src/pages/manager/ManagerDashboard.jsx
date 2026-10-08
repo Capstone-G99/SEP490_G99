@@ -18,7 +18,6 @@ import {
 
 import Sidebar from "../../components/sidebar/Sidebar.jsx";
 import { Header } from "../../components/header/Header.jsx";
-import { Footer } from "../../components/footer/Footer.jsx";
 
 import "./ManagerDashboard.css";
 
@@ -749,7 +748,6 @@ export default function ManagerDashboard() {
 
         </div>
 
-        <Footer />
 
       </main>
     </div>
