@@ -31,13 +31,14 @@ public class InstrumentsController : ControllerBase
         [FromQuery] long? modelId = null,
         [FromQuery] long? warehouseId = null,
         [FromQuery] string? status = null,
+        [FromQuery] string? condition = null,
         [FromQuery] long? locationId = null,
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
         var result = await _mediator.Send(new GetAllInstrumentsQuery(
-            typeId, brandId, modelId, warehouseId, status, locationId, search, page, pageSize));
+            typeId, brandId, modelId, warehouseId, status, condition, locationId, search, page, pageSize));
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });

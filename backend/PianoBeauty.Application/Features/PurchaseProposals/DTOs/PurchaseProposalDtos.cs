@@ -1,0 +1,96 @@
+using PianoBeauty.Domain.Entities;
+
+namespace PianoBeauty.Application.Features.PurchaseProposals.DTOs;
+
+public sealed class PurchaseProposalDto
+{
+    public long PurchaseProposalId { get; set; }
+    public string ProposalCode { get; set; } = null!;
+    public long WarehouseId { get; set; }
+    public string? WarehouseName { get; set; }
+    public string Title { get; set; } = null!;
+    public string? Description { get; set; }
+    public string Status { get; set; } = null!;
+    public long CreatedBy { get; set; }
+    public string? CreatedByUsername { get; set; }
+    public long? ReviewedBy { get; set; }
+    public string? ReviewedByUsername { get; set; }
+    public DateTime? ReviewedAt { get; set; }
+    public string? RejectionReason { get; set; }
+    public long? PurchaseOrderId { get; set; }
+    public string? PurchaseOrderCode { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public IReadOnlyList<PurchaseProposalItemDto> Items { get; set; } = [];
+}
+
+public sealed class PurchaseProposalItemDto
+{
+    public long PurchaseProposalItemId { get; set; }
+    public long InstrumentTypeId { get; set; }
+    public string? InstrumentTypeName { get; set; }
+    public long ModelId { get; set; }
+    public string? ModelName { get; set; }
+    public string InstrumentName { get; set; } = null!;
+    public int RecommendedQuantity { get; set; }
+    public string Note { get; set; } = null!;
+}
+
+public sealed class CreatePurchaseProposalDto
+{
+    public long WarehouseId { get; set; }
+    public string Title { get; set; } = null!;
+    public string? Description { get; set; }
+    public IReadOnlyList<CreatePurchaseProposalItemDto> Items { get; set; } = [];
+}
+
+public sealed class CreatePurchaseProposalItemDto
+{
+    public long? InstrumentTypeId { get; set; }
+    public string? InstrumentTypeName { get; set; }
+    public long? ModelId { get; set; }
+    public string? ModelName { get; set; }
+    public long? BrandId { get; set; }
+    public string? BrandName { get; set; }
+    public string InstrumentName { get; set; } = null!;
+    public int RecommendedQuantity { get; set; }
+    public string? Note { get; set; }
+}
+
+public static class PurchaseProposalMapper
+{
+    public static PurchaseProposalDto ToDto(PurchaseProposal item) => new()
+    {
+        PurchaseProposalId = item.PurchaseProposalId,
+        ProposalCode = item.ProposalCode,
+        WarehouseId = item.WarehouseId,
+        WarehouseName = item.Warehouse?.WarehouseName,
+        Title = item.Title,
+        Description = item.Description,
+        Status = item.Status,
+        CreatedBy = item.CreatedBy,
+        CreatedByUsername = item.CreatedByUser?.Username,
+        ReviewedBy = item.ReviewedBy,
+        ReviewedByUsername = item.ReviewedByUser?.Username,
+        ReviewedAt = item.ReviewedAt,
+        RejectionReason = item.RejectionReason,
+        PurchaseOrderId = item.PurchaseOrders.FirstOrDefault()?.BatchId,
+        PurchaseOrderCode = item.PurchaseOrders.FirstOrDefault()?.BatchCode,
+        CreatedAt = item.CreatedAt,
+        UpdatedAt = item.UpdatedAt,
+        Items = item.Items
+            .OrderBy(proposalItem => proposalItem.PurchaseProposalItemId)
+            .Select(proposalItem => new PurchaseProposalItemDto
+            {
+                PurchaseProposalItemId = proposalItem.PurchaseProposalItemId,
+                InstrumentTypeId = proposalItem.InstrumentTypeId,
+                InstrumentTypeName = proposalItem.InstrumentType?.TypeName,
+                ModelId = proposalItem.ModelId,
+                ModelName = proposalItem.Model?.ModelName,
+                InstrumentName = proposalItem.InstrumentName,
+                RecommendedQuantity = proposalItem.RecommendedQuantity,
+                Note = proposalItem.NoteSnapshot
+            })
+            .ToList()
+    };
+}

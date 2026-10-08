@@ -9,6 +9,7 @@ namespace PianoBeauty.Domain.Entities
         public string Condition { get; set; } = null!;
         public long InstrumentTypeId { get; set; }
         public long ModelId { get; set; }
+        public string? InstrumentName { get; set; }
         public string? SerialNumber { get; set; }
         public int Quantity { get; set; }
         public int? Year { get; set; }

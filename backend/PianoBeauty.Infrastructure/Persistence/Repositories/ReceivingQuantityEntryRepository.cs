@@ -1,0 +1,49 @@
+using Microsoft.EntityFrameworkCore;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Domain.Entities;
+
+namespace PianoBeauty.Infrastructure.Persistence.Repositories;
+
+public sealed class ReceivingQuantityEntryRepository : IReceivingQuantityEntryRepository
+{
+    private readonly PianoBeautyDbContext _context;
+
+    public ReceivingQuantityEntryRepository(PianoBeautyDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<ReceivingQuantityEntry?> GetByIdAsync(
+        long entryId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ReceivingQuantityEntries
+            .FirstOrDefaultAsync(e => e.ReceivingQuantityEntryId == entryId, cancellationToken);
+    }
+
+    public async Task<ReceivingQuantityEntry> AddAsync(
+        ReceivingQuantityEntry entry,
+        CancellationToken cancellationToken = default)
+    {
+        entry.CreatedAt = DateTime.UtcNow;
+        _context.ReceivingQuantityEntries.Add(entry);
+        await _context.SaveChangesAsync(cancellationToken);
+        return entry;
+    }
+
+    public async Task UpdateAsync(
+        ReceivingQuantityEntry entry,
+        CancellationToken cancellationToken = default)
+    {
+        _context.ReceivingQuantityEntries.Update(entry);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task RemoveAsync(
+        ReceivingQuantityEntry entry,
+        CancellationToken cancellationToken = default)
+    {
+        _context.ReceivingQuantityEntries.Remove(entry);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+}

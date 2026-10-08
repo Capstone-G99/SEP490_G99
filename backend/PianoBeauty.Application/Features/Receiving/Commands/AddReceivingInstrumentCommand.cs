@@ -54,7 +54,8 @@ public class AddReceivingInstrumentCommandHandler : IRequestHandler<AddReceiving
             return Result<ReceivingInstrumentDto>.Failure("Không tìm thấy phiếu nhập", 404);
         }
 
-        if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal))
+        if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal) &&
+            !string.Equals(record.Status, "Inspecting", StringComparison.Ordinal))
         {
             return Result<ReceivingInstrumentDto>.Failure(
                 "Phiếu nhập đã được kiểm tra, không thể thêm dòng mới", 409);

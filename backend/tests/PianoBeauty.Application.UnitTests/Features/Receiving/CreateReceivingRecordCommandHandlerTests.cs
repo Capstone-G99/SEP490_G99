@@ -205,7 +205,7 @@ public sealed class CreateReceivingRecordHandlerTests
     }
 
     [Fact]
-    public async Task Handle_GeneratesCodeAndStartsInDraft_OnHappyPath()
+    public async Task Handle_GeneratesCodeAndStartsInInspecting_OnHappyPath()
     {
         Authenticate(userId: 7);
         _receivingRecords
@@ -249,13 +249,13 @@ public sealed class CreateReceivingRecordHandlerTests
         persisted.Should().NotBeNull();
         persisted!.ReceivingCode.Should().MatchRegex(@"^RCV-\d{8}-\d{4}$");
         persisted.ReceivingCode.Should().EndWith("-0006");
-        persisted.Status.Should().Be("Draft");
+        persisted.Status.Should().Be("Inspecting");
         persisted.CreatedBy.Should().Be(7);
         persisted.WarehouseId.Should().Be(1);
         persisted.SupplierId.Should().Be(3);
         persisted.BatchId.Should().Be(4);
         persisted.Notes.Should().Be("Shipment from vendor");
-        result.Data!.Status.Should().Be("Draft");
+        result.Data!.Status.Should().Be("Inspecting");
         result.Data.Instruments.Should().BeEmpty();
     }
 

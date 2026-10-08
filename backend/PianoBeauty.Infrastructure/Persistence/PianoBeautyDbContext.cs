@@ -17,6 +17,8 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<InstrumentType> InstrumentTypes { get; set; } = null!;
         public DbSet<Brand> Brands { get; set; } = null!;
         public DbSet<InstrumentModel> InstrumentModels { get; set; } = null!;
+        public DbSet<PurchaseProposal> PurchaseProposals { get; set; } = null!;
+        public DbSet<PurchaseProposalItem> PurchaseProposalItems { get; set; } = null!;
         public DbSet<Supplier> Suppliers { get; set; } = null!;
         public DbSet<Batch> Batches { get; set; } = null!;
         public DbSet<BatchItem> BatchItems { get; set; } = null!;
@@ -32,6 +34,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<RepairPart> RepairParts { get; set; } = null!;
         public DbSet<ReceivingRecord> ReceivingRecords { get; set; } = null!;
         public DbSet<ReceivingInstrument> ReceivingInstruments { get; set; } = null!;
+        public DbSet<ReceivingQuantityEntry> ReceivingQuantityEntries { get; set; } = null!;
         public DbSet<ReceivingInspection> ReceivingInspections { get; set; } = null!;
         public DbSet<StockAdjustment> StockAdjustments { get; set; } = null!;
 

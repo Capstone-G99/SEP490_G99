@@ -16,6 +16,7 @@ public interface IUnitOfWork : IDisposable
     IInstrumentRepository Instruments { get; }
     IReceivingRecordRepository ReceivingRecords { get; }
     IReceivingInstrumentRepository ReceivingInstruments { get; }
+    IReceivingQuantityEntryRepository ReceivingQuantityEntries { get; }
     IReceivingInspectionRepository ReceivingInspections { get; }
     IInventoryTransactionRepository InventoryTransactions { get; }
     IStockAdjustmentRepository StockAdjustments { get; }

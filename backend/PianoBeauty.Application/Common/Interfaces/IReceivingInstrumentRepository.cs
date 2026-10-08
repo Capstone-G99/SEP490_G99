@@ -35,4 +35,8 @@ public interface IReceivingInstrumentRepository
     Task<bool> ModelExistsAsync(long modelId, CancellationToken cancellationToken = default);
 
     Task<bool> InstrumentTypeExistsAsync(long instrumentTypeId, CancellationToken cancellationToken = default);
+
+    Task RemoveRangeAsync(
+        IEnumerable<ReceivingInstrument> instruments,
+        CancellationToken cancellationToken = default);
 }

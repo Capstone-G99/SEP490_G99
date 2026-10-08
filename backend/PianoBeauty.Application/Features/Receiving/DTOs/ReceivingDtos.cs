@@ -26,6 +26,31 @@ public class AddReceivingInstrumentDto
     public string? Notes { get; set; }
 }
 
+/// <summary>One partial arrival of a PO item, for example 5 units in container A.</summary>
+public class AddReceivingQuantityEntryDto
+{
+    public long? BatchItemId { get; set; }
+    public long? InstrumentTypeId { get; set; }
+    public string? InstrumentTypeName { get; set; }
+    public long? ModelId { get; set; }
+    public long? LocationId { get; set; }
+    public string? ModelName { get; set; }
+    public string? InstrumentName { get; set; }
+    public string ContainerName { get; set; } = null!;
+    public int Quantity { get; set; }
+    public string? Notes { get; set; }
+    public DateTime? ReceivedAt { get; set; }
+}
+
+public class UpdateReceivingQuantityEntryDto
+{
+    public string ContainerName { get; set; } = null!;
+    public int Quantity { get; set; }
+    public long? LocationId { get; set; }
+    public string? Notes { get; set; }
+    public DateTime? ReceivedAt { get; set; }
+}
+
 /// <summary>Outbound view of a receiving record header (UC-56).</summary>
 public class ReceivingRecordDto
 {
@@ -45,7 +70,43 @@ public class ReceivingRecordDto
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public IReadOnlyList<ReceivingInstrumentDto> Instruments { get; set; } = Array.Empty<ReceivingInstrumentDto>();
+    public IReadOnlyList<ReceivingQuantityEntryDto> QuantityEntries { get; set; } = Array.Empty<ReceivingQuantityEntryDto>();
     public ReceivingInspectionDto? LatestInspection { get; set; }
+    public IReadOnlyList<ReceivingQuantityComparisonDto> QuantityComparisons { get; set; } = Array.Empty<ReceivingQuantityComparisonDto>();
+}
+
+public class ReceivingQuantityComparisonDto
+{
+    public long? BatchItemId { get; set; }
+    public long InstrumentTypeId { get; set; }
+    public string? InstrumentTypeName { get; set; }
+    public long ModelId { get; set; }
+    public string? ModelName { get; set; }
+    public string? InstrumentName { get; set; }
+    public int OrderedQuantity { get; set; }
+    public int ActualQuantity { get; set; }
+    public int Difference { get; set; }
+    public string Status { get; set; } = null!;
+}
+
+public class ReceivingQuantityEntryDto
+{
+    public long ReceivingQuantityEntryId { get; set; }
+    public long ReceivingRecordId { get; set; }
+    public long? BatchItemId { get; set; }
+    public long InstrumentTypeId { get; set; }
+    public long ModelId { get; set; }
+    public long? LocationId { get; set; }
+    public string? LocationCode { get; set; }
+    public string? ModelName { get; set; }
+    public string? InstrumentName { get; set; }
+    public string ContainerName { get; set; } = null!;
+    public int Quantity { get; set; }
+    public string? Notes { get; set; }
+    public DateTime ReceivedAt { get; set; }
+    public long CreatedBy { get; set; }
+    public string? CreatedByUsername { get; set; }
+    public DateTime CreatedAt { get; set; }
 }
 
 /// <summary>Lightweight receiving-record projection for grid/list screens.

@@ -7,6 +7,7 @@ public interface IBatchRepository
     Task<Batch?> GetByIdAsync(long id);
     Task<Batch?> GetByIdWithInstrumentsAsync(long id);
     Task<Batch?> GetByCodeAsync(string code);
+    Task<Batch?> GetByProposalIdAsync(long purchaseProposalId);
     Task<IReadOnlyList<Batch>> GetAllAsync();
     Task<IReadOnlyList<Batch>> GetBySupplierIdAsync(long supplierId);
     Task<Batch> AddAsync(Batch batch);
@@ -14,4 +15,5 @@ public interface IBatchRepository
     Task<bool> ExistsAsync(long id);
     Task<bool> ExistsByCodeAsync(string code, long? excludeId = null);
     Task<int> CountAsync();
+    Task<int> CountForDateAsync(DateOnly date);
 }

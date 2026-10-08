@@ -100,6 +100,30 @@ public class GetReceivingRecordByIdQueryHandler
                     UpdatedAt = i.UpdatedAt
                 })
                 .ToList(),
+            QuantityEntries = r.QuantityEntries
+                .OrderBy(e => e.ReceivedAt)
+                .ThenBy(e => e.ReceivingQuantityEntryId)
+                .Select(e => new ReceivingQuantityEntryDto
+                {
+                    ReceivingQuantityEntryId = e.ReceivingQuantityEntryId,
+                    ReceivingRecordId = e.ReceivingRecordId,
+                    BatchItemId = e.BatchItemId,
+                    InstrumentTypeId = e.InstrumentTypeId,
+                    ModelId = e.ModelId,
+                    LocationId = e.LocationId,
+                    LocationCode = e.Location != null ? e.Location.LocationCode : null,
+                    ModelName = e.Model?.ModelName,
+                    InstrumentName = e.InstrumentName,
+                    ContainerName = e.ContainerName,
+                    Quantity = e.Quantity,
+                    Notes = e.Notes,
+                    ReceivedAt = e.ReceivedAt,
+                    CreatedBy = e.CreatedBy,
+                    CreatedByUsername = e.CreatedByUser?.Username,
+                    CreatedAt = e.CreatedAt
+                })
+                .ToList(),
+            QuantityComparisons = BuildQuantityComparisons(r),
             LatestInspection = latestInspection is null
                 ? null
                 : new ReceivingInspectionDto
@@ -115,5 +139,71 @@ public class GetReceivingRecordByIdQueryHandler
                     CreatedAt = latestInspection.CreatedAt
                 }
         };
+    }
+
+    internal static IReadOnlyList<ReceivingQuantityComparisonDto> BuildQuantityComparisons(ReceivingRecord record)
+    {
+        var orderedItems = record.Batch?.BatchItems
+            .OrderBy(item => item.BatchItemId)
+            .ToList() ?? [];
+        var usesQuantityEntries = record.QuantityEntries.Count > 0;
+
+        var orderedComparisons = orderedItems.Select(orderedItem =>
+        {
+            var actualItem = record.Instruments.FirstOrDefault(item =>
+                item.InstrumentTypeId == orderedItem.InstrumentTypeId && item.ModelId == orderedItem.ModelId);
+            var orderedQuantity = orderedItem.Quantity;
+            var entriesForItem = record.QuantityEntries
+                .Where(entry => entry.BatchItemId == orderedItem.BatchItemId)
+                .ToList();
+            var actualQuantity = usesQuantityEntries
+                ? entriesForItem.Sum(entry => entry.Quantity)
+                : record.Instruments.Count(item =>
+                    item.InstrumentTypeId == orderedItem.InstrumentTypeId && item.ModelId == orderedItem.ModelId);
+            var difference = actualQuantity - orderedQuantity;
+            return new ReceivingQuantityComparisonDto
+            {
+                BatchItemId = orderedItem.BatchItemId,
+                InstrumentTypeId = orderedItem.InstrumentTypeId,
+                InstrumentTypeName = orderedItem.InstrumentType?.TypeName ?? actualItem?.InstrumentType?.TypeName,
+                ModelId = orderedItem.ModelId,
+                ModelName = orderedItem.InstrumentModel?.ModelName ?? actualItem?.Model?.ModelName,
+                InstrumentName = orderedItem.InstrumentName,
+                OrderedQuantity = orderedQuantity,
+                ActualQuantity = actualQuantity,
+                Difference = difference,
+                Status = difference < 0 ? "Short" : difference > 0 ? "Excess" : "Matched"
+            };
+        }).ToList();
+
+        var unexpectedComparisons = record.QuantityEntries
+            .Where(entry => !entry.BatchItemId.HasValue)
+            .GroupBy(entry => new
+            {
+                entry.InstrumentTypeId,
+                entry.ModelId,
+                InstrumentName = entry.InstrumentName.Trim().ToUpperInvariant()
+            })
+            .Select(group =>
+            {
+                var sample = group.First();
+                var actualQuantity = group.Sum(entry => entry.Quantity);
+                return new ReceivingQuantityComparisonDto
+                {
+                    BatchItemId = null,
+                    InstrumentTypeId = group.Key.InstrumentTypeId,
+                    InstrumentTypeName = sample.InstrumentType?.TypeName,
+                    ModelId = group.Key.ModelId,
+                    ModelName = sample.Model?.ModelName,
+                    InstrumentName = sample.InstrumentName,
+                    OrderedQuantity = 0,
+                    ActualQuantity = actualQuantity,
+                    Difference = actualQuantity,
+                    Status = "Excess"
+                };
+            })
+            .ToList();
+
+        return orderedComparisons.Concat(unexpectedComparisons).ToList();
     }
 }

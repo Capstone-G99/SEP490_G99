@@ -22,6 +22,7 @@ public class UnitOfWork : IUnitOfWork
     private IInstrumentRepository? _instruments;
     private IReceivingRecordRepository? _receivingRecords;
     private IReceivingInstrumentRepository? _receivingInstruments;
+    private IReceivingQuantityEntryRepository? _receivingQuantityEntries;
     private IReceivingInspectionRepository? _receivingInspections;
     private IInventoryTransactionRepository? _inventoryTransactions;
     private IStockAdjustmentRepository? _stockAdjustments;
@@ -41,6 +42,7 @@ public class UnitOfWork : IUnitOfWork
     public IInstrumentRepository Instruments => _instruments ??= new InstrumentRepository(_context);
     public IReceivingRecordRepository ReceivingRecords => _receivingRecords ??= new ReceivingRecordRepository(_context);
     public IReceivingInstrumentRepository ReceivingInstruments => _receivingInstruments ??= new ReceivingInstrumentRepository(_context);
+    public IReceivingQuantityEntryRepository ReceivingQuantityEntries => _receivingQuantityEntries ??= new ReceivingQuantityEntryRepository(_context);
     public IReceivingInspectionRepository ReceivingInspections => _receivingInspections ??= new ReceivingInspectionRepository(_context);
     public IInventoryTransactionRepository InventoryTransactions => _inventoryTransactions ??= new InventoryTransactionRepository(_context);
     public IStockAdjustmentRepository StockAdjustments => _stockAdjustments ??= new StockAdjustmentRepository(_context);

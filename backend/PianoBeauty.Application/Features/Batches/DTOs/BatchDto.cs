@@ -17,6 +17,11 @@ public class BatchDto
     public DateTime? ExpectedShipDate { get; set; }
     public int TotalQuantity { get; set; }
     public string Status { get; set; } = null!;
+    public long? PurchaseProposalId { get; set; }
+    public string? PurchaseProposalCode { get; set; }
+    public string? PurchaseProposalTitle { get; set; }
+    public long? ParentBatchId { get; set; }
+    public string? ParentBatchCode { get; set; }
 }
 
 public class BatchDetailDto : BatchDto
@@ -46,7 +51,10 @@ public class BatchItemDto
     public long BatchId { get; set; }
     public string Condition { get; set; } = null!;
     public long InstrumentTypeId { get; set; }
+    public string? InstrumentTypeName { get; set; }
     public long ModelId { get; set; }
+    public string? ModelName { get; set; }
+    public string? InstrumentName { get; set; }
     public string? SerialNumber { get; set; }
     public int Quantity { get; set; }
     public int? Year { get; set; }

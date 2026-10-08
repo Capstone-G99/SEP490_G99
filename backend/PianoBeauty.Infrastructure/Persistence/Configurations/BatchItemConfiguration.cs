@@ -9,6 +9,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
         public void Configure(EntityTypeBuilder<BatchItem> builder)
         {
             builder.HasKey(e => e.BatchItemId);
+            builder.Property(e => e.InstrumentName).HasMaxLength(200);
 
             builder.HasOne(e => e.Batch)
                 .WithMany(b => b.BatchItems)

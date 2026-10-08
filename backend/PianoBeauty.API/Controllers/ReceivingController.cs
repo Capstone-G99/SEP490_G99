@@ -93,6 +93,61 @@ public sealed class ReceivingController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
+    /// <summary>Adds one partial physical arrival (container/sub-lot) for a PO item.</summary>
+    [HttpPost("{id:long}/quantity-entries")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status201Created)]
+    public async Task<IActionResult> AddQuantityEntry(
+        long id,
+        [FromBody] AddReceivingQuantityEntryDto dto)
+    {
+        var result = await _mediator.Send(new AddReceivingQuantityEntryCommand(id, dto));
+        return result.IsSuccess
+            ? StatusCode(result.StatusCode, result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>Updates a physical arrival entry (container/quantity/notes).</summary>
+    [HttpPut("{id:long}/quantity-entries/{entryId:long}")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateQuantityEntry(
+        long id,
+        long entryId,
+        [FromBody] UpdateReceivingQuantityEntryDto dto)
+    {
+        var result = await _mediator.Send(new UpdateReceivingQuantityEntryCommand(id, entryId, dto));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>Deletes a physical arrival entry.</summary>
+    [HttpDelete("{id:long}/quantity-entries/{entryId:long}")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> DeleteQuantityEntry(
+        long id,
+        long entryId)
+    {
+        var result = await _mediator.Send(new DeleteReceivingQuantityEntryCommand(id, entryId));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>Completes receiving only when every accumulated actual quantity matches the PO.</summary>
+    [HttpPost("{id:long}/confirm-quantity")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ConfirmQuantity(long id)
+    {
+        var result = await _mediator.Send(new ConfirmReceivingQuantityCommand(id));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
     /// <summary>
     /// UC-60 — reports a discrepancy on a single line identified by
     /// <c>receivingInstrumentId</c> in the request body (the record is identified
@@ -112,6 +167,19 @@ public sealed class ReceivingController : ControllerBase
 
         return result.IsSuccess
             ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    [HttpPost("{id:long}/quantity-discrepancy")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(DiscrepancyReportDto), StatusCodes.Status201Created)]
+    public async Task<IActionResult> ReportQuantityDiscrepancy(
+        long id,
+        [FromBody] CreateQuantityDiscrepancyDto dto)
+    {
+        var result = await _mediator.Send(new CreateQuantityDiscrepancyCommand(id, dto.Notes));
+        return result.IsSuccess
+            ? StatusCode(result.StatusCode, result.Data)
             : Failure(result.StatusCode, result.Error);
     }
 

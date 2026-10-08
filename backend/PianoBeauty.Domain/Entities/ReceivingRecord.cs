@@ -54,6 +54,7 @@ namespace PianoBeauty.Domain.Entities
         public User CreatedByUser { get; set; } = null!;
 
         public ICollection<ReceivingInstrument> Instruments { get; set; } = new List<ReceivingInstrument>();
+        public ICollection<ReceivingQuantityEntry> QuantityEntries { get; set; } = new List<ReceivingQuantityEntry>();
         public ICollection<ReceivingInspection> Inspections { get; set; } = new List<ReceivingInspection>();
     }
 }

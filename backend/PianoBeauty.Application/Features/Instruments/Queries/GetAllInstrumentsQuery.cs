@@ -11,6 +11,7 @@ public record GetAllInstrumentsQuery(
     long? ModelId = null,
     long? WarehouseId = null,
     string? Status = null,
+    string? Condition = null,
     long? LocationId = null,
     string? Search = null,
     int Page = 1,
@@ -54,6 +55,16 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
         if (!string.IsNullOrEmpty(request.Status))
         {
             instruments = instruments.Where(i => i.Status == request.Status).ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Condition))
+        {
+            instruments = instruments
+                .Where(i => string.Equals(
+                    i.Condition,
+                    request.Condition.Trim(),
+                    StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         if (request.LocationId.HasValue)

@@ -86,7 +86,9 @@ public class InspectReceivingRecordCommandHandler
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
         }
 
-        if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal))
+        if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal) &&
+            !string.Equals(record.Status, "Inspecting", StringComparison.Ordinal) &&
+            !string.Equals(record.Status, "AwaitingManager", StringComparison.Ordinal))
         {
             return Result<ReceivingRecordDto>.Failure(
                 "Phiếu nhập đã được kiểm tra trước đó", 409);
@@ -263,6 +265,11 @@ public class InspectReceivingRecordCommandHandler
             record.UpdatedAt = now;
             await _uow.ReceivingRecords.UpdateAsync(record, ct);
 
+            if (!hasFailure)
+            {
+                await PurchaseOrderReceivingStatus.CompleteAsync(_uow, record);
+            }
+
             await _uow.SaveChangesAsync(ct);
         }, cancellationToken);
 
@@ -312,6 +319,7 @@ public class InspectReceivingRecordCommandHandler
                 CreatedAt = i.CreatedAt,
                 UpdatedAt = i.UpdatedAt
             }).ToList(),
+            QuantityComparisons = PianoBeauty.Application.Features.Receiving.Queries.GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(r),
             LatestInspection = latestInspection is null ? null : new ReceivingInspectionDto
             {
                 ReceivingInspectionId = latestInspection.ReceivingInspectionId,

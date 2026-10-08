@@ -46,11 +46,14 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
             ExpectedShipDate = request.Dto.ExpectedShipDate,
             TotalQuantity = request.Dto.TotalQuantity,
             Status = request.Dto.Status,
+            PurchaseProposalId = request.Dto.PurchaseProposalId,
+            ParentBatchId = request.Dto.ParentBatchId,
             BatchItems = request.Dto.BatchItems.Select(item => new BatchItem
             {
                 Condition = item.Condition,
                 InstrumentTypeId = item.InstrumentTypeId,
                 ModelId = item.ModelId,
+                InstrumentName = item.InstrumentName,
                 SerialNumber = item.SerialNumber,
                 Quantity = item.Quantity,
                 Year = item.Year,
@@ -75,6 +78,8 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
             ExpectedShipDate = created.ExpectedShipDate,
             TotalQuantity = created.TotalQuantity,
             Status = created.Status,
+            PurchaseProposalId = created.PurchaseProposalId,
+            ParentBatchId = created.ParentBatchId,
             CreatedAt = created.CreatedAt,
             UpdatedAt = created.UpdatedAt
         };

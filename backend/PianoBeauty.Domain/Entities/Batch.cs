@@ -19,10 +19,15 @@ namespace PianoBeauty.Domain.Entities
         public string? PaymentMethod { get; set; }
         public DateTime? ExpectedShipDate { get; set; }
         public int TotalQuantity { get; set; }
-        public string Status { get; set; } = "Pending";
+        public string Status { get; set; } = "AwaitingDelivery";
+        public long? PurchaseProposalId { get; set; }
+        public long? ParentBatchId { get; set; }
 
         public Supplier? Supplier { get; set; }
         public Warehouse? Warehouse { get; set; }
+        public PurchaseProposal? PurchaseProposal { get; set; }
+        public Batch? ParentBatch { get; set; }
+        public ICollection<Batch> SupplementalBatches { get; set; } = new List<Batch>();
         public ICollection<Instrument> Instruments { get; set; } = new List<Instrument>();
         public ICollection<BatchItem> BatchItems { get; set; } = new List<BatchItem>();
     }

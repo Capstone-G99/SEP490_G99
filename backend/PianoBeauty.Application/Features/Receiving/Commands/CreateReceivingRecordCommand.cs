@@ -77,7 +77,7 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
             BatchId = request.Dto.BatchId,
             WarehouseId = request.Dto.WarehouseId,
             Notes = request.Dto.Notes?.Trim(),
-            Status = "Draft",
+            Status = "Inspecting",
             CreatedBy = _currentUser.UserId.Value,
             ReceivedDate = receivedDate
         };

@@ -337,14 +337,6 @@ public static class DevelopmentDataSeeder
             now,
             cancellationToken);
 
-        var serviceWarehouse = await GetOrCreateWarehouseAsync(
-            dbContext,
-            code: "WH-DEMO-02",
-            name: "Service Warehouse",
-            address: "Thanh Xuan, Hanoi",
-            now,
-            cancellationToken);
-
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var yamahaU1 = await GetOrCreateInstrumentModelAsync(
@@ -395,13 +387,6 @@ public static class DevelopmentDataSeeder
             warehouseId: mainWarehouse.WarehouseId,
             code: "B-01",
             name: "Main warehouse - aisle B, shelf 01",
-            cancellationToken);
-
-        var serviceLocationA01 = await GetOrCreateWarehouseLocationAsync(
-            dbContext,
-            warehouseId: serviceWarehouse.WarehouseId,
-            code: "A-01",
-            name: "Service warehouse - aisle A, shelf 01",
             cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -479,8 +464,8 @@ public static class DevelopmentDataSeeder
             purchasePrice: 18000000m,
             currentCostPrice: 19500000m,
             status: "Available",
-            warehouseId: serviceWarehouse.WarehouseId,
-            locationId: serviceLocationA01.LocationId,
+            warehouseId: mainWarehouse.WarehouseId,
+            locationId: mainLocationA01.LocationId,
             notes: "Digital piano seed instrument",
             now,
             cancellationToken);
@@ -498,8 +483,8 @@ public static class DevelopmentDataSeeder
             purchasePrice: 16000000m,
             currentCostPrice: 17500000m,
             status: "Out-for-repair",
-            warehouseId: serviceWarehouse.WarehouseId,
-            locationId: serviceLocationA01.LocationId,
+            warehouseId: mainWarehouse.WarehouseId,
+            locationId: mainLocationA01.LocationId,
             notes: "Instrument used to test status filtering",
             now,
             cancellationToken);

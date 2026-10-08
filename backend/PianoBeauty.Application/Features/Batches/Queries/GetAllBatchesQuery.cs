@@ -44,7 +44,12 @@ public class GetAllBatchesQueryHandler : IRequestHandler<GetAllBatchesQuery, Res
             PaymentMethod = b.PaymentMethod,
             ExpectedShipDate = b.ExpectedShipDate,
             TotalQuantity = b.TotalQuantity,
-            Status = b.Status
+            Status = b.Status,
+            PurchaseProposalId = b.PurchaseProposalId,
+            PurchaseProposalCode = b.PurchaseProposal?.ProposalCode,
+            PurchaseProposalTitle = b.PurchaseProposal?.Title,
+            ParentBatchId = b.ParentBatchId,
+            ParentBatchCode = b.ParentBatch?.BatchCode
         }).ToList();
 
         return Result<IReadOnlyList<BatchDto>>.Success(dtos);

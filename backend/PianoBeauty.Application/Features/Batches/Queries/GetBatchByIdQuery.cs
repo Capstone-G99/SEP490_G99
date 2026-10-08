@@ -52,7 +52,10 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
                 BatchId = i.BatchId,
                 Condition = i.Condition,
                 InstrumentTypeId = i.InstrumentTypeId,
+                InstrumentTypeName = i.InstrumentType?.TypeName,
                 ModelId = i.ModelId,
+                ModelName = i.InstrumentModel?.ModelName,
+                InstrumentName = i.InstrumentName,
                 SerialNumber = i.SerialNumber,
                 Quantity = i.Quantity,
                 Year = i.Year,
@@ -64,7 +67,12 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
             PaymentMethod = batch.PaymentMethod,
             ExpectedShipDate = batch.ExpectedShipDate,
             TotalQuantity = batch.TotalQuantity,
-            Status = batch.Status
+            Status = batch.Status,
+            PurchaseProposalId = batch.PurchaseProposalId,
+            PurchaseProposalCode = batch.PurchaseProposal?.ProposalCode,
+            PurchaseProposalTitle = batch.PurchaseProposal?.Title,
+            ParentBatchId = batch.ParentBatchId,
+            ParentBatchCode = batch.ParentBatch?.BatchCode
         };
 
         return Result<BatchDetailDto>.Success(dto);

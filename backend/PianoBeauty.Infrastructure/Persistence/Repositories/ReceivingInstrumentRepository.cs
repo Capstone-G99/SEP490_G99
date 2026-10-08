@@ -81,4 +81,12 @@ public sealed class ReceivingInstrumentRepository : IReceivingInstrumentReposito
         return _context.InstrumentTypes
             .AnyAsync(t => t.InstrumentTypeId == instrumentTypeId, cancellationToken);
     }
+
+    public async Task RemoveRangeAsync(
+        IEnumerable<ReceivingInstrument> instruments,
+        CancellationToken cancellationToken = default)
+    {
+        _context.ReceivingInstruments.RemoveRange(instruments);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
 }

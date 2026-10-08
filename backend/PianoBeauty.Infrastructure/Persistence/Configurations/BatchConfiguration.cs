@@ -14,6 +14,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
 
             builder.HasIndex(e => e.BatchCode).IsUnique();
             builder.HasIndex(e => e.SupplierId);
+            builder.HasIndex(e => e.PurchaseProposalId).IsUnique();
+            builder.HasIndex(e => e.ParentBatchId);
 
             builder.HasOne(e => e.Supplier)
                 .WithMany()
@@ -23,6 +25,16 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasOne(e => e.Warehouse)
                 .WithMany()
                 .HasForeignKey(e => e.WarehouseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasOne(e => e.PurchaseProposal)
+                .WithMany(e => e.PurchaseOrders)
+                .HasForeignKey(e => e.PurchaseProposalId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasOne(e => e.ParentBatch)
+                .WithMany(e => e.SupplementalBatches)
+                .HasForeignKey(e => e.ParentBatchId)
                 .OnDelete(DeleteBehavior.Restrict);
 
             builder.HasMany(e => e.BatchItems)

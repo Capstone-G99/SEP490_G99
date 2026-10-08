@@ -23,10 +23,18 @@ public class BatchRepository : IBatchRepository
     {
         return await _context.Batches
             .Include(b => b.Supplier)
+            .Include(b => b.PurchaseProposal)
+            .Include(b => b.ParentBatch)
             .Include(b => b.Instruments)
             .Include(b => b.BatchItems)
+                .ThenInclude(item => item.InstrumentType)
+            .Include(b => b.BatchItems)
+                .ThenInclude(item => item.InstrumentModel)
             .FirstOrDefaultAsync(b => b.BatchId == id);
     }
+
+    public Task<Batch?> GetByProposalIdAsync(long purchaseProposalId) =>
+        _context.Batches.FirstOrDefaultAsync(b => b.PurchaseProposalId == purchaseProposalId);
 
     public async Task<Batch?> GetByCodeAsync(string code)
     {
@@ -38,6 +46,8 @@ public class BatchRepository : IBatchRepository
     {
         return await _context.Batches
             .Include(b => b.Supplier)
+            .Include(b => b.PurchaseProposal)
+            .Include(b => b.ParentBatch)
             .OrderByDescending(b => b.ReceivedDate ?? b.CreatedAt)
             .ToListAsync();
     }
@@ -46,6 +56,8 @@ public class BatchRepository : IBatchRepository
     {
         return await _context.Batches
             .Where(b => b.SupplierId == supplierId)
+            .Include(b => b.PurchaseProposal)
+            .Include(b => b.ParentBatch)
             .OrderByDescending(b => b.ReceivedDate ?? b.CreatedAt)
             .ToListAsync();
     }
@@ -84,5 +96,12 @@ public class BatchRepository : IBatchRepository
     public async Task<int> CountAsync()
     {
         return await _context.Batches.CountAsync();
+    }
+
+    public Task<int> CountForDateAsync(DateOnly date)
+    {
+        var from = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var to = from.AddDays(1);
+        return _context.Batches.CountAsync(item => item.CreatedAt >= from && item.CreatedAt < to);
     }
 }
