@@ -1,5 +1,5 @@
-import { useEffect, useState, useRef } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { getCurrentUser, logout } from "../../api/authService";
 import {
   LayoutDashboard,
@@ -15,9 +15,18 @@ import {
   ChevronsRight,
   Wrench,
   ChartNoAxesColumn,
+  Warehouse,
+  FileText,
 } from "lucide-react";
 
 import "./Sidebar.css";
+
+const supplierBatchChildren = [
+  { label: "Danh sách đề xuất mua hàng", path: "/supplier-batch-management?tab=proposals" },
+  { label: "Danh sách đơn đặt hàng", path: "/supplier-batch-management?tab=orders" },
+  { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
+  { label: "Danh sách báo cáo sai lệch", path: "/supplier-batch-management?tab=discrepancies" },
+];
 
 // Menu dành cho từng role
 const menuByRole = {
@@ -32,8 +41,11 @@ const menuByRole = {
       label: "Quản lý lô hàng",
       path: "/supplier-batch-management",
       icon: Package,
+      children: supplierBatchChildren,
     },
     { label: "Quản lý đàn", path: "/instrument-management", icon: Music },
+    { label: "Quản lý kho", path: "/warehouse-management", icon: Warehouse },
+    { label: "Đề xuất mua hàng", path: "/purchase-proposals", icon: FileText },
     { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
     { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
     { label: "Phân công kiểm kho", path: "/manager/inventory-task-assignment", icon: ClipboardList },
@@ -43,6 +55,13 @@ const menuByRole = {
   ],
 
   MANAGER: [
+    { label: "Đề xuất mua hàng", path: "/purchase-proposals", icon: FileText },
+    {
+      label: "Quản lý lô hàng",
+      path: "/supplier-batch-management",
+      icon: Package,
+      children: supplierBatchChildren,
+    },
     { label: "Thống kê", path: "/manager-dashboard", icon: LayoutDashboard },
     {
       label: "Phân công kiểm kho",
@@ -66,9 +85,22 @@ menuByRole.REPAIR_TECHNICIAN = menuByRole.STAFF;
 
 export default function Sidebar() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const currentFullPath = location.pathname + location.search;
+
   const [isCollapsed, setIsCollapsed] = useState(
     () => localStorage.getItem("sidebar-collapsed") === "true",
   );
+
+  const [expandedSubmenus, setExpandedSubmenus] = useState(() => ({
+    "/supplier-batch-management": location.pathname.startsWith("/supplier-batch-management"),
+  }));
+
+  useEffect(() => {
+    if (location.pathname.startsWith("/supplier-batch-management")) {
+      setExpandedSubmenus((prev) => ({ ...prev, "/supplier-batch-management": true }));
+    }
+  }, [location.pathname]);
 
   useEffect(() => {
     document.body.classList.toggle("sidebar-collapsed", isCollapsed);
@@ -117,33 +149,105 @@ export default function Sidebar() {
             <span className="sidebar-logo-text">PianoBeauty</span>
           </div>
           <nav className="sidebar-navigation">
-            {menuItems.map(({ label, path, icon: Icon }) => (
-              <NavLink
-                key={path}
-                to={path}
-                end
-                className={({ isActive }) =>
-                  `sidebar-link ${isActive ? "active" : ""}`
-                }
-              >
-                <span className="sidebar-link-label">
-                  <Icon size={17} strokeWidth={1.8} />
-                  <span>{label}</span>
-                </span>
+            {menuItems.map((item) => {
+              const Icon = item.icon;
+              const hasChildren = Boolean(item.children?.length);
+              const isParentActive = location.pathname.startsWith(item.path);
+              const isOpen = Boolean(expandedSubmenus[item.path] ?? isParentActive);
 
-                <ChevronDown size={14} className="sidebar-link-chevron" />
-              </NavLink>
-            ))}
+              if (hasChildren) {
+                return (
+                  <div key={item.path} className={`sidebar-menu-group ${isOpen ? "open" : ""}`}>
+                    <div
+                      className={`sidebar-link sidebar-parent-link ${isParentActive ? "active" : ""}`}
+                      onClick={() => {
+                        setExpandedSubmenus((prev) => ({
+                          ...prev,
+                          [item.path]: !isOpen,
+                        }));
+                        if (!isParentActive) {
+                          navigate(item.path);
+                        }
+                      }}
+                    >
+                      <span className="sidebar-link-label">
+                        <Icon size={17} strokeWidth={1.8} />
+                        <span>{item.label}</span>
+                      </span>
+
+                      <ChevronDown
+                        size={14}
+                        className={`sidebar-link-chevron ${isOpen ? "expanded" : ""}`}
+                      />
+                    </div>
+
+                    {isOpen && (
+                      <div className="sidebar-submenu">
+                        {item.children.map((child) => {
+                          const currentTab = new URLSearchParams(location.search).get("tab") || "orders";
+                          const targetTab = new URLSearchParams(child.path.split("?")[1] || "").get("tab");
+
+                          let isChildActive = false;
+                          if (location.pathname.includes("/supplier-batch-management/receiving")) {
+                            isChildActive = targetTab === "receiving";
+                          } else if (location.pathname.includes("/supplier-batch-management/orders")) {
+                            isChildActive = targetTab === "orders";
+                          } else if (location.pathname === "/supplier-batch-management") {
+                            isChildActive = currentTab === targetTab;
+                          } else {
+                            isChildActive = currentFullPath === child.path;
+                          }
+
+                          return (
+                            <NavLink
+                              key={child.path}
+                              to={child.path}
+                              className={`sidebar-sub-link ${isChildActive ? "active" : ""}`}
+                            >
+                              <span className="sidebar-sub-dot" />
+                              <span>{child.label}</span>
+                            </NavLink>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  end
+                  className={({ isActive }) =>
+                    `sidebar-link ${isActive ? "active" : ""}`
+                  }
+                >
+                  <span className="sidebar-link-label">
+                    <Icon size={17} strokeWidth={1.8} />
+                    <span>{item.label}</span>
+                  </span>
+
+                  <ChevronDown size={14} className="sidebar-link-chevron" />
+                </NavLink>
+              );
+            })}
           </nav>
           <div className="sidebar-logout-container">
-            <LogOut size={17} color="#dc2626" />
-
             <button
               type="button"
               className="sidebar-logout-btn"
               onClick={handleLogout}
+              aria-label="Đăng xuất khỏi hệ thống"
             >
-              Đăng xuất
+              <span className="sidebar-logout-icon" aria-hidden="true">
+                <LogOut size={18} strokeWidth={2} />
+              </span>
+              <span className="sidebar-logout-text">
+                <strong>Đăng xuất</strong>
+                <small>Thoát khỏi hệ thống</small>
+              </span>
             </button>
           </div>
         </div>
