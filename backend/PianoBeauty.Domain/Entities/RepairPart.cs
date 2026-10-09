@@ -14,6 +14,9 @@ namespace PianoBeauty.Domain.Entities
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
 
+        public long? SparePartId { get; set; }
+        public SparePart? SparePart { get; set; }
+
         public RepairDetail RepairDetail { get; set; } = null!;
     }
 }

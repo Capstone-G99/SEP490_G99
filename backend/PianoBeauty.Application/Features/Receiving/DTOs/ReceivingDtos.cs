@@ -26,6 +26,13 @@ public class AddReceivingInstrumentDto
     public string? Notes { get; set; }
 }
 
+public class ReceivingItemDetailDto 
+{
+    public string? SerialNumber { get; set; }
+    public int? Year { get; set; }
+    public string? Origin { get; set; }
+}
+
 /// <summary>One partial arrival of a PO item, for example 5 units in container A.</summary>
 public class AddReceivingQuantityEntryDto
 {
@@ -38,6 +45,7 @@ public class AddReceivingQuantityEntryDto
     public string? InstrumentName { get; set; }
     public string ContainerName { get; set; } = null!;
     public int Quantity { get; set; }
+    public List<ReceivingItemDetailDto> Items { get; set; } = new();
     public string? Notes { get; set; }
     public DateTime? ReceivedAt { get; set; }
 }

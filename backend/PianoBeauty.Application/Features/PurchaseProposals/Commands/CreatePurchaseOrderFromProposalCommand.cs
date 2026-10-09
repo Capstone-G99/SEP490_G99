@@ -71,12 +71,12 @@ public sealed class CreatePurchaseOrderFromProposalCommandHandler
             Status = "AwaitingDelivery",
             BatchItems = proposal.Items.Select(item => new BatchItem
             {
-                Condition = "New",
+                Condition = item.Condition,
                 InstrumentTypeId = item.InstrumentTypeId,
                 ModelId = item.ModelId,
                 InstrumentName = item.InstrumentName,
                 Quantity = item.RecommendedQuantity,
-                ProposedPurchasePrice = 0
+                ProposedPurchasePrice = item.PurchasePrice
             }).ToList()
         };
 

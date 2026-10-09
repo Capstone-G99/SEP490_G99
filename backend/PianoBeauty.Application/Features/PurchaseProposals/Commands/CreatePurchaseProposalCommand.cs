@@ -156,7 +156,9 @@ public sealed class CreatePurchaseProposalCommandHandler
                 InstrumentTypeId = resolved.Type.InstrumentTypeId,
                 ModelId = resolved.Model.ModelId,
                 InstrumentName = item.InstrumentName.Trim(),
+                Condition = item.Condition.Trim(),
                 RecommendedQuantity = item.RecommendedQuantity,
+                PurchasePrice = item.PurchasePrice,
                 NoteSnapshot = string.IsNullOrWhiteSpace(item.Note)
                     ? "Dòng đàn được thêm trực tiếp vào Purchase Proposal."
                     : item.Note.Trim()
@@ -207,9 +209,15 @@ public sealed class CreatePurchaseProposalItemDtoValidator
         RuleFor(item => item.InstrumentName)
             .NotEmpty().WithMessage("Tên đàn không được để trống")
             .MaximumLength(200).WithMessage("Tên đàn không được vượt quá 200 ký tự");
+        RuleFor(item => item.Condition)
+            .NotEmpty().WithMessage("Tình trạng không được để trống")
+            .Must(c => c == "New" || c == "Used").WithMessage("Tình trạng chỉ được là New hoặc Used");
         RuleFor(item => item.RecommendedQuantity)
             .GreaterThan(0)
             .WithMessage("Số lượng đề xuất phải lớn hơn 0");
+        RuleFor(item => item.PurchasePrice)
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("Giá nhập phải lớn hơn hoặc bằng 0");
         RuleFor(item => item.Note)
             .MaximumLength(2000)
             .WithMessage("Ghi chú dòng đàn không được vượt quá 2000 ký tự");

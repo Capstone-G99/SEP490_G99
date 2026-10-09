@@ -13,11 +13,13 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
 {
     private readonly IBatchRepository _repository;
     private readonly ISupplierRepository _supplierRepository;
+    private readonly IInstrumentModelRepository _modelRepository;
 
-    public CreateBatchCommandHandler(IBatchRepository repository, ISupplierRepository supplierRepository)
+    public CreateBatchCommandHandler(IBatchRepository repository, ISupplierRepository supplierRepository, IInstrumentModelRepository modelRepository)
     {
         _repository = repository;
         _supplierRepository = supplierRepository;
+        _modelRepository = modelRepository;
     }
 
     public async Task<Result<BatchDto>> Handle(CreateBatchCommand request, CancellationToken cancellationToken = default)
@@ -48,19 +50,31 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
             Status = request.Dto.Status,
             PurchaseProposalId = request.Dto.PurchaseProposalId,
             ParentBatchId = request.Dto.ParentBatchId,
-            BatchItems = request.Dto.BatchItems.Select(item => new BatchItem
+            BatchItems = new List<BatchItem>()
+        };
+
+        foreach (var item in request.Dto.BatchItems)
+        {
+            var model = await _modelRepository.GetByIdAsync(item.ModelId);
+            if (model == null) 
+            {
+                return Result<BatchDto>.Failure($"Không tìm thấy Model với ID {item.ModelId}", 400);
+            }
+            long typeId = model.InstrumentTypeId;
+            batch.BatchItems.Add(new BatchItem
             {
                 Condition = item.Condition,
-                InstrumentTypeId = item.InstrumentTypeId,
+                InstrumentTypeId = typeId,
                 ModelId = item.ModelId,
-                InstrumentName = item.InstrumentName,
+                InstrumentName = item.InstrumentName ?? model.ModelName,
                 SerialNumber = item.SerialNumber,
                 Quantity = item.Quantity,
                 Year = item.Year,
                 Origin = item.Origin,
                 ProposedPurchasePrice = item.ProposedPurchasePrice
-            }).ToList()
-        };
+            });
+        }
+
 
         var created = await _repository.AddAsync(batch);
 

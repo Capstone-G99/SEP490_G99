@@ -32,6 +32,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<RepairOrder> RepairOrders { get; set; } = null!;
         public DbSet<RepairDetail> RepairDetails { get; set; } = null!;
         public DbSet<RepairPart> RepairParts { get; set; } = null!;
+        public DbSet<SparePart> SpareParts { get; set; } = null!;
         public DbSet<ReceivingRecord> ReceivingRecords { get; set; } = null!;
         public DbSet<ReceivingInstrument> ReceivingInstruments { get; set; } = null!;
         public DbSet<ReceivingQuantityEntry> ReceivingQuantityEntries { get; set; } = null!;

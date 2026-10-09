@@ -28,6 +28,12 @@ const supplierBatchChildren = [
   { label: "Danh sách báo cáo sai lệch", path: "/supplier-batch-management?tab=discrepancies" },
 ];
 
+const warehouseManagementChildren = [
+  { label: "Tồn kho Model", path: "/warehouse-management" },
+  { label: "Quản lý đàn", path: "/warehouse-management/instruments" },
+  { label: "Quản lý linh kiện", path: "/warehouse-management/parts" },
+];
+
 // Menu dành cho từng role
 const menuByRole = {
   ADMIN: [
@@ -43,8 +49,12 @@ const menuByRole = {
       icon: Package,
       children: supplierBatchChildren,
     },
-    { label: "Quản lý đàn", path: "/instrument-management", icon: Music },
-    { label: "Quản lý kho", path: "/warehouse-management", icon: Warehouse },
+    { 
+      label: "Quản lý kho", 
+      path: "/warehouse-management", 
+      icon: Warehouse,
+      children: warehouseManagementChildren,
+    },
     { label: "Đề xuất mua hàng", path: "/purchase-proposals", icon: FileText },
     { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
     { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
@@ -94,11 +104,15 @@ export default function Sidebar() {
 
   const [expandedSubmenus, setExpandedSubmenus] = useState(() => ({
     "/supplier-batch-management": location.pathname.startsWith("/supplier-batch-management"),
+    "/warehouse-management": location.pathname.startsWith("/warehouse-management"),
   }));
 
   useEffect(() => {
     if (location.pathname.startsWith("/supplier-batch-management")) {
       setExpandedSubmenus((prev) => ({ ...prev, "/supplier-batch-management": true }));
+    }
+    if (location.pathname.startsWith("/warehouse-management")) {
+      setExpandedSubmenus((prev) => ({ ...prev, "/warehouse-management": true }));
     }
   }, [location.pathname]);
 
@@ -195,7 +209,7 @@ export default function Sidebar() {
                           } else if (location.pathname === "/supplier-batch-management") {
                             isChildActive = currentTab === targetTab;
                           } else {
-                            isChildActive = currentFullPath === child.path;
+                            isChildActive = location.pathname === child.path.split('?')[0];
                           }
 
                           return (

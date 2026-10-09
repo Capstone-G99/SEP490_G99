@@ -27,6 +27,8 @@ const emptyLine = () => ({
   brandName: "",
   instrumentName: "",
   recommendedQuantity: "1",
+  condition: "New",
+  purchasePrice: "",
   note: "",
 });
 
@@ -134,6 +136,8 @@ export default function PurchaseProposalCreate() {
           brandName: item.brandName.trim(),
           instrumentName: item.instrumentName.trim(),
           recommendedQuantity: Number(item.recommendedQuantity),
+          condition: item.condition,
+          purchasePrice: Number(item.purchasePrice || 0),
           note: item.note ? item.note.trim() : null,
         })),
       });
@@ -560,7 +564,7 @@ export default function PurchaseProposalCreate() {
                           />
                         </div>
 
-                        <div className="sbm-form-group" style={{ gridColumn: "span 9" }}>
+                        <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
                           <label
                             style={{
                               fontSize: "12px",

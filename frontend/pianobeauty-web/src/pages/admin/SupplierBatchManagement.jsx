@@ -582,6 +582,7 @@ export default function SupplierBatchManagement() {
   const [isDiscrepancyModalOpen, setIsDiscrepancyModalOpen] = useState(false);
   const [discrepancyBatchId, setDiscrepancyBatchId] = useState(null);
   const [discrepancyNotes, setDiscrepancyNotes] = useState("");
+  const [discrepancyItemNotes, setDiscrepancyItemNotes] = useState({});
 
   const [proposalToApprove, setProposalToApprove] = useState(null);
   const [proposalToReject, setProposalToReject] = useState(null);
@@ -879,7 +880,7 @@ export default function SupplierBatchManagement() {
     setLoading(true); setError("");
     try {
       const detail = await receivingService.confirmQuantity(receivingRecordId);
-      setSuccessMessage(`Đã hoàn tất ${detail.receivingCode} và cộng ${detail.instruments.length} đàn thực tế vào kho.`);
+      setSuccessMessage(`Đã hoàn tất ${detail.receivingCode} và cộng ${(detail.instruments || detail.batchItems || detail.quantityComparisons || []).length} đàn thực tế vào kho.`);
       setIsReceivingDetailOpen(false);
       await loadData();
     } catch (cause) { setError(apiErrorMessage(cause, "Không thể hoàn tất phiếu nhập kho.")); }
@@ -888,13 +889,38 @@ export default function SupplierBatchManagement() {
 
   const reportQuantityDiscrepancy = async (e) => {
     e.preventDefault();
+    const po = batchDetails[discrepancyBatchId];
     const summary = receivingRecords.find((record) => Number(record.batchId) === Number(discrepancyBatchId));
-    if (!summary) return setError("Cần tạo phiếu nhập trước khi báo cáo sai lệch.");
+    let recordId = summary?.receivingRecordId;
     setLoading(true); setError("");
     try {
-      await receivingService.reportQuantityDiscrepancy(summary.receivingRecordId, discrepancyNotes);
+      if (!recordId) {
+        const createdRecord = await receivingService.create({
+          batchId: discrepancyBatchId,
+          supplierId: po?.supplierId || null,
+          warehouseId: po?.warehouseId || warehouses[0]?.warehouseId || null,
+          notes: "Tự động tạo để báo cáo sai lệch",
+          receivedDate: new Date().toISOString().slice(0, 10)
+        });
+        recordId = createdRecord.receivingRecordId;
+      }
+
+      const itemNotesList = Object.entries(discrepancyItemNotes)
+        .filter(([_, note]) => note.trim() !== "")
+        .map(([id, note]) => {
+          const batchItem = po?.batchItems?.find((bi, idx) => String(bi.batchItemId || idx) === id);
+          const model = models.find(m => m.modelId === batchItem?.modelId);
+          return `${model?.modelName || 'Sản phẩm'}: ${note.trim()}`;
+        });
+
+      const finalNotes = [
+        discrepancyNotes.trim(),
+        ...itemNotesList
+      ].filter(Boolean).join("\n");
+
+      await receivingService.reportQuantityDiscrepancy(recordId, finalNotes);
       setSuccessMessage("Đã gửi báo cáo sai lệch đến Manager.");
-      setIsDiscrepancyModalOpen(false); setDiscrepancyNotes(""); await loadData();
+      setIsDiscrepancyModalOpen(false); setDiscrepancyNotes(""); setDiscrepancyItemNotes({}); await loadData();
     } catch (cause) { setError(apiErrorMessage(cause, "Không thể gửi báo cáo sai lệch.")); }
     finally { setLoading(false); }
   };
@@ -1536,6 +1562,24 @@ export default function SupplierBatchManagement() {
                                 >
                                   Tạo Phiếu Nhập Kho
                                 </button>
+                                <button
+                                  type="button"
+                                  className="sbm-btn sbm-btn-danger sbm-table-btn"
+                                  style={{ marginLeft: '6px' }}
+                                  onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    setDiscrepancyBatchId(batch.batchId);
+                                    if (!batchDetails[batch.batchId]) {
+                                      batchService.getById(batch.batchId).then((detail) => {
+                                        setBatchDetails((current) => ({ ...current, [batch.batchId]: detail }));
+                                      });
+                                    }
+                                    setIsDiscrepancyModalOpen(true);
+                                  }}
+                                >
+                                  Báo Cáo Sai Lệch
+                                </button>
                               </>
                             )}
                             {!isPending && isReceived && <button type="button" className="sbm-btn sbm-btn-primary sbm-table-btn" onClick={(e) => { e.stopPropagation(); navigate(`/supplier-batch-management/receiving/${receivingRecord.receivingRecordId}`); }}>Xem phiếu nhập</button>}
@@ -1710,7 +1754,7 @@ export default function SupplierBatchManagement() {
                   <div className="sbm-detail-field"><span>Ngày tạo</span><strong>{formatDate(selectedBatch.orderDate)}</strong></div>
                   <div className="sbm-detail-field"><span>Dự kiến giao</span><strong>{formatDate(selectedBatch.expectedShipDate)}</strong></div>
                   <div className="sbm-detail-field"><span>Phương thức thanh toán</span><strong>{selectedBatch.paymentMethod || "-"}</strong></div>
-                  <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{selectedBatch.totalQuantity || selectedBatch.instrumentCount || 0}</strong></div>
+                  <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{batchItemsList.reduce((sum, item) => sum + Number(item.quantity || 0), 0)}</strong></div>
                   <div className="sbm-detail-field"><span>Purchase Proposal nguồn</span><strong>{selectedBatch.purchaseProposalCode || "PO tạo thủ công"}</strong></div>
                   {selectedBatch.parentBatchCode && <div className="sbm-detail-field"><span>PO thiếu cần bổ sung</span><strong>{selectedBatch.parentBatchCode}</strong></div>}
                 </div>
@@ -1806,9 +1850,9 @@ export default function SupplierBatchManagement() {
                 <h3 className="sbm-section-title">Thông tin đơn PO</h3>
                 <div className="sbm-detail-grid sbm-receiving-summary">
                   <div className="sbm-detail-field"><span>Mã PO</span><strong>{receivingBatch.batchCode || "-"}</strong></div>
-                  <div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{suppliers.find((item) => item.supplierId === receivingBatch.supplierId)?.supplierName || receivingBatch.supplier?.supplierName || "-"}</strong></div>
-                  <div className="sbm-detail-field"><span>Kho dự kiến</span><strong>{warehouses.find((item) => item.warehouseId === receivingBatch.warehouseId)?.warehouseName || "-"}</strong></div>
-                  <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{receivingBatch.totalQuantity || receivingBatch.batchItems?.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0}</strong></div>
+                  <div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{suppliers.find((item) => Number(item.supplierId) === Number(receivingBatch.supplierId))?.supplierName || receivingBatch.supplier?.supplierName || "-"}</strong></div>
+                  <div className="sbm-detail-field"><span>Kho dự kiến</span><strong>{warehouses.find((item) => Number(item.warehouseId) === Number(receivingBatch.warehouseId))?.warehouseName || "-"}</strong></div>
+                  <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{receivingBatch.instrumentCount || receivingBatch.batchItems?.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0}</strong></div>
                 </div>
               </section>
 
@@ -2388,7 +2432,19 @@ export default function SupplierBatchManagement() {
                               <td className="sbm-text-bold">{model?.modelName || '-'}</td>
                               <td>{item.quantity || 1}</td>
                               <td><strong>{actual}</strong></td>
-                              <td>{difference < 0 ? `Thiếu ${Math.abs(difference)}` : difference > 0 ? `Dư ${difference}` : "Khớp"}</td>
+                              <td>
+                                {difference !== 0 ? (
+                                  <input
+                                    type="text"
+                                    className="sbm-input"
+                                    placeholder={difference < 0 ? `Lý do thiếu ${Math.abs(difference)}...` : `Lý do dư ${difference}...`}
+                                    value={discrepancyItemNotes[item.batchItemId || index] || ""}
+                                    onChange={(e) => setDiscrepancyItemNotes({ ...discrepancyItemNotes, [item.batchItemId || index]: e.target.value })}
+                                  />
+                                ) : (
+                                  <span style={{ color: "#64748b" }}>Khớp</span>
+                                )}
+                              </td>
                             </tr>
                           );
                         })}

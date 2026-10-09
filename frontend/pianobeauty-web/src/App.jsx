@@ -23,6 +23,8 @@ import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
 import ManagerDashboard from "./pages/manager/ManagerDashboard";
 import { hasSession } from "./api/authService";
 
+import SparePartManagement from "./pages/admin/SparePartManagement";
+
 function RequireAuth() {
   return hasSession() ? <Outlet /> : <Navigate to="/login" replace />;
 }
@@ -41,10 +43,11 @@ export default function App() {
           <Route path="/owner/dashboard" element={<Dashboard />} />
           <Route path="/warehouse-location" element={<WarehouseLocation />} />
           <Route path="/warehouse-management" element={<WarehouseManagement />} />
+          <Route path="/warehouse-management/instruments" element={<InstrumentManagement />} />
+          <Route path="/warehouse-management/parts" element={<SparePartManagement />} />
           <Route path="/purchase-proposals" element={<PurchaseProposalManagement />} />
           <Route path="/purchase-proposals/create" element={<PurchaseProposalCreate />} />
           <Route path="/purchase-proposals/:proposalId" element={<PurchaseProposalDetail />} />
-          <Route path="/instrument-management" element={<InstrumentManagement />} />
           <Route path="/master-data" element={<MasterData />} />
           <Route path="/supplier-batch-management" element={<SupplierBatchManagement />} />
           <Route path="/supplier-batch-management/create" element={<PurchaseOrderCreate />} />

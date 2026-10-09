@@ -458,7 +458,7 @@ export default function Dashboard() {
                 type="button"
                 className="panel-link"
                 onClick={() => {
-                  navigate("/instrument-management");
+                  navigate("/warehouse-management/instruments");
                 }}
               >
                 Xem quản lý đàn <ArrowUpRight size={16} />
@@ -476,7 +476,7 @@ export default function Dashboard() {
                   type="button"
                   className="panel-link panel-link-button"
                   onClick={() => {
-                    window.location.href = "/instrument-management";
+                    window.location.href = "/warehouse-management/instruments";
                   }}
                 >
                   Xem tất cả <ArrowUpRight size={15} />

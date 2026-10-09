@@ -11,6 +11,8 @@ public sealed class PurchaseProposalItemConfiguration : IEntityTypeConfiguration
         builder.HasKey(item => item.PurchaseProposalItemId);
         builder.Property(item => item.NoteSnapshot).HasMaxLength(2000).IsRequired();
         builder.Property(item => item.InstrumentName).HasMaxLength(200).IsRequired();
+        builder.Property(item => item.Condition).HasMaxLength(50).IsRequired();
+        builder.Property(item => item.PurchasePrice).HasPrecision(18, 2).IsRequired();
         builder.HasIndex(item => item.ModelId);
 
         builder.HasOne(item => item.PurchaseProposal)

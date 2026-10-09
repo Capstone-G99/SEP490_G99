@@ -7,7 +7,9 @@ public class PurchaseProposalItem
     public long InstrumentTypeId { get; set; }
     public long ModelId { get; set; }
     public string InstrumentName { get; set; } = null!;
+    public string Condition { get; set; } = null!;
     public int RecommendedQuantity { get; set; }
+    public decimal PurchasePrice { get; set; }
     public string NoteSnapshot { get; set; } = null!;
 
     public PurchaseProposal PurchaseProposal { get; set; } = null!;

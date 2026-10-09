@@ -283,11 +283,11 @@ export default function PurchaseProposalDetail() {
                 <div className="sbm-detail-table-wrapper">
                   <table className="sbm-table">
                     <thead>
-                      <tr><th>STT</th><th>Loại đàn</th><th>Model</th><th>Tên đàn</th><th>Số lượng</th><th>Ghi chú</th></tr>
+                      <tr><th>STT</th><th>Loại đàn</th><th>Model</th><th>Tên đàn</th><th>Tình trạng</th><th>Số lượng</th><th>Giá nhập</th><th>Ghi chú</th></tr>
                     </thead>
                     <tbody>
                       {items.length === 0 ? (
-                        <tr><td colSpan="6" className="sbm-empty-cell">Chưa có thông tin sản phẩm đề xuất.</td></tr>
+                        <tr><td colSpan="8" className="sbm-empty-cell">Chưa có thông tin sản phẩm đề xuất.</td></tr>
                       ) : (
                         items.map((item, index) => (
                           <tr key={item.purchaseProposalItemId || index}>
@@ -295,7 +295,9 @@ export default function PurchaseProposalDetail() {
                             <td>{item.instrumentTypeName || "—"}</td>
                             <td>{item.modelName || "—"}</td>
                             <td className="sbm-text-bold">{item.instrumentName}</td>
+                            <td>{item.condition === "Used" ? "Đàn cũ" : "Đàn mới"}</td>
                             <td className="sbm-text-bold">{item.recommendedQuantity} cây</td>
+                            <td>{new Intl.NumberFormat("vi-VN").format(item.purchasePrice || 0)} đ</td>
                             <td>{item.note || "—"}</td>
                           </tr>
                         ))

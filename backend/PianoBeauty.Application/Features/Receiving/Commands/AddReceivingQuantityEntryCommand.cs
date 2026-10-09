@@ -151,6 +151,10 @@ public sealed class AddReceivingQuantityEntryCommandHandler
 
             for (var index = 0; index < request.Dto.Quantity; index++)
             {
+                var itemDetail = request.Dto.Items != null && request.Dto.Items.Count > index 
+                    ? request.Dto.Items[index] 
+                    : null;
+
                 var notes = new[]
                 {
                     $"Tên đàn: {instrumentName}",
@@ -164,7 +168,10 @@ public sealed class AddReceivingQuantityEntryCommandHandler
                     ReceivingRecordId = record.ReceivingRecordId,
                     InstrumentTypeId = instrumentTypeId,
                     ModelId = modelId,
-                    SerialNumber = index == 0 ? serialNumber : null,
+                    LocationId = entry.LocationId,
+                    SerialNumber = itemDetail?.SerialNumber ?? (index == 0 ? serialNumber : null),
+                    Year = itemDetail?.Year,
+                    Origin = itemDetail?.Origin,
                     Condition = condition,
                     PurchasePrice = purchasePrice,
                     CurrentCostPrice = purchasePrice,

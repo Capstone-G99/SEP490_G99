@@ -32,7 +32,9 @@ public sealed class PurchaseProposalItemDto
     public long ModelId { get; set; }
     public string? ModelName { get; set; }
     public string InstrumentName { get; set; } = null!;
+    public string Condition { get; set; } = null!;
     public int RecommendedQuantity { get; set; }
+    public decimal PurchasePrice { get; set; }
     public string Note { get; set; } = null!;
 }
 
@@ -53,7 +55,9 @@ public sealed class CreatePurchaseProposalItemDto
     public long? BrandId { get; set; }
     public string? BrandName { get; set; }
     public string InstrumentName { get; set; } = null!;
+    public string Condition { get; set; } = null!;
     public int RecommendedQuantity { get; set; }
+    public decimal PurchasePrice { get; set; }
     public string? Note { get; set; }
 }
 
@@ -88,7 +92,9 @@ public static class PurchaseProposalMapper
                 ModelId = proposalItem.ModelId,
                 ModelName = proposalItem.Model?.ModelName,
                 InstrumentName = proposalItem.InstrumentName,
+                Condition = proposalItem.Condition,
                 RecommendedQuantity = proposalItem.RecommendedQuantity,
+                PurchasePrice = proposalItem.PurchasePrice,
                 Note = proposalItem.NoteSnapshot
             })
             .ToList()
