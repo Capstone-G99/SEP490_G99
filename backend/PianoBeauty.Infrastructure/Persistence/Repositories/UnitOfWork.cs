@@ -26,6 +26,7 @@ public class UnitOfWork : IUnitOfWork
     private IReceivingInspectionRepository? _receivingInspections;
     private IInventoryTransactionRepository? _inventoryTransactions;
     private IStockAdjustmentRepository? _stockAdjustments;
+    private ISparePartRepository? _spareParts;
 
     public UnitOfWork(PianoBeautyDbContext context)
     {
@@ -46,6 +47,7 @@ public class UnitOfWork : IUnitOfWork
     public IReceivingInspectionRepository ReceivingInspections => _receivingInspections ??= new ReceivingInspectionRepository(_context);
     public IInventoryTransactionRepository InventoryTransactions => _inventoryTransactions ??= new InventoryTransactionRepository(_context);
     public IStockAdjustmentRepository StockAdjustments => _stockAdjustments ??= new StockAdjustmentRepository(_context);
+    public ISparePartRepository SpareParts => _spareParts ??= new SparePartRepository(_context);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

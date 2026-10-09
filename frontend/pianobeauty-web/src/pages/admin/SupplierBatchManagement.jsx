@@ -32,8 +32,10 @@ import {
   XCircle,
   Edit2,
   Trash2,
-  RotateCcw
+  RotateCcw,
+  Boxes,
 } from "lucide-react";
+import SparePartTab from "../../components/admin/SparePartTab";
 const normalize = (value) => String(value || "").trim().toLocaleLowerCase("vi");
 
 const purchaseOrderStatusLabels = {
@@ -1093,10 +1095,34 @@ export default function SupplierBatchManagement() {
                   <span>Tạo Đơn Đề Xuất</span>
                 </button>
               ) : activeTab === "orders" ? (
-                <button className="sbm-btn sbm-btn-primary" type="button" onClick={() => navigate("/supplier-batch-management/create")}>
-                  <PlusCircle size={18} color="#ffffff" />
-                  <span>Tạo Đơn Đặt Hàng</span>
-                </button>
+                <>
+                  <button
+                    className="sbm-btn sbm-btn-outline"
+                    type="button"
+                    style={{ borderColor: "#f59e0b", color: "#92400e", background: "#fef3c7" }}
+                    onClick={() => {
+                      // Manager/Admin có thể vào trang tạo PO trực tiếp, các role khác bị redirect
+                      const role = getCurrentUser()?.role?.trim().toUpperCase() || "";
+                      if (["ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(role)) {
+                        navigate("/supplier-batch-management/create");
+                      } else {
+                        alert("Đơn đặt hàng phải được tạo thông qua Đơn đề xuất mua hàng. Vui lòng tạo đề xuất trước.");
+                        navigate("/purchase-proposals/create");
+                      }
+                    }}
+                  >
+                    <PlusCircle size={18} color="#92400e" />
+                    <span>PO Trực Tiếp (Manager)</span>
+                  </button>
+                  <button
+                    className="sbm-btn sbm-btn-primary"
+                    type="button"
+                    onClick={() => navigate("/purchase-proposals/create")}
+                  >
+                    <Piano size={18} color="#ffffff" />
+                    <span>Tạo Đơn Đề Xuất</span>
+                  </button>
+                </>
               ) : (
                 <button className="sbm-btn sbm-btn-primary" type="button" onClick={() => navigate("/purchase-proposals/create")}>
                   <Piano size={18} color="#ffffff" />
@@ -1197,6 +1223,20 @@ export default function SupplierBatchManagement() {
               }}
             >
               Báo cáo sai lệch <span>{filteredDiscrepancies.length}</span>
+            </button>
+            <button
+              type="button"
+              className={activeTab === "spare-parts" ? "active" : ""}
+              onClick={() => {
+                setActiveTab("spare-parts");
+                setQuery("");
+                setSupplierFilter("");
+                setStatusFilter("");
+                navigate("?tab=spare-parts", { replace: true });
+              }}
+            >
+              <Boxes size={14} style={{ marginRight: 6, verticalAlign: "middle" }} />
+              Linh kiện
             </button>
           </div>
 
@@ -1724,6 +1764,10 @@ export default function SupplierBatchManagement() {
                   )}
                 </div>
               </div>
+            )}
+
+            {activeTab === "spare-parts" && (
+              <SparePartTab />
             )}
           </div>
         </div>
@@ -2864,6 +2908,10 @@ export function PurchaseOrderCreate() {
   const [warehouses, setWarehouses] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showDirectCreate, setShowDirectCreate] = useState(false);
+  const [proposals, setProposals] = useState([]);
+  const [proposalsLoading, setProposalsLoading] = useState(false);
+  const [selectedProposalId, setSelectedProposalId] = useState("");
   const [poForm, setPoForm] = useState({
     batchCode: "",
     supplierId: "",
@@ -2871,10 +2919,42 @@ export function PurchaseOrderCreate() {
     expectedShipDate: "",
     paymentMethod: "",
     warehouseId: "",
+    notes: "",
     batchItems: [],
   });
 
+  // === GUARD: PO phải được tạo thông qua Purchase Proposal ===
+  // Theo quy trình nghiệp vụ: Tạo Đề xuất -> Manager duyệt -> Tạo PO từ đề xuất
+  // Cho phép Manager tạo PO trực tiếp CHỈ trong trường hợp đặc biệt (bypass) và có cảnh báo rõ ràng.
+  const currentRole = getCurrentUser()?.role?.trim().toUpperCase() || "";
+  const isManagerOrAdmin = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(currentRole);
+  // === END GUARD ===
+
   useEffect(() => {
+    // Nếu không phải Manager, không cho phép tạo PO trực tiếp -> redirect về trang đề xuất
+    if (!isManagerOrAdmin) {
+      // Hiển thị cảnh báo 1 lần rồi redirect
+      alert("Chỉ Manager hoặc Admin mới có thể tạo Đơn đặt hàng (PO). Vui lòng tạo Đơn đề xuất mua hàng để được duyệt.");
+      navigate("/supplier-batch-management?tab=proposals", { replace: true });
+      return;
+    }
+
+    // Load danh sách đề xuất đã duyệt để Manager chọn
+    const loadProposals = async () => {
+      setProposalsLoading(true);
+      try {
+        const allProposals = await purchaseProposalService.getAll();
+        const approved = (Array.isArray(allProposals) ? allProposals : [])
+          .filter((p) => p.status === "Approved" && !p.purchaseOrderId);
+        setProposals(approved);
+      } catch (cause) {
+        console.error("Failed to load proposals", cause);
+      } finally {
+        setProposalsLoading(false);
+      }
+    };
+    loadProposals();
+
     const loadReferenceData = async () => {
       setLoading(true);
       setError("");
@@ -2901,7 +2981,7 @@ export function PurchaseOrderCreate() {
     };
 
     loadReferenceData();
-  }, []);
+  }, [isManagerOrAdmin, navigate]);
 
   const addPurchaseOrderItem = () => {
     setPoForm((current) => ({
@@ -2931,6 +3011,43 @@ export function PurchaseOrderCreate() {
 
   const createPurchaseOrder = async (event) => {
     event.preventDefault();
+
+    // ==== GUARD: Ưu tiên tạo PO từ Purchase Proposal ====
+    // Nếu Manager chọn 1 đề xuất đã duyệt -> dùng API createPurchaseOrder (đúng nghiệp vụ)
+    if (selectedProposalId) {
+      setLoading(true);
+      setError("");
+      try {
+        const createdPo = await purchaseProposalService.createPurchaseOrder(
+          Number(selectedProposalId),
+          {
+            supplierId: Number(poForm.supplierId),
+            orderDate: poForm.orderDate ? new Date(poForm.orderDate).toISOString() : null,
+            expectedShipDate: poForm.expectedShipDate ? new Date(poForm.expectedShipDate).toISOString() : null,
+            paymentMethod: poForm.paymentMethod?.trim() || null,
+            notes: poForm.notes?.trim() || null,
+          }
+        );
+        alert(`Tạo đơn đặt hàng thành công từ đề xuất!\nMã PO: ${createdPo.batchCode || ""}`);
+        navigate(`/supplier-batch-management/orders/${createdPo.batchId}`, { replace: true });
+      } catch (cause) {
+        setError(apiErrorMessage(cause, "Không thể tạo đơn đặt hàng từ đề xuất."));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // ==== BYPASS: Manager tạo PO trực tiếp (không qua đề xuất) ====
+    // Cảnh báo + confirm 2 bước
+    const confirmDirect = window.confirm(
+      "⚠️ CẢNH BÁO: Bạn đang tạo Đơn đặt hàng TRỰC TIẾP mà không thông qua Đơn đề xuất mua hàng.\n\n" +
+      "Theo quy trình nghiệp vụ, PO phải được tạo từ Đề xuất đã được duyệt để đảm bảo kiểm soát nguồn gốc và audit.\n\n" +
+      "Chỉ tiếp tục nếu đây là trường hợp đặc biệt (ví dụ: bổ sung hàng, điều chỉnh khẩn cấp).\n\n" +
+      "Bạn có chắc chắn muốn tạo PO trực tiếp?"
+    );
+    if (!confirmDirect) return;
+
     if (poForm.batchItems.length === 0) {
       setError("Vui lòng thêm ít nhất một sản phẩm vào đơn đặt hàng.");
       return;
@@ -3037,6 +3154,116 @@ export function PurchaseOrderCreate() {
               {error}
             </p>
           )}
+
+          {/* ==== GUARD BANNER: Cảnh báo nghiệp vụ ==== */}
+          <div
+            style={{
+              background: "linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)",
+              border: "2px solid #f59e0b",
+              borderRadius: "12px",
+              padding: "16px 20px",
+              marginBottom: "16px",
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "12px",
+            }}
+          >
+            <div
+              style={{
+                background: "#f59e0b",
+                color: "#ffffff",
+                borderRadius: "50%",
+                width: "28px",
+                height: "28px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "16px",
+                fontWeight: "700",
+                flexShrink: 0,
+              }}
+            >
+              !
+            </div>
+            <div style={{ flex: 1 }}>
+              <h3
+                style={{
+                  margin: "0 0 6px 0",
+                  fontSize: "14px",
+                  fontWeight: "700",
+                  color: "#92400e",
+                }}
+              >
+                ⚠️ Quy trình nghiệp vụ: Đơn đặt hàng (PO) phải được tạo từ Đơn đề xuất mua hàng
+              </h3>
+              <p
+                style={{
+                  margin: "0 0 8px 0",
+                  fontSize: "13px",
+                  color: "#78350f",
+                  lineHeight: "1.5",
+                }}
+              >
+                Theo quy trình: <strong>Tạo Đề xuất</strong> → <strong>Manager duyệt</strong> → <strong>Tạo PO từ đề xuất</strong>.
+                Việc này đảm bảo kiểm soát nguồn gốc, audit và phân bổ ngân sách.
+              </p>
+              {proposalsLoading ? (
+                <p style={{ margin: 0, fontSize: "12px", color: "#78350f" }}>
+                  Đang tải danh sách đề xuất đã duyệt...
+                </p>
+              ) : proposals.length > 0 ? (
+                <div
+                  style={{
+                    background: "rgba(255, 255, 255, 0.7)",
+                    border: "1px solid #fbbf24",
+                    borderRadius: "8px",
+                    padding: "10px 12px",
+                    marginTop: "8px",
+                  }}
+                >
+                  <label
+                    style={{
+                      fontSize: "12px",
+                      fontWeight: "700",
+                      color: "#78350f",
+                      marginBottom: "6px",
+                      display: "block",
+                    }}
+                  >
+                    ✅ Khuyến nghị: Chọn đề xuất đã duyệt để tạo PO đúng quy trình:
+                  </label>
+                  <select
+                    className="sbm-input"
+                    value={selectedProposalId}
+                    onChange={(event) => setSelectedProposalId(event.target.value)}
+                    style={{ background: "#ffffff" }}
+                  >
+                    <option value="">-- Chọn đề xuất đã duyệt (khuyến nghị) --</option>
+                    {proposals.map((p) => (
+                      <option
+                        key={p.purchaseProposalId || p.proposalId}
+                        value={p.purchaseProposalId || p.proposalId}
+                      >
+                        {p.proposalCode} - {p.title} ({p.items?.length || 0} dòng)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: "12px",
+                    color: "#92400e",
+                    fontStyle: "italic",
+                  }}
+                >
+                  Hiện không có đề xuất nào đã duyệt. Vui lòng tạo đề xuất mới ở tab "Đơn đề xuất" trước.
+                </p>
+              )}
+            </div>
+          </div>
+          {/* ==== END GUARD BANNER ==== */}
 
           {/* Section 1: Thông tin đơn hàng */}
           <section className="sbm-detail-section">

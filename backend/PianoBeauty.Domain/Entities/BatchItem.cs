@@ -22,8 +22,20 @@ namespace PianoBeauty.Domain.Entities
         public string? Origin { get; set; }
         public decimal ProposedPurchasePrice { get; set; }
 
+        /// <summary>
+        /// Cờ rõ ràng phân biệt: true = linh kiện (SparePart), false = đàn piano (Instrument).
+        /// Thay thế cho "magic" InstrumentTypeId=1, ModelId=1 trước đây.
+        /// </summary>
+        public bool IsSparePart { get; set; }
+
+        /// <summary>
+        /// Nếu BatchItem là SparePart, đây là ID của SparePart thực tế trong kho. Null = Instrument.
+        /// </summary>
+        public long? SparePartId { get; set; }
+
         public Batch? Batch { get; set; }
         public InstrumentType? InstrumentType { get; set; }
         public InstrumentModel? InstrumentModel { get; set; }
+        public SparePart? SparePart { get; set; }
     }
 }

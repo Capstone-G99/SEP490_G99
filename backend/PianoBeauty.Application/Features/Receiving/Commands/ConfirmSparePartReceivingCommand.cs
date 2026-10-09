@@ -1,0 +1,174 @@
+using MediatR;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Common.Models;
+
+namespace PianoBeauty.Application.Features.Receiving.Commands;
+
+/// <summary>
+/// UC-SPARE-1 — Finalises a receiving record whose PO contains only SparePart items.
+/// Unlike Instrument receiving (Inspect), this command:
+///
+///   - Does NOT require SerialNumber or Instrument materialisation.
+///   - Directly increments SparePart.StockQuantity via AdjustStockAsync.
+///   - All SparePart items in the Batch must have been fully received (no partial).
+///   - Creates no Instrument rows.
+///
+/// Preconditions:
+///   - ReceivingRecord must exist (404 if missing).
+///   - All SparePart items must have actual received quantity ≥ ordered quantity.
+///   - Record status must be Draft / Inspecting / AwaitingManager (409 otherwise).
+/// </summary>
+public sealed record ConfirmSparePartReceivingCommand(long ReceivingRecordId)
+    : IRequest<Result<ConfirmSparePartReceivingResultDto>>;
+
+/// <summary>
+/// Result returned after successfully confirming SparePart receiving.
+/// </summary>
+public sealed class ConfirmSparePartReceivingResultDto
+{
+    public long ReceivingRecordId { get; init; }
+    public string ReceivingCode { get; init; } = null!;
+    public string Status { get; init; } = null!;
+    public IReadOnlyList<SparePartStockUpdateDto> UpdatedParts { get; init; } = [];
+    public DateTime CompletedAt { get; init; }
+}
+
+public sealed class SparePartStockUpdateDto
+{
+    public long SparePartId { get; init; }
+    public string PartCode { get; init; } = null!;
+    public string PartName { get; init; } = null!;
+    public int OrderedQuantity { get; init; }
+    public int ReceivedQuantity { get; init; }
+    public int NewStockQuantity { get; init; }
+}
+
+public sealed class ConfirmSparePartReceivingCommandHandler
+    : IRequestHandler<ConfirmSparePartReceivingCommand, Result<ConfirmSparePartReceivingResultDto>>
+{
+    private readonly IUnitOfWork _uow;
+    private readonly ICurrentUserService _currentUser;
+
+    public ConfirmSparePartReceivingCommandHandler(
+        IUnitOfWork uow,
+        ICurrentUserService currentUser)
+    {
+        _uow = uow;
+        _currentUser = currentUser;
+    }
+
+    public async Task<Result<ConfirmSparePartReceivingResultDto>> Handle(
+        ConfirmSparePartReceivingCommand request,
+        CancellationToken cancellationToken)
+    {
+        if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+            return Result<ConfirmSparePartReceivingResultDto>.Failure("Chưa đăng nhập", 401);
+
+        var record = await _uow.ReceivingRecords.GetByIdWithDetailsAsync(
+            request.ReceivingRecordId, cancellationToken);
+        if (record is null)
+            return Result<ConfirmSparePartReceivingResultDto>.Failure("Không tìm thấy phiếu nhập", 404);
+
+        if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal) &&
+            !string.Equals(record.Status, "Inspecting", StringComparison.Ordinal) &&
+            !string.Equals(record.Status, "AwaitingManager", StringComparison.Ordinal))
+        {
+            return Result<ConfirmSparePartReceivingResultDto>.Failure(
+                "Phiếu nhập đã được xử lý trước đó", 409);
+        }
+
+        // Load batch with SparePart items
+        if (!record.BatchId.HasValue)
+            return Result<ConfirmSparePartReceivingResultDto>.Failure(
+                "Phiếu nhập này không liên kết với đơn đặt hàng nào", 400);
+
+        var batch = await _uow.Batches.GetByIdWithInstrumentsAsync(record.BatchId.Value);
+        if (batch is null)
+            return Result<ConfirmSparePartReceivingResultDto>.Failure("Không tìm thấy đơn đặt hàng", 404);
+
+        var sparePartItems = batch.BatchItems
+            .Where(bi => bi.IsSparePart)
+            .ToList();
+
+        if (sparePartItems.Count == 0)
+            return Result<ConfirmSparePartReceivingResultDto>.Failure(
+                "Đơn đặt hàng không chứa linh kiện nào", 400);
+
+        // Validate all SparePart items are fully received
+        var comparisons = PianoBeauty.Application.Features.Receiving.Queries
+            .GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record);
+
+        var sparePartComparisons = comparisons
+            .Where(c => c.BatchItemId.HasValue &&
+                        sparePartItems.Any(sp => sp.BatchItemId == c.BatchItemId))
+            .ToList();
+
+        var notFullyReceived = sparePartComparisons
+            .Where(c => c.Difference < 0)
+            .ToList();
+        if (notFullyReceived.Count > 0)
+        {
+            var names = string.Join(", ", notFullyReceived.Select(c => c.ModelName ?? c.InstrumentName));
+            return Result<ConfirmSparePartReceivingResultDto>.Failure(
+                $"Linh kiện chưa nhận đủ: {names}", 400);
+        }
+
+        // Build spare part IDs
+        var sparePartIds = sparePartItems
+            .Select(bi => bi.SparePartId)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .ToList();
+
+        // Load SpareParts
+        var spareParts = (await Task.WhenAll(
+            sparePartIds.Select(id => _uow.SpareParts.GetByIdAsync(id, cancellationToken))))
+            .Where(sp => sp is not null)
+            .ToDictionary(sp => sp!.SparePartId, sp => sp!);
+
+        var updatedParts = new List<SparePartStockUpdateDto>();
+
+        await _uow.ExecuteInTransactionAsync(async ct =>
+        {
+            var now = DateTime.UtcNow;
+
+            foreach (var comparison in sparePartComparisons)
+            {
+                var batchItem = sparePartItems.FirstOrDefault(bi => bi.BatchItemId == comparison.BatchItemId);
+                if (batchItem?.SparePartId is null) continue;
+                if (!spareParts.TryGetValue(batchItem.SparePartId.Value, out var sparePart)) continue;
+
+                var receivedQty = comparison.ActualQuantity;
+                var newStock = sparePart.StockQuantity + receivedQty;
+                sparePart.StockQuantity = newStock;
+                sparePart.UpdatedAt = now;
+                await _uow.SpareParts.UpdateAsync(sparePart, ct);
+
+                updatedParts.Add(new SparePartStockUpdateDto
+                {
+                    SparePartId = sparePart.SparePartId,
+                    PartCode = sparePart.PartCode,
+                    PartName = sparePart.PartName,
+                    OrderedQuantity = comparison.OrderedQuantity,
+                    ReceivedQuantity = receivedQty,
+                    NewStockQuantity = newStock
+                });
+            }
+
+            record.Status = "Completed";
+            record.UpdatedAt = now;
+            await _uow.ReceivingRecords.UpdateAsync(record, ct);
+
+            await _uow.SaveChangesAsync(ct);
+        }, cancellationToken);
+
+        return Result<ConfirmSparePartReceivingResultDto>.Success(new ConfirmSparePartReceivingResultDto
+        {
+            ReceivingRecordId = record.ReceivingRecordId,
+            ReceivingCode = record.ReceivingCode,
+            Status = record.Status,
+            UpdatedParts = updatedParts,
+            CompletedAt = DateTime.UtcNow
+        });
+    }
+}

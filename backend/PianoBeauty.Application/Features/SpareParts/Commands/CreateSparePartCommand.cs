@@ -79,7 +79,7 @@ public sealed class CreateSparePartCommandValidator
         RuleFor(x => x.Dto.Category).MaximumLength(100).WithMessage("Danh mục không vượt quá 100 ký tự");
         RuleFor(x => x.Dto.Description).MaximumLength(2000).WithMessage("Mô tả không vượt quá 2000 ký tự");
         RuleFor(x => x.Dto.StockQuantity)
-            .GreaterThanOrEqualTo(0).WithMessage("Số lượng tồn không được âm");
+            .Equal(0).WithMessage("Linh kiện mới phải có tồn kho = 0; hãy nhập kho qua phiếu nhập.");
         RuleFor(x => x.Dto.MinStockThreshold)
             .GreaterThanOrEqualTo(0).WithMessage("Ngưỡng tồn kho tối thiểu không được âm");
         RuleFor(x => x.Dto.UnitPrice)

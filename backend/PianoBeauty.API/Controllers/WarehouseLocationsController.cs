@@ -43,6 +43,20 @@ public class WarehouseLocationsController : ControllerBase
             : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
     }
 
+    /// <summary>
+    /// Lấy danh sách vị trí trong kho, kèm số lượng Instrument đang cất.
+    /// Sort tăng dần theo số lượng (ít nhất trước). Dùng cho dropdown nhập hàng.
+    /// </summary>
+    [HttpGet("options")]
+    [ProducesResponseType(typeof(IReadOnlyList<WarehouseLocationOptionDto>), 200)]
+    public async Task<IActionResult> GetOptions([FromQuery] long warehouseId)
+    {
+        var result = await _mediator.Send(new GetWarehouseLocationOptionsQuery(warehouseId));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
+    }
+
     [HttpPost]
     [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(typeof(WarehouseLocationDto), 201)]

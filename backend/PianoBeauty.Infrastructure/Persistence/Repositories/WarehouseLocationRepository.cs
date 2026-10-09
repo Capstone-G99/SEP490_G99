@@ -51,6 +51,26 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             .ToListAsync();
     }
 
+    /// <summary>
+    /// Lấy locations theo kho, có kèm số lượng Instrument đang cất tại mỗi vị trí.
+    /// Sort tăng dần theo số lượng (ít nhất trước) → gợi ý chỗ trống nhiều.
+    /// </summary>
+    public async Task<IReadOnlyList<(WarehouseLocation Location, int InstrumentCount)>> GetByWarehouseIdWithCountAsync(long warehouseId)
+    {
+        var result = await _context.WarehouseLocations
+            .Where(l => l.WarehouseId == warehouseId && l.IsActive)
+            .Select(l => new
+            {
+                Location = l,
+                InstrumentCount = _context.Instruments.Count(i => i.LocationId == l.LocationId)
+            })
+            .OrderBy(x => x.InstrumentCount)
+            .ThenBy(x => x.Location.LocationCode)
+            .ToListAsync();
+
+        return result.Select(x => (x.Location, x.InstrumentCount)).ToList();
+    }
+
     public async Task<WarehouseLocation> AddAsync(WarehouseLocation location)
     {
         _context.WarehouseLocations.Add(location);

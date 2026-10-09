@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ClipboardList, ExternalLink, Check, CheckCircle2, X, XCircle, PlusCircle } from "lucide-react";
+import { ArrowLeft, Boxes, ClipboardList, ExternalLink, Check, CheckCircle2, X, XCircle, PlusCircle } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import purchaseProposalService from "../../api/purchaseProposalService";
@@ -159,6 +159,10 @@ export default function PurchaseProposalDetail() {
 
   const formatDate = (value) => value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
   const items = proposal?.items || [];
+  const sparePartItems = proposal?.sparePartItems || [];
+  const totalInstrumentQty = items.reduce((sum, item) => sum + Number(item.recommendedQuantity || 0), 0);
+  const totalSparePartQty = sparePartItems.reduce((sum, item) => sum + Number(item.recommendedQuantity || 0), 0);
+  const totalLineCount = items.length + sparePartItems.length;
 
   return (
     <div className="personnel-layout">
@@ -278,7 +282,7 @@ export default function PurchaseProposalDetail() {
               <section className="sbm-detail-section">
                 <div className="sbm-detail-section-heading">
                   <h2 className="sbm-section-title">Danh sách đàn đề xuất mua</h2>
-                  <span className="sbm-badge sbm-badge-purple">{items.length} dòng · {items.reduce((sum, item) => sum + Number(item.recommendedQuantity || 0), 0)} cây</span>
+                  <span className="sbm-badge sbm-badge-purple">{items.length} dòng · {totalInstrumentQty} cây</span>
                 </div>
                 <div className="sbm-detail-table-wrapper">
                   <table className="sbm-table">
@@ -287,7 +291,7 @@ export default function PurchaseProposalDetail() {
                     </thead>
                     <tbody>
                       {items.length === 0 ? (
-                        <tr><td colSpan="8" className="sbm-empty-cell">Chưa có thông tin sản phẩm đề xuất.</td></tr>
+                        <tr><td colSpan="8" className="sbm-empty-cell">Không có dòng đàn nào.</td></tr>
                       ) : (
                         items.map((item, index) => (
                           <tr key={item.purchaseProposalItemId || index}>
@@ -297,6 +301,43 @@ export default function PurchaseProposalDetail() {
                             <td className="sbm-text-bold">{item.instrumentName}</td>
                             <td>{item.condition === "Used" ? "Đàn cũ" : "Đàn mới"}</td>
                             <td className="sbm-text-bold">{item.recommendedQuantity} cây</td>
+                            <td>{new Intl.NumberFormat("vi-VN").format(item.purchasePrice || 0)} đ</td>
+                            <td>{item.note || "—"}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {/* F-3: Section Linh kiện — trước đây chỉ hiện đàn, LK bị ẩn */}
+              <section className="sbm-detail-section">
+                <div className="sbm-detail-section-heading">
+                  <h2 className="sbm-section-title" style={{ color: "#0e7c66" }}>
+                    <Boxes size={18} style={{ verticalAlign: "middle", marginRight: 6 }} />
+                    Danh sách linh kiện đề xuất mua
+                  </h2>
+                  <span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>
+                    {sparePartItems.length} dòng · {totalSparePartQty} linh kiện
+                  </span>
+                </div>
+                <div className="sbm-detail-table-wrapper">
+                  <table className="sbm-table">
+                    <thead>
+                      <tr><th>STT</th><th>Mã LK</th><th>Tên linh kiện</th><th>Đơn vị</th><th>Số lượng</th><th>Đơn giá dự kiến</th><th>Ghi chú</th></tr>
+                    </thead>
+                    <tbody>
+                      {sparePartItems.length === 0 ? (
+                        <tr><td colSpan="7" className="sbm-empty-cell">Không có dòng linh kiện nào.</td></tr>
+                      ) : (
+                        sparePartItems.map((item, index) => (
+                          <tr key={item.purchaseProposalSparePartItemId || index}>
+                            <td>{index + 1}</td>
+                            <td><span className="sbm-id-badge">{item.partCode || "—"}</span></td>
+                            <td className="sbm-text-bold">{item.partName || "—"}</td>
+                            <td>{item.unit || "Cái"}</td>
+                            <td className="sbm-text-bold">{item.recommendedQuantity} {item.unit || "Cái"}</td>
                             <td>{new Intl.NumberFormat("vi-VN").format(item.purchasePrice || 0)} đ</td>
                             <td>{item.note || "—"}</td>
                           </tr>
@@ -524,8 +565,8 @@ export default function PurchaseProposalDetail() {
                         <strong>Đề xuất:</strong> {proposal?.proposalCode} - {proposal?.title}
                       </div>
                       <div>
-                        <strong>Sản phẩm:</strong> {items.length} dòng (
-                        {items.reduce((sum, item) => sum + Number(item.recommendedQuantity || 0), 0)} cây)
+                        <strong>Sản phẩm:</strong> {totalLineCount} dòng (
+                        {totalInstrumentQty} cây đàn{totalSparePartQty > 0 ? `, ${totalSparePartQty} linh kiện` : ""})
                       </div>
                     </div>
 

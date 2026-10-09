@@ -81,6 +81,25 @@ public class ReceivingRecordDto
     public IReadOnlyList<ReceivingQuantityEntryDto> QuantityEntries { get; set; } = Array.Empty<ReceivingQuantityEntryDto>();
     public ReceivingInspectionDto? LatestInspection { get; set; }
     public IReadOnlyList<ReceivingQuantityComparisonDto> QuantityComparisons { get; set; } = Array.Empty<ReceivingQuantityComparisonDto>();
+    public IReadOnlyList<ReceivingBatchItemDto> BatchItems { get; set; } = Array.Empty<ReceivingBatchItemDto>();
+}
+
+/// <summary>Lightweight BatchItem projection included in ReceivingRecordDto so the
+/// SparePart-only receiving flow can render columns such as spare part name,
+/// ordered quantity, unit price and SparePartId without an extra round-trip.</summary>
+public class ReceivingBatchItemDto
+{
+    public long BatchItemId { get; set; }
+    public string Condition { get; set; } = null!;
+    public long InstrumentTypeId { get; set; }
+    public long ModelId { get; set; }
+    public string? InstrumentName { get; set; }
+    public int Quantity { get; set; }
+    public decimal ProposedPurchasePrice { get; set; }
+    public long? SparePartId { get; set; }
+    public string? SparePartCode { get; set; }
+    /// <summary>True nếu đây là linh kiện (thay cho magic InstrumentTypeId=1, ModelId=1).</summary>
+    public bool IsSparePart { get; set; }
 }
 
 public class ReceivingQuantityComparisonDto
@@ -95,6 +114,9 @@ public class ReceivingQuantityComparisonDto
     public int ActualQuantity { get; set; }
     public int Difference { get; set; }
     public string Status { get; set; } = null!;
+    // F-5: Giúp frontend phân biệt Linh kiện vs Đàn khi render
+    public bool IsSparePart { get; set; }
+    public long? SparePartId { get; set; }
 }
 
 public class ReceivingQuantityEntryDto

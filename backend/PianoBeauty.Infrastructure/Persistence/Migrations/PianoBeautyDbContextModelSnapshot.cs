@@ -118,6 +118,9 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Property<long>("InstrumentTypeId")
                         .HasColumnType("bigint");
 
+                    b.Property<bool>("IsSparePart")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<long>("ModelId")
                         .HasColumnType("bigint");
 
@@ -133,6 +136,9 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Property<string>("SerialNumber")
                         .HasColumnType("longtext");
 
+                    b.Property<long?>("SparePartId")
+                        .HasColumnType("bigint");
+
                     b.Property<int?>("Year")
                         .HasColumnType("int");
 
@@ -143,6 +149,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.HasIndex("InstrumentTypeId");
 
                     b.HasIndex("ModelId");
+
+                    b.HasIndex("SparePartId");
 
                     b.ToTable("BatchItems");
                 });
@@ -1270,6 +1278,109 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.ToTable("SpareParts");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.SparePartNote", b =>
+                {
+                    b.Property<long>("SparePartNoteId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("SparePartNoteId"));
+
+                    b.Property<DateTime?>("ConvertedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long?>("ConvertedToProposalId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<long?>("PreferredSupplierId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasDefaultValue("Draft");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("WarehouseId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("SparePartNoteId");
+
+                    b.HasIndex("ConvertedToProposalId");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("PreferredSupplierId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("WarehouseId");
+
+                    b.ToTable("SparePartNotes", (string)null);
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.SparePartNoteItem", b =>
+                {
+                    b.Property<long>("SparePartNoteItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("SparePartNoteItemId"));
+
+                    b.Property<decimal>("EstimatedUnitPrice")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<string>("PartNameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<int>("RecommendedQuantity")
+                        .HasColumnType("int");
+
+                    b.Property<long>("SparePartId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("SparePartNoteId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("UnitSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.HasKey("SparePartNoteItemId");
+
+                    b.HasIndex("SparePartId");
+
+                    b.HasIndex("SparePartNoteId");
+
+                    b.ToTable("SparePartNoteItems", (string)null);
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.StockAdjustment", b =>
                 {
                     b.Property<long>("StockAdjustmentId")
@@ -1588,11 +1699,18 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PianoBeauty.Domain.Entities.SparePart", "SparePart")
+                        .WithMany()
+                        .HasForeignKey("SparePartId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Batch");
 
                     b.Navigation("InstrumentModel");
 
                     b.Navigation("InstrumentType");
+
+                    b.Navigation("SparePart");
                 });
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.DiscrepancyReport", b =>
@@ -2045,6 +2163,58 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("Role");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.SparePartNote", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.PurchaseProposal", "ConvertedToProposal")
+                        .WithMany()
+                        .HasForeignKey("ConvertedToProposalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PianoBeauty.Domain.Entities.User", "Creator")
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PianoBeauty.Domain.Entities.Supplier", "PreferredSupplier")
+                        .WithMany()
+                        .HasForeignKey("PreferredSupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PianoBeauty.Domain.Entities.Warehouse", "Warehouse")
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ConvertedToProposal");
+
+                    b.Navigation("Creator");
+
+                    b.Navigation("PreferredSupplier");
+
+                    b.Navigation("Warehouse");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.SparePartNoteItem", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.SparePart", "SparePart")
+                        .WithMany()
+                        .HasForeignKey("SparePartId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PianoBeauty.Domain.Entities.SparePartNote", "SparePartNote")
+                        .WithMany("Items")
+                        .HasForeignKey("SparePartNoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SparePart");
+
+                    b.Navigation("SparePartNote");
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.StockAdjustment", b =>
                 {
                     b.HasOne("PianoBeauty.Domain.Entities.User", "CreatedByUser")
@@ -2147,6 +2317,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("PurchaseProposalItems");
 
                     b.Navigation("RepairParts");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.SparePartNote", b =>
+                {
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

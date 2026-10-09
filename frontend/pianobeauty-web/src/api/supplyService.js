@@ -70,6 +70,10 @@ export const receivingService = {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/confirm-quantity`);
     return data;
   },
+  async confirmSpareParts(id) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/confirm-spare-parts`);
+    return data;
+  },
   async inspect(id, payload) {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/inspect`, payload);
     return data;

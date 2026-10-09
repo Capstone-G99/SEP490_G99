@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import Login from "./pages/login/login";
+import ErrorBoundary from "./components/ErrorBoundary";
 import PersonnelManagement from "./pages/admin/PersonnelManagement";
 import Dashboard from "./pages/admin/Dashboard";
 import ForgotPassword from "./pages/login/forgotPassword";
@@ -52,7 +53,7 @@ export default function App() {
           <Route path="/supplier-batch-management" element={<SupplierBatchManagement />} />
           <Route path="/supplier-batch-management/create" element={<PurchaseOrderCreate />} />
           <Route path="/supplier-batch-management/orders/:batchId" element={<PurchaseOrderDetail />} />
-          <Route path="/supplier-batch-management/receiving/:receivingRecordId" element={<ReceivingRecordDetail />} />
+          <Route path="/supplier-batch-management/receiving/:receivingRecordId" element={<ErrorBoundary><ReceivingRecordDetail /></ErrorBoundary>} />
           <Route path="/repair" element={<RepairManagement />} />
           <Route path="/repair/:repairOrderId" element={<RepairDetail />} />
           <Route path="/report" element={<ReportManagement />} />

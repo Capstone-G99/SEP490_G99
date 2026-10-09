@@ -45,7 +45,8 @@ public static class DevelopmentDataSeeder
         new(PermissionCodes.RepairComplete, "Complete repairs", "Complete repair orders and recalculate instrument cost"),
         new(PermissionCodes.UserManage, "Manage users", "Create, update, deactivate and assign roles to users"),
         new(PermissionCodes.RoleManage, "Manage roles", "Create, update and delete roles and their permissions"),
-        new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions")
+        new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions"),
+        new(PermissionCodes.SparePartNoteManage, "Manage spare-part notes", "Create, update, delete and convert Spare Part notes into purchase proposals")
     ];
 
     private static readonly IReadOnlyDictionary<string, string[]> RolePermissionMatrix =
@@ -65,7 +66,8 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.RepairComplete,
                 PermissionCodes.UserManage,
                 PermissionCodes.RoleManage,
-                PermissionCodes.PermissionManage
+                PermissionCodes.PermissionManage,
+                PermissionCodes.SparePartNoteManage
             ],
             ["BUSINESS_OWNER"] =
             [
@@ -85,7 +87,8 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.InspectionWrite,
                 PermissionCodes.RepairRead,
                 PermissionCodes.RepairWrite,
-                PermissionCodes.RepairComplete
+                PermissionCodes.RepairComplete,
+                PermissionCodes.SparePartNoteManage
             ],
             ["WAREHOUSE_STAFF"] =
             [

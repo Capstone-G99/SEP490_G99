@@ -212,8 +212,8 @@ public sealed class AddReceivingQuantityEntryCommandValidator : AbstractValidato
             .LessThanOrEqualTo(10000);
         RuleFor(x => x.Dto.Notes).MaximumLength(1000);
         RuleFor(x => x.Dto.ReceivedAt)
-            .LessThanOrEqualTo(DateTime.UtcNow.AddMinutes(5))
+            .LessThanOrEqualTo(DateTime.UtcNow.AddDays(1))
             .When(x => x.Dto.ReceivedAt.HasValue)
-            .WithMessage("Thời điểm nhận không được ở tương lai");
+            .WithMessage("Thời điểm nhận không được ở tương lai (vượt quá 1 ngày)");
     }
 }

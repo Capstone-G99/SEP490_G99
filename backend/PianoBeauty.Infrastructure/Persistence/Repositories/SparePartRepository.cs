@@ -13,9 +13,18 @@ public sealed class SparePartRepository : ISparePartRepository
         _context = context;
     }
 
+    /// <summary>
+    /// Truy vấn danh sách linh kiện có áp dụng các bộ lọc tùy chọn.
+    /// </summary>
+    /// <param name="search">Từ khóa tìm kiếm (PartName / PartCode / Description, không phân biệt hoa thường).</param>
+    /// <param name="category">Lọc theo Category chính xác; null/empty = bỏ qua.</param>
+    /// <param name="belowThreshold">true = chỉ trả Items StockQuantity &lt; MinStockThreshold; null = bỏ qua.</param>
+    /// <param name="cancellationToken">Token hủy.</param>
+    /// <returns>Danh sách Item sắp xếp theo Category rồi PartName.</returns>
     public async Task<IReadOnlyList<SparePart>> GetAllAsync(
         string? search = null,
         string? category = null,
+        bool? belowThreshold = null,
         CancellationToken cancellationToken = default)
     {
         var query = _context.SpareParts.AsNoTracking();
@@ -31,6 +40,9 @@ public sealed class SparePartRepository : ISparePartRepository
 
         if (!string.IsNullOrWhiteSpace(category))
             query = query.Where(sp => sp.Category == category);
+
+        if (belowThreshold == true)
+            query = query.Where(sp => sp.StockQuantity < sp.MinStockThreshold);
 
         return await query
             .OrderBy(sp => sp.Category)

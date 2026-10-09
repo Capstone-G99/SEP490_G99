@@ -137,7 +137,23 @@ public class GetReceivingRecordByIdQueryHandler
                     DiscrepancySummary = latestInspection.DiscrepancySummary,
                     Notes = latestInspection.Notes,
                     CreatedAt = latestInspection.CreatedAt
-                }
+                },
+            BatchItems = r.Batch?.BatchItems
+                .OrderBy(bi => bi.BatchItemId)
+                .Select(bi => new ReceivingBatchItemDto
+                {
+                    BatchItemId = bi.BatchItemId,
+                    Condition = bi.Condition,
+                    InstrumentTypeId = bi.InstrumentTypeId,
+                    ModelId = bi.ModelId,
+                    InstrumentName = bi.InstrumentName,
+                    Quantity = bi.Quantity,
+                    ProposedPurchasePrice = bi.ProposedPurchasePrice,
+                    SparePartId = bi.SparePartId,
+                    SparePartCode = bi.SparePart != null ? bi.SparePart.PartCode : null,
+                    IsSparePart = bi.IsSparePart
+                })
+                .ToList() ?? new List<ReceivingBatchItemDto>()
         };
     }
 
@@ -172,7 +188,10 @@ public class GetReceivingRecordByIdQueryHandler
                 OrderedQuantity = orderedQuantity,
                 ActualQuantity = actualQuantity,
                 Difference = difference,
-                Status = difference < 0 ? "Short" : difference > 0 ? "Excess" : "Matched"
+                Status = difference < 0 ? "Short" : difference > 0 ? "Excess" : "Matched",
+                // F-5: Truyền cờ Linh kiện để frontend phân biệt khi tạo container
+                IsSparePart = orderedItem.IsSparePart,
+                SparePartId = orderedItem.SparePartId
             };
         }).ToList();
 

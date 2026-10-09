@@ -19,4 +19,5 @@ export const API_ENDPOINTS = {
   repairDetails: `${root}/repair-details`,
   repairParts: `${root}/repair-parts`,
   repairCosts: `${root}/repair-costs`,
+  spareParts: `${root}/spare-parts`,
 };

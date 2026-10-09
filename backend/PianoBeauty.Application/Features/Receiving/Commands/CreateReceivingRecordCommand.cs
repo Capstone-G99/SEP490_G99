@@ -77,7 +77,9 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
             BatchId = request.Dto.BatchId,
             WarehouseId = request.Dto.WarehouseId,
             Notes = request.Dto.Notes?.Trim(),
-            Status = "Inspecting",
+            // Header starts in Draft; AddReceivingInstrument / Inspect will
+            // transition the aggregate as line items and inspections come in.
+            Status = "Draft",
             CreatedBy = _currentUser.UserId.Value,
             ReceivedDate = receivedDate
         };
@@ -134,8 +136,8 @@ public class CreateReceivingRecordCommandValidator : AbstractValidator<CreateRec
             .MaximumLength(1000).WithMessage("Ghi chú không được vượt quá 1000 ký tự");
 
         RuleFor(x => x.Dto.ReceivedDate)
-            .LessThanOrEqualTo(DateTime.UtcNow.AddMinutes(5))
+            .LessThanOrEqualTo(DateTime.UtcNow.AddDays(1))
             .When(x => x.Dto.ReceivedDate.HasValue)
-            .WithMessage("Ngày nhận không được trong tương lai");
+            .WithMessage("Ngày nhận không được trong tương lai (vượt quá 1 ngày)");
     }
 }

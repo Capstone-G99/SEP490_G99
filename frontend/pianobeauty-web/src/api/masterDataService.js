@@ -27,4 +27,14 @@ export const brandService = collection(API_ENDPOINTS.brands);
 export const instrumentTypeService = collection(API_ENDPOINTS.instrumentTypes);
 export const instrumentModelService = collection(API_ENDPOINTS.instrumentModels);
 export const warehouseService = collection(API_ENDPOINTS.warehouses);
-export const warehouseLocationService = collection(API_ENDPOINTS.warehouseLocations);
+export const warehouseLocationService = {
+  ...collection(API_ENDPOINTS.warehouseLocations),
+  /** Lấy options kèm số lượng Instrument, sort tăng dần theo count. */
+  async getOptions(warehouseId) {
+    const { data } = await axiosClient.get(
+      `${API_ENDPOINTS.warehouseLocations}/options`,
+      { params: { warehouseId } }
+    );
+    return data;
+  },
+};

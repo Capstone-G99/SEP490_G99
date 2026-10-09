@@ -428,7 +428,10 @@ Wrapper endpoints for `Approve Repair Completion` and `Reject Repair Completion`
 
 ### 6.1 `GET /api/v1/spare-parts`
 
-Paginated. Filters: `category`, `status`, `lowStock=true`, `q`.
+Paginated. Filters: `category`, `status`, `belowThreshold=true`, `q`.
+
+- `belowThreshold=true` → chỉ trả Items có `StockQuantity < MinStockThreshold` (cho phép Manager cảnh báo tồn kho thấp).
+- Các filter khác tùy chọn; kết hợp bằng AND.
 
 ### 6.2 `GET /api/v1/spare-parts/{id}`
 
@@ -455,6 +458,56 @@ Records consumption; requires `repairOrderId`. Triggers abnormal-consumption det
 ### 6.8 `GET /api/v1/spare-parts/{id}/consumption-history`
 
 Paginated list of `REPAIR_PART` lines for this spare part.
+
+### 6.9 `GET /api/v1/spare-part-notes` (Manager)
+
+List notes đề xuất mua Linh kiện. Filter: `status` (Draft | Converted | Archived).
+
+### 6.10 `GET /api/v1/spare-part-notes/{id}` (Manager)
+
+Chi tiết một Note.
+
+### 6.11 `POST /api/v1/spare-part-notes` (Manager)
+
+Tạo Note mới. Payload:
+
+```json
+{
+  "title": "Note mua hàng Q4/2026",
+  "description": "Mô tả (optional)",
+  "warehouseId": 1,
+  "preferredSupplierId": 2,
+  "items": [
+    {
+      "sparePartId": 10,
+      "recommendedQuantity": 5,
+      "estimatedUnitPrice": 1500000,
+      "note": "Ghi chú (optional)"
+    }
+  ]
+}
+```
+
+- Tự động snapshot `PartNameSnapshot`, `UnitSnapshot` từ SparePart tại thời điểm tạo.
+- Status ban đầu = "Draft".
+
+### 6.12 `PUT /api/v1/spare-part-notes/{id}` (Manager)
+
+Cập nhật Note. Với `status=Draft` cho thay items; với `status=Converted/Archived` chỉ sửa Title/Description.
+
+### 6.13 `DELETE /api/v1/spare-part-notes/{id}` (Manager)
+
+Xóa Note. **Chỉ cho phép xóa Note ở `Draft` hoặc `Archived`**; trả 409 nếu `Converted` (giữ audit trail).
+
+### 6.14 `POST /api/v1/spare-part-notes/{id}/convert` (Manager)
+
+Chuyển Note thành Purchase Proposal. Hành vi:
+
+- Yêu cầu Note ở `Draft`; 409 nếu Converted/Archived.
+- Tạo PurchaseProposal với `Status=PendingApproval`, `sparePartItems[]` map từ Note items.
+- Snapshot từ `SparePartNoteItem` → `PurchaseProposalSparePartItem` (PartName/Unit/Quantity/Price).
+- Sau convert: `SparePartNote.Status=Converted`, `ConvertedToProposalId`, `ConvertedAt`.
+- Trả 201 + PurchaseProposalDto.
 
 ## 7. FE5 — Purchase & Replenishment Management
 

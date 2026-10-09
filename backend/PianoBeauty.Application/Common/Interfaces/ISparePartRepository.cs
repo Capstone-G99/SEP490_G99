@@ -4,10 +4,19 @@ namespace PianoBeauty.Application.Common.Interfaces;
 
 public interface ISparePartRepository
 {
-    Task<IReadOnlyList<SparePart>> GetAllAsync(
-        string? search = null,
-        string? category = null,
-        CancellationToken cancellationToken = default);
+/// <summary>
+/// Truy vấn danh sách linh kiện có áp dụng các bộ lọc tùy chọn.
+/// </summary>
+/// <param name="search">Từ khóa tìm kiếm (PartName / PartCode / Description, không phân biệt hoa thường).</param>
+/// <param name="category">Lọc theo Category chính xác; null/empty = bỏ qua.</param>
+/// <param name="belowThreshold">true = chỉ trả Items StockQuantity &lt; MinStockThreshold; null = bỏ qua.</param>
+/// <param name="cancellationToken">Token hủy.</param>
+/// <returns>Danh sách Item sắp xếp theo Category rồi PartName.</returns>
+Task<IReadOnlyList<SparePart>> GetAllAsync(
+    string? search = null,
+    string? category = null,
+    bool? belowThreshold = null,
+    CancellationToken cancellationToken = default);
 
     Task<SparePart?> GetByIdAsync(long id, CancellationToken cancellationToken = default);
 

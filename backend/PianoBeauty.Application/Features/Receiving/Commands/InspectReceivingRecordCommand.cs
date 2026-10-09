@@ -331,7 +331,23 @@ public class InspectReceivingRecordCommandHandler
                 DiscrepancySummary = latestInspection.DiscrepancySummary,
                 Notes = latestInspection.Notes,
                 CreatedAt = latestInspection.CreatedAt
-            }
+            },
+            BatchItems = r.Batch?.BatchItems
+                .OrderBy(bi => bi.BatchItemId)
+                .Select(bi => new ReceivingBatchItemDto
+                {
+                    BatchItemId = bi.BatchItemId,
+                    Condition = bi.Condition,
+                    InstrumentTypeId = bi.InstrumentTypeId,
+                    ModelId = bi.ModelId,
+                    InstrumentName = bi.InstrumentName,
+                    Quantity = bi.Quantity,
+                    ProposedPurchasePrice = bi.ProposedPurchasePrice,
+                    SparePartId = bi.SparePartId,
+                    SparePartCode = bi.SparePart != null ? bi.SparePart.PartCode : null,
+                    IsSparePart = bi.IsSparePart
+                })
+                .ToList() ?? new List<ReceivingBatchItemDto>()
         };
     }
 }

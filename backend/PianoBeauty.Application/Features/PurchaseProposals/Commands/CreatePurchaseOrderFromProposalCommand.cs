@@ -67,8 +67,8 @@ public sealed class CreatePurchaseOrderFromProposalCommandHandler
         }).ToList();
 
         // Build BatchItems from SparePart Items (auto Condition = "New")
-        // Dùng InstrumentTypeId=1, ModelId=1 (seed records) để satisfy FK constraints.
-        // Đây là SparePart, không phải Instrument, nên InstrumentType/Model = placeholder.
+        // SparePart items dùng placeholder InstrumentType/Model để satisfy FK
+        // constraints, nhưng cờ IsSparePart = true để nhận biết rõ ràng.
         var sparePartItems = proposal.SparePartItems.Select(item => new BatchItem
         {
             Condition = "New", // Linh kiện luôn là mới
@@ -76,7 +76,9 @@ public sealed class CreatePurchaseOrderFromProposalCommandHandler
             ModelId = 1, // Placeholder cho SparePart
             InstrumentName = item.PartName,
             Quantity = item.RecommendedQuantity,
-            ProposedPurchasePrice = item.PurchasePrice
+            ProposedPurchasePrice = item.PurchasePrice,
+            IsSparePart = true, // Cờ rõ ràng thay cho magic InstrumentTypeId=1, ModelId=1
+            SparePartId = item.SparePartId // Link tới SparePart thực tế để cộng tồn kho khi nhận
         }).ToList();
 
         var allItems = instrumentItems.Concat(sparePartItems).ToList();

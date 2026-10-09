@@ -17,6 +17,7 @@ public static class PermissionCodes
     public const string UserManage = "user.manage";
     public const string RoleManage = "role.manage";
     public const string PermissionManage = "permission.manage";
+    public const string SparePartNoteManage = "spare-part-note.manage";
 
     public static readonly IReadOnlyCollection<string> All =
     [
@@ -32,6 +33,7 @@ public static class PermissionCodes
         RepairComplete,
         UserManage,
         RoleManage,
-        PermissionManage
+        PermissionManage,
+        SparePartNoteManage
     ];
 }

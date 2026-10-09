@@ -5,9 +5,16 @@ using PianoBeauty.Application.Features.SpareParts.DTOs;
 
 namespace PianoBeauty.Application.Features.SpareParts.Queries;
 
+/// <summary>
+/// Truy vấn danh sách linh kiện theo các bộ lọc tùy chọn (search/category/belowThreshold).
+/// </summary>
+/// <param name="Search">Từ khóa tìm kiếm (PartName/PartCode/Description, không phân biệt hoa thường).</param>
+/// <param name="Category">Lọc theo Category chính xác; null/empty = bỏ qua.</param>
+/// <param name="BelowThreshold">true = chỉ trả Items StockQuantity &lt; MinStockThreshold; null = bỏ qua.</param>
 public sealed record GetSparePartsQuery(
     string? Search = null,
-    string? Category = null)
+    string? Category = null,
+    bool? BelowThreshold = null)
     : IRequest<Result<IReadOnlyList<SparePartDto>>>;
 
 public sealed class GetSparePartsQueryHandler
@@ -20,11 +27,21 @@ public sealed class GetSparePartsQueryHandler
         _repository = repository;
     }
 
+    /// <summary>
+    /// Thực hiện truy vấn danh sách linh kiện theo UC-XX (specs/features.md FE4).
+    ///   - Rule A: Hỗ trợ filter `search` (không phân biệt hoa thường, match PartName/PartCode/Description).
+    ///   - Rule B: Hỗ trợ filter `category` chính xác.
+    ///   - Rule C: Hỗ trợ filter `belowThreshold=true` → chỉ Items StockQuantity &lt; MinStockThreshold.
+    ///   - Trả 200 với danh sách DTO; 500 nếu lỗi hệ thống (qua GlobalExceptionMiddleware).
+    /// </summary>
+    /// <param name="request">Query chứa Search/Category/BelowThreshold (đã qua controller).</param>
+    /// <param name="cancellationToken">Token hủy.</param>
+    /// <returns>Result&lt;IReadOnlyList&lt;SparePartDto&gt;&gt; — danh sách DTO với IsBelowThreshold computed.</returns>
     public async Task<Result<IReadOnlyList<SparePartDto>>> Handle(
         GetSparePartsQuery request,
         CancellationToken cancellationToken)
     {
-        var items = await _repository.GetAllAsync(request.Search, request.Category, cancellationToken);
+        var items = await _repository.GetAllAsync(request.Search, request.Category, request.BelowThreshold, cancellationToken);
         var dtos = items.Select(MapToDto).ToList();
         return Result<IReadOnlyList<SparePartDto>>.Success(dtos);
     }

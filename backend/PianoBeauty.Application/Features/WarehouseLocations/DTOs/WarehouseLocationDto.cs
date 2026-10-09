@@ -16,6 +16,19 @@ public class WarehouseLocationDetailDto : WarehouseLocationDto
     public int InstrumentCount { get; set; }
 }
 
+/// <summary>
+/// DTO trả về cho dropdown chọn vị trí nhập hàng.
+/// Kèm số lượng Instrument đang cất tại mỗi vị trí để gợi ý chỗ trống.
+/// </summary>
+public class WarehouseLocationOptionDto
+{
+    public long LocationId { get; set; }
+    public long WarehouseId { get; set; }
+    public string LocationCode { get; set; } = null!;
+    public string? LocationName { get; set; }
+    public int InstrumentCount { get; set; }
+}
+
 public class WarehouseSummaryDto
 {
     public long WarehouseId { get; set; }

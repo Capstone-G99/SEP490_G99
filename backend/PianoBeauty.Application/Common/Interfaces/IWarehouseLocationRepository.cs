@@ -9,6 +9,8 @@ public interface IWarehouseLocationRepository
     Task<IReadOnlyList<WarehouseLocation>> GetAllAsync();
     Task<IReadOnlyList<WarehouseLocation>> GetByWarehouseIdAsync(long warehouseId);
     Task<IReadOnlyList<WarehouseLocation>> GetByWarehouseIdAndStatusAsync(long warehouseId, bool isActive);
+    /// <summary>Lấy locations kèm số lượng Instrument, sort tăng dần theo số lượng.</summary>
+    Task<IReadOnlyList<(WarehouseLocation Location, int InstrumentCount)>> GetByWarehouseIdWithCountAsync(long warehouseId);
     Task<WarehouseLocation> AddAsync(WarehouseLocation location);
     Task UpdateAsync(WarehouseLocation location);
     Task<bool> ExistsAsync(long id);

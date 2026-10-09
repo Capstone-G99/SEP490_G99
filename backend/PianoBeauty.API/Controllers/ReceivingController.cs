@@ -149,6 +149,24 @@ public sealed class ReceivingController : ControllerBase
     }
 
     /// <summary>
+    /// F-5: Finalises a receiving record whose PO contains only SparePart items.
+    /// Increments SparePart.StockQuantity atomically; no Instrument materialisation.
+    /// </summary>
+    [HttpPost("{id:long}/confirm-spare-parts")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ConfirmSparePartReceivingResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ConfirmSpareParts(long id)
+    {
+        var result = await _mediator.Send(new ConfirmSparePartReceivingCommand(id));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
     /// UC-60 — reports a discrepancy on a single line identified by
     /// <c>receivingInstrumentId</c> in the request body (the record is identified
     /// by the route).

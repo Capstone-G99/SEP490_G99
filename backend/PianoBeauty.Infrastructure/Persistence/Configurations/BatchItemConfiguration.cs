@@ -27,6 +27,12 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             .WithMany()
             .HasForeignKey(e => e.ModelId)
             .OnDelete(DeleteBehavior.Restrict);
-        }
+
+        // Optional FK to SparePart (null for Instrument items)
+        builder.HasOne(e => e.SparePart)
+            .WithMany()
+            .HasForeignKey(e => e.SparePartId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
+}
 }

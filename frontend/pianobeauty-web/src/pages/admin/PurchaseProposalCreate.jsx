@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { AlertCircle, ArrowLeft, Plus, Send, Trash2, X } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { AlertCircle, ArrowLeft, Plus, Send, Trash2, X, Package, Piano, Tag } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import purchaseProposalService from "../../api/purchaseProposalService";
+import sparePartService from "../../api/sparePartService";
 import {
   brandService,
   instrumentModelService,
@@ -19,6 +20,7 @@ import "./SupplierBatchManagement.css";
 const normalize = (value) => String(value || "").trim().toLocaleLowerCase("vi");
 const emptyLine = () => ({
   localId: `${Date.now()}-${Math.random()}`,
+  itemType: "instrument", // "instrument" | "sparePart"
   instrumentTypeId: null,
   instrumentTypeName: "",
   modelId: null,
@@ -30,15 +32,31 @@ const emptyLine = () => ({
   condition: "New",
   purchasePrice: "",
   note: "",
+  // SparePart fields
+  sparePartId: null,
+  partCode: "",
+  partName: "",
+  category: "",
+  unit: "",
+  isNewSparePart: false, // true nếu tạo LK mới
+});
+
+const emptySparePartLine = () => ({
+  ...emptyLine(),
+  itemType: "sparePart",
+  recommendedQuantity: "1",
 });
 
 export default function PurchaseProposalCreate() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [warehouses, setWarehouses] = useState([]);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
   const [types, setTypes] = useState([]);
   const [models, setModels] = useState([]);
   const [brands, setBrands] = useState([]);
+  const [spareParts, setSpareParts] = useState([]);
+  const [sparePartsLoading, setSparePartsLoading] = useState(false);
   const [title, setTitle] = useState(
     `Đề xuất mua hàng ${new Date().toLocaleDateString("vi-VN")}`
   );
@@ -54,8 +72,9 @@ export default function PurchaseProposalCreate() {
       instrumentTypeService.getAll(),
       instrumentModelService.getAll(),
       brandService.getAll(),
+      sparePartService.getAll().catch(() => []),
     ])
-      .then(([warehouseData, typeData, modelData, brandData]) => {
+      .then(([warehouseData, typeData, modelData, brandData, sparePartsData]) => {
         setWarehouses(warehouseData);
         if (warehouseData.length > 0) {
           setSelectedWarehouseId(String(warehouseData[0].warehouseId));
@@ -63,11 +82,35 @@ export default function PurchaseProposalCreate() {
         setTypes(typeData);
         setModels(modelData);
         setBrands(brandData);
+        setSpareParts(Array.isArray(sparePartsData) ? sparePartsData : []);
+
+        // Pre-fill từ SparePartTab: items đã có sparePartItems
+        const state = location.state;
+        if (state?.sparePartItems?.length) {
+          const spLines = state.sparePartItems.map((sp) => ({
+            localId: `${Date.now()}-${Math.random()}-sp`,
+            itemType: "sparePart",
+            sparePartId: sp.sparePartId || null,
+            partCode: sp.partCode || "",
+            partName: sp.partName || "",
+            category: sp.category || "",
+            unit: sp.unit || "",
+            recommendedQuantity: String(sp.recommendedQuantity || 1),
+            purchasePrice: String(sp.purchasePrice || ""),
+            note: sp.note || "",
+            isNewSparePart: false,
+          }));
+          setItems(spLines.length > 0 ? spLines : [emptyLine()]);
+          // Update title if it's a default one
+          if (state.source === "spare-parts-tab") {
+            setTitle(`Đề xuất mua linh kiện ${new Date().toLocaleDateString("vi-VN")}`);
+          }
+        }
       })
       .catch((cause) =>
         setError(apiErrorMessage(cause, "Không thể tải dữ liệu danh mục."))
       );
-  }, []);
+  }, [location.state]);
 
   const patchLine = (localId, patch) =>
     setItems((current) =>
@@ -90,29 +133,86 @@ export default function PurchaseProposalCreate() {
     () => [...new Set(models.map((model) => model.modelName).filter(Boolean))],
     [models]
   );
+  const sparePartOptions = useMemo(
+    () =>
+      spareParts.map((sp) => ({
+        id: sp.sparePartId,
+        label: `${sp.partCode} — ${sp.partName}`,
+        value: sp,
+      })),
+    [spareParts]
+  );
   const totalQuantity = items.reduce(
     (sum, item) => sum + Number(item.recommendedQuantity || 0),
     0
   );
+  const instrumentCount = items.filter((it) => it.itemType === "instrument").length;
+  const sparePartCount = items.filter((it) => it.itemType === "sparePart").length;
 
   const handleOpenConfirm = (event) => {
     event.preventDefault();
     const targetWarehouseId = selectedWarehouseId || warehouses[0]?.warehouseId;
     if (!targetWarehouseId) return setError("Không tìm thấy kho để tạo đề xuất.");
-    if (
-      !items.length ||
-      items.some(
-        (item) =>
-          !item.instrumentTypeName.trim() ||
-          !item.modelName.trim() ||
-          !item.instrumentName.trim() ||
-          Number(item.recommendedQuantity) <= 0
-      )
-    )
-      return setError("Vui lòng nhập đầy đủ thông tin cho các dòng sản phẩm.");
 
-    if (items.some((item) => !item.modelId && !item.brandName.trim()))
-      return setError("Model mới cần nhập Hãng sản xuất.");
+    const instrumentItems = items.filter((it) => it.itemType === "instrument");
+    const sparePartItems = items.filter((it) => it.itemType === "sparePart");
+
+    if (!items.length || (instrumentItems.length === 0 && sparePartItems.length === 0))
+      return setError("Vui lòng thêm ít nhất 1 dòng sản phẩm hoặc linh kiện.");
+
+    // Instrument validation
+    if (instrumentItems.length > 0) {
+      if (
+        instrumentItems.some(
+          (item) =>
+            !item.instrumentTypeName.trim() ||
+            !item.modelName.trim() ||
+            !item.instrumentName.trim() ||
+            Number(item.recommendedQuantity) <= 0
+        )
+      )
+        return setError("Vui lòng nhập đầy đủ thông tin cho các dòng đàn.");
+      if (instrumentItems.some((item) => !item.modelId && !item.brandName.trim()))
+        return setError("Model mới cần nhập Hãng sản xuất.");
+      if (
+        instrumentItems.some(
+          (item) => item.condition !== "New" && item.condition !== "Used"
+        )
+      )
+        return setError("Tình trạng đàn phải là Đàn mới hoặc Đàn cũ.");
+      if (
+        instrumentItems.some(
+          (item) =>
+            item.purchasePrice === "" ||
+            item.purchasePrice === null ||
+            Number(item.purchasePrice) < 0 ||
+            Number.isNaN(Number(item.purchasePrice))
+        )
+      )
+        return setError("Vui lòng nhập giá nhập hợp lệ (≥ 0) cho các dòng đàn.");
+    }
+
+    // SparePart validation
+    if (sparePartItems.length > 0) {
+      if (
+        sparePartItems.some(
+          (item) =>
+            !item.partName.trim() ||
+            Number(item.recommendedQuantity) <= 0
+        )
+      )
+        return setError("Vui lòng nhập tên và số lượng ≥ 1 cho các dòng linh kiện.");
+      if (
+        sparePartItems.some(
+          (item) =>
+            item.purchasePrice === "" ||
+            item.purchasePrice === null ||
+            Number(item.purchasePrice) < 0 ||
+            Number.isNaN(Number(item.purchasePrice))
+        )
+      )
+        return setError("Vui lòng nhập đơn giá hợp lệ (≥ 0) cho các dòng linh kiện.");
+    }
 
     setError("");
     setShowConfirmModal(true);
@@ -123,11 +223,14 @@ export default function PurchaseProposalCreate() {
     setSaving(true);
     setError("");
     try {
+      const instrumentItems = items.filter((it) => it.itemType === "instrument");
+      const sparePartItems = items.filter((it) => it.itemType === "sparePart");
+
       const created = await purchaseProposalService.create({
         warehouseId: Number(targetWarehouseId),
         title: title.trim(),
         description: description.trim() || null,
-        items: items.map((item) => ({
+        items: instrumentItems.map((item) => ({
           instrumentTypeId: item.instrumentTypeId || null,
           instrumentTypeName: item.instrumentTypeName.trim(),
           modelId: item.modelId || null,
@@ -137,6 +240,16 @@ export default function PurchaseProposalCreate() {
           instrumentName: item.instrumentName.trim(),
           recommendedQuantity: Number(item.recommendedQuantity),
           condition: item.condition,
+          purchasePrice: Number(item.purchasePrice || 0),
+          note: item.note ? item.note.trim() : null,
+        })),
+        sparePartItems: sparePartItems.map((item) => ({
+          sparePartId: item.sparePartId || null,
+          partCode: item.partCode?.trim() || null,
+          partName: item.partName.trim(),
+          category: item.category?.trim() || null,
+          unit: item.unit?.trim() || null,
+          recommendedQuantity: Number(item.recommendedQuantity),
           purchasePrice: Number(item.purchasePrice || 0),
           note: item.note ? item.note.trim() : null,
         })),
@@ -203,7 +316,7 @@ export default function PurchaseProposalCreate() {
                   TỔNG SỐ LƯỢNG
                 </span>
                 <strong style={{ fontSize: "16px", color: "#7c3aed" }}>
-                  {items.length} dòng ({totalQuantity} cây)
+                  {items.length} dòng ({totalQuantity} SL) · {instrumentCount} đàn · {sparePartCount} LK
                 </strong>
               </div>
             </div>
@@ -318,13 +431,22 @@ export default function PurchaseProposalCreate() {
                   Gõ để tìm dữ liệu có sẵn; dữ liệu mới sẽ được bổ sung vào danh mục khi duyệt.
                 </p>
               </div>
-              <button
-                type="button"
-                className="sbm-btn sbm-btn-outline"
-                onClick={() => setItems((current) => [...current, emptyLine()])}
-              >
-                <Plus size={16} /> Thêm sản phẩm
-              </button>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-outline"
+                  onClick={() => setItems((current) => [...current, emptyLine()])}
+                >
+                  <Piano size={16} /> Thêm đàn
+                </button>
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-primary"
+                  onClick={() => setItems((current) => [...current, emptySparePartLine()])}
+                >
+                  <Package size={16} /> Thêm linh kiện
+                </button>
+              </div>
             </div>
 
             <div className="ppm-create-lines" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -379,19 +501,25 @@ export default function PurchaseProposalCreate() {
                       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                         <span
                           style={{
-                            background: "#f3e8ff",
-                            color: "#7c3aed",
+                            background: item.itemType === "sparePart" ? "#dbeafe" : "#f3e8ff",
+                            color: item.itemType === "sparePart" ? "#1d4ed8" : "#7c3aed",
                             fontWeight: "700",
                             padding: "4px 10px",
                             borderRadius: "8px",
                             fontSize: "12px",
                           }}
                         >
-                          Sản phẩm #{index + 1}
+                          {item.itemType === "sparePart" ? "📦 Linh kiện" : "🎹 Đàn"} #{index + 1}
                         </span>
                         {item.instrumentName && (
                           <span style={{ color: "#334155", fontWeight: "600", fontSize: "13px" }}>
                             {item.instrumentName}
+                          </span>
+                        )}
+                        {item.itemType === "sparePart" && item.partName && (
+                          <span style={{ color: "#334155", fontWeight: "600", fontSize: "13px" }}>
+                            {item.partName}
+                            {item.partCode ? ` (${item.partCode})` : ""}
                           </span>
                         )}
                       </div>
@@ -416,8 +544,118 @@ export default function PurchaseProposalCreate() {
                       </button>
                     </div>
 
+                    {/* SparePart fields - chỉ hiển thị khi itemType === "sparePart" */}
+                    {item.itemType === "sparePart" && (
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                          gap: "16px",
+                          background: "#eff6ff",
+                          padding: "14px 16px",
+                          borderRadius: "10px",
+                          border: "1px dashed #93c5fd",
+                        }}
+                      >
+                        <AutocompleteField
+                          label="Linh kiện *"
+                          value={item.partName ? `${item.partCode} — ${item.partName}` : ""}
+                          options={sparePartOptions}
+                          placeholder="Tìm theo mã hoặc tên linh kiện..."
+                          required
+                          onInput={(value) => {
+                            // free-text mode: không tìm thấy thì cho phép tạo mới
+                            const exact = sparePartOptions.find(
+                              (opt) => opt.label === value
+                            );
+                            if (exact) {
+                              patchLine(item.localId, {
+                                sparePartId: exact.id,
+                                partCode: exact.value.partCode,
+                                partName: exact.value.partName,
+                                category: exact.value.category || "",
+                                unit: exact.value.unit || "",
+                                purchasePrice: String(exact.value.unitPrice || ""),
+                                isNewSparePart: false,
+                              });
+                            } else {
+                              patchLine(item.localId, {
+                                sparePartId: null,
+                                partName: value,
+                                isNewSparePart: true,
+                              });
+                            }
+                          }}
+                          onSelect={(option) =>
+                            patchLine(item.localId, {
+                              sparePartId: option.id,
+                              partCode: option.value.partCode,
+                              partName: option.value.partName,
+                              category: option.value.category || "",
+                              unit: option.value.unit || "",
+                              purchasePrice: String(option.value.unitPrice || ""),
+                              isNewSparePart: false,
+                            })
+                          }
+                        />
+                        <div className="sbm-form-group">
+                          <label style={{ fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: 6, display: "block" }}>
+                            Mã linh kiện
+                          </label>
+                          <input
+                            type="text"
+                            className="sbm-input"
+                            value={item.partCode}
+                            placeholder="VD: LK-001"
+                            onChange={(e) =>
+                              patchLine(item.localId, { partCode: e.target.value, isNewSparePart: true })
+                            }
+                          />
+                        </div>
+                        <div className="sbm-form-group">
+                          <label style={{ fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: 6, display: "block" }}>
+                            Danh mục
+                          </label>
+                          <select
+                            className="sbm-input"
+                            value={item.category}
+                            onChange={(e) => patchLine(item.localId, { category: e.target.value })}
+                          >
+                            <option value="">-- Chọn danh mục --</option>
+                            <option value="Dây đàn">Dây đàn</option>
+                            <option value="Phím">Phím</option>
+                            <option value="Búa">Búa</option>
+                            <option value="Bộ máy">Bộ máy</option>
+                            <option value="Pedal">Pedal</option>
+                            <option value="Felts">Felts</option>
+                            <option value="Khác">Khác</option>
+                          </select>
+                        </div>
+                        <div className="sbm-form-group">
+                          <label style={{ fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: 6, display: "block" }}>
+                            Đơn vị tính *
+                          </label>
+                          <select
+                            className="sbm-input"
+                            value={item.unit}
+                            onChange={(e) => patchLine(item.localId, { unit: e.target.value })}
+                          >
+                            <option value="">-- Chọn ĐV --</option>
+                            <option value="Cái">Cái</option>
+                            <option value="Bộ">Bộ</option>
+                            <option value="Sợi">Sợi</option>
+                            <option value="Mét">Mét</option>
+                            <option value="Tấm">Tấm</option>
+                            <option value="Kg">Kg</option>
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Item Card Form Fields Grid (Top: 4, Bottom: 2) */}
                     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                      {item.itemType === "instrument" && (
+                      <div style={{ display: "contents" }}>
                       {/* Top Row: 4 fields */}
                       <div
                         style={{
@@ -528,8 +766,10 @@ export default function PurchaseProposalCreate() {
                           }
                         />
                       </div>
+                      </div>
+                      )}
 
-                      {/* Bottom Row: 2 fields (Quantity: 1/4 width, Notes: 3/4 width) */}
+                      {/* Bottom Row: 4 fields (Quantity, Condition, PurchasePrice, Note) */}
                       <div
                         style={{
                           display: "grid",
@@ -537,7 +777,7 @@ export default function PurchaseProposalCreate() {
                           gap: "16px",
                         }}
                       >
-                        <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
+                        <div className="sbm-form-group" style={{ gridColumn: "span 2" }}>
                           <label
                             style={{
                               fontSize: "12px",
@@ -565,6 +805,130 @@ export default function PurchaseProposalCreate() {
                         </div>
 
                         <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
+                          <label
+                            style={{
+                              fontSize: "12px",
+                              fontWeight: "600",
+                              color: "#475569",
+                              marginBottom: "6px",
+                              display: "block",
+                            }}
+                          >
+                            Tình trạng đàn *
+                          </label>
+                          <div
+                            className="ppm-condition-toggle"
+                            data-condition={item.condition}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "0",
+                              height: "36px",
+                              width: "100%",
+                              border: "1px solid #cbd5e1",
+                              borderRadius: "8px",
+                              padding: "3px",
+                              background: "#f1f5f9",
+                              boxSizing: "border-box",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patchLine(item.localId, { condition: "New" })
+                              }
+                              style={{
+                                flex: 1,
+                                height: "100%",
+                                border: "none",
+                                borderRadius: "6px",
+                                cursor: "pointer",
+                                fontSize: "13px",
+                                fontWeight: "600",
+                                transition: "all 0.2s ease",
+                                background:
+                                  item.condition === "New" ? "#16a34a" : "transparent",
+                                color:
+                                  item.condition === "New" ? "#ffffff" : "#64748b",
+                                boxShadow:
+                                  item.condition === "New"
+                                    ? "0 2px 4px rgba(22, 163, 74, 0.25)"
+                                    : "none",
+                              }}
+                            >
+                              Đàn mới
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patchLine(item.localId, { condition: "Used" })
+                              }
+                              style={{
+                                flex: 1,
+                                height: "100%",
+                                border: "none",
+                                borderRadius: "6px",
+                                cursor: "pointer",
+                                fontSize: "13px",
+                                fontWeight: "600",
+                                transition: "all 0.2s ease",
+                                background:
+                                  item.condition === "Used" ? "#f59e0b" : "transparent",
+                                color:
+                                  item.condition === "Used" ? "#ffffff" : "#64748b",
+                                boxShadow:
+                                  item.condition === "Used"
+                                    ? "0 2px 4px rgba(245, 158, 11, 0.25)"
+                                    : "none",
+                              }}
+                            >
+                              Đàn cũ
+                            </button>
+                          </div>
+                        </div>
+                        )}
+
+                        <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
+                          <label
+                            style={{
+                              fontSize: "12px",
+                              fontWeight: "600",
+                              color: "#475569",
+                              marginBottom: "6px",
+                              display: "block",
+                            }}
+                          >
+                            Giá nhập (VNĐ) *
+                          </label>
+                          <label
+                            style={{
+                              fontSize: "12px",
+                              fontWeight: "600",
+                              color: "#475569",
+                              marginBottom: "6px",
+                              display: "block",
+                            }}
+                          >
+                            Giá nhập (VNĐ) *
+                          </label>
+                          <input
+                            type="number"
+                            className="sbm-input"
+                            min="0"
+                            step="1000"
+                            placeholder="Nhập giá nhập"
+                            style={{ height: "36px" }}
+                            value={item.purchasePrice}
+                            onChange={(event) =>
+                              patchLine(item.localId, {
+                                purchasePrice: event.target.value,
+                              })
+                            }
+                            required
+                          />
+                        </div>
+
+                        <div className="sbm-form-group" style={{ gridColumn: "span 4" }}>
                           <label
                             style={{
                               fontSize: "12px",

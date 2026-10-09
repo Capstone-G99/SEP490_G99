@@ -30,6 +30,8 @@ public class BatchRepository : IBatchRepository
                 .ThenInclude(item => item.InstrumentType)
             .Include(b => b.BatchItems)
                 .ThenInclude(item => item.InstrumentModel)
+            .Include(b => b.BatchItems)
+                .ThenInclude(item => item.SparePart)
             .FirstOrDefaultAsync(b => b.BatchId == id);
     }
 
