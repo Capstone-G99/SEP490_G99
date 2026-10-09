@@ -19,6 +19,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<InstrumentModel> InstrumentModels { get; set; } = null!;
         public DbSet<PurchaseProposal> PurchaseProposals { get; set; } = null!;
         public DbSet<PurchaseProposalItem> PurchaseProposalItems { get; set; } = null!;
+        public DbSet<PurchaseProposalSparePartItem> PurchaseProposalSparePartItems { get; set; } = null!;
         public DbSet<Supplier> Suppliers { get; set; } = null!;
         public DbSet<Batch> Batches { get; set; } = null!;
         public DbSet<BatchItem> BatchItems { get; set; } = null!;

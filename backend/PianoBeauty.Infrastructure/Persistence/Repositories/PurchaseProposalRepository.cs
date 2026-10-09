@@ -38,6 +38,9 @@ public sealed class PurchaseProposalRepository : IPurchaseProposalRepository
     public Task<PurchaseProposal?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
         HydratedQuery().SingleOrDefaultAsync(item => item.PurchaseProposalId == id, cancellationToken);
 
+    public Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default) =>
+        _context.PurchaseProposals.AnyAsync(item => item.PurchaseProposalId == id, cancellationToken);
+
     public Task<bool> WarehouseExistsAsync(long warehouseId, CancellationToken cancellationToken = default) =>
         _context.Warehouses.AnyAsync(item => item.WarehouseId == warehouseId, cancellationToken);
 
@@ -80,5 +83,7 @@ public sealed class PurchaseProposalRepository : IPurchaseProposalRepository
             .Include(item => item.Items)
                 .ThenInclude(item => item.InstrumentType)
             .Include(item => item.Items)
-                .ThenInclude(item => item.Model);
+                .ThenInclude(item => item.Model)
+            .Include(item => item.SparePartItems)
+                .ThenInclude(item => item.SparePart);
 }
