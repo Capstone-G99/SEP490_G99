@@ -7,7 +7,13 @@ namespace PianoBeauty.Domain.Entities
         public long BatchItemId { get; set; }
         public long BatchId { get; set; }
         public string Condition { get; set; } = null!;
+        /// <summary>
+        /// InstrumentTypeId = 0 có nghĩa là đây là SparePart item (không phải đàn piano).
+        /// </summary>
         public long InstrumentTypeId { get; set; }
+        /// <summary>
+        /// ModelId = 0 có nghĩa là đây là SparePart item.
+        /// </summary>
         public long ModelId { get; set; }
         public string? InstrumentName { get; set; }
         public string? SerialNumber { get; set; }

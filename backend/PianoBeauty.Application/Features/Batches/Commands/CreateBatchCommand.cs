@@ -14,16 +14,48 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
     private readonly IBatchRepository _repository;
     private readonly ISupplierRepository _supplierRepository;
     private readonly IInstrumentModelRepository _modelRepository;
+    private readonly IPurchaseProposalRepository _proposalRepository;
 
-    public CreateBatchCommandHandler(IBatchRepository repository, ISupplierRepository supplierRepository, IInstrumentModelRepository modelRepository)
+    public CreateBatchCommandHandler(
+        IBatchRepository repository,
+        ISupplierRepository supplierRepository,
+        IInstrumentModelRepository modelRepository,
+        IPurchaseProposalRepository proposalRepository)
     {
         _repository = repository;
         _supplierRepository = supplierRepository;
         _modelRepository = modelRepository;
+        _proposalRepository = proposalRepository;
     }
 
     public async Task<Result<BatchDto>> Handle(CreateBatchCommand request, CancellationToken cancellationToken = default)
     {
+        // Business rule: Batch (Purchase Order) phải được tạo thông qua Purchase Proposal.
+        // Endpoint này chỉ dùng cho lương lai (ví dụ: parent batch, supplemental batch, internal transfer).
+        // Với PO thông thường, dùng POST /api/v1/purchase-proposals/{id}/purchase-order.
+        if (!request.Dto.PurchaseProposalId.HasValue || request.Dto.PurchaseProposalId.Value <= 0)
+        {
+            return Result<BatchDto>.Failure(
+                "Đơn đặt hàng (PO) phải được tạo thông qua đơn đề xuất mua hàng (Purchase Proposal). Vui lòng tạo đề xuất trước.",
+                400);
+        }
+
+        // Verify Purchase Proposal exists and is approved
+        var proposal = await _proposalRepository.GetByIdAsync(request.Dto.PurchaseProposalId.Value, cancellationToken);
+        if (proposal is null)
+        {
+            return Result<BatchDto>.Failure(
+                $"Không tìm thấy đơn đề xuất mua hàng với ID {request.Dto.PurchaseProposalId.Value}",
+                404);
+        }
+
+        if (!string.Equals(proposal.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result<BatchDto>.Failure(
+                $"Đơn đề xuất mua hàng phải được duyệt (Approved) trước khi tạo PO. Trạng thái hiện tại: {proposal.Status}",
+                409);
+        }
+
         if (await _repository.ExistsByCodeAsync(request.Dto.BatchCode))
         {
             return Result<BatchDto>.Failure("Mã lô hàng đã tồn tại", 409);
@@ -112,5 +144,10 @@ public class CreateBatchCommandValidator : AbstractValidator<CreateBatchCommand>
 
         RuleFor(x => x.Dto.Source)
             .MaximumLength(100).WithMessage("Nguồn gốc không được vượt quá 100 ký tự");
+
+        // Business rule: PO bắt buộc phải liên kết với Purchase Proposal
+        RuleFor(x => x.Dto.PurchaseProposalId)
+            .NotNull().WithMessage("Đơn đặt hàng phải liên kết với một đơn đề xuất mua hàng")
+            .GreaterThan(0).WithMessage("Mã đề xuất mua hàng không hợp lệ");
     }
 }
