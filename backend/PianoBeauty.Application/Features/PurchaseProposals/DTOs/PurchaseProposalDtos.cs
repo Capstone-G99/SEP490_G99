@@ -22,6 +22,7 @@ public sealed class PurchaseProposalDto
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public IReadOnlyList<PurchaseProposalItemDto> Items { get; set; } = [];
+    public IReadOnlyList<PurchaseProposalSparePartItemDto> SparePartItems { get; set; } = [];
 }
 
 public sealed class PurchaseProposalItemDto
@@ -38,12 +39,25 @@ public sealed class PurchaseProposalItemDto
     public string Note { get; set; } = null!;
 }
 
+public sealed class PurchaseProposalSparePartItemDto
+{
+    public long PurchaseProposalSparePartItemId { get; set; }
+    public long SparePartId { get; set; }
+    public string PartName { get; set; } = null!;
+    public string? Category { get; set; }
+    public string Unit { get; set; } = null!;
+    public int RecommendedQuantity { get; set; }
+    public decimal PurchasePrice { get; set; }
+    public string Note { get; set; } = null!;
+}
+
 public sealed class CreatePurchaseProposalDto
 {
     public long WarehouseId { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
     public IReadOnlyList<CreatePurchaseProposalItemDto> Items { get; set; } = [];
+    public IReadOnlyList<CreatePurchaseProposalSparePartItemDto> SparePartItems { get; set; } = [];
 }
 
 public sealed class CreatePurchaseProposalItemDto
@@ -56,6 +70,22 @@ public sealed class CreatePurchaseProposalItemDto
     public string? BrandName { get; set; }
     public string InstrumentName { get; set; } = null!;
     public string Condition { get; set; } = null!;
+    public int RecommendedQuantity { get; set; }
+    public decimal PurchasePrice { get; set; }
+    public string? Note { get; set; }
+}
+
+/// <summary>
+/// DTO để tạo dòng linh kiện trong đề xuất.
+/// Linh kiện luôn là New (không có Used).
+/// </summary>
+public sealed class CreatePurchaseProposalSparePartItemDto
+{
+    public long? SparePartId { get; set; }
+    public string? PartCode { get; set; }
+    public string? PartName { get; set; }
+    public string? Category { get; set; }
+    public string? Unit { get; set; }
     public int RecommendedQuantity { get; set; }
     public decimal PurchasePrice { get; set; }
     public string? Note { get; set; }
@@ -96,6 +126,20 @@ public static class PurchaseProposalMapper
                 RecommendedQuantity = proposalItem.RecommendedQuantity,
                 PurchasePrice = proposalItem.PurchasePrice,
                 Note = proposalItem.NoteSnapshot
+            })
+            .ToList(),
+        SparePartItems = item.SparePartItems
+            .OrderBy(item => item.PurchaseProposalSparePartItemId)
+            .Select(item => new PurchaseProposalSparePartItemDto
+            {
+                PurchaseProposalSparePartItemId = item.PurchaseProposalSparePartItemId,
+                SparePartId = item.SparePartId,
+                PartName = item.PartName,
+                Category = item.Category,
+                Unit = item.Unit,
+                RecommendedQuantity = item.RecommendedQuantity,
+                PurchasePrice = item.PurchasePrice,
+                Note = item.NoteSnapshot
             })
             .ToList()
     };

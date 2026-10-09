@@ -716,6 +716,59 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.PurchaseProposalSparePartItem", b =>
+                {
+                    b.Property<long>("PurchaseProposalSparePartItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("PurchaseProposalSparePartItemId"));
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("NoteSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<string>("PartName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<decimal>("PurchasePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<long>("PurchaseProposalId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("RecommendedQuantity")
+                        .HasColumnType("int");
+
+                    b.Property<long>("SparePartId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.HasKey("PurchaseProposalSparePartItemId");
+
+                    b.HasIndex("SparePartId");
+
+                    b.HasIndex("PurchaseProposalId", "PartName")
+                        .IsUnique();
+
+                    b.ToTable("PurchaseProposalSparePartItems", t =>
+                        {
+                            t.HasCheckConstraint("CK_PurchaseProposalSparePartItems_RecommendedQuantity", "RecommendedQuantity > 0");
+                        });
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.ReceivingInspection", b =>
                 {
                     b.Property<long>("ReceivingInspectionId")
@@ -1772,6 +1825,25 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("PurchaseProposal");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.PurchaseProposalSparePartItem", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.PurchaseProposal", "PurchaseProposal")
+                        .WithMany("SparePartItems")
+                        .HasForeignKey("PurchaseProposalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PianoBeauty.Domain.Entities.SparePart", "SparePart")
+                        .WithMany("PurchaseProposalItems")
+                        .HasForeignKey("SparePartId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PurchaseProposal");
+
+                    b.Navigation("SparePart");
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.ReceivingInspection", b =>
                 {
                     b.HasOne("PianoBeauty.Domain.Entities.User", "Inspector")
@@ -2052,6 +2124,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("Items");
 
                     b.Navigation("PurchaseOrders");
+
+                    b.Navigation("SparePartItems");
                 });
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.ReceivingRecord", b =>
@@ -2070,6 +2144,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.SparePart", b =>
                 {
+                    b.Navigation("PurchaseProposalItems");
+
                     b.Navigation("RepairParts");
                 });
 #pragma warning restore 612, 618

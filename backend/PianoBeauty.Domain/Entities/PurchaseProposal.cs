@@ -19,5 +19,6 @@ public class PurchaseProposal
     public User CreatedByUser { get; set; } = null!;
     public User? ReviewedByUser { get; set; }
     public ICollection<PurchaseProposalItem> Items { get; set; } = new List<PurchaseProposalItem>();
+    public ICollection<PurchaseProposalSparePartItem> SparePartItems { get; set; } = new List<PurchaseProposalSparePartItem>();
     public ICollection<Batch> PurchaseOrders { get; set; } = new List<Batch>();
 }

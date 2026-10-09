@@ -54,6 +54,33 @@ public sealed class CreatePurchaseOrderFromProposalCommandHandler
 
         var now = DateTime.UtcNow;
         var sequence = await _batchRepository.CountAsync() + 1;
+
+        // Build BatchItems from Instrument Items (keep original condition)
+        var instrumentItems = proposal.Items.Select(item => new BatchItem
+        {
+            Condition = item.Condition,
+            InstrumentTypeId = item.InstrumentTypeId,
+            ModelId = item.ModelId,
+            InstrumentName = item.InstrumentName,
+            Quantity = item.RecommendedQuantity,
+            ProposedPurchasePrice = item.PurchasePrice
+        }).ToList();
+
+        // Build BatchItems from SparePart Items (auto Condition = "New")
+        // Dùng InstrumentTypeId=1, ModelId=1 (seed records) để satisfy FK constraints.
+        // Đây là SparePart, không phải Instrument, nên InstrumentType/Model = placeholder.
+        var sparePartItems = proposal.SparePartItems.Select(item => new BatchItem
+        {
+            Condition = "New", // Linh kiện luôn là mới
+            InstrumentTypeId = 1, // Placeholder cho SparePart
+            ModelId = 1, // Placeholder cho SparePart
+            InstrumentName = item.PartName,
+            Quantity = item.RecommendedQuantity,
+            ProposedPurchasePrice = item.PurchasePrice
+        }).ToList();
+
+        var allItems = instrumentItems.Concat(sparePartItems).ToList();
+
         var batch = new Batch
         {
             BatchCode = $"PO-{now:yyyyMMdd}-{sequence:D4}",
@@ -67,17 +94,9 @@ public sealed class CreatePurchaseOrderFromProposalCommandHandler
             Notes = string.IsNullOrWhiteSpace(request.Dto.Notes)
                 ? $"Tạo từ {proposal.ProposalCode} - {proposal.Title}"
                 : request.Dto.Notes.Trim(),
-            TotalQuantity = proposal.Items.Sum(item => item.RecommendedQuantity),
+            TotalQuantity = allItems.Sum(item => item.Quantity),
             Status = "AwaitingDelivery",
-            BatchItems = proposal.Items.Select(item => new BatchItem
-            {
-                Condition = item.Condition,
-                InstrumentTypeId = item.InstrumentTypeId,
-                ModelId = item.ModelId,
-                InstrumentName = item.InstrumentName,
-                Quantity = item.RecommendedQuantity,
-                ProposedPurchasePrice = item.PurchasePrice
-            }).ToList()
+            BatchItems = allItems
         };
 
         var created = await _batchRepository.AddAsync(batch);

@@ -17,7 +17,8 @@ namespace PianoBeauty.Domain.Entities
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
 
-        public ICollection<RepairPart> RepairParts { get; set; } = new List<RepairPart>();
-    }
+    public ICollection<RepairPart> RepairParts { get; set; } = new List<RepairPart>();
+    public ICollection<PurchaseProposalSparePartItem> PurchaseProposalItems { get; set; } = new List<PurchaseProposalSparePartItem>();
+}
 }
 

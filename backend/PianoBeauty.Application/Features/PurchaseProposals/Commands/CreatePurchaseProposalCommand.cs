@@ -18,19 +18,22 @@ public sealed class CreatePurchaseProposalCommandHandler
     private readonly IInstrumentTypeRepository _typeRepository;
     private readonly IInstrumentModelRepository _modelRepository;
     private readonly IBrandRepository _brandRepository;
+    private readonly ISparePartRepository _sparePartRepository;
 
     public CreatePurchaseProposalCommandHandler(
         IPurchaseProposalRepository repository,
         ICurrentUserService currentUser,
         IInstrumentTypeRepository typeRepository,
         IInstrumentModelRepository modelRepository,
-        IBrandRepository brandRepository)
+        IBrandRepository brandRepository,
+        ISparePartRepository sparePartRepository)
     {
         _repository = repository;
         _currentUser = currentUser;
         _typeRepository = typeRepository;
         _modelRepository = modelRepository;
         _brandRepository = brandRepository;
+        _sparePartRepository = sparePartRepository;
     }
 
     public async Task<Result<PurchaseProposalDto>> Handle(
@@ -44,8 +47,15 @@ public sealed class CreatePurchaseProposalCommandHandler
         if (!await _repository.WarehouseExistsAsync(dto.WarehouseId, cancellationToken))
             return Result<PurchaseProposalDto>.Failure("Không tìm thấy kho", 404);
 
+        // Must have at least one item (either instrument or spare part)
+        var hasInstrumentItems = dto.Items?.Count > 0;
+        var hasSparePartItems = dto.SparePartItems?.Count > 0;
+        if (!hasInstrumentItems && !hasSparePartItems)
+            return Result<PurchaseProposalDto>.Failure("Phải thêm ít nhất một dòng sản phẩm (đàn hoặc linh kiện)", 400);
+
+        // --- Process Instrument Items ---
         var resolvedItems = new List<(CreatePurchaseProposalItemDto Source, InstrumentType Type, InstrumentModel Model)>();
-        foreach (var item in dto.Items)
+        foreach (var item in dto.Items ?? [])
         {
             Brand? brand = null;
             if (item.BrandId.GetValueOrDefault() > 0)
@@ -132,11 +142,53 @@ public sealed class CreatePurchaseProposalCommandHandler
                 "Tên đàn trong cùng một Model không được nhập trùng",
                 409);
 
-        var now = DateTime.UtcNow;
-        var dailyCount = await _repository.CountForDateAsync(DateOnly.FromDateTime(now), cancellationToken);
+        // --- Process Spare Part Items ---
+        var resolvedSpareParts = new List<(CreatePurchaseProposalSparePartItemDto Source, SparePart SparePart)>();
+        foreach (var spareItem in dto.SparePartItems ?? [])
+        {
+            SparePart? sp = null;
+            if (spareItem.SparePartId.GetValueOrDefault() > 0)
+                sp = await _sparePartRepository.GetByIdAsync(spareItem.SparePartId!.Value, cancellationToken);
+
+            if (sp is null && !string.IsNullOrWhiteSpace(spareItem.PartCode))
+                sp = await _sparePartRepository.GetByCodeAsync(spareItem.PartCode.Trim(), cancellationToken);
+
+            if (sp is null)
+            {
+                if (string.IsNullOrWhiteSpace(spareItem.PartName))
+                    return Result<PurchaseProposalDto>.Failure("Vui lòng nhập tên linh kiện", 400);
+                if (string.IsNullOrWhiteSpace(spareItem.Unit))
+                    return Result<PurchaseProposalDto>.Failure("Vui lòng nhập đơn vị tính cho linh kiện", 400);
+
+                // Create new spare part
+                var now = DateTime.UtcNow;
+                sp = new SparePart
+                {
+                    PartCode = string.IsNullOrWhiteSpace(spareItem.PartCode)
+                        ? $"AUTO-{now:yyyyMMddHHmmss}-{Guid.NewGuid().ToString()[..8].ToUpper()}"
+                        : spareItem.PartCode.Trim(),
+                    PartName = spareItem.PartName.Trim(),
+                    Description = "Được tạo tự động từ Purchase Proposal",
+                    Category = string.IsNullOrWhiteSpace(spareItem.Category) ? null : spareItem.Category.Trim(),
+                    Unit = spareItem.Unit.Trim(),
+                    StockQuantity = 0,
+                    MinStockThreshold = 0,
+                    UnitPrice = spareItem.PurchasePrice,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                sp = await _sparePartRepository.AddAsync(sp, cancellationToken);
+            }
+
+            resolvedSpareParts.Add((spareItem, sp));
+        }
+
+        // --- Build Proposal ---
+        var now2 = DateTime.UtcNow;
+        var dailyCount = await _repository.CountForDateAsync(DateOnly.FromDateTime(now2), cancellationToken);
         var proposal = new PurchaseProposal
         {
-            ProposalCode = $"PP-{now:yyyyMMdd}-{dailyCount + 1:D4}",
+            ProposalCode = $"PP-{now2:yyyyMMdd}-{dailyCount + 1:D4}",
             WarehouseId = dto.WarehouseId,
             Title = dto.Title.Trim(),
             Description = string.IsNullOrWhiteSpace(dto.Description)
@@ -144,10 +196,11 @@ public sealed class CreatePurchaseProposalCommandHandler
                 : dto.Description.Trim(),
             Status = "PendingApproval",
             CreatedBy = _currentUser.UserId.Value,
-            CreatedAt = now,
-            UpdatedAt = now
+            CreatedAt = now2,
+            UpdatedAt = now2
         };
 
+        // Add instrument items
         foreach (var resolved in resolvedItems)
         {
             var item = resolved.Source;
@@ -161,6 +214,24 @@ public sealed class CreatePurchaseProposalCommandHandler
                 PurchasePrice = item.PurchasePrice,
                 NoteSnapshot = string.IsNullOrWhiteSpace(item.Note)
                     ? "Dòng đàn được thêm trực tiếp vào Purchase Proposal."
+                    : item.Note.Trim()
+            });
+        }
+
+        // Add spare part items (auto New)
+        foreach (var resolved in resolvedSpareParts)
+        {
+            var item = resolved.Source;
+            proposal.SparePartItems.Add(new PurchaseProposalSparePartItem
+            {
+                SparePartId = resolved.SparePart.SparePartId,
+                PartName = resolved.SparePart.PartName,
+                Category = resolved.SparePart.Category,
+                Unit = resolved.SparePart.Unit,
+                RecommendedQuantity = item.RecommendedQuantity,
+                PurchasePrice = item.PurchasePrice,
+                NoteSnapshot = string.IsNullOrWhiteSpace(item.Note)
+                    ? "Dòng linh kiện được thêm trực tiếp vào Purchase Proposal."
                     : item.Note.Trim()
             });
         }
@@ -183,12 +254,15 @@ public sealed class CreatePurchaseProposalCommandValidator
         RuleFor(item => item.Dto.WarehouseId)
             .GreaterThan(0).WithMessage("Kho không hợp lệ");
         RuleFor(item => item.Dto)
-            .Must(dto => dto.Items.Count > 0)
-            .WithMessage("Phải thêm ít nhất một dòng đàn")
-            .Must(dto => dto.Items.Count <= 100)
-            .WithMessage("Mỗi Proposal chỉ được chứa tối đa 100 dòng");
+            .Must(dto => (dto.Items?.Count ?? 0) > 0 || (dto.SparePartItems?.Count ?? 0) > 0)
+            .WithMessage("Phải thêm ít nhất một dòng sản phẩm (đàn hoặc linh kiện)");
+        RuleFor(item => item.Dto)
+            .Must(dto => (dto.Items?.Count ?? 0) + (dto.SparePartItems?.Count ?? 0) <= 200)
+            .WithMessage("Mỗi Proposal chỉ được chứa tối đa 200 dòng");
         RuleForEach(item => item.Dto.Items)
             .SetValidator(new CreatePurchaseProposalItemDtoValidator());
+        RuleForEach(item => item.Dto.SparePartItems)
+            .SetValidator(new CreatePurchaseProposalSparePartItemDtoValidator());
     }
 }
 
@@ -221,5 +295,32 @@ public sealed class CreatePurchaseProposalItemDtoValidator
         RuleFor(item => item.Note)
             .MaximumLength(2000)
             .WithMessage("Ghi chú dòng đàn không được vượt quá 2000 ký tự");
+    }
+}
+
+public sealed class CreatePurchaseProposalSparePartItemDtoValidator
+    : AbstractValidator<CreatePurchaseProposalSparePartItemDto>
+{
+    public CreatePurchaseProposalSparePartItemDtoValidator()
+    {
+        RuleFor(item => item.PartName)
+            .MaximumLength(200)
+            .When(item => string.IsNullOrWhiteSpace(item.SparePartId?.ToString()) || item.SparePartId <= 0)
+            .WithMessage("Tên linh kiện không được để trống khi không chọn linh kiện có sẵn");
+        RuleFor(item => item.Unit)
+            .MaximumLength(50)
+            .When(item => string.IsNullOrWhiteSpace(item.SparePartId?.ToString()) || item.SparePartId <= 0)
+            .WithMessage("Đơn vị tính không được để trống khi tạo linh kiện mới");
+        RuleFor(item => item.Category).MaximumLength(100);
+        RuleFor(item => item.PartCode).MaximumLength(50);
+        RuleFor(item => item.RecommendedQuantity)
+            .GreaterThan(0)
+            .WithMessage("Số lượng đề xuất phải lớn hơn 0");
+        RuleFor(item => item.PurchasePrice)
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("Giá nhập phải lớn hơn hoặc bằng 0");
+        RuleFor(item => item.Note)
+            .MaximumLength(2000)
+            .WithMessage("Ghi chú không được vượt quá 2000 ký tự");
     }
 }
