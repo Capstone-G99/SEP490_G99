@@ -7,8 +7,10 @@ import {
   TrendingUp,
   Boxes,
   Truck,
+  MapPin,
 } from "lucide-react";
 import { receivingService } from "../../api/supplyService";
+import { warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 
 /**
@@ -57,12 +59,22 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
   // Form state: draft số lượng thực nhận cho mỗi BatchItem
   const [drafts, setDrafts] = useState({});
   const [containerName, setContainerName] = useState("");
+  const [locations, setLocations] = useState([]);
+  const [selectedLocationId, setSelectedLocationId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState("");
 
   const handleQuantityChange = (batchItemId, value) => {
     setDrafts((prev) => ({ ...prev, [batchItemId]: value }));
   };
+
+  useMemo(() => {
+    if (detail?.warehouseId) {
+      warehouseLocationService.getOptions(detail.warehouseId).then((locs) => {
+        setLocations(Array.isArray(locs) ? locs : []);
+      }).catch(() => {});
+    }
+  }, [detail?.warehouseId]);
 
   const allFullyReceived = sparePartItems.every(
     (it) => (actualByBatchItem[it.batchItemId] || 0) >= it.orderedQuantity
@@ -96,6 +108,7 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
         instrumentName: batchItem.partName,
         containerName: containerName.trim(),
         quantity: qty,
+        locationId: selectedLocationId ? Number(selectedLocationId) : null,
         notes: null,
       });
       setDrafts((prev) => ({ ...prev, [batchItem.batchItemId]: "" }));
@@ -192,7 +205,7 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
         </div>
       )}
 
-      {/* Container name input (shared) */}
+      {/* Container name and Location input (shared) */}
       <div
         style={{
           background: "#f8fafc",
@@ -200,29 +213,59 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
           borderRadius: 8,
           marginBottom: 12,
           display: "flex",
-          gap: 10,
+          gap: 12,
           alignItems: "center",
+          flexWrap: "wrap",
           border: "1px solid #e2e8f0",
         }}
       >
-        <Truck size={18} color="#2563eb" />
-        <label style={{ fontSize: 12, fontWeight: 600, color: "#475569" }}>
-          Container / Kiện hàng:
-        </label>
-        <input
-          type="text"
-          value={containerName}
-          onChange={(e) => setContainerName(e.target.value)}
-          placeholder="VD: Thùng 1, Pallet A, Container XYZ-123..."
-          style={{
-            flex: 1,
-            padding: "6px 10px",
-            border: "1px solid #cbd5e1",
-            borderRadius: 6,
-            fontSize: 13,
-            outline: "none",
-          }}
-        />
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 240 }}>
+          <Truck size={18} color="#2563eb" />
+          <label style={{ fontSize: 12, fontWeight: 600, color: "#475569" }}>
+            Container / Kiện hàng:
+          </label>
+          <input
+            type="text"
+            value={containerName}
+            onChange={(e) => setContainerName(e.target.value)}
+            placeholder="VD: Thùng 1, Pallet A, Container XYZ-123..."
+            style={{
+              flex: 1,
+              padding: "6px 10px",
+              border: "1px solid #cbd5e1",
+              borderRadius: 6,
+              fontSize: 13,
+              outline: "none",
+            }}
+          />
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 240 }}>
+          <MapPin size={18} color="#2563eb" />
+          <label style={{ fontSize: 12, fontWeight: 600, color: "#475569" }}>
+            Vị trí lưu kho:
+          </label>
+          <select
+            value={selectedLocationId}
+            onChange={(e) => setSelectedLocationId(e.target.value)}
+            style={{
+              flex: 1,
+              padding: "6px 10px",
+              border: "1px solid #cbd5e1",
+              borderRadius: 6,
+              fontSize: 13,
+              outline: "none",
+              background: "#ffffff",
+            }}
+          >
+            <option value="">-- Chọn vị trí lưu kho --</option>
+            {locations.map((loc) => (
+              <option key={loc.locationId} value={loc.locationId}>
+                {loc.locationCode}{loc.locationName ? ` (${loc.locationName})` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Items table */}

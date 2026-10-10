@@ -14,11 +14,13 @@ namespace PianoBeauty.Domain.Entities
         public int StockQuantity { get; set; }
         public int MinStockThreshold { get; set; }
         public decimal UnitPrice { get; set; }
+        public long? LocationId { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
 
-    public ICollection<RepairPart> RepairParts { get; set; } = new List<RepairPart>();
-    public ICollection<PurchaseProposalSparePartItem> PurchaseProposalItems { get; set; } = new List<PurchaseProposalSparePartItem>();
-}
+        public WarehouseLocation? Location { get; set; }
+        public ICollection<RepairPart> RepairParts { get; set; } = new List<RepairPart>();
+        public ICollection<PurchaseProposalSparePartItem> PurchaseProposalItems { get; set; } = new List<PurchaseProposalSparePartItem>();
+    }
 }
 

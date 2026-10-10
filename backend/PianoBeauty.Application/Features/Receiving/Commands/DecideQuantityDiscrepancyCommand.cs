@@ -110,16 +110,54 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                 Status = "AwaitingDelivery",
                 BatchItems = shortages.Select(item =>
                 {
-                    var source = original.BatchItems.First(batchItem => batchItem.ModelId == item.ModelId);
+                    BatchItem? source = null;
+                    if (item.BatchItemId.HasValue)
+                    {
+                        source = original.BatchItems.FirstOrDefault(bi => bi.BatchItemId == item.BatchItemId.Value);
+                    }
+
+                    if (source is null && (item.IsSparePart || item.SparePartId.HasValue))
+                    {
+                        if (item.SparePartId.HasValue)
+                        {
+                            source = original.BatchItems.FirstOrDefault(bi => bi.SparePartId == item.SparePartId.Value);
+                        }
+                        if (source is null && !string.IsNullOrWhiteSpace(item.InstrumentName))
+                        {
+                            source = original.BatchItems.FirstOrDefault(bi => bi.IsSparePart && string.Equals(bi.InstrumentName, item.InstrumentName, StringComparison.OrdinalIgnoreCase));
+                        }
+                    }
+
+                    if (source is null && !item.IsSparePart && !item.SparePartId.HasValue)
+                    {
+                        source = original.BatchItems.FirstOrDefault(bi =>
+                            !bi.IsSparePart && bi.SparePartId == null &&
+                            bi.InstrumentTypeId == item.InstrumentTypeId &&
+                            bi.ModelId == item.ModelId &&
+                            (string.IsNullOrWhiteSpace(item.InstrumentName) || string.Equals(bi.InstrumentName, item.InstrumentName, StringComparison.OrdinalIgnoreCase)));
+
+                        if (source is null)
+                        {
+                            source = original.BatchItems.FirstOrDefault(bi =>
+                                !bi.IsSparePart && bi.SparePartId == null &&
+                                bi.InstrumentTypeId == item.InstrumentTypeId && bi.ModelId == item.ModelId);
+                        }
+                    }
+
+                    var isSpare = item.IsSparePart || (source?.IsSparePart ?? false) || item.SparePartId.HasValue || source?.SparePartId != null;
+
                     return new BatchItem
                     {
-                        Condition = source.Condition,
-                        InstrumentTypeId = item.InstrumentTypeId,
-                        ModelId = item.ModelId,
+                        Condition = source?.Condition ?? "Normal",
+                        InstrumentTypeId = isSpare ? (source?.InstrumentTypeId > 0 ? source.InstrumentTypeId : 1) : (source?.InstrumentTypeId > 0 ? source.InstrumentTypeId : (item.InstrumentTypeId > 0 ? item.InstrumentTypeId : 1)),
+                        ModelId = isSpare ? (source?.ModelId > 0 ? source.ModelId : 1) : (source?.ModelId > 0 ? source.ModelId : (item.ModelId > 0 ? item.ModelId : 1)),
+                        InstrumentName = item.InstrumentName ?? source?.InstrumentName,
                         Quantity = -item.Difference,
-                        Year = source.Year,
-                        Origin = source.Origin,
-                        ProposedPurchasePrice = source.ProposedPurchasePrice
+                        Year = source?.Year,
+                        Origin = source?.Origin,
+                        ProposedPurchasePrice = source?.ProposedPurchasePrice ?? 0,
+                        IsSparePart = isSpare,
+                        SparePartId = item.SparePartId ?? source?.SparePartId
                     };
                 }).ToList()
             });

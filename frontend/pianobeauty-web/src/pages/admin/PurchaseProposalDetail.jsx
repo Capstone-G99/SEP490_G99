@@ -4,6 +4,7 @@ import { ArrowLeft, Boxes, ClipboardList, ExternalLink, Check, CheckCircle2, X, 
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import purchaseProposalService from "../../api/purchaseProposalService";
+import sparePartService from "../../api/sparePartService";
 import { batchService, supplierService } from "../../api/supplyService";
 import { apiErrorMessage } from "../../api/apiError";
 import "./PersonnelManagement.css";
@@ -16,6 +17,7 @@ export default function PurchaseProposalDetail() {
   const navigate = useNavigate();
   const [proposal, setProposal] = useState(null);
   const [suppliers, setSuppliers] = useState([]);
+  const [spareParts, setSpareParts] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -38,6 +40,9 @@ export default function PurchaseProposalDetail() {
     supplierService.getAll()
       .then((data) => setSuppliers(data || []))
       .catch(() => {});
+    sparePartService.getAll()
+      .then((data) => setSpareParts(Array.isArray(data) ? data : (data?.items || [])))
+      .catch(() => setSpareParts([]));
   }, []);
 
   const fetchProposalDetail = async () => {
@@ -160,6 +165,9 @@ export default function PurchaseProposalDetail() {
   const formatDate = (value) => value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
   const items = proposal?.items || [];
   const sparePartItems = proposal?.sparePartItems || [];
+  const sparePartCodeById = new Map(
+    spareParts.map((part) => [String(part.sparePartId), part.partCode])
+  );
   const totalInstrumentQty = items.reduce((sum, item) => sum + Number(item.recommendedQuantity || 0), 0);
   const totalSparePartQty = sparePartItems.reduce((sum, item) => sum + Number(item.recommendedQuantity || 0), 0);
   const totalLineCount = items.length + sparePartItems.length;
@@ -325,7 +333,7 @@ export default function PurchaseProposalDetail() {
                 <div className="sbm-detail-table-wrapper">
                   <table className="sbm-table">
                     <thead>
-                      <tr><th>STT</th><th>Mã LK</th><th>Tên linh kiện</th><th>Đơn vị</th><th>Số lượng</th><th>Đơn giá dự kiến</th><th>Ghi chú</th></tr>
+                      <tr><th>STT</th><th>Mã linh kiện</th><th>Tên linh kiện</th><th>Đơn vị</th><th>Số lượng</th><th>Đơn giá dự kiến</th><th>Ghi chú</th></tr>
                     </thead>
                     <tbody>
                       {sparePartItems.length === 0 ? (
@@ -334,7 +342,7 @@ export default function PurchaseProposalDetail() {
                         sparePartItems.map((item, index) => (
                           <tr key={item.purchaseProposalSparePartItemId || index}>
                             <td>{index + 1}</td>
-                            <td><span className="sbm-id-badge">{item.partCode || "—"}</span></td>
+                            <td><span className="sbm-id-badge">{sparePartCodeById.get(String(item.sparePartId)) || item.partCode || "—"}</span></td>
                             <td className="sbm-text-bold">{item.partName || "—"}</td>
                             <td>{item.unit || "Cái"}</td>
                             <td className="sbm-text-bold">{item.recommendedQuantity} {item.unit || "Cái"}</td>

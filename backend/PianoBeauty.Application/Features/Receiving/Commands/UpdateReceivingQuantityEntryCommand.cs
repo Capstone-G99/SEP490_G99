@@ -71,6 +71,21 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
 
             await _uow.ReceivingQuantityEntries.UpdateAsync(entry, ct);
 
+            if (entry.BatchItemId.HasValue && location != null)
+            {
+                var batchItem = record.Batch?.BatchItems.FirstOrDefault(i => i.BatchItemId == entry.BatchItemId.Value);
+                if (batchItem?.SparePartId != null)
+                {
+                    var sparePart = await _uow.SpareParts.GetByIdAsync(batchItem.SparePartId.Value, ct);
+                    if (sparePart != null)
+                    {
+                        sparePart.LocationId = location.LocationId;
+                        sparePart.UpdatedAt = DateTime.UtcNow;
+                        await _uow.SpareParts.UpdateAsync(sparePart, ct);
+                    }
+                }
+            }
+
             // Synchronize instruments
             if (delta > 0)
             {

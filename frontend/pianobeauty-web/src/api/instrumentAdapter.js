@@ -4,6 +4,8 @@ const statusLabels = {
   'Out-for-repair': 'CHƯA SỬA CHỮA',
   Sold: 'ĐÃ BÁN',
   Scrapped: 'ĐÃ THANH LÝ',
+  Lost: 'BỊ MẤT',
+  'Bị mất': 'BỊ MẤT',
 };
 
 export function toInstrumentView(item, catalogs) {

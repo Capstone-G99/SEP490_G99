@@ -272,6 +272,7 @@ public static class DevelopmentDataSeeder
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
     }
 
     private static async Task SeedMasterAndInventoryDataAsync(
@@ -392,6 +393,19 @@ public static class DevelopmentDataSeeder
             name: "Main warehouse - aisle B, shelf 01",
             cancellationToken);
 
+        var mainLocationA02 = await GetOrCreateWarehouseLocationAsync(
+            dbContext, mainWarehouse.WarehouseId, "A-02",
+            "Main warehouse - aisle A, shelf 02", cancellationToken);
+        var mainLocationA03 = await GetOrCreateWarehouseLocationAsync(
+            dbContext, mainWarehouse.WarehouseId, "A-03",
+            "Main warehouse - aisle A, shelf 03", cancellationToken);
+        var mainLocationB02 = await GetOrCreateWarehouseLocationAsync(
+            dbContext, mainWarehouse.WarehouseId, "B-02",
+            "Main warehouse - aisle B, shelf 02", cancellationToken);
+        var mainLocationC01 = await GetOrCreateWarehouseLocationAsync(
+            dbContext, mainWarehouse.WarehouseId, "C-01",
+            "Main warehouse - quality-control area", cancellationToken);
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var firstBatch = await GetOrCreateBatchAsync(
@@ -491,6 +505,232 @@ public static class DevelopmentDataSeeder
             notes: "Instrument used to test status filtering",
             now,
             cancellationToken);
+
+        // Populate every development storage location with multiple instruments.
+        // Stable inventory/serial numbers make the seed idempotent.
+        var locationInstrumentSeeds = new[]
+        {
+            new { Number = "INV-LOC-001", Serial = "YMH-U1-A01-01", Batch = firstBatch.BatchId, Type = upright.InstrumentTypeId, Model = yamahaU1.ModelId, Location = mainLocationA01.LocationId, Condition = "Used", Status = "Available", Color = "Polished Ebony", Size = "121 cm", Purchase = 69000000m, Cost = 73500000m },
+            new { Number = "INV-LOC-002", Serial = "KAW-K3-A01-01", Batch = firstBatch.BatchId, Type = upright.InstrumentTypeId, Model = kawaiK300.ModelId, Location = mainLocationA01.LocationId, Condition = "New", Status = "Available", Color = "Satin Black", Size = "122 cm", Purchase = 81000000m, Cost = 85500000m },
+            new { Number = "INV-LOC-003", Serial = "YMH-P2-B01-01", Batch = secondBatch.BatchId, Type = digital.InstrumentTypeId, Model = yamahaP225.ModelId, Location = mainLocationB01.LocationId, Condition = "New", Status = "Available", Color = "Black", Size = "132 cm", Purchase = 17800000m, Cost = 19300000m },
+            new { Number = "INV-LOC-004", Serial = "KAW-ES-B01-01", Batch = secondBatch.BatchId, Type = digital.InstrumentTypeId, Model = kawaiEs120.ModelId, Location = mainLocationB01.LocationId, Condition = "Used", Status = "Reserved", Color = "White", Size = "130 cm", Purchase = 14200000m, Cost = 15800000m },
+            new { Number = "INV-LOC-005", Serial = "YMH-U1-A02-01", Batch = firstBatch.BatchId, Type = upright.InstrumentTypeId, Model = yamahaU1.ModelId, Location = mainLocationA02.LocationId, Condition = "Used", Status = "Available", Color = "Walnut", Size = "121 cm", Purchase = 66000000m, Cost = 71000000m },
+            new { Number = "INV-LOC-006", Serial = "KAW-K3-A02-01", Batch = firstBatch.BatchId, Type = upright.InstrumentTypeId, Model = kawaiK300.ModelId, Location = mainLocationA02.LocationId, Condition = "New", Status = "Available", Color = "Polished Ebony", Size = "122 cm", Purchase = 82000000m, Cost = 87000000m },
+            new { Number = "INV-LOC-007", Serial = "YMH-P2-A03-01", Batch = secondBatch.BatchId, Type = digital.InstrumentTypeId, Model = yamahaP225.ModelId, Location = mainLocationA03.LocationId, Condition = "New", Status = "Available", Color = "White", Size = "132 cm", Purchase = 18000000m, Cost = 19600000m },
+            new { Number = "INV-LOC-008", Serial = "KAW-ES-A03-01", Batch = secondBatch.BatchId, Type = digital.InstrumentTypeId, Model = kawaiEs120.ModelId, Location = mainLocationA03.LocationId, Condition = "New", Status = "Reserved", Color = "Black", Size = "130 cm", Purchase = 16100000m, Cost = 17600000m },
+            new { Number = "INV-LOC-009", Serial = "YMH-U1-B02-01", Batch = firstBatch.BatchId, Type = upright.InstrumentTypeId, Model = yamahaU1.ModelId, Location = mainLocationB02.LocationId, Condition = "New", Status = "Available", Color = "Polished Ebony", Size = "121 cm", Purchase = 87000000m, Cost = 92500000m },
+            new { Number = "INV-LOC-010", Serial = "KAW-K3-B02-01", Batch = firstBatch.BatchId, Type = upright.InstrumentTypeId, Model = kawaiK300.ModelId, Location = mainLocationB02.LocationId, Condition = "Used", Status = "Available", Color = "Mahogany", Size = "122 cm", Purchase = 62000000m, Cost = 67500000m },
+            new { Number = "INV-LOC-011", Serial = "YMH-P2-C01-01", Batch = secondBatch.BatchId, Type = digital.InstrumentTypeId, Model = yamahaP225.ModelId, Location = mainLocationC01.LocationId, Condition = "Used", Status = "Out-for-repair", Color = "Black", Size = "132 cm", Purchase = 13500000m, Cost = 15100000m },
+            new { Number = "INV-LOC-012", Serial = "KAW-ES-C01-01", Batch = secondBatch.BatchId, Type = digital.InstrumentTypeId, Model = kawaiEs120.ModelId, Location = mainLocationC01.LocationId, Condition = "Used", Status = "Out-for-repair", Color = "White", Size = "130 cm", Purchase = 12800000m, Cost = 14600000m }
+        };
+
+        foreach (var seed in locationInstrumentSeeds)
+        {
+            await GetOrCreateInstrumentAsync(
+                dbContext, seed.Number, seed.Batch, seed.Type, seed.Model, seed.Serial,
+                seed.Color, seed.Size, seed.Condition, seed.Purchase, seed.Cost,
+                seed.Status, mainWarehouse.WarehouseId, seed.Location,
+                "Development instrument assigned to a warehouse location", now,
+                cancellationToken);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await SeedOutboundInventoryDataAsync(
+            dbContext,
+            firstBatch.BatchId,
+            secondBatch.BatchId,
+            upright.InstrumentTypeId,
+            digital.InstrumentTypeId,
+            yamahaU1.ModelId,
+            kawaiK300.ModelId,
+            yamahaP225.ModelId,
+            kawaiEs120.ModelId,
+            mainWarehouse.WarehouseId,
+            mainLocationA01.LocationId,
+            mainLocationB01.LocationId,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Creates deterministic completed outbound rows for the development order
+    /// management grid. The issued instruments no longer have a current stock
+    /// location, while the immutable transaction retains their historical origin.
+    /// </summary>
+    private static async Task SeedOutboundInventoryDataAsync(
+        PianoBeautyDbContext dbContext,
+        long firstBatchId,
+        long secondBatchId,
+        long uprightTypeId,
+        long digitalTypeId,
+        long yamahaU1ModelId,
+        long kawaiK300ModelId,
+        long yamahaP225ModelId,
+        long kawaiEs120ModelId,
+        long warehouseId,
+        long locationA01Id,
+        long locationB01Id,
+        CancellationToken cancellationToken)
+    {
+        var admin = await dbContext.Users
+            .SingleOrDefaultAsync(user => user.Email == AdminEmail, cancellationToken);
+        var manager = await dbContext.Users
+            .SingleOrDefaultAsync(user => user.Email == ManagerEmail, cancellationToken);
+        var staff = await dbContext.Users
+            .SingleOrDefaultAsync(user => user.Email == StaffEmail, cancellationToken);
+
+        if (admin is null || manager is null || staff is null)
+        {
+            return;
+        }
+
+        var seeds = new[]
+        {
+            new OutboundSeed(
+                "INV-OUT-001", "YAMAHA-OUT-001", firstBatchId, uprightTypeId, yamahaU1ModelId,
+                "Polished Ebony", "121 cm", "Used", 72000000m, 78500000m,
+                "PXK-2026-0001", new DateTime(2026, 9, 28, 9, 15, 0, DateTimeKind.Utc),
+                manager.UserId, locationA01Id, "Bàn giao đàn trưng bày cho chi nhánh Quận 1."),
+            new OutboundSeed(
+                "INV-OUT-002", "KAWAI-OUT-001", firstBatchId, uprightTypeId, kawaiK300ModelId,
+                "Satin Mahogany", "122 cm", "Used", 61000000m, 65500000m,
+                "PXK-2026-0002", new DateTime(2026, 10, 1, 14, 30, 0, DateTimeKind.Utc),
+                staff.UserId, locationB01Id, "Xuất kho theo biên bản bàn giao nội bộ."),
+            new OutboundSeed(
+                "INV-OUT-003", "YAMAHA-OUT-002", secondBatchId, digitalTypeId, yamahaP225ModelId,
+                "Black", "132 cm", "New", 17500000m, 19000000m,
+                "PXK-2026-0003", new DateTime(2026, 10, 3, 10, 0, 0, DateTimeKind.Utc),
+                admin.UserId, locationA01Id, "Xuất đàn cho chương trình biểu diễn cuối tuần."),
+            new OutboundSeed(
+                "INV-OUT-004", "KAWAI-OUT-002", secondBatchId, digitalTypeId, kawaiEs120ModelId,
+                "White", "130 cm", "New", 15500000m, 17000000m,
+                "PXK-2026-0004", new DateTime(2026, 10, 5, 8, 45, 0, DateTimeKind.Utc),
+                manager.UserId, locationB01Id, "Đã kiểm tra phụ kiện trước khi xuất kho."),
+            new OutboundSeed(
+                "INV-OUT-005", "YAMAHA-OUT-003", firstBatchId, uprightTypeId, yamahaU1ModelId,
+                "Polished Ebony", "121 cm", "New", 86000000m, 91500000m,
+                "PXK-2026-0005", new DateTime(2026, 10, 7, 16, 20, 0, DateTimeKind.Utc),
+                staff.UserId, locationA01Id, "Bàn giao nguyên trạng, đủ ghế và khăn phủ đàn."),
+            new OutboundSeed(
+                "INV-OUT-006", "KAWAI-OUT-003", firstBatchId, uprightTypeId, kawaiK300ModelId,
+                "Polished Ebony", "122 cm", "Used", 63500000m, 68000000m,
+                "PXK-2026-0006", new DateTime(2026, 10, 8, 9, 15, 0, DateTimeKind.Utc),
+                manager.UserId, locationB01Id, "Xuất sau khi hoàn tất kiểm tra chất lượng."),
+            new OutboundSeed(
+                "INV-OUT-007", "YAMAHA-OUT-004", secondBatchId, digitalTypeId, yamahaP225ModelId,
+                "Black", "132 cm", "New", 18200000m, 19800000m,
+                "PXK-2026-0007", new DateTime(2026, 10, 9, 14, 30, 0, DateTimeKind.Utc),
+                admin.UserId, locationA01Id, "Phiếu xuất đã được quản lý kho xác nhận."),
+            new OutboundSeed(
+                "INV-OUT-008", "KAWAI-OUT-004", secondBatchId, digitalTypeId, kawaiEs120ModelId,
+                "White", "130 cm", "New", 16200000m, 17600000m,
+                "PXK-2026-0008", new DateTime(2026, 10, 10, 8, 45, 0, DateTimeKind.Utc),
+                staff.UserId, locationB01Id, "Bàn giao đầy đủ nguồn điện, pedal và hướng dẫn sử dụng.")
+        };
+
+        var instrumentsByReference = new Dictionary<string, Instrument>();
+        foreach (var seed in seeds)
+        {
+            var receivedAt = seed.IssuedAt.AddDays(-30);
+            var instrument = await GetOrCreateInstrumentAsync(
+                dbContext,
+                seed.InventoryNumber,
+                seed.BatchId,
+                seed.InstrumentTypeId,
+                seed.ModelId,
+                seed.SerialNumber,
+                seed.Color,
+                seed.Size,
+                seed.Condition,
+                seed.PurchasePrice,
+                seed.CurrentCostPrice,
+                "Sold",
+                warehouseId: null,
+                locationId: null,
+                notes: "Development instrument for outbound order list",
+                now: receivedAt,
+                cancellationToken: cancellationToken);
+
+            instrumentsByReference[seed.ReferenceDocument] = instrument;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        foreach (var seed in seeds)
+        {
+            var exists = await dbContext.InventoryTransactions.AnyAsync(
+                transaction => transaction.TransactionType == "Outbound"
+                    && transaction.ReferenceType == seed.ReferenceDocument,
+                cancellationToken);
+
+            if (exists)
+            {
+                continue;
+            }
+
+            var instrument = instrumentsByReference[seed.ReferenceDocument];
+            instrument.Status = "Sold";
+            instrument.WarehouseId = null;
+            instrument.LocationId = null;
+            instrument.UpdatedAt = seed.IssuedAt;
+
+            await dbContext.InventoryTransactions.AddAsync(new InventoryTransaction
+            {
+                InstrumentId = instrument.InstrumentId,
+                TransactionType = "Outbound",
+                FromWarehouseId = warehouseId,
+                FromLocationId = seed.FromLocationId,
+                ToWarehouseId = null,
+                ToLocationId = null,
+                ReferenceType = seed.ReferenceDocument,
+                ReferenceId = null,
+                PerformedBy = seed.PerformedBy,
+                TransactionDate = seed.IssuedAt,
+                Notes = seed.Notes
+            }, cancellationToken);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        // Backfill the order headers used by the outbound-order management grid.
+        // Existing transaction seeds are reused, making this safe to run repeatedly.
+        foreach (var seed in seeds)
+        {
+            var transaction = await dbContext.InventoryTransactions.SingleAsync(
+                item => item.TransactionType == "Outbound"
+                    && item.ReferenceType == seed.ReferenceDocument,
+                cancellationToken);
+            var order = await dbContext.OutboundOrders.Include(item => item.Items)
+                .SingleOrDefaultAsync(item => item.OrderCode == seed.ReferenceDocument, cancellationToken);
+
+            if (order is null)
+            {
+                order = new OutboundOrder
+                {
+                    OrderCode = seed.ReferenceDocument,
+                    OutboundDate = seed.IssuedAt,
+                    Status = "Completed",
+                    Remarks = seed.Notes,
+                    CreatedBy = seed.PerformedBy,
+                    CreatedAt = seed.IssuedAt.AddHours(-2),
+                    UpdatedAt = seed.IssuedAt
+                };
+                await dbContext.OutboundOrders.AddAsync(order, cancellationToken);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            var seededInstrument = instrumentsByReference[seed.ReferenceDocument];
+            if (!order.Items.Any(item => item.InstrumentId == seededInstrument.InstrumentId))
+            {
+                order.Items.Add(new OutboundOrderItem
+                {
+                    InstrumentId = seededInstrument.InstrumentId,
+                    FromWarehouseId = warehouseId,
+                    FromLocationId = seed.FromLocationId,
+                    InventoryTransactionId = transaction.InventoryTransactionId
+                });
+            }
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -716,7 +956,7 @@ public static class DevelopmentDataSeeder
         return batch;
     }
 
-    private static async Task GetOrCreateInstrumentAsync(
+    private static async Task<Instrument> GetOrCreateInstrumentAsync(
         PianoBeautyDbContext dbContext,
         string inventoryNumber,
         long batchId,
@@ -729,21 +969,21 @@ public static class DevelopmentDataSeeder
         decimal purchasePrice,
         decimal currentCostPrice,
         string status,
-        long warehouseId,
-        long locationId,
+        long? warehouseId,
+        long? locationId,
         string notes,
         DateTime now,
         CancellationToken cancellationToken)
     {
-        var exists = await dbContext.Instruments
-            .AnyAsync(item => item.InventoryNumber == inventoryNumber, cancellationToken);
+        var instrument = await dbContext.Instruments
+            .SingleOrDefaultAsync(item => item.InventoryNumber == inventoryNumber, cancellationToken);
 
-        if (exists)
+        if (instrument is not null)
         {
-            return;
+            return instrument;
         }
 
-        await dbContext.Instruments.AddAsync(new Instrument
+        instrument = new Instrument
         {
             InventoryNumber = inventoryNumber,
             BatchId = batchId,
@@ -761,7 +1001,10 @@ public static class DevelopmentDataSeeder
             Notes = notes,
             CreatedAt = now,
             UpdatedAt = now
-        }, cancellationToken);
+        };
+
+        await dbContext.Instruments.AddAsync(instrument, cancellationToken);
+        return instrument;
     }
 
     private static async Task<Role> GetOrCreateRoleAsync(
@@ -876,4 +1119,21 @@ public static class DevelopmentDataSeeder
     private sealed record SeedRole(string Code, string Name, string Description);
 
     private sealed record SeedPermission(string Code, string Name, string Description);
+
+    private sealed record OutboundSeed(
+        string InventoryNumber,
+        string SerialNumber,
+        long BatchId,
+        long InstrumentTypeId,
+        long ModelId,
+        string Color,
+        string Size,
+        string Condition,
+        decimal PurchasePrice,
+        decimal CurrentCostPrice,
+        string ReferenceDocument,
+        DateTime IssuedAt,
+        long PerformedBy,
+        long FromLocationId,
+        string Notes);
 }

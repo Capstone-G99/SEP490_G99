@@ -99,6 +99,7 @@ public class ReceivingBatchItemDto
     public decimal ProposedPurchasePrice { get; set; }
     public long? SparePartId { get; set; }
     public string? SparePartCode { get; set; }
+    public string? SparePartCategory { get; set; }
     /// <summary>True nếu đây là linh kiện (thay cho magic InstrumentTypeId=1, ModelId=1).</summary>
     public bool IsSparePart { get; set; }
 }
@@ -118,6 +119,8 @@ public class ReceivingQuantityComparisonDto
     // F-5: Giúp frontend phân biệt Linh kiện vs Đàn khi render
     public bool IsSparePart { get; set; }
     public long? SparePartId { get; set; }
+    public string? SparePartCode { get; set; }
+    public string? SparePartCategory { get; set; }
 }
 
 public class ReceivingQuantityEntryDto
@@ -129,6 +132,7 @@ public class ReceivingQuantityEntryDto
     public long ModelId { get; set; }
     public long? LocationId { get; set; }
     public string? LocationCode { get; set; }
+    public string? LocationName { get; set; }
     public string? ModelName { get; set; }
     public string? InstrumentName { get; set; }
     public string ContainerName { get; set; } = null!;
@@ -171,6 +175,7 @@ public class ReceivingInstrumentDto
     public string? Origin { get; set; }
     public long? LocationId { get; set; }
     public string? LocationCode { get; set; }
+    public string? LocationName { get; set; }
     public string? Color { get; set; }
     public string? Size { get; set; }
     public string Condition { get; set; } = null!;

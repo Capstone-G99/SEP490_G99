@@ -5,6 +5,7 @@ import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import { batchService, supplierService } from "../../api/supplyService";
 import purchaseProposalService from "../../api/purchaseProposalService";
+import sparePartService from "../../api/sparePartService";
 import { brandService, instrumentModelService, warehouseService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import "./PersonnelManagement.css";
@@ -27,6 +28,7 @@ export default function PurchaseOrderDetail() {
   const [models, setModels] = useState([]);
   const [brands, setBrands] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
+  const [spareParts, setSpareParts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -34,10 +36,11 @@ export default function PurchaseOrderDetail() {
     const load = async () => {
       setLoading(true); setError("");
       try {
-        const [detail, supplierData, modelData, brandData, warehouseData] = await Promise.all([
-          batchService.getById(batchId), supplierService.getAll(), instrumentModelService.getAll(), brandService.getAll(), warehouseService.getAll(),
+        const [detail, supplierData, modelData, brandData, warehouseData, sparePartData] = await Promise.all([
+          batchService.getById(batchId), supplierService.getAll(), instrumentModelService.getAll(), brandService.getAll(), warehouseService.getAll(), sparePartService.getAll(),
         ]);
         setBatch(detail); setSuppliers(supplierData); setModels(modelData); setBrands(brandData); setWarehouses(warehouseData);
+        setSpareParts(Array.isArray(sparePartData) ? sparePartData : (sparePartData?.items || []));
       } catch (cause) { setError(apiErrorMessage(cause, "Không thể tải chi tiết đơn nhập hàng.")); }
       finally { setLoading(false); }
     };
@@ -73,6 +76,21 @@ export default function PurchaseOrderDetail() {
   const supplier = suppliers.find((item) => Number(item.supplierId) === Number(batch?.supplierId));
   const warehouse = warehouses.find((item) => Number(item.warehouseId) === Number(batch?.warehouseId));
   const items = batch?.batchItems || [];
+  const isSparePartItem = (item) =>
+    item.isSparePart === true ||
+    Number(item.sparePartId) > 0 ||
+    Boolean(item.partCode) ||
+    Boolean(item.sparePartCode) ||
+    Boolean(item.partCategory) ||
+    Boolean(item.sparePartCategory);
+  const instrumentItems = items.filter((item) => !isSparePartItem(item));
+  const sparePartItems = items.filter(isSparePartItem);
+  const normalizePartName = (value) => String(value || "").trim().toLocaleLowerCase("vi-VN");
+  const sparePartById = new Map(spareParts.map((part) => [String(part.sparePartId), part]));
+  const sparePartByName = new Map(spareParts.map((part) => [normalizePartName(part.partName), part]));
+  const resolveSparePart = (item) =>
+    sparePartById.get(String(item.sparePartId)) ||
+    sparePartByName.get(normalizePartName(item.partName || item.instrumentName));
 
   return <div className="personnel-layout"><Sidebar /><main className="personnel-main"><Header /><div className="sbm-container sbm-detail-page">
     <div className="sbm-detail-page-header">
@@ -91,7 +109,7 @@ export default function PurchaseOrderDetail() {
           <div className="sbm-detail-field"><span>Ngày tạo</span><strong>{formatDate(batch.orderDate)}</strong></div>
           <div className="sbm-detail-field"><span>Dự kiến giao</span><strong>{formatDate(batch.expectedShipDate)}</strong></div>
           <div className="sbm-detail-field"><span>Phương thức thanh toán</span><strong>{batch.paymentMethod || "—"}</strong></div>
-          <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} cây</strong></div>
+          <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} sản phẩm</strong></div>
           <div className="sbm-detail-field">
             <span>Purchase Proposal nguồn</span>
             <strong>
@@ -114,12 +132,28 @@ export default function PurchaseOrderDetail() {
       </section>
 
       <section className="sbm-detail-section">
-        <div className="sbm-detail-section-heading"><h2 className="sbm-section-title">Danh sách sản phẩm</h2><span className="sbm-badge sbm-badge-purple">{items.length} dòng</span></div>
+        <div className="sbm-detail-section-heading"><h2 className="sbm-section-title">Danh sách đàn</h2><span className="sbm-badge sbm-badge-purple">{instrumentItems.length} dòng</span></div>
         <div className="sbm-detail-table-wrapper"><table className="sbm-table sbm-detail-table"><thead><tr><th>STT</th><th>Thương hiệu</th><th>Model</th><th>Tên đàn</th><th>Tình trạng</th><th>SL</th><th>Năm SX</th><th>Xuất xứ</th><th>Giá dự kiến</th><th>Serial</th></tr></thead><tbody>
-          {items.length === 0 ? <tr><td colSpan="10" className="sbm-empty-cell">Đơn hàng chưa có sản phẩm.</td></tr> : items.map((item, index) => {
+          {instrumentItems.length === 0 ? <tr><td colSpan="10" className="sbm-empty-cell">Đơn hàng chưa có đàn.</td></tr> : instrumentItems.map((item, index) => {
             const model = models.find((entry) => Number(entry.modelId) === Number(item.modelId));
             const brand = brands.find((entry) => Number(entry.brandId) === Number(model?.brandId));
-            return <tr key={item.batchItemId}><td data-label="STT">{index + 1}</td><td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "—"}</td><td data-label="Model">{model?.modelName || "—"}</td><td data-label="Tên đàn" className="sbm-text-bold">{item.instrumentName || model?.modelName || "—"}</td><td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{item.condition || "—"}</span></td><td data-label="Số lượng" className="sbm-text-bold">{item.quantity}</td><td data-label="Năm SX">{item.year || "—"}</td><td data-label="Xuất xứ">{item.origin || "—"}</td><td data-label="Giá dự kiến">{formatPrice(item.proposedPurchasePrice)}</td><td data-label="Serial">{item.serialNumber || "—"}</td></tr>;
+            const modelName = item.modelName || model?.modelName || "—";
+            const instrumentName = item.instrumentName || modelName;
+            return <tr key={item.batchItemId || index}><td data-label="STT">{index + 1}</td><td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "—"}</td><td data-label="Model">{modelName}</td><td data-label="Tên đàn" className="sbm-text-bold">{instrumentName}</td><td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{item.condition || "Mới"}</span></td><td data-label="Số lượng" className="sbm-text-bold">{item.quantity} cây</td><td data-label="Năm SX">{item.year || "—"}</td><td data-label="Xuất xứ">{item.origin || "—"}</td><td data-label="Giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td><td data-label="Serial">{item.serialNumber || "—"}</td></tr>;
+          })}
+        </tbody></table></div>
+      </section>
+
+      <section className="sbm-detail-section">
+        <div className="sbm-detail-section-heading"><h2 className="sbm-section-title" style={{ color: "#0e7c66" }}>Danh sách linh kiện</h2><span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>{sparePartItems.length} dòng</span></div>
+        <div className="sbm-detail-table-wrapper"><table className="sbm-table sbm-detail-table"><thead><tr><th>STT</th><th>Mã linh kiện</th><th>Loại / Danh mục</th><th>Tên linh kiện</th><th>Đơn vị</th><th>Số lượng</th><th>Đơn giá dự kiến</th></tr></thead><tbody>
+          {sparePartItems.length === 0 ? <tr><td colSpan="7" className="sbm-empty-cell">Đơn hàng chưa có linh kiện.</td></tr> : sparePartItems.map((item, index) => {
+            const sparePart = resolveSparePart(item);
+            const category = item.partCategory || sparePart?.category || "Linh kiện";
+            const partCode = item.partCode || sparePart?.partCode || "—";
+            const partName = item.partName || sparePart?.partName || item.instrumentName || "—";
+            const unit = item.partUnit || sparePart?.unit || "Cái";
+            return <tr key={item.batchItemId || index}><td data-label="STT">{index + 1}</td><td data-label="Mã linh kiện"><span className="sbm-id-badge">{partCode}</span></td><td data-label="Loại / Danh mục">{category}</td><td data-label="Tên linh kiện" className="sbm-text-bold">{partName}</td><td data-label="Đơn vị">{unit}</td><td data-label="Số lượng" className="sbm-text-bold">{item.quantity} {unit}</td><td data-label="Đơn giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td></tr>;
           })}
         </tbody></table></div>
       </section>

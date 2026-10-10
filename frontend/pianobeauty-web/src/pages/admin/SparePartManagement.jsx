@@ -17,13 +17,13 @@ import {
   Filter,
   ChevronDown,
   Boxes,
-  ShoppingCart, FileText,
+  ShoppingCart, FileText, MapPin,
 } from "lucide-react";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
 import sparePartService from "../../api/sparePartService";
 import purchaseProposalService from "../../api/purchaseProposalService";
-import { warehouseService } from "../../api/masterDataService";
+import { warehouseService, warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import "./PersonnelManagement.css";
 import "./InstrumentManagement.css";
@@ -52,10 +52,12 @@ const EMPTY_FORM = {
   stockQuantity: 0,
   minStockThreshold: 5,
   unitPrice: 0,
+  locationId: "",
 };
 
 export default function SparePartManagement() {
   const [items, setItems] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -111,6 +113,9 @@ export default function SparePartManagement() {
 
   useEffect(() => {
     loadData();
+    warehouseLocationService.getAll().then((locs) => {
+      setLocations(Array.isArray(locs) ? locs : []);
+    }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterCategory, filterBelowThreshold]);
 
@@ -138,6 +143,7 @@ export default function SparePartManagement() {
       stockQuantity: item.stockQuantity ?? 0,
       minStockThreshold: item.minStockThreshold ?? 5,
       unitPrice: item.unitPrice ?? 0,
+      locationId: item.locationId ? String(item.locationId) : "",
     });
     setFormError("");
     setIsFormOpen(true);
@@ -179,6 +185,7 @@ export default function SparePartManagement() {
           unit: formData.unit,
           minStockThreshold: Number(formData.minStockThreshold),
           unitPrice: Number(formData.unitPrice),
+          locationId: formData.locationId ? Number(formData.locationId) : null,
         };
         await sparePartService.update(editingItem.sparePartId, payload);
       } else {
@@ -191,6 +198,7 @@ export default function SparePartManagement() {
           stockQuantity: Number(formData.stockQuantity),
           minStockThreshold: Number(formData.minStockThreshold),
           unitPrice: Number(formData.unitPrice),
+          locationId: formData.locationId ? Number(formData.locationId) : null,
         };
         await sparePartService.create(payload);
       }
@@ -490,6 +498,7 @@ export default function SparePartManagement() {
                       <th className="text-center">MÃ LK</th>
                       <th>TÊN LINH KIỆN</th>
                       <th>DANH MỤC</th>
+                      <th className="text-center">VỊ TRÍ LƯU KHO</th>
                       <th className="text-center">ĐV</th>
                       <th className="text-center">TỒN / NGƯỠNG</th>
                       <th className="text-center">GIÁ</th>
@@ -500,13 +509,13 @@ export default function SparePartManagement() {
                   <tbody>
                     {loading ? (
                       <tr>
-                        <td colSpan="8" className="spm-loading-row">
+                        <td colSpan="9" className="spm-loading-row">
                           <RefreshCw size={16} className="spm-spin" /> Đang tải dữ liệu...
                         </td>
                       </tr>
                     ) : pagedItems.length === 0 ? (
                       <tr>
-                        <td colSpan="8" className="spm-empty">
+                        <td colSpan="9" className="spm-empty">
                           <PackageOpen size={36} className="spm-empty-icon" />
                           <div>Không có linh kiện nào phù hợp với bộ lọc.</div>
                         </td>
@@ -538,6 +547,16 @@ export default function SparePartManagement() {
                                 </span>
                               ) : (
                                 "—"
+                              )}
+                            </td>
+                            <td className="text-center">
+                              {item.locationCode || item.locationName ? (
+                                <span className="spm-category-tag">
+                                  <MapPin size={10} style={{ marginRight: 4 }} />
+                                  {item.locationCode}{item.locationName ? ` - ${item.locationName}` : ""}
+                                </span>
+                              ) : (
+                                <span style={{ color: "var(--spm-text-muted)", fontSize: 13 }}>—</span>
                               )}
                             </td>
                             <td className="text-center">{item.unit}</td>
@@ -764,6 +783,24 @@ export default function SparePartManagement() {
                     onChange={(e) => setFormData({ ...formData, unitPrice: e.target.value })}
                   />
                 </div>
+                <div className="spm-form-group">
+                  <label>Vị trí lưu kho</label>
+                  <div className="spm-select-wrapper">
+                    <select
+                      className="spm-select"
+                      value={formData.locationId}
+                      onChange={(e) => setFormData({ ...formData, locationId: e.target.value })}
+                    >
+                      <option value="">-- Chưa chọn vị trí --</option>
+                      {locations.map((loc) => (
+                        <option key={loc.locationId} value={loc.locationId}>
+                          {loc.locationCode}{loc.locationName ? ` (${loc.locationName})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="spm-select-icon" size={14} />
+                  </div>
+                </div>
                 <div className="spm-form-group full-width">
                   <label>Mô tả</label>
                   <textarea
@@ -804,6 +841,14 @@ export default function SparePartManagement() {
               <span className="spm-detail-id">{viewingItem.partCode}</span>
             </div>
             <div className="spm-detail-list">
+              <div className="spm-detail-row">
+                <span>Vị trí lưu kho</span>
+                <strong>
+                  {viewingItem.locationCode
+                    ? `${viewingItem.locationCode}${viewingItem.locationName ? ` - ${viewingItem.locationName}` : ""}`
+                    : "Chưa gắn vị trí"}
+                </strong>
+              </div>
               <div className="spm-detail-row">
                 <span>Tồn kho hiện tại</span>
                 <strong className={viewingItem.stockQuantity === 0 ? "spm-text-danger" : ""}>

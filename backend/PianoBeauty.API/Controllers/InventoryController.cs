@@ -46,6 +46,25 @@ public sealed class InventoryController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
+    /// <summary>
+    /// Issues one or more individually tracked instruments from their current warehouses
+    /// and appends one immutable <c>Outbound</c> movement transaction per instrument.
+    /// </summary>
+    [HttpPost("outbound")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(OutboundTransactionResultDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CreateOutbound([FromBody] CreateOutboundTransactionDto dto)
+    {
+        var result = await _mediator.Send(new CreateOutboundTransactionCommand(dto));
+
+        return result.IsSuccess
+            ? StatusCode(result.StatusCode, result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
     /// <summary>UC-62 … UC-64 — files a one-off adjustment awaiting manager review.</summary>
     [HttpPost("adjustments")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]

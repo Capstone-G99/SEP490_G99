@@ -27,7 +27,7 @@ public sealed class SparePartRepository : ISparePartRepository
         bool? belowThreshold = null,
         CancellationToken cancellationToken = default)
     {
-        var query = _context.SpareParts.AsNoTracking();
+        var query = _context.SpareParts.Include(sp => sp.Location).AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -51,7 +51,7 @@ public sealed class SparePartRepository : ISparePartRepository
     }
 
     public Task<SparePart?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
-        _context.SpareParts.FirstOrDefaultAsync(sp => sp.SparePartId == id, cancellationToken);
+        _context.SpareParts.Include(sp => sp.Location).FirstOrDefaultAsync(sp => sp.SparePartId == id, cancellationToken);
 
     public Task<SparePart?> GetByCodeAsync(string partCode, CancellationToken cancellationToken = default) =>
         _context.SpareParts.FirstOrDefaultAsync(sp => sp.PartCode == partCode, cancellationToken);

@@ -43,6 +43,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
                 .WithMany()
                 .HasForeignKey(e => e.MaterialisedInstrumentId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasOne(e => e.Location)
+                .WithMany()
+                .HasForeignKey(e => e.LocationId)
+                .OnDelete(DeleteBehavior.Restrict);
         }
     }
 }

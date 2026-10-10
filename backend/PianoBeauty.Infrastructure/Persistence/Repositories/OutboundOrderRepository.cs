@@ -1,0 +1,41 @@
+using Microsoft.EntityFrameworkCore;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Domain.Entities;
+
+namespace PianoBeauty.Infrastructure.Persistence.Repositories;
+
+public sealed class OutboundOrderRepository : IOutboundOrderRepository
+{
+    private readonly PianoBeautyDbContext _context;
+    public OutboundOrderRepository(PianoBeautyDbContext context) => _context = context;
+
+    public async Task<IReadOnlyList<OutboundOrder>> GetAllAsync(CancellationToken cancellationToken = default) =>
+        await _context.OutboundOrders.AsNoTracking().Include(x => x.Items).Include(x => x.AssignedStaff).Where(x => x.Status != "Deleted")
+            .OrderByDescending(x => x.CreatedAt).ToListAsync(cancellationToken);
+
+    public Task<OutboundOrder?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
+        _context.OutboundOrders.Include(x => x.AssignedStaff).Include(x => x.Items).ThenInclude(x => x.Instrument)
+            .FirstOrDefaultAsync(x => x.OutboundOrderId == id && x.Status != "Deleted", cancellationToken);
+
+    public Task<bool> CodeExistsAsync(string code, long? excludeId = null, CancellationToken cancellationToken = default) =>
+        _context.OutboundOrders.AnyAsync(x => x.OrderCode == code && (!excludeId.HasValue || x.OutboundOrderId != excludeId), cancellationToken);
+
+    public async Task<OutboundOrder> AddAsync(OutboundOrder order, CancellationToken cancellationToken = default)
+    {
+        _context.OutboundOrders.Add(order);
+        await _context.SaveChangesAsync(cancellationToken);
+        return order;
+    }
+
+    public async Task UpdateAsync(OutboundOrder order, CancellationToken cancellationToken = default)
+    {
+        order.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task DeleteAsync(OutboundOrder order, CancellationToken cancellationToken = default)
+    {
+        _context.OutboundOrders.Remove(order);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+}

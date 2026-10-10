@@ -28,6 +28,95 @@ public class TransferInventoryResultDto
     public DateTime TransferredAt { get; set; }
 }
 
+/// <summary>
+/// Payload to issue one or more individually tracked instruments from inventory. Sales and
+/// customer data deliberately remain outside this bounded context; the optional
+/// reference is the external document that authorised the warehouse issue.
+/// </summary>
+public class CreateOutboundTransactionDto
+{
+    public List<long> InstrumentIds { get; set; } = [];
+    public string ReferenceDocument { get; set; } = null!;
+    public string? Remarks { get; set; }
+}
+
+/// <summary>Result of a completed multi-instrument outbound issue.</summary>
+public class OutboundTransactionResultDto
+{
+    public string ReferenceDocument { get; set; } = null!;
+    public long PerformedBy { get; set; }
+    public DateTime IssuedAt { get; set; }
+    public IReadOnlyList<OutboundTransactionItemResultDto> Items { get; set; } = [];
+}
+
+/// <summary>One instrument movement created within an outbound order.</summary>
+public class OutboundTransactionItemResultDto
+{
+    public long InventoryTransactionId { get; set; }
+    public long InstrumentId { get; set; }
+    public string InventoryNumber { get; set; } = null!;
+    public long FromWarehouseId { get; set; }
+    public long FromLocationId { get; set; }
+}
+
+public class OutboundOrderSummaryDto
+{
+    public long OutboundOrderId { get; set; }
+    public string OrderCode { get; set; } = null!;
+    public DateTime OutboundDate { get; set; }
+    public string Status { get; set; } = null!;
+    public string? Remarks { get; set; }
+    public int ItemCount { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public long? AssignedTo { get; set; }
+    public string? AssignedStaffName { get; set; }
+}
+
+public class CreateOutboundOrderDto
+{
+    public List<long> InstrumentIds { get; set; } = [];
+    public string ReferenceDocument { get; set; } = null!;
+    public string? Remarks { get; set; }
+    public long AssignedTo { get; set; }
+}
+
+public class UpdateOutboundOrderDto
+{
+    public string OrderCode { get; set; } = null!;
+    public DateTime OutboundDate { get; set; }
+    public string Status { get; set; } = null!;
+    public string? Remarks { get; set; }
+    public List<UpdateOutboundOrderItemDto>? Items { get; set; }
+}
+
+public class UpdateOutboundOrderItemDto
+{
+    public long OutboundOrderItemId { get; set; }
+    public string? Status { get; set; }
+    public string? Notes { get; set; }
+}
+
+public class OutboundOrderDetailDto : OutboundOrderSummaryDto
+{
+    public long CreatedBy { get; set; }
+    public IReadOnlyList<OutboundOrderItemDto> Items { get; set; } = [];
+}
+
+public class OutboundOrderItemDto
+{
+    public long OutboundOrderItemId { get; set; }
+    public long InstrumentId { get; set; }
+    public string InventoryNumber { get; set; } = null!;
+    public string? SerialNumber { get; set; }
+    public string? Condition { get; set; }
+    public long FromWarehouseId { get; set; }
+    public long FromLocationId { get; set; }
+    public long? InventoryTransactionId { get; set; }
+    public string? Status { get; set; }
+    public string? Notes { get; set; }
+}
+
 /// <summary>Payload to record a one-off stock adjustment outside a stocktake (UC-62, UC-63, UC-64).</summary>
 public class CreateStockAdjustmentDto
 {

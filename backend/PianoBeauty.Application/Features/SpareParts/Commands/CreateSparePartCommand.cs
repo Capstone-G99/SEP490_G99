@@ -38,6 +38,7 @@ public sealed class CreateSparePartCommandHandler
             StockQuantity = request.Dto.StockQuantity,
             MinStockThreshold = request.Dto.MinStockThreshold,
             UnitPrice = request.Dto.UnitPrice,
+            LocationId = request.Dto.LocationId,
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -57,6 +58,9 @@ public sealed class CreateSparePartCommandHandler
         StockQuantity = sp.StockQuantity,
         MinStockThreshold = sp.MinStockThreshold,
         UnitPrice = sp.UnitPrice,
+        LocationId = sp.LocationId,
+        LocationCode = sp.Location?.LocationCode,
+        LocationName = sp.Location?.LocationName,
         CreatedAt = sp.CreatedAt,
         UpdatedAt = sp.UpdatedAt
     };

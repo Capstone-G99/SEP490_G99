@@ -43,6 +43,7 @@ public sealed class PurchaseProposalSparePartItemDto
 {
     public long PurchaseProposalSparePartItemId { get; set; }
     public long SparePartId { get; set; }
+    public string PartCode { get; set; } = null!;
     public string PartName { get; set; } = null!;
     public string? Category { get; set; }
     public string Unit { get; set; } = null!;
@@ -134,6 +135,7 @@ public static class PurchaseProposalMapper
             {
                 PurchaseProposalSparePartItemId = item.PurchaseProposalSparePartItemId,
                 SparePartId = item.SparePartId,
+                PartCode = item.SparePart?.PartCode ?? string.Empty,
                 PartName = item.PartName,
                 Category = item.Category,
                 Unit = item.Unit,

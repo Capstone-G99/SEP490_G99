@@ -149,6 +149,17 @@ public sealed class AddReceivingQuantityEntryCommandHandler
             };
             await _uow.ReceivingQuantityEntries.AddAsync(entry, ct);
 
+            if (batchItem?.SparePartId != null && location != null)
+            {
+                var sparePart = await _uow.SpareParts.GetByIdAsync(batchItem.SparePartId.Value, ct);
+                if (sparePart != null)
+                {
+                    sparePart.LocationId = location.LocationId;
+                    sparePart.UpdatedAt = DateTime.UtcNow;
+                    await _uow.SpareParts.UpdateAsync(sparePart, ct);
+                }
+            }
+
             for (var index = 0; index < request.Dto.Quantity; index++)
             {
                 var itemDetail = request.Dto.Items != null && request.Dto.Items.Count > index 

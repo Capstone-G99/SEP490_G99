@@ -8,7 +8,6 @@ import ResetPassword from "./pages/login/ResetPassword";
 import VerifyOTP from "./pages/login/VerifyOTP";
 import WarehouseLocation from "./pages/admin/WarehouseLocation";
 import WarehouseManagement from "./pages/admin/WarehouseManagement";
-import PurchaseProposalManagement from "./pages/admin/PurchaseProposalAutocompleteWorkflow";
 import PurchaseProposalCreate from "./pages/admin/PurchaseProposalCreate";
 import PurchaseProposalDetail from "./pages/admin/PurchaseProposalDetail";
 import InstrumentManagement from "./pages/admin/InstrumentManagement";
@@ -20,6 +19,9 @@ import RepairManagement from "./pages/admin/RepairManagement";
 import RepairDetail from "./pages/admin/RepairDetail";
 import RepairOrderCreate from "./pages/admin/RepairOrderCreate";
 import ReportManagement from "./pages/admin/ReportManagement";
+import OutboundOrderManagement from "./pages/admin/OutboundOrderManagement";
+import OutboundOrderCreate from "./pages/admin/OutboundOrderCreate";
+import OutboundOrderDetail from "./pages/admin/OutboundOrderDetail";
 import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
 import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
 import RepairTaskStaff from "./pages/staff/RepairTaskStaff";
@@ -48,7 +50,6 @@ export default function App() {
           <Route path="/warehouse-management" element={<WarehouseManagement />} />
           <Route path="/warehouse-management/instruments" element={<InstrumentManagement />} />
           <Route path="/warehouse-management/parts" element={<SparePartManagement />} />
-          <Route path="/purchase-proposals" element={<PurchaseProposalManagement />} />
           <Route path="/purchase-proposals/create" element={<PurchaseProposalCreate />} />
           <Route path="/purchase-proposals/:proposalId" element={<PurchaseProposalDetail />} />
           <Route path="/master-data" element={<MasterData />} />
@@ -60,6 +61,9 @@ export default function App() {
           <Route path="/repair/create" element={<RepairOrderCreate />} />
           <Route path="/repair/:repairOrderId" element={<RepairDetail />} />
           <Route path="/report" element={<ReportManagement />} />
+          <Route path="/outbound-orders" element={<OutboundOrderManagement />} />
+          <Route path="/outbound-orders/create" element={<OutboundOrderCreate />} />
+          <Route path="/outbound-orders/:orderId" element={<OutboundOrderDetail />} />
           <Route path="/manager-dashboard" element={<ManagerDashboard />} />
           <Route path="/manager/inventory-task-assignment" element={<InventoryTaskAssignment />} />
           <Route path="/staff/inventory-stocktake" element={<InventoryTaskStaff />} />

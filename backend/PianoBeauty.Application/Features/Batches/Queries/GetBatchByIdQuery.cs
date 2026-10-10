@@ -24,6 +24,59 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
             return Result<BatchDetailDto>.Failure("Không tìm thấy lô hàng", 404);
         }
 
+        PianoBeauty.Domain.Entities.Batch? parentBatch = null;
+        if (batch.ParentBatchId.HasValue)
+        {
+            parentBatch = await _batchRepository.GetByIdWithInstrumentsAsync(batch.ParentBatchId.Value);
+        }
+
+        var batchItemDtos = batch.BatchItems?.Select(i =>
+        {
+            PianoBeauty.Domain.Entities.BatchItem? parentItem = null;
+            if (parentBatch?.BatchItems != null)
+            {
+                if (i.IsSparePart || i.SparePartId != null)
+                {
+                    parentItem = parentBatch.BatchItems.FirstOrDefault(p => p.SparePartId != null && p.SparePartId == i.SparePartId)
+                        ?? parentBatch.BatchItems.FirstOrDefault(p => p.IsSparePart && !string.IsNullOrWhiteSpace(i.InstrumentName) && string.Equals(p.InstrumentName, i.InstrumentName, StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    parentItem = parentBatch.BatchItems.FirstOrDefault(p => !p.IsSparePart && p.SparePartId == null && p.ModelId == i.ModelId && p.InstrumentTypeId == i.InstrumentTypeId);
+                }
+            }
+
+            var isSparePart = i.IsSparePart || (parentItem?.IsSparePart ?? false) || i.SparePartId != null || parentItem?.SparePartId != null;
+            var sparePart = i.SparePart ?? parentItem?.SparePart;
+            var sparePartId = i.SparePartId ?? parentItem?.SparePartId;
+            var instrumentType = isSparePart ? null : (i.InstrumentType ?? parentItem?.InstrumentType);
+            var instrumentModel = isSparePart ? null : (i.InstrumentModel ?? parentItem?.InstrumentModel);
+            var instrumentName = i.InstrumentName ?? parentItem?.InstrumentName;
+
+            return new BatchItemDto
+            {
+                BatchItemId = i.BatchItemId,
+                BatchId = i.BatchId,
+                Condition = string.IsNullOrWhiteSpace(i.Condition) ? (parentItem?.Condition ?? "Normal") : i.Condition,
+                InstrumentTypeId = isSparePart ? 0 : (i.InstrumentTypeId != 0 ? i.InstrumentTypeId : (parentItem?.InstrumentTypeId ?? 0)),
+                InstrumentTypeName = isSparePart ? null : instrumentType?.TypeName,
+                ModelId = isSparePart ? 0 : (i.ModelId != 0 ? i.ModelId : (parentItem?.ModelId ?? 0)),
+                ModelName = isSparePart ? null : instrumentModel?.ModelName,
+                InstrumentName = instrumentName,
+                SerialNumber = i.SerialNumber,
+                Quantity = i.Quantity,
+                Year = i.Year ?? parentItem?.Year,
+                Origin = string.IsNullOrWhiteSpace(i.Origin) ? parentItem?.Origin : i.Origin,
+                ProposedPurchasePrice = i.ProposedPurchasePrice > 0 ? i.ProposedPurchasePrice : (parentItem?.ProposedPurchasePrice ?? 0),
+                IsSparePart = isSparePart,
+                SparePartId = sparePartId,
+                PartCode = sparePart?.PartCode,
+                PartName = sparePart?.PartName ?? (isSparePart ? instrumentName : null),
+                PartCategory = sparePart?.Category,
+                PartUnit = sparePart?.Unit
+            };
+        }).ToList() ?? new List<BatchItemDto>();
+
         var dto = new BatchDetailDto
         {
             BatchId = batch.BatchId,
@@ -46,22 +99,7 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
                 InventoryNumber = i.InventoryNumber,
                 Status = i.Status
             }).ToList() ?? new List<InstrumentSummaryDto>(),
-            BatchItems = batch.BatchItems?.Select(i => new BatchItemDto
-            {
-                BatchItemId = i.BatchItemId,
-                BatchId = i.BatchId,
-                Condition = i.Condition,
-                InstrumentTypeId = i.InstrumentTypeId,
-                InstrumentTypeName = i.InstrumentType?.TypeName,
-                ModelId = i.ModelId,
-                ModelName = i.InstrumentModel?.ModelName,
-                InstrumentName = i.InstrumentName,
-                SerialNumber = i.SerialNumber,
-                Quantity = i.Quantity,
-                Year = i.Year,
-                Origin = i.Origin,
-                ProposedPurchasePrice = i.ProposedPurchasePrice
-            }).ToList() ?? new List<BatchItemDto>(),
+            BatchItems = batchItemDtos,
             OrderDate = batch.OrderDate,
             WarehouseId = batch.WarehouseId,
             PaymentMethod = batch.PaymentMethod,

@@ -16,7 +16,7 @@ import {
   Wrench,
   ChartNoAxesColumn,
   Warehouse,
-  FileText,
+  Truck,
 } from "lucide-react";
 
 import "./Sidebar.css";
@@ -34,6 +34,11 @@ const warehouseManagementChildren = [
   { label: "Quản lý linh kiện", path: "/warehouse-management/parts" },
 ];
 
+const outboundOrderChildren = [
+  { label: "Danh sách đơn xuất kho", path: "/outbound-orders?tab=orders" },
+  { label: "Danh sách nhiệm vụ", path: "/outbound-orders?tab=tasks" },
+];
+
 // Menu dành cho từng role
 const menuByRole = {
   ADMIN: [
@@ -44,10 +49,16 @@ const menuByRole = {
       icon: PanelsTopLeft,
     },
     {
-      label: "Quản lý lô hàng",
+      label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
       icon: Package,
       children: supplierBatchChildren,
+    },
+    {
+      label: "Quản lý xuất hàng",
+      path: "/outbound-orders",
+      icon: Truck,
+      children: outboundOrderChildren,
     },
     { 
       label: "Quản lý kho", 
@@ -55,7 +66,6 @@ const menuByRole = {
       icon: Warehouse,
       children: warehouseManagementChildren,
     },
-    { label: "Đề xuất mua hàng", path: "/purchase-proposals", icon: FileText },
     { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
     { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
     { label: "Phân công kiểm kho", path: "/manager/inventory-task-assignment", icon: ClipboardList },
@@ -66,12 +76,17 @@ const menuByRole = {
   ],
 
   MANAGER: [
-    { label: "Đề xuất mua hàng", path: "/purchase-proposals", icon: FileText },
     {
-      label: "Quản lý lô hàng",
+      label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
       icon: Package,
       children: supplierBatchChildren,
+    },
+    {
+      label: "Quản lý xuất hàng",
+      path: "/outbound-orders",
+      icon: Truck,
+      children: outboundOrderChildren,
     },
     { label: "Thống kê", path: "/manager-dashboard", icon: LayoutDashboard },
     {
@@ -83,6 +98,12 @@ const menuByRole = {
 
   STAFF: [
     { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
+    {
+      label: "Quản lý xuất hàng",
+      path: "/outbound-orders",
+      icon: Truck,
+      children: outboundOrderChildren,
+    },
     { label: "Công việc được giao", path: "/staff/inventory-stocktake", icon: ClipboardList },
   ],
 
@@ -109,6 +130,7 @@ export default function Sidebar() {
   const [expandedSubmenus, setExpandedSubmenus] = useState(() => ({
     "/supplier-batch-management": location.pathname.startsWith("/supplier-batch-management"),
     "/warehouse-management": location.pathname.startsWith("/warehouse-management"),
+    "/outbound-orders": location.pathname.startsWith("/outbound-orders"),
   }));
 
   useEffect(() => {
@@ -117,6 +139,9 @@ export default function Sidebar() {
     }
     if (location.pathname.startsWith("/warehouse-management")) {
       setExpandedSubmenus((prev) => ({ ...prev, "/warehouse-management": true }));
+    }
+    if (location.pathname.startsWith("/outbound-orders")) {
+      setExpandedSubmenus((prev) => ({ ...prev, "/outbound-orders": true }));
     }
   }, [location.pathname]);
 
@@ -206,12 +231,22 @@ export default function Sidebar() {
                           const targetTab = new URLSearchParams(child.path.split("?")[1] || "").get("tab");
 
                           let isChildActive = false;
-                          if (location.pathname.includes("/supplier-batch-management/receiving")) {
-                            isChildActive = targetTab === "receiving";
-                          } else if (location.pathname.includes("/supplier-batch-management/orders")) {
-                            isChildActive = targetTab === "orders";
-                          } else if (location.pathname === "/supplier-batch-management") {
-                            isChildActive = currentTab === targetTab;
+                          if (child.path.startsWith("/supplier-batch-management")) {
+                            if (location.pathname.includes("/supplier-batch-management/receiving")) {
+                              isChildActive = targetTab === "receiving";
+                            } else if (location.pathname.includes("/supplier-batch-management/orders")) {
+                              isChildActive = targetTab === "orders";
+                            } else if (location.pathname === "/supplier-batch-management") {
+                              isChildActive = currentTab === targetTab;
+                            }
+                          } else if (child.path.startsWith("/outbound-orders")) {
+                            if (location.pathname === "/outbound-orders") {
+                              isChildActive = currentTab === targetTab;
+                            } else if (location.pathname.startsWith("/outbound-orders/")) {
+                              isChildActive = targetTab === "orders";
+                            }
+                          } else if (child.path.startsWith("/warehouse-management")) {
+                            isChildActive = location.pathname === child.path;
                           } else {
                             isChildActive = location.pathname === child.path.split('?')[0];
                           }

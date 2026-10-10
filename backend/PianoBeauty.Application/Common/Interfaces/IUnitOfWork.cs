@@ -21,6 +21,7 @@ public interface IUnitOfWork : IDisposable
     IInventoryTransactionRepository InventoryTransactions { get; }
     IStockAdjustmentRepository StockAdjustments { get; }
     ISparePartRepository SpareParts { get; }
+    IOutboundOrderRepository OutboundOrders { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

@@ -45,5 +45,6 @@ namespace PianoBeauty.Domain.Entities
         public InstrumentType InstrumentType { get; set; } = null!;
         public InstrumentModel Model { get; set; } = null!;
         public Instrument? MaterialisedInstrument { get; set; }
+        public WarehouseLocation? Location { get; set; }
     }
 }

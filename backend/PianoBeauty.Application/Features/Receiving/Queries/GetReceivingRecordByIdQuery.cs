@@ -21,21 +21,16 @@ public class GetReceivingRecordByIdQueryHandler
     : IRequestHandler<GetReceivingRecordByIdQuery, Result<ReceivingRecordDto>>
 {
     private readonly IReceivingRecordRepository _receivingRecords;
+    private readonly IBatchRepository _batchRepository;
 
-    public GetReceivingRecordByIdQueryHandler(IReceivingRecordRepository receivingRecords)
+    public GetReceivingRecordByIdQueryHandler(
+        IReceivingRecordRepository receivingRecords,
+        IBatchRepository batchRepository)
     {
         _receivingRecords = receivingRecords;
+        _batchRepository = batchRepository;
     }
 
-    /// <summary>
-    /// Trả về chi tiết 1 phiếu nhập theo UC-56 trong specs/features.md.
-    ///   - Rule: <c>ReceivingRecord</c> phải tồn tại → 404 nếu thiếu.
-    ///   - Payload gồm: header (code, supplier, batch, warehouse, status, notes),
-    ///     toàn bộ dòng nhạc cụ (kèm tên loại/model + <c>MaterialisedInstrumentId</c>),
-    ///     và <c>LatestInspection</c> = verdict kiểm tra mới nhất
-    ///     (sắp xếp theo <c>InspectionDate</c> rồi <c>ReceivingInspectionId</c>).
-    ///   - Trả 200 với DTO đầy đủ; 404 nếu không tìm thấy.
-    /// </summary>
     public async Task<Result<ReceivingRecordDto>> Handle(
         GetReceivingRecordByIdQuery request,
         CancellationToken cancellationToken = default)
@@ -47,17 +42,24 @@ public class GetReceivingRecordByIdQueryHandler
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
         }
 
+        PianoBeauty.Domain.Entities.Batch? parentBatch = null;
+        if (record.Batch != null && record.Batch.ParentBatchId.HasValue)
+        {
+            parentBatch = await _batchRepository.GetByIdWithInstrumentsAsync(record.Batch.ParentBatchId.Value);
+        }
+
         var latestInspection = record.Inspections
             .OrderByDescending(i => i.InspectionDate)
             .ThenByDescending(i => i.ReceivingInspectionId)
             .FirstOrDefault();
 
-        return Result<ReceivingRecordDto>.Success(MapToDto(record, latestInspection));
+        return Result<ReceivingRecordDto>.Success(MapToDto(record, latestInspection, parentBatch));
     }
 
     internal static ReceivingRecordDto MapToDto(
         ReceivingRecord r,
-        ReceivingInspection? latestInspection)
+        ReceivingInspection? latestInspection,
+        PianoBeauty.Domain.Entities.Batch? parentBatch = null)
     {
         return new ReceivingRecordDto
         {
@@ -90,6 +92,8 @@ public class GetReceivingRecordByIdQueryHandler
                     Year = i.Year,
                     Origin = i.Origin,
                     LocationId = i.LocationId,
+                    LocationCode = i.Location?.LocationCode,
+                    LocationName = i.Location?.LocationName,
                     Color = i.Color,
                     Size = i.Size,
                     Condition = i.Condition,
@@ -115,6 +119,7 @@ public class GetReceivingRecordByIdQueryHandler
                     ModelId = e.ModelId,
                     LocationId = e.LocationId,
                     LocationCode = e.Location != null ? e.Location.LocationCode : null,
+                    LocationName = e.Location != null ? e.Location.LocationName : null,
                     ModelName = e.Model?.ModelName,
                     InstrumentName = e.InstrumentName,
                     ContainerName = e.ContainerName,
@@ -126,7 +131,7 @@ public class GetReceivingRecordByIdQueryHandler
                     CreatedAt = e.CreatedAt
                 })
                 .ToList(),
-            QuantityComparisons = BuildQuantityComparisons(r),
+            QuantityComparisons = BuildQuantityComparisons(r, parentBatch),
             LatestInspection = latestInspection is null
                 ? null
                 : new ReceivingInspectionDto
@@ -143,24 +148,48 @@ public class GetReceivingRecordByIdQueryHandler
                 },
             BatchItems = r.Batch?.BatchItems
                 .OrderBy(bi => bi.BatchItemId)
-                .Select(bi => new ReceivingBatchItemDto
+                .Select(bi =>
                 {
-                    BatchItemId = bi.BatchItemId,
-                    Condition = bi.Condition,
-                    InstrumentTypeId = bi.InstrumentTypeId,
-                    ModelId = bi.ModelId,
-                    InstrumentName = bi.InstrumentName,
-                    Quantity = bi.Quantity,
-                    ProposedPurchasePrice = bi.ProposedPurchasePrice,
-                    SparePartId = bi.SparePartId,
-                    SparePartCode = bi.SparePart != null ? bi.SparePart.PartCode : null,
-                    IsSparePart = bi.IsSparePart
+                    PianoBeauty.Domain.Entities.BatchItem? parentItem = null;
+                    if (parentBatch?.BatchItems != null)
+                    {
+                        if (bi.IsSparePart || bi.SparePartId != null)
+                        {
+                            parentItem = parentBatch.BatchItems.FirstOrDefault(p => p.SparePartId != null && p.SparePartId == bi.SparePartId)
+                                ?? parentBatch.BatchItems.FirstOrDefault(p => p.IsSparePart && !string.IsNullOrWhiteSpace(bi.InstrumentName) && string.Equals(p.InstrumentName, bi.InstrumentName, StringComparison.OrdinalIgnoreCase));
+                        }
+                        else
+                        {
+                            parentItem = parentBatch.BatchItems.FirstOrDefault(p => !p.IsSparePart && p.SparePartId == null && p.ModelId == bi.ModelId && p.InstrumentTypeId == bi.InstrumentTypeId);
+                        }
+                    }
+
+                    var isSparePart = bi.IsSparePart || (parentItem?.IsSparePart ?? false) || bi.SparePartId != null || parentItem?.SparePartId != null;
+                    var sparePart = bi.SparePart ?? parentItem?.SparePart;
+                    var sparePartId = bi.SparePartId ?? parentItem?.SparePartId;
+
+                    return new ReceivingBatchItemDto
+                    {
+                        BatchItemId = bi.BatchItemId,
+                        Condition = string.IsNullOrWhiteSpace(bi.Condition) ? (parentItem?.Condition ?? "Normal") : bi.Condition,
+                        InstrumentTypeId = isSparePart ? 0 : (bi.InstrumentTypeId != 0 ? bi.InstrumentTypeId : (parentItem?.InstrumentTypeId ?? 0)),
+                        ModelId = isSparePart ? 0 : (bi.ModelId != 0 ? bi.ModelId : (parentItem?.ModelId ?? 0)),
+                        InstrumentName = bi.InstrumentName ?? parentItem?.InstrumentName,
+                        Quantity = bi.Quantity,
+                        ProposedPurchasePrice = bi.ProposedPurchasePrice > 0 ? bi.ProposedPurchasePrice : (parentItem?.ProposedPurchasePrice ?? 0),
+                        SparePartId = sparePartId,
+                        SparePartCode = sparePart?.PartCode,
+                        SparePartCategory = sparePart?.Category,
+                        IsSparePart = isSparePart
+                    };
                 })
                 .ToList() ?? new List<ReceivingBatchItemDto>()
         };
     }
 
-    internal static IReadOnlyList<ReceivingQuantityComparisonDto> BuildQuantityComparisons(ReceivingRecord record)
+    internal static IReadOnlyList<ReceivingQuantityComparisonDto> BuildQuantityComparisons(
+        ReceivingRecord record,
+        PianoBeauty.Domain.Entities.Batch? parentBatch = null)
     {
         var orderedItems = record.Batch?.BatchItems
             .OrderBy(item => item.BatchItemId)
@@ -169,6 +198,27 @@ public class GetReceivingRecordByIdQueryHandler
 
         var orderedComparisons = orderedItems.Select(orderedItem =>
         {
+            PianoBeauty.Domain.Entities.BatchItem? parentItem = null;
+            if (parentBatch?.BatchItems != null)
+            {
+                if (orderedItem.IsSparePart || orderedItem.SparePartId != null)
+                {
+                    parentItem = parentBatch.BatchItems.FirstOrDefault(p => p.SparePartId != null && p.SparePartId == orderedItem.SparePartId)
+                        ?? parentBatch.BatchItems.FirstOrDefault(p => p.IsSparePart && !string.IsNullOrWhiteSpace(orderedItem.InstrumentName) && string.Equals(p.InstrumentName, orderedItem.InstrumentName, StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    parentItem = parentBatch.BatchItems.FirstOrDefault(p => !p.IsSparePart && p.SparePartId == null && p.ModelId == orderedItem.ModelId && p.InstrumentTypeId == orderedItem.InstrumentTypeId);
+                }
+            }
+
+            var isSparePart = orderedItem.IsSparePart || (parentItem?.IsSparePart ?? false) || orderedItem.SparePartId != null || parentItem?.SparePartId != null;
+            var sparePart = orderedItem.SparePart ?? parentItem?.SparePart;
+            var sparePartId = orderedItem.SparePartId ?? parentItem?.SparePartId;
+            var instrumentType = isSparePart ? null : (orderedItem.InstrumentType ?? parentItem?.InstrumentType);
+            var instrumentModel = isSparePart ? null : (orderedItem.InstrumentModel ?? parentItem?.InstrumentModel);
+            var instrumentName = orderedItem.InstrumentName ?? parentItem?.InstrumentName;
+
             var actualItem = record.Instruments.FirstOrDefault(item =>
                 item.InstrumentTypeId == orderedItem.InstrumentTypeId && item.ModelId == orderedItem.ModelId);
             var orderedQuantity = orderedItem.Quantity;
@@ -180,21 +230,23 @@ public class GetReceivingRecordByIdQueryHandler
                 : record.Instruments.Count(item =>
                     item.InstrumentTypeId == orderedItem.InstrumentTypeId && item.ModelId == orderedItem.ModelId);
             var difference = actualQuantity - orderedQuantity;
+
             return new ReceivingQuantityComparisonDto
             {
                 BatchItemId = orderedItem.BatchItemId,
-                InstrumentTypeId = orderedItem.InstrumentTypeId,
-                InstrumentTypeName = orderedItem.InstrumentType?.TypeName ?? actualItem?.InstrumentType?.TypeName,
-                ModelId = orderedItem.ModelId,
-                ModelName = orderedItem.InstrumentModel?.ModelName ?? actualItem?.Model?.ModelName,
-                InstrumentName = orderedItem.InstrumentName,
+                InstrumentTypeId = isSparePart ? 0 : orderedItem.InstrumentTypeId,
+                InstrumentTypeName = isSparePart ? null : (instrumentType?.TypeName ?? actualItem?.InstrumentType?.TypeName),
+                ModelId = isSparePart ? 0 : orderedItem.ModelId,
+                ModelName = isSparePart ? null : (instrumentModel?.ModelName ?? actualItem?.Model?.ModelName),
+                InstrumentName = instrumentName,
                 OrderedQuantity = orderedQuantity,
                 ActualQuantity = actualQuantity,
                 Difference = difference,
                 Status = difference < 0 ? "Short" : difference > 0 ? "Excess" : "Matched",
-                // F-5: Truyền cờ Linh kiện để frontend phân biệt khi tạo container
-                IsSparePart = orderedItem.IsSparePart,
-                SparePartId = orderedItem.SparePartId
+                IsSparePart = isSparePart,
+                SparePartId = sparePartId,
+                SparePartCode = sparePart?.PartCode,
+                SparePartCategory = sparePart?.Category
             };
         }).ToList();
 

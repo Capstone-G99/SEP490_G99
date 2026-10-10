@@ -141,6 +141,27 @@ public sealed class ConfirmSparePartReceivingCommandHandler
                 var receivedQty = comparison.ActualQuantity;
                 var newStock = sparePart.StockQuantity + receivedQty;
                 sparePart.StockQuantity = newStock;
+
+                var entryLocationId = record.QuantityEntries
+                    .Where(qe => qe.BatchItemId == comparison.BatchItemId && qe.LocationId.HasValue)
+                    .OrderByDescending(qe => qe.CreatedAt)
+                    .Select(qe => qe.LocationId)
+                    .FirstOrDefault();
+
+                if (!entryLocationId.HasValue)
+                {
+                    entryLocationId = record.QuantityEntries
+                        .Where(qe => qe.LocationId.HasValue)
+                        .OrderByDescending(qe => qe.CreatedAt)
+                        .Select(qe => qe.LocationId)
+                        .FirstOrDefault();
+                }
+
+                if (entryLocationId.HasValue)
+                {
+                    sparePart.LocationId = entryLocationId.Value;
+                }
+
                 sparePart.UpdatedAt = now;
                 await _uow.SpareParts.UpdateAsync(sparePart, ct);
 

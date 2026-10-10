@@ -14,6 +14,9 @@ public sealed class SparePartDto
     public int StockQuantity { get; set; }
     public int MinStockThreshold { get; set; }
     public decimal UnitPrice { get; set; }
+    public long? LocationId { get; set; }
+    public string? LocationCode { get; set; }
+    public string? LocationName { get; set; }
     public bool IsBelowThreshold => StockQuantity < MinStockThreshold;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -29,6 +32,7 @@ public sealed class CreateSparePartDto
     public int StockQuantity { get; set; } = 0;
     public int MinStockThreshold { get; set; } = 0;
     public decimal UnitPrice { get; set; }
+    public long? LocationId { get; set; }
 }
 
 public sealed class UpdateSparePartDto
@@ -40,6 +44,7 @@ public sealed class UpdateSparePartDto
     public string? Unit { get; set; }
     public int? MinStockThreshold { get; set; }
     public decimal? UnitPrice { get; set; }
+    public long? LocationId { get; set; }
 }
 
 public sealed class SparePartCategoryDto

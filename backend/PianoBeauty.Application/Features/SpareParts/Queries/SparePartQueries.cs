@@ -57,6 +57,9 @@ public sealed class GetSparePartsQueryHandler
         StockQuantity = sp.StockQuantity,
         MinStockThreshold = sp.MinStockThreshold,
         UnitPrice = sp.UnitPrice,
+        LocationId = sp.LocationId,
+        LocationCode = sp.Location?.LocationCode,
+        LocationName = sp.Location?.LocationName,
         CreatedAt = sp.CreatedAt,
         UpdatedAt = sp.UpdatedAt
     };
@@ -96,6 +99,9 @@ public sealed class GetSparePartByIdQueryHandler
         StockQuantity = sp.StockQuantity,
         MinStockThreshold = sp.MinStockThreshold,
         UnitPrice = sp.UnitPrice,
+        LocationId = sp.LocationId,
+        LocationCode = sp.Location?.LocationCode,
+        LocationName = sp.Location?.LocationName,
         CreatedAt = sp.CreatedAt,
         UpdatedAt = sp.UpdatedAt
     };

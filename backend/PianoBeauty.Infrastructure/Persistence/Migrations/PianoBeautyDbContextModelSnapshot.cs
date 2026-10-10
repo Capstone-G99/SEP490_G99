@@ -574,6 +574,100 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.ToTable("InventoryTransactions");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.OutboundOrder", b =>
+                {
+                    b.Property<long>("OutboundOrderId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("OutboundOrderId"));
+
+                    b.Property<long?>("AssignedTo")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("CreatedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("OrderCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("OutboundDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("OutboundOrderId");
+
+                    b.HasIndex("AssignedTo");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("OrderCode")
+                        .IsUnique();
+
+                    b.HasIndex("OutboundDate");
+
+                    b.ToTable("OutboundOrders");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.OutboundOrderItem", b =>
+                {
+                    b.Property<long>("OutboundOrderItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("OutboundOrderItemId"));
+
+                    b.Property<long>("FromLocationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("FromWarehouseId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("InstrumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("InventoryTransactionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<long>("OutboundOrderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.HasKey("OutboundOrderItemId");
+
+                    b.HasIndex("InstrumentId");
+
+                    b.HasIndex("InventoryTransactionId");
+
+                    b.HasIndex("OutboundOrderId", "InstrumentId")
+                        .IsUnique();
+
+                    b.ToTable("OutboundOrderItems");
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.Permission", b =>
                 {
                     b.Property<long>("PermissionId")
@@ -895,6 +989,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.HasKey("ReceivingInstrumentId");
 
                     b.HasIndex("InstrumentTypeId");
+
+                    b.HasIndex("LocationId");
 
                     b.HasIndex("MaterialisedInstrumentId");
 
@@ -1241,7 +1337,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("SparePartId"));
 
                     b.Property<string>("Category")
-                        .HasColumnType("longtext");
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
@@ -1249,23 +1346,29 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("longtext");
 
+                    b.Property<long?>("LocationId")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("MinStockThreshold")
                         .HasColumnType("int");
 
                     b.Property<string>("PartCode")
                         .IsRequired()
-                        .HasColumnType("longtext");
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
 
                     b.Property<string>("PartName")
                         .IsRequired()
-                        .HasColumnType("longtext");
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
 
                     b.Property<int>("StockQuantity")
                         .HasColumnType("int");
 
                     b.Property<string>("Unit")
                         .IsRequired()
-                        .HasColumnType("longtext");
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
 
                     b.Property<decimal>("UnitPrice")
                         .HasColumnType("decimal(65,30)");
@@ -1274,6 +1377,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime(6)");
 
                     b.HasKey("SparePartId");
+
+                    b.HasIndex("LocationId");
 
                     b.ToTable("SpareParts");
                 });
@@ -1890,6 +1995,50 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("ToWarehouse");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.OutboundOrder", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.User", "AssignedStaff")
+                        .WithMany()
+                        .HasForeignKey("AssignedTo")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PianoBeauty.Domain.Entities.User", "Creator")
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AssignedStaff");
+
+                    b.Navigation("Creator");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.OutboundOrderItem", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.Instrument", "Instrument")
+                        .WithMany()
+                        .HasForeignKey("InstrumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PianoBeauty.Domain.Entities.InventoryTransaction", "InventoryTransaction")
+                        .WithMany()
+                        .HasForeignKey("InventoryTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PianoBeauty.Domain.Entities.OutboundOrder", "OutboundOrder")
+                        .WithMany("Items")
+                        .HasForeignKey("OutboundOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Instrument");
+
+                    b.Navigation("InventoryTransaction");
+
+                    b.Navigation("OutboundOrder");
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.PurchaseProposal", b =>
                 {
                     b.HasOne("PianoBeauty.Domain.Entities.User", "CreatedByUser")
@@ -1989,6 +2138,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PianoBeauty.Domain.Entities.WarehouseLocation", "Location")
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PianoBeauty.Domain.Entities.Instrument", "MaterialisedInstrument")
                         .WithMany()
                         .HasForeignKey("MaterialisedInstrumentId")
@@ -2007,6 +2161,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("InstrumentType");
+
+                    b.Navigation("Location");
 
                     b.Navigation("MaterialisedInstrument");
 
@@ -2163,6 +2319,16 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("Role");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.SparePart", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.WarehouseLocation", "Location")
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Location");
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.SparePartNote", b =>
                 {
                     b.HasOne("PianoBeauty.Domain.Entities.PurchaseProposal", "ConvertedToProposal")
@@ -2280,6 +2446,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.Inspection", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.OutboundOrder", b =>
                 {
                     b.Navigation("Items");
                 });

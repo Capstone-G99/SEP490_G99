@@ -1,0 +1,76 @@
+using MediatR;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Application.Features.Inventory.DTOs;
+
+namespace PianoBeauty.Application.Features.Inventory.Queries;
+
+public record GetOutboundOrdersQuery : IRequest<Result<IReadOnlyList<OutboundOrderSummaryDto>>>;
+public record GetOutboundOrderByIdQuery(long Id) : IRequest<Result<OutboundOrderDetailDto>>;
+
+public sealed class GetOutboundOrdersQueryHandler
+    : IRequestHandler<GetOutboundOrdersQuery, Result<IReadOnlyList<OutboundOrderSummaryDto>>>
+{
+    private readonly IOutboundOrderRepository _repository;
+    public GetOutboundOrdersQueryHandler(IOutboundOrderRepository repository) => _repository = repository;
+
+    public async Task<Result<IReadOnlyList<OutboundOrderSummaryDto>>> Handle(GetOutboundOrdersQuery request, CancellationToken cancellationToken)
+    {
+        var orders = await _repository.GetAllAsync(cancellationToken);
+        return Result<IReadOnlyList<OutboundOrderSummaryDto>>.Success(orders.Select(Map).ToArray());
+    }
+
+    internal static OutboundOrderSummaryDto Map(PianoBeauty.Domain.Entities.OutboundOrder order) => new()
+    {
+        OutboundOrderId = order.OutboundOrderId,
+        OrderCode = order.OrderCode,
+        OutboundDate = order.OutboundDate,
+        Status = order.Status,
+        Remarks = order.Remarks,
+        ItemCount = order.Items.Count,
+        CreatedAt = order.CreatedAt,
+        UpdatedAt = order.UpdatedAt,
+        AssignedTo = order.AssignedTo,
+        AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username
+    };
+}
+
+public sealed class GetOutboundOrderByIdQueryHandler
+    : IRequestHandler<GetOutboundOrderByIdQuery, Result<OutboundOrderDetailDto>>
+{
+    private readonly IOutboundOrderRepository _repository;
+    public GetOutboundOrderByIdQueryHandler(IOutboundOrderRepository repository) => _repository = repository;
+
+    public async Task<Result<OutboundOrderDetailDto>> Handle(GetOutboundOrderByIdQuery request, CancellationToken cancellationToken)
+    {
+        var order = await _repository.GetByIdAsync(request.Id, cancellationToken);
+        if (order is null) return Result<OutboundOrderDetailDto>.Failure("Không tìm thấy đơn xuất kho", 404);
+        return Result<OutboundOrderDetailDto>.Success(new OutboundOrderDetailDto
+        {
+            OutboundOrderId = order.OutboundOrderId,
+            OrderCode = order.OrderCode,
+            OutboundDate = order.OutboundDate,
+            Status = order.Status,
+            Remarks = order.Remarks,
+            ItemCount = order.Items.Count,
+            CreatedBy = order.CreatedBy,
+            CreatedAt = order.CreatedAt,
+            UpdatedAt = order.UpdatedAt,
+            AssignedTo = order.AssignedTo,
+            AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username,
+            Items = order.Items.Select(item => new OutboundOrderItemDto
+            {
+                OutboundOrderItemId = item.OutboundOrderItemId,
+                InstrumentId = item.InstrumentId,
+                InventoryNumber = item.Instrument.InventoryNumber,
+                SerialNumber = item.Instrument.SerialNumber,
+                Condition = item.Instrument.Condition,
+                FromWarehouseId = item.FromWarehouseId,
+                FromLocationId = item.FromLocationId,
+                InventoryTransactionId = item.InventoryTransactionId,
+                Status = item.Status,
+                Notes = item.Notes
+            }).ToArray()
+        });
+    }
+}

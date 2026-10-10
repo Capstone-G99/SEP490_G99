@@ -60,4 +60,10 @@ public class BatchItemDto
     public int? Year { get; set; }
     public string? Origin { get; set; }
     public decimal ProposedPurchasePrice { get; set; }
+    public bool IsSparePart { get; set; }
+    public long? SparePartId { get; set; }
+    public string? PartCode { get; set; }
+    public string? PartName { get; set; }
+    public string? PartCategory { get; set; }
+    public string? PartUnit { get; set; }
 }

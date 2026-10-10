@@ -52,6 +52,9 @@ public sealed class UpdateSparePartCommandHandler
         if (request.Dto.UnitPrice.HasValue)
             entity.UnitPrice = request.Dto.UnitPrice.Value;
 
+        if (request.Dto.LocationId.HasValue)
+            entity.LocationId = request.Dto.LocationId.Value == 0 ? null : request.Dto.LocationId.Value;
+
         var updated = await _repository.UpdateAsync(entity, cancellationToken);
         return Result<SparePartDto>.Success(MapToDto(updated));
     }
@@ -67,6 +70,9 @@ public sealed class UpdateSparePartCommandHandler
         StockQuantity = sp.StockQuantity,
         MinStockThreshold = sp.MinStockThreshold,
         UnitPrice = sp.UnitPrice,
+        LocationId = sp.LocationId,
+        LocationCode = sp.Location?.LocationCode,
+        LocationName = sp.Location?.LocationName,
         CreatedAt = sp.CreatedAt,
         UpdatedAt = sp.UpdatedAt
     };

@@ -5,6 +5,8 @@ export const API_ENDPOINTS = {
   users: `${root}/users`,
   roles: `${root}/roles`,
   instruments: `${root}/instruments`,
+  inventory: `${root}/inventory`,
+  outboundOrders: `${root}/outbound-orders`,
   instrumentTypes: `${root}/instrument-types`,
   instrumentModels: `${root}/instrument-models`,
   purchaseProposals: `${root}/purchase-proposals`,
