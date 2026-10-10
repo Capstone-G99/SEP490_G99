@@ -11,6 +11,7 @@ import {
   Save,
   User,
   X,
+  Pencil,
 } from 'lucide-react';
 import outboundOrderService from '../../api/outboundOrderService';
 import { apiErrorMessage } from '../../api/apiError';
@@ -266,6 +267,10 @@ export default function OutboundOrderDetail() {
     return <span className={`outbound-status ${config.class}`}>{config.label}</span>;
   };
 
+  const hasIssues = Object.values(itemInspections).some(
+    (item) => item.status === 'damaged' || item.status === 'missing'
+  );
+
   return (
     <div className="personnel-layout">
       <Sidebar />
@@ -356,14 +361,48 @@ export default function OutboundOrderDetail() {
                   >
                     <AlertTriangle size={18} /> Lập báo cáo sai lệch
                   </button>
-                  <button
-                    type="button"
-                    className="outbound-button primary outbound-btn-success"
-                    onClick={handleApproveOutbound}
-                    disabled={updating}
-                  >
-                    <PackageCheck size={18} /> Duyệt đơn xuất hàng
-                  </button>
+                  {!hasIssues ? (
+                    <button
+                      type="button"
+                      className="outbound-button primary outbound-btn-success"
+                      onClick={handleApproveOutbound}
+                      disabled={updating}
+                    >
+                      <PackageCheck size={18} /> Duyệt đơn xuất hàng
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="outbound-button secondary"
+                        onClick={() => navigate('/outbound-orders/create', { state: { editOrder: detail } })}
+                        disabled={updating}
+                      >
+                        <Pencil size={18} /> Chỉnh sửa danh sách
+                      </button>
+                      <button
+                        type="button"
+                        className="outbound-button secondary"
+                        onClick={() => updateOrderStatus('Picking')}
+                        disabled={updating}
+                      >
+                        <RefreshCw size={18} /> Kiểm kê lại
+                      </button>
+                      <button
+                        type="button"
+                        className="outbound-button primary"
+                        onClick={() => {
+                          if (window.confirm('Bạn có chắc chắn muốn hủy bỏ đơn xuất hàng này? Các sản phẩm sẽ được hoàn lại.')) {
+                            updateOrderStatus('Cancelled');
+                          }
+                        }}
+                        style={{ backgroundColor: '#dc2626', color: 'white', borderColor: '#dc2626' }}
+                        disabled={updating}
+                      >
+                        <X size={18} /> Hủy bỏ đơn xuất
+                      </button>
+                    </>
+                  )}
                 </>
               )}
             </div>

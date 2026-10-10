@@ -88,6 +88,7 @@ public class UpdateOutboundOrderDto
     public string Status { get; set; } = null!;
     public string? Remarks { get; set; }
     public List<UpdateOutboundOrderItemDto>? Items { get; set; }
+    public List<long>? InstrumentIds { get; set; }
 }
 
 public class UpdateOutboundOrderItemDto

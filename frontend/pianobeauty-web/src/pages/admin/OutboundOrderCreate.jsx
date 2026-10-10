@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Check, PackageOpen, Search, Send } from 'lucide-react';
 import instrumentService from '../../api/instrumentService';
 import outboundOrderService from '../../api/outboundOrderService';
@@ -12,12 +12,16 @@ import './OutboundOrderManagement.css';
 
 export default function OutboundOrderCreate() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const editOrder = location.state?.editOrder;
+  const isEditMode = !!editOrder;
+
   const [instruments, setInstruments] = useState([]);
   const [models, setModels] = useState([]);
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [referenceDocument, setReferenceDocument] = useState('');
-  const [remarks, setRemarks] = useState('');
-  const [staffId, setStaffId] = useState('');
+  const [selectedIds, setSelectedIds] = useState(isEditMode ? editOrder.items.map(i => i.instrumentId) : []);
+  const [referenceDocument, setReferenceDocument] = useState(isEditMode ? editOrder.orderCode : '');
+  const [remarks, setRemarks] = useState(isEditMode ? (editOrder.remarks || '') : '');
+  const [staffId, setStaffId] = useState(isEditMode ? (editOrder.assignedTo || '') : '');
   const [staffMembers, setStaffMembers] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -32,7 +36,22 @@ export default function OutboundOrderCreate() {
           userService.getEveryUser(),
           instrumentModelService.getAll(),
         ]);
-        setInstruments(data.items || []);
+        const validConditions = ['new', 'mới', 'đàn mới', 'repaired', 'đã sửa chữa'];
+        let exportableInstruments = (data.items || []).filter(item => {
+          const cond = String(item.condition || '').trim().toLowerCase();
+          return validConditions.includes(cond);
+        });
+
+        if (isEditMode && editOrder?.items?.length > 0) {
+            const currentItemIds = editOrder.items.map(i => i.instrumentId);
+            const currentInstruments = await Promise.all(
+                currentItemIds.map(id => instrumentService.getById(id).catch(() => null))
+            );
+            const validCurrentInstruments = currentInstruments.filter(i => i !== null);
+            exportableInstruments = [...exportableInstruments, ...validCurrentInstruments];
+        }
+
+        setInstruments(exportableInstruments);
         setModels(Array.isArray(modelData) ? modelData : (modelData?.items || []));
         setStaffMembers((userData.items || []).filter((user) => user.isActive !== false
           && ['WAREHOUSE_STAFF', 'STAFF'].includes(user.roleCode)));
@@ -43,7 +62,7 @@ export default function OutboundOrderCreate() {
       }
     };
     loadInstruments();
-  }, []);
+  }, [isEditMode, editOrder]);
 
   const visibleInstruments = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -70,6 +89,9 @@ export default function OutboundOrderCreate() {
 
   const conditionTag = (condition) => {
     const normalized = String(condition || '').trim().toLowerCase();
+    if (['repaired', 'đã sửa chữa'].includes(normalized)) {
+      return { label: 'Đã sửa chữa', className: 'repaired' };
+    }
     const isUsed = ['used', 'old', 'đàn cũ', 'cũ'].includes(normalized);
     return { label: isUsed ? 'Đàn cũ' : 'Đàn mới', className: isUsed ? 'used' : 'new' };
   };
@@ -82,10 +104,20 @@ export default function OutboundOrderCreate() {
     setSubmitting(true);
     setError('');
     try {
-      await outboundOrderService.create({ instrumentIds: selectedIds, referenceDocument: referenceDocument.trim(), remarks: remarks.trim() || null, assignedTo: Number(staffId) });
+      if (isEditMode) {
+        await outboundOrderService.update(editOrder.outboundOrderId, {
+          orderCode: referenceDocument.trim(),
+          outboundDate: editOrder.outboundDate,
+          status: editOrder.status,
+          remarks: remarks.trim() || null,
+          instrumentIds: selectedIds
+        });
+      } else {
+        await outboundOrderService.create({ instrumentIds: selectedIds, referenceDocument: referenceDocument.trim(), remarks: remarks.trim() || null, assignedTo: Number(staffId) });
+      }
       navigate('/outbound-orders');
     } catch (cause) {
-      setError(apiErrorMessage(cause, 'Không thể tạo phiếu xuất kho.'));
+      setError(apiErrorMessage(cause, isEditMode ? 'Không thể cập nhật phiếu xuất kho.' : 'Không thể tạo phiếu xuất kho.'));
     } finally {
       setSubmitting(false);
     }
@@ -99,14 +131,14 @@ export default function OutboundOrderCreate() {
         <form className="outbound-content" onSubmit={submit}>
           <button type="button" className="outbound-back" onClick={() => navigate('/outbound-orders')}><ArrowLeft size={17} /> Quay lại danh sách</button>
           <header className="outbound-heading">
-            <div><span className="outbound-eyebrow"><PackageOpen size={16} /> Phiếu xuất mới</span><h1>Tạo phiếu xuất hàng</h1><p>Chọn các nhạc cụ đang có sẵn trong kho.</p></div>
-            <button type="submit" className="outbound-button primary" disabled={submitting || loading}><Send size={17} /> {submitting ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu đến nhân viên'}</button>
+            <div><span className="outbound-eyebrow"><PackageOpen size={16} /> {isEditMode ? 'Chỉnh sửa phiếu xuất' : 'Phiếu xuất mới'}</span><h1>{isEditMode ? 'Chỉnh sửa phiếu xuất hàng' : 'Tạo phiếu xuất hàng'}</h1><p>Chọn các nhạc cụ đang có sẵn trong kho.</p></div>
+            <button type="submit" className="outbound-button primary" disabled={submitting || loading}><Send size={17} /> {submitting ? 'Đang gửi yêu cầu...' : (isEditMode ? 'Lưu thay đổi' : 'Gửi yêu cầu đến nhân viên')}</button>
           </header>
           {error && <div className="outbound-alert" role="alert">{error}</div>}
           <section className="outbound-form-card">
             <div className="outbound-fields">
-              <label><span>Số chứng từ <b>*</b></span><input value={referenceDocument} onChange={(event) => setReferenceDocument(event.target.value)} maxLength="100" placeholder="Ví dụ: PXK-2026-001" /></label>
-              <label><span>Nhân viên nhặt hàng <b>*</b></span><select value={staffId} onChange={(event) => setStaffId(event.target.value)}><option value="">-- Chọn nhân viên kho --</option>{staffMembers.map((staff) => <option key={staff.userId} value={staff.userId}>{staff.fullName || staff.username}</option>)}</select></label>
+              <label><span>Số chứng từ <b>*</b></span><input value={referenceDocument} onChange={(event) => setReferenceDocument(event.target.value)} maxLength="100" placeholder="Ví dụ: PXK-2026-001" disabled={isEditMode} /></label>
+              <label><span>Nhân viên nhặt hàng <b>*</b></span><select value={staffId} onChange={(event) => setStaffId(event.target.value)} disabled={isEditMode}><option value="">-- Chọn nhân viên kho --</option>{staffMembers.map((staff) => <option key={staff.userId} value={staff.userId}>{staff.fullName || staff.username}</option>)}</select></label>
               <label><span>Ghi chú</span><textarea value={remarks} onChange={(event) => setRemarks(event.target.value)} rows="3" placeholder="Thông tin giao nhận hoặc ghi chú khác" /></label>
             </div>
             <div className="outbound-picker-heading"><div><h2>Nhạc cụ xuất kho</h2><span>Đã chọn {selectedIds.length} nhạc cụ</span></div><label><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm mã đàn hoặc serial..." /></label></div>

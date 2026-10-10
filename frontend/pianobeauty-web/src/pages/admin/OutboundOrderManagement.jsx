@@ -344,7 +344,7 @@ export default function OutboundOrderManagement() {
                               disabled={updatingId === item.outboundOrderId}
                               onClick={() => updateStatus(item, 'Picking')}
                             >
-                              <PackageCheck size={15} /> Soạn hàng
+                              <PackageCheck size={15} />
                             </button>
                           )}
                           {activeTab === 'orders' && (

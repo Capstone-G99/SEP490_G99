@@ -47,8 +47,64 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             }
         }
 
+        var instrumentsToAdd = new List<PianoBeauty.Domain.Entities.Instrument>();
+        var itemsToRemove = new List<PianoBeauty.Domain.Entities.OutboundOrderItem>();
+
+        if (request.Dto.InstrumentIds is not null)
+        {
+            var newIds = request.Dto.InstrumentIds.Distinct().ToList();
+            var currentIds = order.Items.Select(x => x.InstrumentId).ToList();
+
+            var idsToRemove = currentIds.Except(newIds).ToList();
+            var idsToAdd = newIds.Except(currentIds).ToList();
+
+            foreach (var id in idsToRemove)
+            {
+                var item = order.Items.First(x => x.InstrumentId == id);
+                itemsToRemove.Add(item);
+            }
+
+            foreach (var id in idsToAdd)
+            {
+                var instrument = await _uow.Instruments.GetByIdAsync(id);
+                if (instrument is null) return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
+                if (instrument.Status != "Available" || instrument.WarehouseId is null || instrument.LocationId is null)
+                    return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để xuất kho", 409);
+                
+                instrumentsToAdd.Add(instrument);
+            }
+        }
+
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
+            if (request.Dto.InstrumentIds is not null)
+            {
+                foreach (var item in itemsToRemove)
+                {
+                    order.Items.Remove(item);
+                    var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
+                    if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
+                    {
+                        instrument.Status = "Available";
+                        instrument.UpdatedAt = now;
+                        await _uow.Instruments.UpdateAsync(instrument, ct);
+                    }
+                }
+
+                foreach (var instrument in instrumentsToAdd)
+                {
+                    order.Items.Add(new PianoBeauty.Domain.Entities.OutboundOrderItem
+                    {
+                        InstrumentId = instrument.InstrumentId,
+                        FromWarehouseId = instrument.WarehouseId!.Value,
+                        FromLocationId = instrument.LocationId!.Value
+                    });
+                    instrument.Status = "Reserved";
+                    instrument.UpdatedAt = now;
+                    await _uow.Instruments.UpdateAsync(instrument, ct);
+                }
+            }
+
             if (string.Equals(newStatus, "Completed", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(oldStatus, "Completed", StringComparison.OrdinalIgnoreCase))
             {
