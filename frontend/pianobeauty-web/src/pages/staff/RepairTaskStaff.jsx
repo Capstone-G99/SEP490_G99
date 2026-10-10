@@ -151,8 +151,9 @@ export default function RepairTaskStaff() {
         });
       }
 
-      await repairService.completeOrder(selectedTaskId, {
-        completionDate: new Date().toISOString(),
+      await repairService.updateOrder(selectedTaskId, {
+        technicianId: details.technicianId,
+        status: "PENDING_REVIEW",
         notes: details.notes
       });
       
