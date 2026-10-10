@@ -28,13 +28,13 @@ public sealed class CompleteRepairCommandHandler
             cancellationToken);
         if (repairOrder is null)
         {
-            return Result<RepairOrderDto>.Failure("Không tìm thấy repair order", 404);
+            return Result<RepairOrderDto>.Failure("KhA'ng tAm thy repair order", 404);
         }
 
-        if (!string.Equals(repairOrder.Status, "IN_PROGRESS", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(repairOrder.Status, "PENDING_QA", StringComparison.OrdinalIgnoreCase))
         {
             return Result<RepairOrderDto>.Failure(
-                "Chỉ repair order IN_PROGRESS mới được hoàn tất",
+                "Ch repair order PENDING_QA mi c hoAn tt",
                 409);
         }
 
@@ -43,7 +43,7 @@ public sealed class CompleteRepairCommandHandler
         if (completionDate < startDate)
         {
             return Result<RepairOrderDto>.Failure(
-                "Completion date không được trước start date",
+                "Completion date khA'ng c trc start date",
                 400);
         }
 
@@ -71,9 +71,9 @@ public sealed class CompleteRepairCommandValidator
     public CompleteRepairCommandValidator()
     {
         RuleFor(request => request.Id)
-            .GreaterThan(0).WithMessage("ID không hợp lệ");
+            .GreaterThan(0).WithMessage("ID khA'ng hp l");
 
         RuleFor(request => request.Dto.Notes)
-            .MaximumLength(1000).WithMessage("Ghi chú không được vượt quá 1000 ký tự");
+            .MaximumLength(1000).WithMessage("Ghi chA khA'ng c vt quA 1000 kA t");
     }
 }

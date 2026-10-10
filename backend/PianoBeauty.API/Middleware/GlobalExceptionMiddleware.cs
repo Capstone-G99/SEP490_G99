@@ -31,6 +31,13 @@ namespace PianoBeauty.API.Middleware
             }
             catch (Exception ex)
             {
+                if (ex is OperationCanceledException || ex is TaskCanceledException)
+                {
+                    _logger.LogInformation("Request was canceled by the client.");
+                    context.Response.StatusCode = 499; // Client Closed Request
+                    return;
+                }
+
                 _logger.LogError(ex, "Unhandled exception occurred: {Message}", ex.Message);
                 await HandleExceptionAsync(context, ex);
             }

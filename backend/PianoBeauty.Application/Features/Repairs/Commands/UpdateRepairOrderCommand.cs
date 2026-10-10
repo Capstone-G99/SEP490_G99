@@ -14,13 +14,19 @@ public sealed class UpdateRepairOrderCommandHandler
 {
     private readonly IRepairOrderRepository _repairOrderRepository;
     private readonly IUserRepository _userRepository;
+    private readonly IRepairPartRepository _repairPartRepository;
+    private readonly ISparePartRepository _sparePartRepository;
 
     public UpdateRepairOrderCommandHandler(
         IRepairOrderRepository repairOrderRepository,
-        IUserRepository userRepository)
+        IUserRepository userRepository,
+        IRepairPartRepository repairPartRepository,
+        ISparePartRepository sparePartRepository)
     {
         _repairOrderRepository = repairOrderRepository;
         _userRepository = userRepository;
+        _repairPartRepository = repairPartRepository;
+        _sparePartRepository = sparePartRepository;
     }
 
     public async Task<Result<RepairOrderDto>> Handle(
@@ -32,7 +38,7 @@ public sealed class UpdateRepairOrderCommandHandler
             cancellationToken);
         if (repairOrder is null)
         {
-            return Result<RepairOrderDto>.Failure("Không tìm thấy repair order", 404);
+            return Result<RepairOrderDto>.Failure("KhA'ng tAm thy repair order", 404);
         }
 
         var technician = await _userRepository.GetByIdAsync(
@@ -41,7 +47,7 @@ public sealed class UpdateRepairOrderCommandHandler
         if (technician is null || !technician.IsActive)
         {
             return Result<RepairOrderDto>.Failure(
-                "Không tìm thấy technician đang hoạt động",
+                "KhA'ng tAm thy technician",
                 404);
         }
 
@@ -49,22 +55,47 @@ public sealed class UpdateRepairOrderCommandHandler
         if (nextStatus == "COMPLETED")
         {
             return Result<RepairOrderDto>.Failure(
-                "Hãy dùng POST /api/v1/repair-orders/{id}/complete để hoàn tất repair",
+                "HAy dA1ng POST /api/v1/repair-orders/{id}/complete  hoAn tt repair",
                 409);
         }
 
         if (!RepairRules.CanTransition(repairOrder.Status, nextStatus))
         {
             return Result<RepairOrderDto>.Failure(
-                $"Không thể chuyển repair order từ {repairOrder.Status} sang {nextStatus}",
+                $"KhA'ng th chuyn repair order t {repairOrder.Status} sang {nextStatus}",
                 409);
         }
 
-        if (nextStatus != "COMPLETED" && request.Dto.CompletionDate.HasValue)
+        // Handle Stock deduction if transitioning to APPROVED
+        if (nextStatus == "APPROVED" && repairOrder.Status != "APPROVED")
         {
-            return Result<RepairOrderDto>.Failure(
-                "Chỉ repair order COMPLETED mới được có completion date",
-                400);
+            var parts = await _repairPartRepository.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: cancellationToken);
+            foreach (var part in parts)
+            {
+                if (part.SparePartId.HasValue)
+                {
+                    int qtyToDeduct = (int)Math.Ceiling(part.Quantity);
+                    bool ok = await _sparePartRepository.AdjustStockAsync(part.SparePartId.Value, -qtyToDeduct, cancellationToken);
+                    if (!ok)
+                    {
+                        return Result<RepairOrderDto>.Failure($"KhA'ng  tA'n kho cho linh kin {part.PartName} (CAn: {qtyToDeduct})", 400);
+                    }
+                }
+            }
+        }
+        
+        // Handle Stock return if transitioning from APPROVED/IN_PROGRESS to CANCELLED/REJECTED
+        if ((nextStatus == "CANCELLED" || nextStatus == "REJECTED") && (repairOrder.Status == "APPROVED" || repairOrder.Status == "IN_PROGRESS" || repairOrder.Status == "PENDING_QA"))
+        {
+            var parts = await _repairPartRepository.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: cancellationToken);
+            foreach (var part in parts)
+            {
+                if (part.SparePartId.HasValue)
+                {
+                    int qtyToReturn = (int)Math.Ceiling(part.Quantity);
+                    await _sparePartRepository.AdjustStockAsync(part.SparePartId.Value, qtyToReturn, cancellationToken);
+                }
+            }
         }
 
         var startDate = request.Dto.StartDate ?? repairOrder.StartDate;
@@ -78,7 +109,7 @@ public sealed class UpdateRepairOrderCommandHandler
         repairOrder.TechnicianId = request.Dto.TechnicianId;
         repairOrder.Status = nextStatus;
         repairOrder.StartDate = startDate;
-        repairOrder.CompletionDate = completionDate;
+        repairOrder.CompletionDate = completionDate; // Used as Deadline if APPROVED
         repairOrder.Notes = request.Dto.Notes?.Trim();
 
         await _repairOrderRepository.UpdateAsync(repairOrder, cancellationToken);
@@ -96,16 +127,16 @@ public sealed class UpdateRepairOrderCommandValidator
     public UpdateRepairOrderCommandValidator()
     {
         RuleFor(request => request.Id)
-            .GreaterThan(0).WithMessage("ID không hợp lệ");
+            .GreaterThan(0).WithMessage("ID khA'ng hp l");
 
         RuleFor(request => request.Dto.TechnicianId)
-            .GreaterThan(0).WithMessage("Technician không hợp lệ");
+            .GreaterThan(0).WithMessage("Technician khA'ng hp l");
 
         RuleFor(request => request.Dto.Status)
             .Must(RepairRules.IsValidStatus)
-            .WithMessage("Status chỉ nhận PENDING, IN_PROGRESS, COMPLETED hoặc CANCELLED");
+            .WithMessage("Status khA'ng hp l");
 
         RuleFor(request => request.Dto.Notes)
-            .MaximumLength(1000).WithMessage("Ghi chú không được vượt quá 1000 ký tự");
+            .MaximumLength(1000).WithMessage("Ghi chA khA'ng c vt quA 1000 kA t");
     }
 }

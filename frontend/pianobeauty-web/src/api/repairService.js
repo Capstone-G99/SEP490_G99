@@ -12,13 +12,38 @@ const repairService = {
     return data;
   },
 
+  async createOrder(payload) {
+    const { data } = await axiosClient.post(API_ENDPOINTS.repairOrders, payload);
+    return data;
+  },
+
+  async updateOrder(repairOrderId, payload) {
+    const { data } = await axiosClient.put(`${API_ENDPOINTS.repairOrders}/${repairOrderId}`, payload);
+    return data;
+  },
+
+  async completeOrder(repairOrderId, payload = {}) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/${repairOrderId}/complete`, payload);
+    return data;
+  },
+
   async getDetails(params = {}) {
     const { data } = await axiosClient.get(API_ENDPOINTS.repairDetails, { params });
     return data;
   },
 
+  async createDetail(payload) {
+    const { data } = await axiosClient.post(API_ENDPOINTS.repairDetails, payload);
+    return data;
+  },
+
   async getParts(params = {}) {
     const { data } = await axiosClient.get(API_ENDPOINTS.repairParts, { params });
+    return data;
+  },
+
+  async createPart(payload) {
+    const { data } = await axiosClient.post(API_ENDPOINTS.repairParts, payload);
     return data;
   },
 

@@ -168,7 +168,7 @@ public sealed class AddReceivingQuantityEntryCommandHandler
                     ReceivingRecordId = record.ReceivingRecordId,
                     InstrumentTypeId = instrumentTypeId,
                     ModelId = modelId,
-                    LocationId = entry.LocationId,
+                    LocationId = itemDetail?.LocationId ?? entry.LocationId,
                     SerialNumber = itemDetail?.SerialNumber ?? (index == 0 ? serialNumber : null),
                     Year = itemDetail?.Year,
                     Origin = itemDetail?.Origin,

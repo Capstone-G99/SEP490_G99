@@ -137,7 +137,7 @@ export default function PurchaseProposalCreate() {
     () =>
       spareParts.map((sp) => ({
         id: sp.sparePartId,
-        label: `${sp.partCode} — ${sp.partName}`,
+        label: sp.partCode ? `${sp.partCode} — ${sp.partName}` : sp.partName,
         value: sp,
       })),
     [spareParts]
@@ -559,14 +559,14 @@ export default function PurchaseProposalCreate() {
                       >
                         <AutocompleteField
                           label="Linh kiện *"
-                          value={item.partName ? `${item.partCode} — ${item.partName}` : ""}
+                          value={item.partName || ""}
                           options={sparePartOptions}
                           placeholder="Tìm theo mã hoặc tên linh kiện..."
                           required
                           onInput={(value) => {
                             // free-text mode: không tìm thấy thì cho phép tạo mới
                             const exact = sparePartOptions.find(
-                              (opt) => opt.label === value
+                              (opt) => opt.label === value || opt.value.partName === value || opt.value.partCode === value
                             );
                             if (exact) {
                               patchLine(item.localId, {
@@ -804,102 +804,92 @@ export default function PurchaseProposalCreate() {
                           />
                         </div>
 
-                        <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
-                          <label
-                            style={{
-                              fontSize: "12px",
-                              fontWeight: "600",
-                              color: "#475569",
-                              marginBottom: "6px",
-                              display: "block",
-                            }}
-                          >
-                            Tình trạng đàn *
-                          </label>
-                          <div
-                            className="ppm-condition-toggle"
-                            data-condition={item.condition}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "0",
-                              height: "36px",
-                              width: "100%",
-                              border: "1px solid #cbd5e1",
-                              borderRadius: "8px",
-                              padding: "3px",
-                              background: "#f1f5f9",
-                              boxSizing: "border-box",
-                            }}
-                          >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                patchLine(item.localId, { condition: "New" })
-                              }
+                        {item.itemType === "instrument" && (
+                          <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
+                            <label
                               style={{
-                                flex: 1,
-                                height: "100%",
-                                border: "none",
-                                borderRadius: "6px",
-                                cursor: "pointer",
-                                fontSize: "13px",
+                                fontSize: "12px",
                                 fontWeight: "600",
-                                transition: "all 0.2s ease",
-                                background:
-                                  item.condition === "New" ? "#16a34a" : "transparent",
-                                color:
-                                  item.condition === "New" ? "#ffffff" : "#64748b",
-                                boxShadow:
-                                  item.condition === "New"
-                                    ? "0 2px 4px rgba(22, 163, 74, 0.25)"
-                                    : "none",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
                               }}
                             >
-                              Đàn mới
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                patchLine(item.localId, { condition: "Used" })
-                              }
+                              Tình trạng đàn *
+                            </label>
+                            <div
+                              className="ppm-condition-toggle"
+                              data-condition={item.condition}
                               style={{
-                                flex: 1,
-                                height: "100%",
-                                border: "none",
-                                borderRadius: "6px",
-                                cursor: "pointer",
-                                fontSize: "13px",
-                                fontWeight: "600",
-                                transition: "all 0.2s ease",
-                                background:
-                                  item.condition === "Used" ? "#f59e0b" : "transparent",
-                                color:
-                                  item.condition === "Used" ? "#ffffff" : "#64748b",
-                                boxShadow:
-                                  item.condition === "Used"
-                                    ? "0 2px 4px rgba(245, 158, 11, 0.25)"
-                                    : "none",
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "0",
+                                height: "36px",
+                                width: "100%",
+                                border: "1px solid #cbd5e1",
+                                borderRadius: "8px",
+                                padding: "3px",
+                                background: "#f1f5f9",
+                                boxSizing: "border-box",
                               }}
                             >
-                              Đàn cũ
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  patchLine(item.localId, { condition: "New" })
+                                }
+                                style={{
+                                  flex: 1,
+                                  height: "100%",
+                                  border: "none",
+                                  borderRadius: "6px",
+                                  cursor: "pointer",
+                                  fontSize: "13px",
+                                  fontWeight: "600",
+                                  transition: "all 0.2s ease",
+                                  background:
+                                    item.condition === "New" ? "#16a34a" : "transparent",
+                                  color:
+                                    item.condition === "New" ? "#ffffff" : "#64748b",
+                                  boxShadow:
+                                    item.condition === "New"
+                                      ? "0 2px 4px rgba(22, 163, 74, 0.25)"
+                                      : "none",
+                                }}
+                              >
+                                Đàn mới
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  patchLine(item.localId, { condition: "Used" })
+                                }
+                                style={{
+                                  flex: 1,
+                                  height: "100%",
+                                  border: "none",
+                                  borderRadius: "6px",
+                                  cursor: "pointer",
+                                  fontSize: "13px",
+                                  fontWeight: "600",
+                                  transition: "all 0.2s ease",
+                                  background:
+                                    item.condition === "Used" ? "#f59e0b" : "transparent",
+                                  color:
+                                    item.condition === "Used" ? "#ffffff" : "#64748b",
+                                  boxShadow:
+                                    item.condition === "Used"
+                                      ? "0 2px 4px rgba(245, 158, 11, 0.25)"
+                                      : "none",
+                                }}
+                              >
+                                Đàn cũ
+                              </button>
+                            </div>
                           </div>
-                        </div>
                         )}
-
-                        <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
-                          <label
-                            style={{
-                              fontSize: "12px",
-                              fontWeight: "600",
-                              color: "#475569",
-                              marginBottom: "6px",
-                              display: "block",
-                            }}
-                          >
-                            Giá nhập (VNĐ) *
-                          </label>
+                        
+                        <div className="sbm-form-group" style={{ gridColumn: item.itemType === "sparePart" ? "span 5" : "span 3" }}>
                           <label
                             style={{
                               fontSize: "12px",
@@ -928,7 +918,7 @@ export default function PurchaseProposalCreate() {
                           />
                         </div>
 
-                        <div className="sbm-form-group" style={{ gridColumn: "span 4" }}>
+                        <div className="sbm-form-group" style={{ gridColumn: item.itemType === "sparePart" ? "span 5" : "span 4" }}>
                           <label
                             style={{
                               fontSize: "12px",

@@ -75,6 +75,7 @@ public class RepairPartDto
     public long RepairDetailId { get; set; }
     public long RepairOrderId { get; set; }
     public long InstrumentId { get; set; }
+    public long? SparePartId { get; set; }
     public string PartName { get; set; } = string.Empty;
     public decimal Quantity { get; set; }
     public decimal UnitCost { get; set; }
@@ -87,6 +88,7 @@ public class RepairPartDto
 public class CreateRepairPartDto
 {
     public long RepairDetailId { get; set; }
+    public long? SparePartId { get; set; }
     public string PartName { get; set; } = string.Empty;
     public decimal Quantity { get; set; }
     public decimal UnitCost { get; set; }
@@ -95,6 +97,7 @@ public class CreateRepairPartDto
 
 public class UpdateRepairPartDto
 {
+    public long? SparePartId { get; set; }
     public string PartName { get; set; } = string.Empty;
     public decimal Quantity { get; set; }
     public decimal UnitCost { get; set; }
@@ -160,6 +163,7 @@ public static class RepairMappings
             RepairDetailId = part.RepairDetailId,
             RepairOrderId = part.RepairDetail?.RepairOrderId ?? 0,
             InstrumentId = part.RepairDetail?.RepairOrder?.InstrumentId ?? 0,
+            SparePartId = part.SparePartId,
             PartName = part.PartName,
             Quantity = part.Quantity,
             UnitCost = part.UnitCost,
@@ -190,7 +194,12 @@ public static class RepairRules
     public static readonly IReadOnlyCollection<string> Statuses =
     [
         "PENDING",
+        "INSPECTING",
+        "PENDING_REVIEW",
+        "REJECTED",
+        "APPROVED",
         "IN_PROGRESS",
+        "PENDING_QA",
         "COMPLETED",
         "CANCELLED"
     ];
@@ -213,8 +222,12 @@ public static class RepairRules
 
         return current switch
         {
-            "PENDING" => next is "IN_PROGRESS" or "CANCELLED",
-            "IN_PROGRESS" => next is "COMPLETED" or "CANCELLED",
+            "PENDING" => next is "INSPECTING" or "CANCELLED",
+            "INSPECTING" => next is "PENDING_REVIEW" or "CANCELLED",
+            "PENDING_REVIEW" => next is "REJECTED" or "APPROVED" or "CANCELLED",
+            "APPROVED" => next is "IN_PROGRESS" or "CANCELLED",
+            "IN_PROGRESS" => next is "PENDING_QA" or "CANCELLED",
+            "PENDING_QA" => next is "COMPLETED" or "IN_PROGRESS" or "CANCELLED",
             _ => false
         };
     }

@@ -95,6 +95,7 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                         ReceivingRecordId = record.ReceivingRecordId,
                         InstrumentTypeId = entry.InstrumentTypeId,
                         ModelId = entry.ModelId,
+                        LocationId = entry.LocationId,
                         SerialNumber = null,
                         Condition = batchItem?.Condition ?? "New",
                         PurchasePrice = batchItem?.ProposedPurchasePrice ?? 0,

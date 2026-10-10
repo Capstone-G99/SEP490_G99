@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarDays, ClipboardList, Package, UserRound, Wrench } from "lucide-react";
+import {  ArrowLeft, CalendarDays, ClipboardList, Package, UserRound, Wrench , CheckCircle, XCircle } from "lucide-react";
 import repairService from "../../api/repairService";
+import sparePartService from "../../api/sparePartService";
 import { apiErrorMessage } from "../../api/apiError";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import "./RepairManagement.css";
 
 const STATUS_LABELS = {
-  PENDING: "Chờ sửa chữa",
+  PENDING: "Chờ kiểm định",
+  INSPECTING: "Đang kiểm định",
+  PENDING_REVIEW: "Chờ xem xét",
+  REJECTED: "Từ chối",
+  APPROVED: "Đã duyệt (Chờ LK)",
   IN_PROGRESS: "Đang sửa chữa",
-  COMPLETED: "Đã hoàn thành",
-  CANCELLED: "Đã hủy",
+  PENDING_QA: "Chờ QC",
+  COMPLETED: "Hoàn thành",
+  CANCELLED: "Đã hủy"
 };
 
 const formatDate = (value) => value
@@ -26,6 +32,7 @@ export default function RepairDetail() {
   const [order, setOrder] = useState(null);
   const [parts, setParts] = useState([]);
   const [cost, setCost] = useState(null);
+  const [sparePartsDb, setSparePartsDb] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -36,15 +43,17 @@ export default function RepairDetail() {
       setLoading(true);
       setError("");
       try {
-        const [orderData, partData, costData] = await Promise.all([
+        const [orderData, partData, costData, spData] = await Promise.all([
           repairService.getOrderById(repairOrderId),
           repairService.getParts({ repairOrderId }),
           repairService.getCostByOrder(repairOrderId),
+          sparePartService.getAll(),
         ]);
         if (!active) return;
         setOrder(orderData);
         setParts(partData);
         setCost(costData);
+        setSparePartsDb(spData);
       } catch (cause) {
         if (active) setError(apiErrorMessage(cause, "Không thể tải chi tiết đơn sửa chữa."));
       } finally {
@@ -64,6 +73,12 @@ export default function RepairDetail() {
   const displayedCostAfterRepair = order?.status === "COMPLETED"
     ? Number(cost?.currentCostPrice) || 0
     : (Number(cost?.currentCostPrice) || 0) + (Number(cost?.repairOrderPartsCost) || 0);
+
+  const getStockInfo = (partName) => {
+    const sp = sparePartsDb.find(s => s.partName === partName);
+    if (!sp) return "";
+    return ` (Tồn: ${sp.stockQuantity})`;
+  };
 
   return (
     <div className="personnel-layout">
@@ -138,7 +153,7 @@ export default function RepairDetail() {
                               <strong><Package size={15} /> Phụ tùng sử dụng ({detailParts.length})</strong>
                               {detailParts.length ? detailParts.map((part) => (
                                 <div className="repair-inline-part" key={part.repairPartId}>
-                                  <span>{part.partName}</span>
+                                  <span>{part.partName}<span style={{fontSize: '0.9em', color: '#666'}}>{getStockInfo(part.partName)}</span></span>
                                   <span>{Number(part.quantity).toLocaleString("vi-VN")} × {formatCurrency(part.unitCost)}</span>
                                   <strong>{formatCurrency(part.totalCost)}</strong>
                                 </div>
@@ -167,7 +182,10 @@ export default function RepairDetail() {
                         const detail = order.details?.find((item) => item.repairDetailId === part.repairDetailId);
                         return (
                           <tr key={part.repairPartId}>
-                            <td data-label="Phụ tùng"><strong>{part.partName}</strong></td>
+                            <td data-label="Phụ tùng">
+                              <strong>{part.partName}</strong>
+                              <div style={{fontSize: '0.85em', color: '#666', marginTop: '2px'}}>{getStockInfo(part.partName)}</div>
+                            </td>
                             <td data-label="Hạng mục">{detail?.repairType || detail?.description || "—"}</td>
                             <td data-label="Số lượng">{Number(part.quantity).toLocaleString("vi-VN")}</td>
                             <td data-label="Đơn giá">{formatCurrency(part.unitCost)}</td>

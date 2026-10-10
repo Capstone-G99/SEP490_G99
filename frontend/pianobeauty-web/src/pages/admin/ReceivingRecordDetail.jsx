@@ -332,23 +332,27 @@ export default function ReceivingRecordDetail() {
     ? Number(entry.batchItemId) === Number(item.batchItemId)
     : !entry.batchItemId && Number(entry.modelId) === Number(item.modelId) && entry.instrumentName === item.instrumentName);
 
+  // F-5: Build map batchItemId -> isSparePart từ detail.batchItems (source of truth)
+  // vì quantityComparisons có thể thiếu 2 field này (data cũ chưa migrate)
+  const sparePartMap = useMemo(() => {
+    const map = new Map();
+    (detail?.batchItems || []).forEach((bi) => {
+      if (bi.batchItemId) {
+        map.set(bi.batchItemId, {
+          isSparePart: bi.isSparePart === true || bi.sparePartId != null,
+          sparePartId: bi.sparePartId,
+        });
+      }
+    });
+    return map;
+  }, [detail]);
+
   // Nhóm danh sách sản phẩm theo Container
   const containerGroups = useMemo(() => {
     if (!detail) return [];
 
     const allEntries = detail.quantityEntries || [];
     const allComparisons = detail.quantityComparisons || [];
-    // F-5: Build map batchItemId -> isSparePart từ detail.batchItems (source of truth)
-    // vì quantityComparisons có thể thiếu 2 field này (data cũ chưa migrate)
-    const sparePartMap = new Map();
-    (detail.batchItems || []).forEach((bi) => {
-      if (bi.batchItemId) {
-        sparePartMap.set(bi.batchItemId, {
-          isSparePart: bi.isSparePart === true || bi.sparePartId != null,
-          sparePartId: bi.sparePartId,
-        });
-      }
-    });
 
     const getCompKey = (c) => c.batchItemId
       ? `batchItem-${c.batchItemId}`
@@ -559,16 +563,7 @@ export default function ReceivingRecordDetail() {
     }));
   };
 
-  const patchContainerItemLocation = (batchItemId, locationId) => {
-    setContainerDraft((current) => ({
-      ...current,
-      items: current.items.map((item) =>
-        item.batchItemId === batchItemId ? { ...item, locationId } : item
-      ),
-    }));
-  };
 
-  
   const saveContainer = async (event) => {
     event.preventDefault();
     const containerName = containerDraft.containerName.trim();
@@ -602,7 +597,8 @@ export default function ReceivingRecordDetail() {
         const payloadItems = isSparePart ? [] : groupItems.map(item => ({
           serialNumber: item.serialNumber || null,
           year: item.year ? Number(item.year) : null,
-          origin: item.origin || null
+          origin: item.origin || null,
+          locationId: item.locationId ? Number(item.locationId) : null
         }));
 
         await receivingService.addQuantityEntry(receivingRecordId, {
@@ -870,110 +866,7 @@ export default function ReceivingRecordDetail() {
           {loading && !detail ? <div className="sbm-page-loading">Đang tải phiếu nhập...</div> : detail && <>
       <section className="sbm-detail-section"><div className="sbm-detail-grid"><div className="sbm-detail-field"><span>Trạng thái</span><strong>{detail.status === "Inspecting" ? "Đang kiểm hàng" : detail.status}</strong></div><div className="sbm-detail-field"><span>Ngày nhận</span><strong>{formatDate(detail.receivedDate)}</strong></div><div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{detail.supplierName || "—"}</strong></div><div className="sbm-detail-field"><span>Kho nhập</span><strong>{detail.warehouseName || "—"}</strong></div></div></section>
 
-      {showCreateContainer && (
-        <section className="sbm-detail-section sbm-create-container-section">
-          <form onSubmit={saveContainer}>
-            <div className="sbm-create-container-heading">
-              <div>
-                <span className="sbm-create-container-eyebrow">GHI NHẬN HÀNG ĐẾN</span>
-                <h2 className="sbm-section-title"><Package size={20} /> Tạo container mới</h2>
-                <p className="sbm-section-help">Nhập số lượng từng sản phẩm thực tế nằm trong container này.</p>
-              </div>
-              <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm" onClick={() => setShowCreateContainer(false)}><X size={15} /> Đóng</button>
-            </div>
 
-            <div className="sbm-create-container-meta">
-              <label className="sbm-form-group">
-                <span className="sbm-field-label">Mã / tên container *</span>
-                <input className="sbm-input" required placeholder="VD: Container A, CONT-001..." value={containerDraft.containerName} onChange={(event) => setContainerDraft((current) => ({ ...current, containerName: event.target.value }))} />
-              </label>
-              <label className="sbm-form-group">
-                <span className="sbm-field-label">Thời điểm nhận *</span>
-                <input className="sbm-input" type="datetime-local" required value={containerDraft.receivedAt} onChange={(event) => setContainerDraft((current) => ({ ...current, receivedAt: event.target.value }))} />
-              </label>
-              <label className="sbm-form-group sbm-create-container-note">
-                <span className="sbm-field-label">Ghi chú chung</span>
-                <input className="sbm-input" placeholder="Tình trạng niêm phong, vị trí dỡ hàng..." value={containerDraft.notes} onChange={(event) => setContainerDraft((current) => ({ ...current, notes: event.target.value }))} />
-              </label>
-            </div>
-
-            <div className="sbm-container-product-picker">
-              <label className="sbm-form-group">
-                <span className="sbm-field-label">Chọn sản phẩm trong PO</span>
-                <div className="sbm-searchable-product-select">
-                  <Search size={17} />
-                  <input className="sbm-input" placeholder="Tìm theo tên đàn, loại đàn hoặc model..." value={containerProductSearch} onFocus={() => setShowContainerProductOptions(true)} onChange={(event) => { setContainerProductSearch(event.target.value); setContainerProductId(""); setShowContainerProductOptions(true); }} />
-                  {containerProductSearch && <button type="button" className="sbm-searchable-product-clear" title="Xóa tiêu chí tìm kiếm" aria-label="Xóa tiêu chí tìm kiếm" onClick={() => { setContainerProductSearch(""); setContainerProductId(""); setShowContainerProductOptions(true); }}><X size={16} /></button>}
-                  {showContainerProductOptions && <div className="sbm-searchable-product-options">
-                    {(detail.quantityComparisons || []).filter((item) => item.batchItemId && !containerDraft.items.some((selected) => Number(selected.batchItemId) === Number(item.batchItemId)) && normalize(`${item.instrumentName} ${item.instrumentTypeName} ${item.modelName}`).includes(normalize(containerProductSearch))).map((item) => {
-                      const remaining = Math.max(Number(item.orderedQuantity || 0) - Number(item.actualQuantity || 0), 0);
-                      return <button type="button" key={item.batchItemId} onClick={() => { setContainerProductId(String(item.batchItemId)); setContainerProductSearch(`${item.instrumentName || item.modelName} — ${item.instrumentTypeName} / ${item.modelName}`); setShowContainerProductOptions(false); }}><strong>{item.instrumentName || item.modelName}</strong><span>{item.instrumentTypeName} · Model {item.modelName} · Còn thiếu {remaining}</span></button>;
-                    })}
-                  </div>}
-                </div>
-              </label>
-              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}><input type="number" min="1" max="100" className="sbm-input" style={{ width: "60px", padding: "0 8px", textAlign: "center" }} value={addQty} onChange={(e) => setAddQty(Number(e.target.value) || 1)} title="Số lượng muốn thêm" /><button type="button" className="sbm-btn sbm-btn-outline" disabled={!containerProductId} onClick={addContainerProduct}><PlusCircle size={16} /> Thêm</button></div>
-            </div>
-
-            <div className="sbm-container-item-editor" style={{ overflowX: "auto" }}>
-                  <div className="sbm-container-item-row sbm-container-item-head" style={{ gridTemplateColumns: 'minmax(180px, 1.5fr) minmax(130px, 1fr) minmax(80px, 0.7fr) minmax(100px, 1fr) minmax(150px, 1fr) 40px', minWidth: '850px' }}>
-                    <span>Sản phẩm</span>
-                    <span>Serial Number</span>
-                    <span>Năm SX</span>
-                    <span>Xuất xứ</span>
-                    <span>Vị trí lưu kho</span>
-                    <span></span>
-                  </div>
-                  {containerDraft.items.length === 0 && <div className="sbm-container-picker-empty">Chưa chọn sản phẩm nào cho container.</div>}
-                  {containerDraft.items.slice((draftPage - 1) * DRAFT_PAGE_SIZE, draftPage * DRAFT_PAGE_SIZE).map((item) => {
-                    // F-5: SparePart items không cần Serial/Year/Origin/Location (kèm fallback batchItems)
-                    const isSparePartItem = item.isSparePart === true || item.sparePartId != null
-                      || (item.batchItemId && sparePartMap.get(item.batchItemId)?.isSparePart === true);
-                    return (
-                      <div className="sbm-container-item-row has-value" key={item.localId} style={{ gridTemplateColumns: 'minmax(180px, 1.5fr) minmax(130px, 1fr) minmax(80px, 0.7fr) minmax(100px, 1fr) minmax(150px, 1fr) 40px', minWidth: '850px' }}>
-                        <div className="sbm-container-item-name">
-                          <strong>{item.instrumentName}</strong>
-                          <small>{item.instrumentTypeName} · Model {item.modelName}{isSparePartItem ? " · 📦 Linh kiện" : ""}</small>
-                        </div>
-                        {isSparePartItem ? (
-                          // F-5: Linh kiện - chỉ cần SL, các trường khác không cần
-                          <div style={{ gridColumn: "2 / 6", padding: "8px 10px", color: "#64748b", fontSize: "12px", fontStyle: "italic" }}>
-                            ℹ️ Linh kiện — không cần Serial/Năm/Xuất xứ/Vị trí
-                          </div>
-                        ) : (
-                          <>
-                            <input className="sbm-input" type="text" placeholder="Serial" value={item.serialNumber} onChange={(event) => patchContainerItem(item.localId, 'serialNumber', event.target.value)} />
-                            <input className="sbm-input" type="number" placeholder="Năm" value={item.year} onChange={(event) => patchContainerItem(item.localId, 'year', event.target.value)} />
-                            <input className="sbm-input" type="text" placeholder="Xuất xứ" value={item.origin} onChange={(event) => patchContainerItem(item.localId, 'origin', event.target.value)} />
-                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItemLocation(item.batchItemId, event.target.value)} aria-label="Vị trí lưu kho">
-                              <option value="">Chọn vị trí</option>
-                              {warehouseLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""} ({location.instrumentCount ?? 0} đàn)</option>)}
-                            </select>
-                          </>
-                        )}
-                        <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ sản phẩm khỏi container"><X size={16} /></button>
-                      </div>
-                    );
-                  })}
-                  {containerDraft.items.length > DRAFT_PAGE_SIZE && (
-                    <div className="sbm-pagination" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', padding: '12px 16px', borderTop: '1px solid #edf2f7' }}>
-                      <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm" disabled={draftPage === 1} onClick={() => setDraftPage(p => p - 1)}>Trang trước</button>
-                      <span style={{ fontSize: '13px', display: 'flex', alignItems: 'center' }}>Trang {draftPage} / {Math.ceil(containerDraft.items.length / DRAFT_PAGE_SIZE)}</span>
-                      <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm" disabled={draftPage >= Math.ceil(containerDraft.items.length / DRAFT_PAGE_SIZE)} onClick={() => setDraftPage(p => p + 1)}>Trang sau</button>
-                    </div>
-                  )}
-                </div>
-
-            <div className="sbm-create-container-footer">
-              <div><span>Tổng sản phẩm trong container</span><strong>{containerDraft.items.length} cây</strong></div>
-              <div className="sbm-create-container-actions">
-                <button type="button" className="sbm-btn sbm-btn-outline" onClick={() => setShowCreateContainer(false)}>Hủy</button>
-                <button type="submit" className="sbm-btn sbm-btn-primary" disabled={loading}><Save size={16} /> {loading ? "Đang lưu..." : "Lưu container"}</button>
-              </div>
-            </div>
-          </form>
-        </section>
-      )}
 
       {unexpectedDrafts.length > 0 && (
         <section className="sbm-unexpected-drafts">
@@ -1317,8 +1210,9 @@ export default function ReceivingRecordDetail() {
                       <input className="sbm-input" placeholder="Tìm theo tên đàn, loại đàn hoặc model..." value={containerProductSearch} onFocus={() => setShowContainerProductOptions(true)} onChange={(event) => { setContainerProductSearch(event.target.value); setContainerProductId(""); setShowContainerProductOptions(true); }} />
                       {containerProductSearch && <button type="button" className="sbm-searchable-product-clear" title="Xóa tiêu chí tìm kiếm" aria-label="Xóa tiêu chí tìm kiếm" onClick={() => { setContainerProductSearch(""); setContainerProductId(""); setShowContainerProductOptions(true); }}><X size={16} /></button>}
                       {showContainerProductOptions && <div className="sbm-searchable-product-options">
-                        {(detail.quantityComparisons || []).filter((item) => item.batchItemId && !containerDraft.items.some((selected) => Number(selected.batchItemId) === Number(item.batchItemId)) && normalize(`${item.instrumentName} ${item.instrumentTypeName} ${item.modelName}`).includes(normalize(containerProductSearch))).map((item) => {
-                          const remaining = Math.max(Number(item.orderedQuantity || 0) - Number(item.actualQuantity || 0), 0);
+                        {(detail.quantityComparisons || []).filter((item) => item.batchItemId && normalize(`${item.instrumentName} ${item.instrumentTypeName} ${item.modelName}`).includes(normalize(containerProductSearch))).map((item) => {
+                          const draftedQty = containerDraft.items.filter((selected) => Number(selected.batchItemId) === Number(item.batchItemId)).length;
+                          const remaining = Math.max(Number(item.orderedQuantity || 0) - Number(item.actualQuantity || 0) - draftedQty, 0);
                           return <button type="button" key={item.batchItemId} onClick={() => { setContainerProductId(String(item.batchItemId)); setContainerProductSearch(`${item.instrumentName || item.modelName} — ${item.instrumentTypeName} / ${item.modelName}`); setShowContainerProductOptions(false); }}><strong>{item.instrumentName || item.modelName}</strong><span>{item.instrumentTypeName} · Model {item.modelName} · Còn thiếu {remaining}</span></button>;
                         })}
                       </div>}
@@ -1357,7 +1251,7 @@ export default function ReceivingRecordDetail() {
                             <input className="sbm-input" type="text" placeholder="Serial" value={item.serialNumber} onChange={(event) => patchContainerItem(item.localId, 'serialNumber', event.target.value)} />
                             <input className="sbm-input" type="number" placeholder="Năm" value={item.year} onChange={(event) => patchContainerItem(item.localId, 'year', event.target.value)} />
                             <input className="sbm-input" type="text" placeholder="Xuất xứ" value={item.origin} onChange={(event) => patchContainerItem(item.localId, 'origin', event.target.value)} />
-                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItemLocation(item.batchItemId, event.target.value)} aria-label="Vị trí lưu kho">
+                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho">
                               <option value="">Chọn vị trí</option>
                               {warehouseLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""} ({location.instrumentCount ?? 0} đàn)</option>)}
                             </select>
@@ -1540,11 +1434,10 @@ export default function ReceivingRecordDetail() {
                       <div className="sbm-container-product-table-wrap">
                         <div className="sbm-container-product-table">
                           <div className="sbm-container-product-table-row sbm-container-product-table-head">
-                            <span>STT</span><span>Loại đàn</span><span>Model</span><span>Tên đàn</span><span>Số lượng thực tế</span><span>Vị trí lưu kho</span><span>Thời gian nhận</span><span>Ghi chú</span><span>Thao tác</span>
+                            <span>STT</span><span>Loại đàn</span><span>Model</span><span>Tên đàn</span><span>Số lượng thực tế</span><span>Thời gian nhận</span><span>Ghi chú</span><span>Thao tác</span>
                           </div>
                           {rows.map(({ product, entry }, rowIndex) => {
                             const isEditing = editingEntryId === entry.receivingQuantityEntryId;
-                            const location = warehouseLocations.find((item) => Number(item.locationId) === Number(entry.locationId));
                             return (
                               <div className={`sbm-container-product-table-row ${isEditing ? "is-editing" : ""}`} key={entry.receivingQuantityEntryId}>
                                 <span className="sbm-table-index">{rowIndex + 1}</span>
@@ -1554,9 +1447,6 @@ export default function ReceivingRecordDetail() {
                                 {isEditing
                                   ? <input type="number" min="1" className="sbm-input" value={editingForm.quantity} onChange={(event) => setEditingForm((current) => ({ ...current, quantity: event.target.value }))} />
                                   : <strong className="sbm-entry-quantity">{entry.quantity} cây</strong>}
-                                {isEditing
-                                  ? <select className="sbm-input" value={editingForm.locationId} onChange={(event) => setEditingForm((current) => ({ ...current, locationId: event.target.value }))}><option value="">Chọn vị trí</option>{warehouseLocations.map((item) => <option key={item.locationId} value={item.locationId}>{item.locationCode}{item.locationName ? ` — ${item.locationName}` : ""} ({item.instrumentCount ?? 0} đàn)</option>)}</select>
-                                  : <span className="sbm-location-chip">{location ? `${location.locationCode}${location.locationName ? ` — ${location.locationName}` : ""}` : "Chưa chọn"}</span>}
                                 <span>{formatDate(entry.receivedAt)}</span>
                                 {isEditing
                                   ? <input className="sbm-input" value={editingForm.notes} onChange={(event) => setEditingForm((current) => ({ ...current, notes: event.target.value }))} />

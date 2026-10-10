@@ -18,9 +18,11 @@ import PurchaseOrderDetail from "./pages/admin/PurchaseOrderDetail";
 import ReceivingRecordDetail from "./pages/admin/ReceivingRecordDetail";
 import RepairManagement from "./pages/admin/RepairManagement";
 import RepairDetail from "./pages/admin/RepairDetail";
+import RepairOrderCreate from "./pages/admin/RepairOrderCreate";
 import ReportManagement from "./pages/admin/ReportManagement";
 import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
 import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
+import RepairTaskStaff from "./pages/staff/RepairTaskStaff";
 import ManagerDashboard from "./pages/manager/ManagerDashboard";
 import { hasSession } from "./api/authService";
 
@@ -55,11 +57,13 @@ export default function App() {
           <Route path="/supplier-batch-management/orders/:batchId" element={<PurchaseOrderDetail />} />
           <Route path="/supplier-batch-management/receiving/:receivingRecordId" element={<ErrorBoundary><ReceivingRecordDetail /></ErrorBoundary>} />
           <Route path="/repair" element={<RepairManagement />} />
+          <Route path="/repair/create" element={<RepairOrderCreate />} />
           <Route path="/repair/:repairOrderId" element={<RepairDetail />} />
           <Route path="/report" element={<ReportManagement />} />
           <Route path="/manager-dashboard" element={<ManagerDashboard />} />
           <Route path="/manager/inventory-task-assignment" element={<InventoryTaskAssignment />} />
           <Route path="/staff/inventory-stocktake" element={<InventoryTaskStaff />} />
+          <Route path="/staff/repair-tasks" element={<RepairTaskStaff />} />
           <Route path="/dashboard" element={<InventoryTaskStaff />} />
         </Route>
         <Route path="/" element={<Navigate to="/login" replace />} />

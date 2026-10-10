@@ -31,6 +31,7 @@ public class ReceivingItemDetailDto
     public string? SerialNumber { get; set; }
     public int? Year { get; set; }
     public string? Origin { get; set; }
+    public long? LocationId { get; set; }
 }
 
 /// <summary>One partial arrival of a PO item, for example 5 units in container A.</summary>
@@ -166,6 +167,10 @@ public class ReceivingInstrumentDto
     public long ModelId { get; set; }
     public string? ModelName { get; set; }
     public string? SerialNumber { get; set; }
+    public int? Year { get; set; }
+    public string? Origin { get; set; }
+    public long? LocationId { get; set; }
+    public string? LocationCode { get; set; }
     public string? Color { get; set; }
     public string? Size { get; set; }
     public string Condition { get; set; } = null!;

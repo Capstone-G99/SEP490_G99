@@ -57,6 +57,7 @@ public sealed class CreateRepairPartCommandHandler
         var part = new RepairPart
         {
             RepairDetailId = detail.RepairDetailId,
+            SparePartId = request.Dto.SparePartId,
             PartName = request.Dto.PartName.Trim(),
             Quantity = request.Dto.Quantity,
             UnitCost = request.Dto.UnitCost,

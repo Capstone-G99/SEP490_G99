@@ -37,12 +37,8 @@ public sealed class CreateRepairOrderCommandHandler
             return Result<RepairOrderDto>.Failure("Không tìm thấy instrument", 404);
         }
 
-        if (!RepairRules.IsUsedInstrument(instrument))
-        {
-            return Result<RepairOrderDto>.Failure(
-                "Chỉ instrument có tình trạng USED mới được tạo repair order",
-                409);
-        }
+        // Removed restriction on USED instruments as requested
+        // if (!RepairRules.IsUsedInstrument(instrument))
 
         if (instrument.Status.Equals("SOLD", StringComparison.OrdinalIgnoreCase)
             || instrument.Status.Equals("SCRAPPED", StringComparison.OrdinalIgnoreCase))

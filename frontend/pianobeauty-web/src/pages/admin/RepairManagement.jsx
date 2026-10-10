@@ -74,7 +74,9 @@ export default function RepairManagement() {
             <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Wrench size={28} color="#8f55d9" /> Quản Lý Sửa Chữa (Repairs)
             </h1>
-            <button className="repair-btn-primary"><PlusCircle size={18} /> Tạo Đơn Sửa Chữa</button>
+            <button className="repair-btn-primary" onClick={() => navigate('/repair/create')}>
+              <PlusCircle size={18} /> Tạo Đơn Kiểm Định/Sửa Chữa
+            </button>
           </div>
 
           {linkedRepairOrderId && (

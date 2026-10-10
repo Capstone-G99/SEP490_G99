@@ -61,6 +61,7 @@ const menuByRole = {
     { label: "Phân công kiểm kho", path: "/manager/inventory-task-assignment", icon: ClipboardList },
     { label: "Thực hiện kiểm kho", path: "/staff/inventory-stocktake", icon: ClipboardList },
     { label: "Sửa chữa", path: "/repair", icon: Wrench },
+    { label: "Nhiệm vụ sửa chữa", path: "/staff/repair-tasks", icon: Wrench },
     { label: "Báo cáo", path: "/report", icon: ChartNoAxesColumn },
   ],
 
@@ -84,6 +85,10 @@ const menuByRole = {
     { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
     { label: "Công việc được giao", path: "/staff/inventory-stocktake", icon: ClipboardList },
   ],
+
+  REPAIR_TECHNICIAN: [
+    { label: "Nhiệm vụ sửa chữa", path: "/staff/repair-tasks", icon: Wrench },
+  ],
 };
 
 menuByRole.BUSINESS_OWNER = [
@@ -91,7 +96,6 @@ menuByRole.BUSINESS_OWNER = [
 ];
 menuByRole.WAREHOUSE_MANAGER = menuByRole.MANAGER;
 menuByRole.WAREHOUSE_STAFF = menuByRole.STAFF;
-menuByRole.REPAIR_TECHNICIAN = menuByRole.STAFF;
 
 export default function Sidebar() {
   const navigate = useNavigate();

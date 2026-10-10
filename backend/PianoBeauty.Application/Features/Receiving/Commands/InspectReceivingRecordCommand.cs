@@ -198,7 +198,9 @@ public class InspectReceivingRecordCommandHandler
                     CurrentCostPrice = line.CurrentCostPrice,
                     Status = "Available",
                     WarehouseId = record.WarehouseId,
-                    LocationId = null,
+                    LocationId = line.LocationId,
+                    Year = line.Year,
+                    Origin = line.Origin,
                     Notes = line.Notes
                 };
                 var created = await _uow.Instruments.AddAsync(instrument, ct);
@@ -210,7 +212,7 @@ public class InspectReceivingRecordCommandHandler
                     FromWarehouseId = null,
                     FromLocationId = null,
                     ToWarehouseId = record.WarehouseId,
-                    ToLocationId = null,
+                    ToLocationId = line.LocationId,
                     ReferenceType = "ReceivingRecord",
                     ReferenceId = record.ReceivingRecordId,
                     PerformedBy = _currentUser.UserId.Value,

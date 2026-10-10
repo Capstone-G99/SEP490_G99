@@ -5,26 +5,23 @@ using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.UnitTests;
 
-/// <summary>
-/// Pure-function tests for <see cref="RepairRules"/>. The class lives in
-/// Application.Features.Repairs.DTOs (KAN-30, KAN-32) and has no I/O
-/// dependencies, so it can be tested without mocks or a database.
-/// </summary>
 public sealed class RepairRulesTests
 {
-    // ---------- IsValidStatus ----------
-
     [Theory]
     [InlineData("PENDING")]
+    [InlineData("INSPECTING")]
+    [InlineData("PENDING_REVIEW")]
+    [InlineData("REJECTED")]
+    [InlineData("APPROVED")]
     [InlineData("IN_PROGRESS")]
+    [InlineData("PENDING_QA")]
     [InlineData("COMPLETED")]
     [InlineData("CANCELLED")]
-    [InlineData("pending")]      // case-insensitive
-    [InlineData("  IN_PROGRESS  ")] // trim whitespace
+    [InlineData("pending")]
+    [InlineData("  IN_PROGRESS  ")]
     public void IsValidStatus_AcceptsAllWhitelistedStatuses(string status)
     {
-        RepairRules.IsValidStatus(status).Should().BeTrue(
-            $"'{status}' is a documented repair order status");
+        RepairRules.IsValidStatus(status).Should().BeTrue();
     }
 
     [Theory]
@@ -32,26 +29,27 @@ public sealed class RepairRulesTests
     [InlineData("")]
     [InlineData("  ")]
     [InlineData("UNKNOWN")]
-    [InlineData("INPROGRESS")] // typo, no underscore
+    [InlineData("INPROGRESS")]
     public void IsValidStatus_RejectsUnknownStatuses(string? status)
     {
-        RepairRules.IsValidStatus(status).Should().BeFalse(
-            $"'{status ?? "<null>"}' is not in the whitelist");
+        RepairRules.IsValidStatus(status).Should().BeFalse();
     }
 
-    // ---------- CanTransition (lifecycle state machine) ----------
-
     [Theory]
-    [InlineData("PENDING", "IN_PROGRESS", true)]
+    [InlineData("PENDING", "INSPECTING", true)]
     [InlineData("PENDING", "CANCELLED", true)]
-    [InlineData("PENDING", "COMPLETED", false)]  // not allowed — must go via IN_PROGRESS
-    [InlineData("IN_PROGRESS", "COMPLETED", true)]
-    [InlineData("IN_PROGRESS", "CANCELLED", true)]
-    [InlineData("IN_PROGRESS", "PENDING", false)] // cannot roll back
-    [InlineData("COMPLETED", "CANCELLED", false)] // terminal
-    [InlineData("COMPLETED", "IN_PROGRESS", false)]
-    [InlineData("CANCELLED", "PENDING", false)]   // terminal
-    [InlineData("PENDING", "PENDING", true)]      // same-state idempotent
+    [InlineData("PENDING", "IN_PROGRESS", false)]
+    [InlineData("INSPECTING", "PENDING_REVIEW", true)]
+    [InlineData("PENDING_REVIEW", "APPROVED", true)]
+    [InlineData("PENDING_REVIEW", "REJECTED", true)]
+    [InlineData("APPROVED", "IN_PROGRESS", true)]
+    [InlineData("IN_PROGRESS", "PENDING_QA", true)]
+    [InlineData("PENDING_QA", "COMPLETED", true)]
+    [InlineData("PENDING_QA", "IN_PROGRESS", true)]
+    [InlineData("COMPLETED", "CANCELLED", false)]
+    [InlineData("REJECTED", "APPROVED", false)]
+    [InlineData("CANCELLED", "PENDING", false)]
+    [InlineData("PENDING", "PENDING", true)]
     public void CanTransition_EnforcesLifecycleStateMachine(
         string current, string next, bool expected)
     {
@@ -61,10 +59,8 @@ public sealed class RepairRulesTests
     [Fact]
     public void CanTransition_TreatsCaseAndWhitespaceAsInsensitive()
     {
-        RepairRules.CanTransition("  pending ", "IN_PROGRESS").Should().BeTrue();
+        RepairRules.CanTransition("  pending ", "INSPECTING").Should().BeTrue();
     }
-
-    // ---------- IsUsedInstrument ----------
 
     [Fact]
     public void IsUsedInstrument_True_WhenConditionIsUsed()
@@ -74,19 +70,13 @@ public sealed class RepairRulesTests
             Condition = "USED",
             Status = "AVAILABLE"
         };
-
         RepairRules.IsUsedInstrument(instrument).Should().BeTrue();
     }
 
     [Fact]
     public void IsUsedInstrument_True_WhenConditionIsUsedLowerCaseAndPadded()
     {
-        // The rule trims and case-folds via OrdinalIgnoreCase.
-        var instrument = new Instrument
-        {
-            Condition = "  used  "
-        };
-
+        var instrument = new Instrument { Condition = "  used  " };
         RepairRules.IsUsedInstrument(instrument).Should().BeTrue();
     }
 
@@ -94,7 +84,6 @@ public sealed class RepairRulesTests
     public void IsUsedInstrument_False_ForNewInstrument()
     {
         var instrument = new Instrument { Condition = "NEW" };
-
         RepairRules.IsUsedInstrument(instrument).Should().BeFalse();
     }
 
@@ -102,22 +91,18 @@ public sealed class RepairRulesTests
     public void IsUsedInstrument_False_WhenConditionIsNull()
     {
         var instrument = new Instrument { Condition = null! };
-
         RepairRules.IsUsedInstrument(instrument).Should().BeFalse();
     }
 
-    // ---------- CalculateRepairPartTotal (currency rounding) ----------
-
     [Theory]
-    [InlineData(2.00, 1500.50, 3001.00)]    // whole
-    [InlineData(3.00, 0.10, 0.30)]           // 0.3 not 0.30000000000000004
-    [InlineData(1.00, 369.197, 369.20)]      // 3-decimal rounds to 2 — AwayFromZero
-    [InlineData(2.00, 369.195, 738.39)]      // .5 rounds AWAY from zero (banker-proof)
-    [InlineData(5.00, 0.00, 0.00)]           // zero
+    [InlineData(2.00, 1500.50, 3001.00)]
+    [InlineData(3.00, 0.10, 0.30)]
+    [InlineData(1.00, 369.197, 369.20)]
+    [InlineData(2.00, 369.195, 738.39)]
+    [InlineData(5.00, 0.00, 0.00)]
     public void CalculateRepairPartTotal_RoundsAwayFromZero(
         decimal quantity, decimal unitCost, decimal expected)
     {
-        RepairRules.CalculateRepairPartTotal(quantity, unitCost)
-            .Should().Be(expected);
+        RepairRules.CalculateRepairPartTotal(quantity, unitCost).Should().Be(expected);
     }
 }
