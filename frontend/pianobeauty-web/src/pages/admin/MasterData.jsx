@@ -321,7 +321,7 @@ export default function MasterData() {
                     <tbody>
                       {types.filter((type) => (!statusFilter || type.isActive === (statusFilter === "active")) && [type.typeName, type.typeCode, type.description].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((type) => (
                         <tr key={type.instrumentTypeId}>
-                          <td className="text-center"><span className="im-id-badge">{type.typeCode || type.instrumentTypeId}</span></td>
+                          <td className="text-center"><span className="im-id-badge">{type.typeCode || "—"}</span></td>
                           <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary" /> {type.typeName}</strong></td>
                           <td className="text-center"><button className="im-btn im-btn-outline" style={{ padding: '4px 12px', fontSize: '12px', minHeight: 'unset', height: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '0 auto' }} onClick={() => navigate('/warehouse-management/instruments', { state: { filterTypeId: type.instrumentTypeId } })} title="Xem các đàn"><Search size={12} /> {instruments.filter((item) => item.instrumentTypeId === type.instrumentTypeId).length} cây</button></td>
                           <td className="text-center"><span className={`im-status ${type.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{type.isActive ? 'Hoạt động' : 'Tạm ngưng'}</span></td>
@@ -364,7 +364,6 @@ export default function MasterData() {
                       <tr>
                         <th className="text-center">MÃ HÃNG</th>
                         <th>TÊN THƯƠNG HIỆU</th>
-                        <th>QUỐC GIA XUẤT XỨ</th>
                         <th className="text-center">TỒN KHO LIÊN KẾT</th>
                         <th className="text-center">TRẠNG THÁI</th>
                         <th className="text-center">THAO TÁC</th>
@@ -373,9 +372,8 @@ export default function MasterData() {
                     <tbody>
                       {brands.filter((brand) => (!statusFilter || brand.isActive === (statusFilter === "active")) && [brand.brandName, brand.brandCode].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((brand) => (
                         <tr key={brand.brandId}>
-                          <td className="text-center"><span className="im-id-badge">{brand.brandCode || brand.brandId}</span></td>
+                          <td className="text-center"><span className="im-id-badge">{brand.brandCode || "—"}</span></td>
                           <td><strong>{brand.brandName}</strong></td>
-                          <td>—</td>
                           <td className="text-center"><button className="im-btn im-btn-outline" style={{ padding: '4px 12px', fontSize: '12px', minHeight: 'unset', height: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '0 auto' }} onClick={() => navigate('/warehouse-management/instruments', { state: { filterBrandId: brand.brandId } })} title="Xem các đàn"><Search size={12} /> {instruments.filter((item) => models.find((model) => model.modelId === item.modelId)?.brandId === brand.brandId).length} cây</button></td>
                           <td className="text-center"><span className={`im-status ${brand.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{brand.isActive ? 'Kích hoạt' : 'Tạm ngưng'}</span></td>
                           <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('brand', brand)}><Search size={14}/></button></td>

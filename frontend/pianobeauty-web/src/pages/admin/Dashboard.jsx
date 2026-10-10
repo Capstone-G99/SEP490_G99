@@ -218,28 +218,38 @@ export default function Dashboard() {
     { title: "Phiếu tiếp nhận", description: "Phiếu đã ghi nhận", count: overview?.receiving?.total || 0, icon: Truck, color: "blue" },
     { title: "Lệnh sửa chữa", description: "Đã hoàn thành", count: repairOrders.filter((item) => item.status === "Completed").length, icon: CheckCircle2, color: "green" },
   ];
-  const topPianos = instruments.slice(0, 10).map((item) => {
-    const model = overview.models.find((entry) => entry.modelId === item.modelId);
-    const brand = overview.brands.find((entry) => entry.brandId === model?.brandId);
-    const type = overview.types.find((entry) => entry.instrumentTypeId === item.instrumentTypeId);
-    return {
-      id: item.inventoryNumber,
-      name: [brand?.brandName, model?.modelName].filter(Boolean).join(" ") || item.inventoryNumber,
-      category: type?.typeName || "-",
-      sold: 1,
-      revenue: item.currentCostPrice,
-      status: (() => {
-        switch (item.status) {
-          case "Available": return "Có sẵn";
-          case "Reserved": return "Đang lưu kho";
-          case "Out-for-repair": return "Đang sửa chữa";
-          case "Sold": return "Đã bán";
-          case "In-transit": return "Đang vận chuyển";
-          default: return item.status;
-        }
-      })(),
-    };
-  });
+  const topPianos = useMemo(() => {
+    // Sort theo createdAt DESC (mới nhất) → lấy 5
+    return [...instruments]
+      .sort((a, b) => {
+        const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return bTime - aTime;
+      })
+      .slice(0, 5)
+      .map((item) => {
+        const model = overview.models.find((entry) => entry.modelId === item.modelId);
+        const brand = overview.brands.find((entry) => entry.brandId === model?.brandId);
+        const type = overview.types.find((entry) => entry.instrumentTypeId === item.instrumentTypeId);
+        return {
+          id: item.inventoryNumber,
+          name: [brand?.brandName, model?.modelName].filter(Boolean).join(" ") || item.inventoryNumber,
+          category: type?.typeName || "-",
+          sold: 1,
+          revenue: item.currentCostPrice,
+          status: (() => {
+            switch (item.status) {
+              case "Available": return "Có sẵn";
+              case "Reserved": return "Đang lưu kho";
+              case "Out-for-repair": return "Đang sửa chữa";
+              case "Sold": return "Đã bán";
+              case "In-transit": return "Đang vận chuyển";
+              default: return item.status;
+            }
+          })(),
+        };
+      });
+  }, [instruments, overview]);
 
   const filteredPianos = useMemo(() => {
     const keyword = search.trim().toLowerCase();
