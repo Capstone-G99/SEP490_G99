@@ -54,8 +54,13 @@ export default function RepairOrderCreate() {
           };
         });
 
-        // Allow choosing instruments that might need repair (e.g. USED or currently available)
-        setInstruments(formattedInstruments);
+        const usedConditions = ['used', 'old', 'cũ', 'đàn cũ'];
+        const usedInstruments = formattedInstruments.filter(inst => {
+          const cond = String(inst.condition || '').trim().toLowerCase();
+          return usedConditions.includes(cond);
+        });
+
+        setInstruments(usedInstruments);
         
         // Filter technicians by roleId === 5 (Repair Technician)
         setTechnicians(userRes.items.filter(u => u.roleId === 5));
