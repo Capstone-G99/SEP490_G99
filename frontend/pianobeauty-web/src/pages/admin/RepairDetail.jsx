@@ -80,6 +80,48 @@ export default function RepairDetail() {
     return ` (Tồn: ${sp.stockQuantity})`;
   };
 
+  const handleApproveInspection = async () => {
+    if (!window.confirm("Xác nhận duyệt báo cáo kiểm định? Hệ thống sẽ báo nhân viên bắt đầu sửa chữa.")) return;
+    try {
+      await repairService.updateOrder(order.repairOrderId, {
+        technicianId: order.technicianId,
+        status: "APPROVED",
+        notes: order.notes
+      });
+      window.location.reload();
+    } catch (err) {
+      alert(apiErrorMessage(err, "Không thể duyệt báo cáo kiểm định."));
+    }
+  };
+
+  const handleApproveQA = async () => {
+    if (!window.confirm("Xác nhận duyệt sửa chữa thành công?")) return;
+    try {
+      await repairService.completeOrder(order.repairOrderId, {
+        completionDate: new Date().toISOString(),
+        notes: order.notes
+      });
+      window.location.reload();
+    } catch (err) {
+      alert(apiErrorMessage(err, "Không thể duyệt sửa chữa."));
+    }
+  };
+
+  const handleRejectQA = async () => {
+    const reason = window.prompt("Nhập yêu cầu sửa chữa lại:");
+    if (!reason) return;
+    try {
+      await repairService.updateOrder(order.repairOrderId, {
+        technicianId: order.technicianId,
+        status: "INSPECTING", // Quay lại kiểm định
+        notes: (order.notes ? order.notes + "\n" : "") + "[Yêu cầu sửa lại]: " + reason
+      });
+      window.location.reload();
+    } catch (err) {
+      alert(apiErrorMessage(err, "Không thể tạo yêu cầu sửa lại."));
+    }
+  };
+
   return (
     <div className="personnel-layout">
       <Sidebar />
@@ -104,9 +146,27 @@ export default function RepairDetail() {
                     <p>Đàn {order.inventoryNumber || `#${order.instrumentId}`}</p>
                   </div>
                 </div>
-                <span className={`repair-detail-status repair-detail-status-${order.status?.toLowerCase()}`}>
-                  {STATUS_LABELS[order.status] || order.status}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                  <span className={`repair-detail-status repair-detail-status-${order.status?.toLowerCase()}`}>
+                    {STATUS_LABELS[order.status] || order.status}
+                  </span>
+                  
+                  {order.status === "PENDING_REVIEW" && (
+                    <button onClick={handleApproveInspection} style={{ padding: '8px 16px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 'bold' }}>
+                      <CheckCircle size={16} /> Duyệt kiểm định để sửa chữa
+                    </button>
+                  )}
+                  {order.status === "PENDING_QA" && (
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button onClick={handleApproveQA} style={{ padding: '8px 16px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 'bold' }}>
+                        <CheckCircle size={16} /> Duyệt hoàn thành
+                      </button>
+                      <button onClick={handleRejectQA} style={{ padding: '8px 16px', background: '#ef4444', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 'bold' }}>
+                        <XCircle size={16} /> Yêu cầu sửa lại
+                      </button>
+                    </div>
+                  )}
+                </div>
               </section>
 
               <section className="repair-summary-grid">

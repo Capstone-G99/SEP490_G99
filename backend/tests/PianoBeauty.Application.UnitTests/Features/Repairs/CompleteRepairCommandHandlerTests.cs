@@ -22,7 +22,7 @@ public sealed class CompleteRepairCommandHandlerTests
 
     public CompleteRepairCommandHandlerTests()
     {
-        _sut = new CompleteRepairCommandHandler(_repairOrderRepository.Object);
+        _sut = new CompleteRepairCommandHandler(_repairOrderRepository.Object, new Mock<IInstrumentRepository>().Object);
     }
 
     private static CompleteRepairCommand Command(DateTime? completionDate = null) =>

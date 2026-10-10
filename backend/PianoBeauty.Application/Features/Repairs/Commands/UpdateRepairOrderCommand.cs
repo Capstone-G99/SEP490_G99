@@ -66,8 +66,8 @@ public sealed class UpdateRepairOrderCommandHandler
                 409);
         }
 
-        // Handle Stock deduction if transitioning to APPROVED
-        if (nextStatus == "APPROVED" && repairOrder.Status != "APPROVED")
+        // Handle Stock deduction if transitioning to IN_PROGRESS
+        if (nextStatus == "IN_PROGRESS" && (repairOrder.Status == "APPROVED" || repairOrder.Status == "PENDING_REVIEW"))
         {
             var parts = await _repairPartRepository.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: cancellationToken);
             foreach (var part in parts)
@@ -78,7 +78,7 @@ public sealed class UpdateRepairOrderCommandHandler
                     bool ok = await _sparePartRepository.AdjustStockAsync(part.SparePartId.Value, -qtyToDeduct, cancellationToken);
                     if (!ok)
                     {
-                        return Result<RepairOrderDto>.Failure($"KhA'ng  tA'n kho cho linh kin {part.PartName} (CAn: {qtyToDeduct})", 400);
+                        return Result<RepairOrderDto>.Failure($"Không đủ tồn kho cho linh kiện {part.PartName} (Cần: {qtyToDeduct})", 400);
                     }
                 }
             }

@@ -13,10 +13,12 @@ public sealed class CompleteRepairCommandHandler
     : IRequestHandler<CompleteRepairCommand, Result<RepairOrderDto>>
 {
     private readonly IRepairOrderRepository _repairOrderRepository;
+    private readonly IInstrumentRepository _instrumentRepository;
 
-    public CompleteRepairCommandHandler(IRepairOrderRepository repairOrderRepository)
+    public CompleteRepairCommandHandler(IRepairOrderRepository repairOrderRepository, IInstrumentRepository instrumentRepository)
     {
         _repairOrderRepository = repairOrderRepository;
+        _instrumentRepository = instrumentRepository;
     }
 
     public async Task<Result<RepairOrderDto>> Handle(
@@ -55,6 +57,15 @@ public sealed class CompleteRepairCommandHandler
         await _repairOrderRepository.UpdateAndRecalculateCostAsync(
             repairOrder,
             cancellationToken);
+
+        var instrument = await _instrumentRepository.GetByIdAsync(repairOrder.InstrumentId);
+        if (instrument != null)
+        {
+            instrument.Condition = "Repaired";
+            instrument.Status = "Available";
+            instrument.UpdatedAt = DateTime.UtcNow;
+            await _instrumentRepository.UpdateAsync(instrument, cancellationToken);
+        }
 
         var completed = await _repairOrderRepository.GetByIdAsync(
             request.Id,
