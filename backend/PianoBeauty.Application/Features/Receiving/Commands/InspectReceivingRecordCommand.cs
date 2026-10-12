@@ -263,11 +263,11 @@ public class InspectReceivingRecordCommandHandler
             };
             await _uow.ReceivingInspections.AddAsync(inspection, ct);
 
-            record.Status = hasFailure ? "Discrepancy" : "Completed";
+            record.Status = hasFailure ? "Discrepancy" : (request.Dto.SkipBatchCompletion ? "WaitingSupplemental" : "Completed");
             record.UpdatedAt = now;
             await _uow.ReceivingRecords.UpdateAsync(record, ct);
 
-            if (!hasFailure)
+            if (!hasFailure && !request.Dto.SkipBatchCompletion)
             {
                 await PurchaseOrderReceivingStatus.CompleteAsync(_uow, record);
             }
@@ -297,6 +297,9 @@ public class InspectReceivingRecordCommandHandler
             Status = r.Status,
             CreatedBy = r.CreatedBy,
             CreatedByUsername = r.CreatedByUser?.Username,
+            AssignedTechnicianId = r.AssignedTechnicianId,
+            AssignedTechnicianName = r.AssignedTechnician?.FullName,
+            AssignedTechnicianUsername = r.AssignedTechnician?.Username,
             ReceivedDate = r.ReceivedDate,
             CreatedAt = r.CreatedAt,
             UpdatedAt = r.UpdatedAt,
@@ -318,6 +321,7 @@ public class InspectReceivingRecordCommandHandler
                 DiscrepancyReason = i.DiscrepancyReason,
                 Notes = i.Notes,
                 MaterialisedInstrumentId = i.MaterialisedInstrumentId,
+                IsRepairable = i.IsRepairable,
                 CreatedAt = i.CreatedAt,
                 UpdatedAt = i.UpdatedAt
             }).ToList(),

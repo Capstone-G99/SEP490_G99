@@ -86,6 +86,10 @@ export const receivingService = {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/validate-serials`, payload);
     return data;
   },
+  async assignTechnician(id, technicianId) {
+    const { data } = await axiosClient.patch(`${API_ENDPOINTS.receivingRecords}/${id}/technician`, { technicianId });
+    return data;
+  },
 };
 
 export const discrepancyService = {

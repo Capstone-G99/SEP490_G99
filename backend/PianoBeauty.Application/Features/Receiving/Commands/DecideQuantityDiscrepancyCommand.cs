@@ -83,6 +83,7 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                     Notes = requestSupplement
                         ? "Manager yêu cầu tạo PO bổ sung; số lượng thực tế đã được nhập kho."
                         : "Manager chấp nhận số lượng thực tế.",
+                    SkipBatchCompletion = true,
                     LineResults = record.Instruments.Select(item => new ReceivingLineInspectionItemDto
                     {
                         ReceivingInstrumentId = item.ReceivingInstrumentId,
@@ -126,31 +127,6 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                 await _uow.SpareParts.UpdateAsync(sparePart, cancellationToken);
             }
         }
-
-        // Cập nhật trạng thái phiếu nhập và đơn PO theo quyết định
-        if (requestSupplement)
-        {
-            record.Status = "WaitingSupplemental";
-            await _records.UpdateAsync(record, cancellationToken);
-
-            original.Status = "WaitingSupplemental";
-            await _batches.UpdateAsync(original);
-        }
-        else
-        {
-            record.Status = "Completed";
-            await _records.UpdateAsync(record, cancellationToken);
-
-            original.Status = "Completed";
-            await _batches.UpdateAsync(original);
-
-            if (original.ParentBatchId.HasValue)
-            {
-                await PurchaseOrderReceivingStatus.CheckAndCompleteParentBatchAsync(_uow, original.ParentBatchId.Value);
-            }
-        }
-
-        await _uow.SaveChangesAsync(cancellationToken);
 
         Batch? supplementalBatch = null;
         if (requestSupplement)
@@ -223,6 +199,53 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                     };
                 }).ToList()
             });
+
+            // Cập nhật trạng thái phiếu nhập và đơn PO hiện tại thành WaitingSupplemental
+            record.Status = "WaitingSupplemental";
+            await _records.UpdateAsync(record, cancellationToken);
+
+            original.Status = "WaitingSupplemental";
+            await _batches.UpdateAsync(original);
+
+            // Lan truyền ngược lên toàn bộ chuỗi tổ tiên (cha, ông...) để đảm bảo không bị Completed nhầm
+            var currentParentId = original.ParentBatchId;
+            while (currentParentId.HasValue)
+            {
+                var ancestor = await _batches.GetByIdAsync(currentParentId.Value);
+                if (ancestor != null)
+                {
+                    if (ancestor.Status != "WaitingSupplemental")
+                    {
+                        ancestor.Status = "WaitingSupplemental";
+                        await _batches.UpdateAsync(ancestor);
+                    }
+                    var ancestorRecords = await _records.GetByBatchIdAsync(ancestor.BatchId);
+                    foreach (var ar in ancestorRecords.Where(r => r.Status == "Completed" || r.Status == "PendingSupplementalPO"))
+                    {
+                        ar.Status = "WaitingSupplemental";
+                        ar.UpdatedAt = DateTime.UtcNow;
+                        await _records.UpdateAsync(ar, cancellationToken);
+                    }
+                    currentParentId = ancestor.ParentBatchId;
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+        else
+        {
+            record.Status = "Completed";
+            await _records.UpdateAsync(record, cancellationToken);
+
+            original.Status = "Completed";
+            await _batches.UpdateAsync(original);
+
+            if (original.ParentBatchId.HasValue)
+            {
+                await PurchaseOrderReceivingStatus.CheckAndCompleteParentBatchAsync(_uow, original.ParentBatchId.Value);
+            }
         }
 
         report.Status = requestSupplement ? "SupplementRequired" : "AcceptedActual";
@@ -232,6 +255,8 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
         report.SupplementalBatchId = supplementalBatch?.BatchId;
         report.SupplementalBatch = supplementalBatch;
         await _reports.UpdateAsync(report, cancellationToken);
+
+        await _uow.SaveChangesAsync(cancellationToken);
 
         return Result<DiscrepancyReportDto>.Success(DiscrepancyReportMapper.ToDto(report, record, comparisons));
     }

@@ -19,13 +19,14 @@ namespace PianoBeauty.Application.UnitTests.Features.Receiving;
 public sealed class CreateReceivingRecordHandlerTests
 {
     private readonly Mock<IReceivingRecordRepository> _receivingRecords = new(MockBehavior.Strict);
+    private readonly Mock<IBatchRepository> _batches = new(MockBehavior.Loose);
     private readonly Mock<ICurrentUserService> _currentUser = new(MockBehavior.Strict);
     private readonly CreateReceivingRecordCommandHandler _sut;
 
     public CreateReceivingRecordHandlerTests()
     {
         _sut = new CreateReceivingRecordCommandHandler(
-            _receivingRecords.Object, _currentUser.Object);
+            _receivingRecords.Object, _batches.Object, _currentUser.Object);
     }
 
     private void Authenticate(long userId = 7)
@@ -222,6 +223,10 @@ public sealed class CreateReceivingRecordHandlerTests
             .Setup(r => r.CountForDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(5);
 
+        var batch = new Batch { BatchId = 4, Status = "AwaitingDelivery" };
+        _batches.Setup(b => b.GetByIdAsync(4)).ReturnsAsync(batch);
+        _batches.Setup(b => b.UpdateAsync(It.IsAny<Batch>())).Returns(Task.CompletedTask);
+
         ReceivingRecord? persisted = null;
         _receivingRecords
             .Setup(r => r.AddAsync(It.IsAny<ReceivingRecord>(), It.IsAny<CancellationToken>()))
@@ -249,14 +254,17 @@ public sealed class CreateReceivingRecordHandlerTests
         persisted.Should().NotBeNull();
         persisted!.ReceivingCode.Should().MatchRegex(@"^RCV-\d{8}-\d{4}$");
         persisted.ReceivingCode.Should().EndWith("-0006");
-        persisted.Status.Should().Be("Inspecting");
+        persisted.Status.Should().Be("Draft");
         persisted.CreatedBy.Should().Be(7);
         persisted.WarehouseId.Should().Be(1);
         persisted.SupplierId.Should().Be(3);
         persisted.BatchId.Should().Be(4);
         persisted.Notes.Should().Be("Shipment from vendor");
-        result.Data!.Status.Should().Be("Inspecting");
+        result.Data!.Status.Should().Be("Draft");
         result.Data.Instruments.Should().BeEmpty();
+
+        batch.Status.Should().Be(PurchaseOrderReceivingStatus.AwaitingReceiving);
+        _batches.Verify(b => b.UpdateAsync(It.Is<Batch>(x => x.Status == PurchaseOrderReceivingStatus.AwaitingReceiving)), Times.Once);
     }
 
     [Fact]

@@ -18,13 +18,16 @@ public record CreateReceivingRecordCommand(CreateReceivingRecordDto Dto) : IRequ
 public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivingRecordCommand, Result<ReceivingRecordDto>>
 {
     private readonly IReceivingRecordRepository _receivingRecords;
+    private readonly IBatchRepository _batches;
     private readonly ICurrentUserService _currentUser;
 
     public CreateReceivingRecordCommandHandler(
         IReceivingRecordRepository receivingRecords,
+        IBatchRepository batches,
         ICurrentUserService currentUser)
     {
         _receivingRecords = receivingRecords;
+        _batches = batches;
         _currentUser = currentUser;
     }
 
@@ -81,10 +84,21 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
             // transition the aggregate as line items and inspections come in.
             Status = "Draft",
             CreatedBy = _currentUser.UserId.Value,
-            ReceivedDate = receivedDate
+            ReceivedDate = receivedDate,
+            AssignedTechnicianId = request.Dto.AssignedTechnicianId
         };
 
         var created = await _receivingRecords.AddAsync(record, cancellationToken);
+
+        if (request.Dto.BatchId.HasValue)
+        {
+            var batch = await _batches.GetByIdAsync(request.Dto.BatchId.Value);
+            if (batch is not null)
+            {
+                batch.Status = PurchaseOrderReceivingStatus.AwaitingReceiving;
+                await _batches.UpdateAsync(batch);
+            }
+        }
 
         // AddAsync only persists the header, so the navigation properties are not
         // populated yet. Re-read the aggregate so the response carries the same
@@ -110,6 +124,9 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
         Status = r.Status,
         CreatedBy = r.CreatedBy,
         CreatedByUsername = r.CreatedByUser?.Username,
+        AssignedTechnicianId = r.AssignedTechnicianId,
+        AssignedTechnicianName = r.AssignedTechnician?.FullName,
+        AssignedTechnicianUsername = r.AssignedTechnician?.Username,
         ReceivedDate = r.ReceivedDate,
         CreatedAt = r.CreatedAt,
         UpdatedAt = r.UpdatedAt,

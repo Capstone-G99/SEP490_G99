@@ -16,6 +16,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.Property(e => e.InspectionResult).HasMaxLength(20).IsRequired();
             builder.Property(e => e.DiscrepancyReason).HasMaxLength(500);
             builder.Property(e => e.Notes).HasMaxLength(1000);
+            builder.Property(e => e.IsRepairable);
 
             builder.Property(e => e.PurchasePrice).HasColumnType("DECIMAL(18,2)");
             builder.Property(e => e.CurrentCostPrice).HasColumnType("DECIMAL(18,2)");

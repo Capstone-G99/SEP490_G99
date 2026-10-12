@@ -16,6 +16,8 @@ public class BatchDto
     public string? PaymentMethod { get; set; }
     public DateTime? ExpectedShipDate { get; set; }
     public int TotalQuantity { get; set; }
+    public int InstrumentCount { get; set; }
+    public int SparePartCount { get; set; }
     public string Status { get; set; } = null!;
     public long? PurchaseProposalId { get; set; }
     public string? PurchaseProposalCode { get; set; }
@@ -27,7 +29,6 @@ public class BatchDto
 public class BatchDetailDto : BatchDto
 {
     public SupplierDto? Supplier { get; set; }
-    public int InstrumentCount { get; set; }
     public List<InstrumentSummaryDto> Instruments { get; set; } = new();
     public List<BatchItemDto> BatchItems { get; set; } = new();
 }

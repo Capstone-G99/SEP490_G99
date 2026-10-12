@@ -292,7 +292,7 @@ export default function PurchaseProposalCreate() {
                 <Send size={28} />
                 <div>
                   <h1>Tạo đơn đề xuất mua hàng</h1>
-                  <p>Tạo phiếu đề xuất thiết bị/đàn mới gửi cho Manager phê duyệt.</p>
+                  <p>Tạo phiếu đề xuất thiết bị/đàn mới gửi cho Chủ doanh nghiệp phê duyệt.</p>
                 </div>
               </div>
             </div>
@@ -1062,7 +1062,7 @@ export default function PurchaseProposalCreate() {
                     fontWeight: "500",
                   }}
                 >
-                  Vui lòng kiểm tra kỹ thông tin đơn đề xuất trước khi gửi cho Manager phê duyệt.
+                  Vui lòng kiểm tra kỹ thông tin đơn đề xuất trước khi gửi cho Chủ doanh nghiệp phê duyệt.
                 </p>
               </div>
 

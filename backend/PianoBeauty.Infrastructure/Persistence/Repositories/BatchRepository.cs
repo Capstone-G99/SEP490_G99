@@ -50,6 +50,7 @@ public class BatchRepository : IBatchRepository
             .Include(b => b.Supplier)
             .Include(b => b.PurchaseProposal)
             .Include(b => b.ParentBatch)
+            .Include(b => b.BatchItems)
             .OrderByDescending(b => b.ReceivedDate ?? b.CreatedAt)
             .ToListAsync();
     }
@@ -60,6 +61,7 @@ public class BatchRepository : IBatchRepository
             .Where(b => b.SupplierId == supplierId)
             .Include(b => b.PurchaseProposal)
             .Include(b => b.ParentBatch)
+            .Include(b => b.BatchItems)
             .OrderByDescending(b => b.ReceivedDate ?? b.CreatedAt)
             .ToListAsync();
     }
@@ -71,6 +73,7 @@ public class BatchRepository : IBatchRepository
             .Include(b => b.Supplier)
             .Include(b => b.PurchaseProposal)
             .Include(b => b.ParentBatch)
+            .Include(b => b.BatchItems)
             .OrderByDescending(b => b.ReceivedDate ?? b.CreatedAt)
             .ToListAsync();
     }

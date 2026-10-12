@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, Edit2, Eye, Filter, Package, PlusCircle, RotateCcw, Save, Search, ShieldCheck, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronUp, Edit2, Eye, Filter, Package, PlusCircle, RotateCcw, Save, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
-import { receivingService } from "../../api/supplyService";
+import { receivingService, discrepancyService } from "../../api/supplyService";
+import { getCurrentUser } from "../../api/authService";
 import { instrumentModelService, instrumentTypeService, warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import sparePartService from "../../api/sparePartService";
+import userService from "../../api/userService";
 import SparePartReceivingView from "../../components/admin/SparePartReceivingView";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
@@ -26,6 +28,7 @@ export const receivingStatusLabels = {
   Pending: "Chờ xử lý",
   PartiallyReceived: "Đã nhận một phần",
   AwaitingDelivery: "Chờ giao hàng",
+  AwaitingReceiving: "Chờ nhập kho",
   WaitingSupplemental: "Chờ PO bổ sung",
   PendingSupplementalPO: "Chờ PO bổ sung",
 };
@@ -125,11 +128,19 @@ function ReceivingAutocompleteField({ label, value, options, placeholder, onInpu
 export default function ReceivingRecordDetail() {
   const { receivingRecordId } = useParams();
   const navigate = useNavigate();
+  const currentUser = getCurrentUser();
+  const currentRole = String(currentUser?.role || currentUser?.roleName || "").trim().toUpperCase();
+  const canApproveDiscrepancy = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(currentRole)
+    || Boolean(currentUser?.roleId === 1 || currentUser?.roleId === 2);
+  const [discrepancyReport, setDiscrepancyReport] = useState(null);
   const [detail, setDetail] = useState(null);
   const [types, setTypes] = useState([]);
   const [models, setModels] = useState([]);
   const [warehouseLocations, setWarehouseLocations] = useState([]);
   const [spareParts, setSpareParts] = useState([]);
+  const [technicians, setTechnicians] = useState([]);
+  const [dbSerialErrors, setDbSerialErrors] = useState({});
+  const [checkingSerials, setCheckingSerials] = useState({});
   const [containerAddMode, setContainerAddMode] = useState("po");
   const [containerUnexpectedForm, setContainerUnexpectedForm] = useState({
     isSparePart: false,
@@ -140,9 +151,56 @@ export default function ReceivingRecordDetail() {
     modelId: "",
     modelName: "",
     instrumentName: "",
+    condition: "New",
     quantity: 1,
     locationId: "",
   });
+
+  const isUsedItem = (item) => {
+    if (!item) return false;
+    const cond = String(item.condition || "").trim().toLowerCase();
+    if (cond === "used" || cond === "cũ" || cond === "old") return true;
+    if (item.batchItemId) {
+      const bi = (detail?.batchItems || []).find((b) => Number(b.batchItemId) === Number(item.batchItemId));
+      const biCond = String(bi?.condition || "").trim().toLowerCase();
+      if (biCond === "used" || biCond === "cũ" || biCond === "old") return true;
+    }
+    return false;
+  };
+
+  const checkSerialInDb = async (rawSerial, currentEntryId = null) => {
+    const trimmed = String(rawSerial || "").trim();
+    if (!trimmed) return;
+    setCheckingSerials((prev) => ({ ...prev, [trimmed]: true }));
+    try {
+      const valRes = await receivingService.validateSerials(receivingRecordId, {
+        serialNumbers: [trimmed],
+        currentEntryId: currentEntryId || null,
+      });
+      if (!valRes.isValid) {
+        const msg = (valRes.errors && valRes.errors.length > 0)
+          ? valRes.errors[0]
+          : (valRes.existingSerialsInDb?.some((s) => s.toLowerCase() === trimmed.toLowerCase())
+            ? `Số serial "${trimmed}" đã tồn tại trong database`
+            : `Số serial "${trimmed}" không hợp lệ`);
+        setDbSerialErrors((prev) => ({ ...prev, [trimmed]: msg }));
+      } else {
+        setDbSerialErrors((prev) => {
+          const next = { ...prev };
+          delete next[trimmed];
+          return next;
+        });
+      }
+    } catch {
+      // ignore
+    } finally {
+      setCheckingSerials((prev) => {
+        const next = { ...prev };
+        delete next[trimmed];
+        return next;
+      });
+    }
+  };
   const [expandedContainers, setExpandedContainers] = useState({});
   const [editingContainerName, setEditingContainerName] = useState(null);
   const [newContainerNameInput, setNewContainerNameInput] = useState("");
@@ -267,6 +325,7 @@ export default function ReceivingRecordDetail() {
         notes: entry.notes || "",
       });
     } else {
+      const isUsed = isUsedItem(product) || isUsedItem(entry);
       const currentInstruments = getEntryInstruments(entry, product, containerName);
       const defaultLoc = entry.locationId || (warehouseLocations[0]?.locationId ?? "");
       const items = currentInstruments.map((inst) => ({
@@ -275,6 +334,8 @@ export default function ReceivingRecordDetail() {
         year: inst.year || "",
         origin: inst.origin || "",
         locationId: inst.locationId || defaultLoc,
+        condition: inst.condition || entry.condition || product.condition || (isUsed ? "Used" : "New"),
+        isRepairable: inst.isRepairable !== undefined && inst.isRepairable !== null ? Boolean(inst.isRepairable) : true,
       }));
 
       while (items.length < (entry.quantity || 1)) {
@@ -283,6 +344,8 @@ export default function ReceivingRecordDetail() {
           year: "",
           origin: "",
           locationId: defaultLoc,
+          condition: isUsed ? "Used" : "New",
+          isRepairable: true,
         });
       }
 
@@ -291,6 +354,7 @@ export default function ReceivingRecordDetail() {
         product,
         containerName,
         isSparePart: false,
+        isUsedPiano: isUsed || items.some((it) => isUsedItem(it)),
         totalOrdered,
         maxQuotaForThisEntry,
         isAlreadyUnexpected,
@@ -333,6 +397,8 @@ export default function ReceivingRecordDetail() {
           year: "",
           origin: "",
           locationId: defaultLoc,
+          condition: current.isUsedPiano ? "Used" : "New",
+          isRepairable: true,
         },
       ];
       return { ...current, items: nextItems };
@@ -414,6 +480,21 @@ export default function ReceivingRecordDetail() {
       const missingLoc = items.some((it) => !it.locationId);
       if (missingLoc) return setError("Vui lòng chọn vị trí lưu kho cho tất cả các cây đàn.");
 
+      // Bắt buộc phải nhập Serial Number cho tất cả các cây đàn
+      const missingSerial = items.some((it) => !it.serialNumber?.trim());
+      if (missingSerial) {
+        return setError("Số Serial Number là bắt buộc cho tất cả các cây đàn. Vui lòng nhập đầy đủ.");
+      }
+
+      // Kiểm tra lỗi database đã phát hiện tức thì
+      const hasDbSerialErr = items.some((it) => {
+        const s = it.serialNumber?.trim();
+        return s && dbSerialErrors[s];
+      });
+      if (hasDbSerialErr) {
+        return setError("Vui lòng xử lý các số serial bị trùng hoặc đã tồn tại trong database trước khi lưu.");
+      }
+
       const serialList = items
         .map((it) => it.serialNumber?.trim())
         .filter(Boolean);
@@ -449,6 +530,8 @@ export default function ReceivingRecordDetail() {
           year: it.year && !isNaN(Number(it.year)) ? Math.floor(Number(it.year)) : null,
           origin: it.origin?.trim() || null,
           locationId: it.locationId && Number(it.locationId) > 0 ? Number(it.locationId) : null,
+          condition: it.condition || (editingEntryModal.isUsedPiano ? "Used" : "New"),
+          isRepairable: (editingEntryModal.isUsedPiano || isUsedItem(it)) ? (it.isRepairable !== false) : null,
         }));
 
         const primaryLocId = payloadItems[0]?.locationId
@@ -461,6 +544,7 @@ export default function ReceivingRecordDetail() {
             locationId: primaryLocId,
             notes: editingEntryModal.notes?.trim() || null,
             isSparePart: false,
+            condition: editingEntryModal.isUsedPiano ? "Used" : "New",
             items: payloadItems,
           });
           setDetail(updated);
@@ -475,6 +559,7 @@ export default function ReceivingRecordDetail() {
               locationId: primaryLocId,
               notes: ["Sản phẩm ngoài PO", editingEntryModal.notes?.trim()].filter(Boolean).join("; "),
               isSparePart: false,
+              condition: editingEntryModal.isUsedPiano ? "Used" : "New",
               items: payloadItems,
             });
             setDetail(updated);
@@ -490,6 +575,7 @@ export default function ReceivingRecordDetail() {
               locationId: inPoLocId,
               notes: editingEntryModal.notes?.trim() || null,
               isSparePart: false,
+              condition: editingEntryModal.isUsedPiano ? "Used" : "New",
               items: inPoItems,
             });
 
@@ -507,6 +593,7 @@ export default function ReceivingRecordDetail() {
               containerName,
               quantity: excessQty,
               locationId: excessLocId,
+              condition: editingEntryModal.isUsedPiano ? "Used" : "New",
               items: excessItems,
               notes: "Sản phẩm ngoài PO",
             });
@@ -630,10 +717,24 @@ export default function ReceivingRecordDetail() {
   const load = async () => {
     setLoading(true); setError("");
     try {
-      const [record, typeData, modelData, sparePartData] = await Promise.all([
-        receivingService.getById(receivingRecordId), instrumentTypeService.getAll(), instrumentModelService.getAll(), sparePartService.getAll().catch(() => []),
+      const [record, typeData, modelData, sparePartData, usersData, discData] = await Promise.all([
+        receivingService.getById(receivingRecordId),
+        instrumentTypeService.getAll(),
+        instrumentModelService.getAll(),
+        sparePartService.getAll().catch(() => []),
+        userService.getEveryUser().catch(() => ({ items: [] })),
+        discrepancyService.getAll().catch(() => []),
       ]);
       setDetail(record); setTypes(typeData); setModels(modelData); setSpareParts(sparePartData || []);
+      const userList = usersData?.items || (Array.isArray(usersData) ? usersData : []);
+      const techs = userList.filter((u) => u.roleId === 5 || String(u.roleName || u.role?.roleName || "").toLowerCase().includes("repair") || String(u.roleCode || "").toUpperCase() === "REPAIR_TECHNICIAN");
+      setTechnicians(techs);
+
+      const discList = Array.isArray(discData) ? discData : (discData?.items || []);
+      const matchedReports = discList.filter((d) => Number(d.receivingRecordId) === Number(receivingRecordId));
+      matchedReports.sort((a, b) => Number(b.discrepancyReportId) - Number(a.discrepancyReportId));
+      setDiscrepancyReport(matchedReports[0] || null);
+
       // F-5 fix: Lấy locations kèm số lượng Instrument, sort tăng dần
       // (vị trí trống nhiều lên đầu). Dùng cho dropdown chọn vị trí nhập hàng.
       const locationOptions = await warehouseLocationService.getOptions(record.warehouseId);
@@ -743,6 +844,17 @@ export default function ReceivingRecordDetail() {
     if (items.length === 0) return false;
     return items.every((it) => it.isSparePart === true || it.sparePartId != null);
   }, [detail]);
+
+  const hasUsedPiano = useMemo(() => {
+    if (!detail) return false;
+    const inBatches = (detail.batchItems || []).some(
+      (bi) => !isSparePartItemFn(bi) && (bi.condition === "Used" || bi.condition === "Cũ" || String(bi.condition || "").toLowerCase() === "used")
+    );
+    const inInstruments = (detail.instruments || []).some(
+      (inst) => inst.condition === "Used" || inst.condition === "Cũ" || String(inst.condition || "").toLowerCase() === "used"
+    );
+    return inBatches || inInstruments;
+  }, [detail, isSparePartItemFn]);
 
   // Nút confirm được bật khi:
   //  - SparePart-only: đủ LK → bấm 1 lần confirm-spare-parts
@@ -1026,6 +1138,10 @@ export default function ReceivingRecordDetail() {
             });
           }
         } else {
+          const batchItem = (detail?.batchItems || []).find((b) => Number(b.batchItemId) === Number(source.batchItemId));
+          const itemCond = source.condition || batchItem?.condition || "New";
+          const isUsed = itemCond === "Used" || itemCond === "Cũ" || String(itemCond).toLowerCase() === "used";
+
           for (let i = 0; i < containerAddQty; i++) {
             updatedItems.push({
               localId: `${Date.now()}-${Math.random()}_po_${i}`,
@@ -1035,6 +1151,8 @@ export default function ReceivingRecordDetail() {
               modelName: source.modelName,
               instrumentTypeId: source.instrumentTypeId,
               modelId: source.modelId,
+              condition: itemCond,
+              isRepairable: isUsed ? true : null,
               orderedQuantity: Number(source.orderedQuantity || 0),
               actualQuantity: Number(source.actualQuantity || 0),
               isSparePart: false,
@@ -1085,6 +1203,10 @@ export default function ReceivingRecordDetail() {
             });
           }
         } else {
+          const batchItem = (detail?.batchItems || []).find((b) => Number(b.batchItemId) === Number(source.batchItemId));
+          const itemCond = source.condition || batchItem?.condition || "New";
+          const isUsed = itemCond === "Used" || itemCond === "Cũ" || String(itemCond).toLowerCase() === "used";
+
           for (let i = 0; i < unexpectedAddQty; i++) {
             updatedItems.push({
               localId: `${Date.now()}-${Math.random()}_unexp_${i}`,
@@ -1095,6 +1217,8 @@ export default function ReceivingRecordDetail() {
               modelName: source.modelName,
               instrumentTypeId: source.instrumentTypeId || null,
               modelId: source.modelId || null,
+              condition: itemCond,
+              isRepairable: isUsed ? true : null,
               orderedQuantity: 0,
               actualQuantity: 0,
               isSparePart: false,
@@ -1187,6 +1311,8 @@ export default function ReceivingRecordDetail() {
       const typeName = containerUnexpectedForm.instrumentTypeName?.trim();
       const modelName = containerUnexpectedForm.modelName?.trim();
       const instName = containerUnexpectedForm.instrumentName?.trim() || modelName;
+      const cond = containerUnexpectedForm.condition || "New";
+      const isUsed = cond === "Used" || cond === "Cũ" || cond === "used";
 
       if (!typeName) {
         setError("Vui lòng chọn hoặc nhập loại đàn cho sản phẩm ngoài PO.");
@@ -1209,6 +1335,8 @@ export default function ReceivingRecordDetail() {
             modelName: modelName,
             instrumentTypeId: containerUnexpectedForm.instrumentTypeId || null,
             modelId: containerUnexpectedForm.modelId || null,
+            condition: cond,
+            isRepairable: isUsed ? true : null,
             orderedQuantity: 0,
             actualQuantity: 0,
             isSparePart: false,
@@ -1231,6 +1359,7 @@ export default function ReceivingRecordDetail() {
         modelName: "",
         modelId: "",
         quantity: 1,
+        condition: "New",
       }));
       setError("");
     }
@@ -1288,9 +1417,22 @@ export default function ReceivingRecordDetail() {
 
     // Validate Serial Numbers for instruments
     const instItems = selectedItems.filter((item) => !isSparePartItemFn(item));
+
+    // Bắt buộc phải nhập Serial Number cho tất cả các cây đàn
+    const missingSerial = instItems.some((item) => !item.serialNumber?.trim());
+    if (missingSerial) {
+      return setError("Số Serial Number là bắt buộc cho tất cả các cây đàn. Vui lòng nhập đầy đủ trước khi lưu container.");
+    }
+
     const serialList = instItems
       .map((item) => item.serialNumber?.trim())
       .filter(Boolean);
+
+    // 0. Kiểm tra lỗi database đã phát hiện tức thì
+    const hasAnyDbError = instItems.some((item) => item.serialNumber?.trim() && dbSerialErrors[item.serialNumber.trim()]);
+    if (hasAnyDbError) {
+      return setError("Vui lòng xử lý các số serial bị trùng hoặc đã tồn tại trong database trước khi lưu container.");
+    }
 
     // 1. Kiểm tra trùng lặp trong chính container
     const lowerSerials = serialList.map((s) => s.toLowerCase());
@@ -1350,6 +1492,7 @@ export default function ReceivingRecordDetail() {
           year: sanitizeYear(item.year),
           origin: item.origin?.trim() || null,
           locationId: sanitizeInt(item.locationId) || rootLocationId || null,
+          isRepairable: isUsedItem(item) ? (item.isRepairable !== false) : null,
         }));
 
         const bId = sanitizeInt(batchItemId);
@@ -1401,6 +1544,7 @@ export default function ReceivingRecordDetail() {
           year: sanitizeYear(item.year),
           origin: item.origin?.trim() || null,
           locationId: sanitizeInt(item.locationId) || rootLocationId || null,
+          isRepairable: isUsedItem(item) ? (item.isRepairable !== false) : null,
         }));
 
         const typeId = !isPart ? sanitizeInt(first.instrumentTypeId) : null;
@@ -1426,6 +1570,7 @@ export default function ReceivingRecordDetail() {
           isSparePart: Boolean(isPart),
           sparePartId,
           partName,
+          condition: first.condition || "New",
           instrumentTypeId: typeId,
           instrumentTypeName: typeName,
           modelId,
@@ -1539,6 +1684,38 @@ export default function ReceivingRecordDetail() {
       setShowDiscrepancy(false); setDiscrepancyNotes(""); setSuccessMessage("Đã gửi báo cáo sai lệch đến Manager."); await load();
     } catch (cause) { setError(apiErrorMessage(cause, "Không thể gửi báo cáo sai lệch.")); }
     finally { setLoading(false); }
+  };
+
+  const hasShortage = useMemo(() => {
+    return (detail?.quantityComparisons || []).some((item) => Number(item.difference || 0) < 0);
+  }, [detail]);
+
+  const decideDiscrepancy = async (decision) => {
+    if (!discrepancyReport) return;
+    const isAccept = decision === "AcceptActual";
+    const confirmPrompt = isAccept
+      ? "Bạn có chắc chắn muốn chấp nhận số lượng thực tế và nhập kho?"
+      : "Bạn có chắc chắn muốn yêu cầu nhà cung cấp giao bổ sung và tạo PO bổ sung?";
+    if (!window.confirm(confirmPrompt)) return;
+
+    setLoading(true); setError(""); setSuccessMessage("");
+    try {
+      const result = await discrepancyService.decide(
+        discrepancyReport.discrepancyReportId,
+        decision,
+        isAccept ? "Chấp nhận số lượng thực tế." : "Yêu cầu giao bổ sung số lượng thiếu."
+      );
+      setSuccessMessage(
+        isAccept
+          ? "Đã chấp nhận sai lệch và cộng số lượng thực tế vào kho."
+          : `Đã xử lý sai lệch và tạo PO bổ sung ${result?.supplementalBatchCode || ""}.`
+      );
+      await load();
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể xử lý báo cáo sai lệch."));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -1655,16 +1832,164 @@ export default function ReceivingRecordDetail() {
               <button type="button" className="sbm-back-link" onClick={() => navigate("/supplier-batch-management?tab=receiving")}><ArrowLeft size={17} /> Quay lại danh sách phiếu nhập</button>
               <div className="sbm-detail-page-title"><ShieldCheck size={28} /><div><h1>Chi tiết phiếu nhập kho</h1><p>{detail ? `${detail.receivingCode} · PO ${detail.batchCode}` : "Receiving Record"}</p></div></div>
             </div>
-            {isEditable && (
-              <div className="sbm-receiving-header-actions">
+            <div className="sbm-receiving-header-actions" style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+              {canApproveDiscrepancy && discrepancyReport && discrepancyReport.status === "PendingManager" && (
+                <>
+                  <button
+                    type="button"
+                    className="sbm-btn sbm-btn-primary"
+                    disabled={loading}
+                    onClick={() => decideDiscrepancy("AcceptActual")}
+                    style={{ display: "flex", alignItems: "center", gap: "6px" }}
+                  >
+                    <CheckCircle2 size={17} /> Chấp nhận thực tế
+                  </button>
+                  <button
+                    type="button"
+                    className="sbm-btn sbm-btn-outline"
+                    disabled={loading || !hasShortage}
+                    onClick={() => decideDiscrepancy("RequestSupplement")}
+                    title={!hasShortage ? "Không có sản phẩm thiếu để tạo PO bổ sung" : undefined}
+                    style={{ display: "flex", alignItems: "center", gap: "6px" }}
+                  >
+                    <RotateCcw size={17} /> Tạo PO bổ sung
+                  </button>
+                </>
+              )}
+              {isEditable && (
                 <button type="button" className="sbm-btn sbm-btn-primary" onClick={openCreateContainer}>
                   <Package size={17} /> Tạo container
+                </button>
+              )}
+            </div>
+          </div>
+          {loading && !detail ? <div className="sbm-page-loading">Đang tải phiếu nhập...</div> : detail && <>
+      <section className="sbm-detail-section">
+        <div className="sbm-detail-grid">
+          <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${getReceivingStatusBadgeClass(detail.status)}`}>{formatReceivingStatus(detail.status)}</span></strong></div>
+          <div className="sbm-detail-field"><span>Ngày nhận</span><strong>{formatDate(detail.receivedDate)}</strong></div>
+          <div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{detail.supplierName || "—"}</strong></div>
+          <div className="sbm-detail-field"><span>Kho nhập</span><strong>{detail.warehouseName && detail.warehouseName !== "Main Piano Warehouse" ? detail.warehouseName : "PianoBeauty"}</strong></div>
+          {hasUsedPiano && (
+            <div className="sbm-detail-field">
+              <span>Kỹ thuật viên kiểm tra (Repair Tech)</span>
+              {isEditable ? (
+                <select
+                  className="sbm-input"
+                  style={{ height: "32px", fontSize: "12px", marginTop: "3px", fontWeight: "600", padding: "2px 8px" }}
+                  value={detail.assignedTechnicianId || ""}
+                  onChange={async (e) => {
+                    const newTechId = e.target.value ? Number(e.target.value) : null;
+                    try {
+                      await receivingService.assignTechnician(receivingRecordId, newTechId);
+                      const selectedTech = technicians.find((t) => Number(t.userId) === Number(newTechId));
+                      setDetail((curr) => ({
+                        ...curr,
+                        assignedTechnicianId: newTechId,
+                        assignedTechnicianName: selectedTech?.fullName || selectedTech?.name || selectedTech?.username || null,
+                        assignedTechnicianUsername: selectedTech?.username || null,
+                      }));
+                      setSuccessMessage(newTechId ? `Đã phân công Kỹ thuật viên ${selectedTech?.fullName || selectedTech?.username}.` : "Đã hủy phân công Kỹ thuật viên.");
+                    } catch (err) {
+                      setError(apiErrorMessage(err, "Không thể cập nhật Kỹ thuật viên phụ trách."));
+                    }
+                  }}
+                >
+                  <option value="">-- Chọn Kỹ thuật viên --</option>
+                  {technicians.map((tech) => (
+                    <option key={tech.userId} value={tech.userId}>
+                      {tech.fullName || tech.name || tech.username} ({tech.username})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <strong style={{ color: detail.assignedTechnicianName ? "#4338ca" : "#64748b" }}>
+                  {detail.assignedTechnicianName || detail.assignedTechnicianUsername || "Chưa phân công"}
+                </strong>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {discrepancyReport && (
+        <section
+          className="sbm-detail-section"
+          style={{
+            background: discrepancyReport.status === "PendingManager" ? "#fffbeb" : "#f0fdf4",
+            border: `1px solid ${discrepancyReport.status === "PendingManager" ? "#fde68a" : "#bbf7d0"}`,
+            borderLeft: `5px solid ${discrepancyReport.status === "PendingManager" ? "#d97706" : "#16a34a"}`,
+            padding: "16px 20px",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                <ShieldCheck size={22} color={discrepancyReport.status === "PendingManager" ? "#d97706" : "#16a34a"} />
+                <h2 style={{ margin: 0, fontSize: "16px", fontWeight: "700", color: discrepancyReport.status === "PendingManager" ? "#92400e" : "#166534" }}>
+                  {discrepancyReport.status === "PendingManager"
+                    ? "Báo cáo sai lệch đang chờ Quản lý phê duyệt"
+                    : "Báo cáo sai lệch đã được xử lý"}
+                </h2>
+                <span className={`sbm-badge ${getReceivingStatusBadgeClass(discrepancyReport.status)}`}>
+                  {formatReceivingStatus(discrepancyReport.status)}
+                </span>
+              </div>
+              <div style={{ fontSize: "13px", color: "#334155", marginTop: "6px" }}>
+                <strong>Ghi chú sai lệch: </strong>
+                <span style={{ fontStyle: "italic" }}>{discrepancyReport.notes || "Không có ghi chú"}</span>
+              </div>
+              <div style={{ fontSize: "12px", color: "#64748b", marginTop: "6px" }}>
+                Người báo cáo: <b>{discrepancyReport.createdByUsername || "Nhân viên kiểm kho"}</b>
+                {discrepancyReport.createdAt && ` · Ngày báo cáo: ${formatDate(discrepancyReport.createdAt)}`}
+                {discrepancyReport.reviewedByUsername && ` · Người duyệt: ${discrepancyReport.reviewedByUsername}`}
+                {discrepancyReport.supplementalBatchCode && (
+                  <span
+                    style={{
+                      marginLeft: "10px",
+                      color: "#4f46e5",
+                      fontWeight: "600",
+                      cursor: discrepancyReport.supplementalBatchId ? "pointer" : "default",
+                      textDecoration: discrepancyReport.supplementalBatchId ? "underline" : "none"
+                    }}
+                    onClick={() => {
+                      if (discrepancyReport.supplementalBatchId) {
+                        navigate(`/supplier-batch-management/orders/${discrepancyReport.supplementalBatchId}`);
+                      }
+                    }}
+                  >
+                    → PO bổ sung: {discrepancyReport.supplementalBatchCode}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {canApproveDiscrepancy && discrepancyReport.status === "PendingManager" && (
+              <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-primary"
+                  disabled={loading}
+                  onClick={() => decideDiscrepancy("AcceptActual")}
+                  style={{ display: "flex", alignItems: "center", gap: "6px" }}
+                >
+                  <CheckCircle2 size={16} /> Chấp nhận thực tế
+                </button>
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-outline"
+                  disabled={loading || !hasShortage}
+                  onClick={() => decideDiscrepancy("RequestSupplement")}
+                  title={!hasShortage ? "Không có sản phẩm thiếu để tạo PO bổ sung" : undefined}
+                  style={{ display: "flex", alignItems: "center", gap: "6px", borderColor: "#f59e0b", color: "#b45309", background: "#ffffff" }}
+                >
+                  <RotateCcw size={16} /> Tạo PO bổ sung
                 </button>
               </div>
             )}
           </div>
-          {loading && !detail ? <div className="sbm-page-loading">Đang tải phiếu nhập...</div> : detail && <>
-      <section className="sbm-detail-section"><div className="sbm-detail-grid"><div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${getReceivingStatusBadgeClass(detail.status)}`}>{formatReceivingStatus(detail.status)}</span></strong></div><div className="sbm-detail-field"><span>Ngày nhận</span><strong>{formatDate(detail.receivedDate)}</strong></div><div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{detail.supplierName || "—"}</strong></div><div className="sbm-detail-field"><span>Kho nhập</span><strong>{detail.warehouseName && detail.warehouseName !== "Main Piano Warehouse" ? detail.warehouseName : "PianoBeauty"}</strong></div></div></section>
+        </section>
+      )}
 
 
 
@@ -2077,6 +2402,19 @@ export default function ReceivingRecordDetail() {
                         />
 
                         <div className="sbm-form-group" style={{ marginBottom: 0 }}>
+                          <span className="sbm-field-label">Tình trạng</span>
+                          <select
+                            className="sbm-input"
+                            style={{ height: "40px", fontSize: "13px" }}
+                            value={containerUnexpectedForm.condition || "New"}
+                            onChange={(e) => setContainerUnexpectedForm((prev) => ({ ...prev, condition: e.target.value }))}
+                          >
+                            <option value="New">Mới</option>
+                            <option value="Used">Cũ</option>
+                          </select>
+                        </div>
+
+                        <div className="sbm-form-group" style={{ marginBottom: 0 }}>
                           <span className="sbm-field-label">Số lượng *</span>
                           <input
                             type="number"
@@ -2154,75 +2492,153 @@ export default function ReceivingRecordDetail() {
 
                 {containerDraft.items.length === 0 && <div className="sbm-container-picker-empty">Chưa chọn sản phẩm nào cho container.</div>}
 
-                {draftInstrumentItems.length > 0 && <div className="sbm-container-item-editor" style={{ overflowX: "auto" }}>
-                  <div className="sbm-detail-section-heading"><h3 className="sbm-section-title">Danh sách sản phẩm</h3><span className="sbm-badge sbm-badge-purple">{draftInstrumentItems.length} sản phẩm</span></div>
-                  <div className="sbm-container-item-row sbm-container-item-head" style={{ gridTemplateColumns: 'minmax(180px, 1.5fr) minmax(130px, 1fr) minmax(80px, 0.7fr) minmax(100px, 1fr) minmax(150px, 1fr) 40px', minWidth: '850px' }}>
-                    <span>Sản phẩm</span><span>Serial Number</span><span>Năm SX</span><span>Xuất xứ</span><span>Vị trí lưu kho</span><span></span>
-                  </div>
-                  {draftInstrumentItems.map((item) => {
-                    const trimmedSerial = item.serialNumber?.trim()?.toLowerCase();
-                    const isDupInDraft = Boolean(
-                      trimmedSerial &&
-                      draftInstrumentItems.filter((o) => o.serialNumber?.trim()?.toLowerCase() === trimmedSerial).length > 1
-                    );
-                    const isDupInDetail = Boolean(
-                      trimmedSerial &&
-                      (detail?.instruments || []).some((i) => i.serialNumber?.trim()?.toLowerCase() === trimmedSerial)
-                    );
-                    const hasSerialConflict = isDupInDraft || isDupInDetail;
+                {draftInstrumentItems.length > 0 && (() => {
+                  const hasAnyUsedInDraft = draftInstrumentItems.some(isUsedItem);
+                  const gridCols = hasAnyUsedInDraft
+                    ? 'minmax(160px, 1.2fr) minmax(140px, 1.1fr) minmax(130px, 1fr) minmax(75px, 0.6fr) minmax(90px, 0.8fr) minmax(140px, 1.1fr) 60px'
+                    : 'minmax(170px, 1.3fr) minmax(140px, 1.1fr) minmax(75px, 0.6fr) minmax(90px, 0.8fr) minmax(150px, 1.2fr) 60px';
+                  const minWidth = hasAnyUsedInDraft ? '940px' : '840px';
 
-                    return (
-                      <div className={`sbm-container-item-row has-value ${item.isUnexpected ? 'is-unexpected' : ''}`} key={item.localId} style={{ gridTemplateColumns: 'minmax(180px, 1.5fr) minmax(130px, 1fr) minmax(80px, 0.7fr) minmax(100px, 1fr) minmax(150px, 1fr) 40px', minWidth: '850px' }}>
-                        <div className="sbm-container-item-name">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                            <strong>{item.instrumentName}</strong>
-                            {item.isUnexpected && (
-                              <span className="sbm-badge sbm-badge-red" style={{ fontSize: '11px', padding: '2px 8px', fontWeight: '600' }}>
-                                Sản phẩm ngoài PO
-                              </span>
-                            )}
-                          </div>
-                          <small>{item.instrumentTypeName} · Model {item.modelName}</small>
-                        </div>
-                        <div style={{ position: "relative", width: "100%" }}>
-                          <input
-                            className="sbm-input"
-                            type="text"
-                            placeholder="Serial"
-                            value={item.serialNumber}
-                            style={hasSerialConflict ? { borderColor: "#ef4444", background: "#fef2f2" } : undefined}
-                            title={
-                              isDupInDraft
-                                ? "Số serial bị trùng trong container này"
-                                : isDupInDetail
-                                ? "Số serial đã tồn tại trong container khác của phiếu"
-                                : undefined
-                            }
-                            onChange={(event) => patchContainerItem(item.localId, 'serialNumber', event.target.value)}
-                          />
-                          {hasSerialConflict && (
-                            <span style={{ color: "#ef4444", fontSize: "10px", fontWeight: "600", display: "block", marginTop: "2px" }}>
-                              {isDupInDraft ? "Trùng trong container" : "Đã có trong phiếu"}
-                            </span>
-                          )}
-                        </div>
-                        <input className="sbm-input" type="number" placeholder="Năm" value={item.year} onChange={(event) => patchContainerItem(item.localId, 'year', event.target.value)} />
-                        <input className="sbm-input" type="text" placeholder="Xuất xứ" value={item.origin} onChange={(event) => patchContainerItem(item.localId, 'origin', event.target.value)} />
-                        <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho"><option value="">Chọn vị trí</option>{warehouseLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""} ({location.instrumentCount ?? 0} đàn)</option>)}</select>
-                        <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ sản phẩm khỏi container"><X size={16} /></button>
+                  return (
+                    <div className="sbm-container-item-editor" style={{ overflowX: "auto" }}>
+                      <div className="sbm-detail-section-heading">
+                        <h3 className="sbm-section-title">Danh sách sản phẩm</h3>
+                        <span className="sbm-badge sbm-badge-purple">{draftInstrumentItems.length} sản phẩm</span>
                       </div>
-                    );
-                  })}
-                </div>}
+                      <div className="sbm-container-item-row sbm-container-item-head" style={{ gridTemplateColumns: gridCols, minWidth }}>
+                        <span>Sản phẩm</span>
+                        <span>Serial Number <strong style={{ color: "#dc2626" }}>*</strong></span>
+                        {hasAnyUsedInDraft && <span>Khả năng sửa chữa</span>}
+                        <span>Năm SX</span>
+                        <span>Xuất xứ</span>
+                        <span>Vị trí lưu kho</span>
+                        <span style={{ textAlign: "center" }}></span>
+                      </div>
+                      {draftInstrumentItems.map((item) => {
+                        const trimmedSerial = item.serialNumber?.trim()?.toLowerCase();
+                        const isDupInDraft = Boolean(
+                          trimmedSerial &&
+                          draftInstrumentItems.filter((o) => o.serialNumber?.trim()?.toLowerCase() === trimmedSerial).length > 1
+                        );
+                        const isDupInDetail = Boolean(
+                          trimmedSerial &&
+                          (detail?.instruments || []).some((i) => i.serialNumber?.trim()?.toLowerCase() === trimmedSerial)
+                        );
+                        const dbErr = item.serialNumber?.trim() ? dbSerialErrors[item.serialNumber.trim()] : null;
+                        const isChecking = item.serialNumber?.trim() ? checkingSerials[item.serialNumber.trim()] : false;
+                        const isEmptySerial = !item.serialNumber?.trim();
+                        const hasSerialConflict = isDupInDraft || isDupInDetail || Boolean(dbErr);
+                        const isUsed = isUsedItem(item);
+
+                        return (
+                          <div className={`sbm-container-item-row has-value ${item.isUnexpected ? 'is-unexpected' : ''}`} key={item.localId} style={{ gridTemplateColumns: gridCols, minWidth }}>
+                            <div className="sbm-container-item-name">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <strong>{item.instrumentName}</strong>
+                                {item.isUnexpected && (
+                                  <span className="sbm-badge sbm-badge-red" style={{ fontSize: '11px', padding: '2px 8px', fontWeight: '600' }}>
+                                    Sản phẩm ngoài PO
+                                  </span>
+                                )}
+                                {isUsed && (
+                                  <span className="sbm-badge sbm-badge-purple" style={{ fontSize: '10px', padding: '1px 6px' }}>
+                                    Đàn cũ
+                                  </span>
+                                )}
+                              </div>
+                              <small>{item.instrumentTypeName} · Model {item.modelName}</small>
+                            </div>
+                            <div style={{ position: "relative", width: "100%" }}>
+                              <input
+                                className="sbm-input"
+                                type="text"
+                                required
+                                placeholder="Serial Number *"
+                                value={item.serialNumber || ""}
+                                style={hasSerialConflict ? { borderColor: "#ef4444", background: "#fef2f2" } : undefined}
+                                title={
+                                  isDupInDraft
+                                    ? "Số serial bị trùng trong container này"
+                                    : isDupInDetail
+                                    ? "Số serial đã tồn tại trong container khác của phiếu"
+                                    : dbErr || undefined
+                                }
+                                onChange={(event) => {
+                                  const oldS = item.serialNumber?.trim();
+                                  const newS = event.target.value;
+                                  patchContainerItem(item.localId, 'serialNumber', newS);
+                                  if (oldS && oldS !== newS.trim() && dbSerialErrors[oldS]) {
+                                    setDbSerialErrors((prev) => {
+                                      const next = { ...prev };
+                                      delete next[oldS];
+                                      return next;
+                                    });
+                                  }
+                                }}
+                                onBlur={() => {
+                                  const s = item.serialNumber?.trim();
+                                  if (s) {
+                                    checkSerialInDb(s);
+                                  }
+                                }}
+                              />
+                              {isChecking && (
+                                <span style={{ color: "#6366f1", fontSize: "10px", fontWeight: "600", display: "block", marginTop: "2px" }}>
+                                  Đang kiểm tra database...
+                                </span>
+                              )}
+                              {!isChecking && hasSerialConflict && (
+                                <span style={{ color: "#ef4444", fontSize: "10px", fontWeight: "600", display: "block", marginTop: "2px" }}>
+                                  {isDupInDraft ? "Trùng trong container" : isDupInDetail ? "Đã có trong phiếu" : dbErr}
+                                </span>
+                              )}
+                            </div>
+                            {hasAnyUsedInDraft && (
+                              <div style={{ display: "flex", alignItems: "center" }}>
+                                {isUsed ? (
+                                  <select
+                                    className="sbm-input"
+                                    style={{
+                                      height: "36px",
+                                      fontSize: "12px",
+                                      borderColor: item.isRepairable === false ? "#fca5a5" : "#93c5fd",
+                                      background: item.isRepairable === false ? "#fef2f2" : "#f0fdf4",
+                                      color: item.isRepairable === false ? "#b91c1c" : "#15803d",
+                                      fontWeight: "600",
+                                      padding: "4px 8px",
+                                    }}
+                                    value={item.isRepairable === false ? "false" : "true"}
+                                    onChange={(event) => patchContainerItem(item.localId, 'isRepairable', event.target.value === "true")}
+                                  >
+                                    <option value="true">Có thể sửa chữa</option>
+                                    <option value="false">Không thể sửa chữa</option>
+                                  </select>
+                                ) : (
+                                  <span style={{ fontSize: "12px", color: "#64748b", padding: "6px" }}>— (Đàn mới)</span>
+                                )}
+                              </div>
+                            )}
+                            <input className="sbm-input" type="number" placeholder="Năm" value={item.year || ""} onChange={(event) => patchContainerItem(item.localId, 'year', event.target.value)} />
+                            <input className="sbm-input" type="text" placeholder="Xuất xứ" value={item.origin || ""} onChange={(event) => patchContainerItem(item.localId, 'origin', event.target.value)} />
+                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho"><option value="">Chọn vị trí</option>{warehouseLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""} ({location.instrumentCount ?? 0} đàn)</option>)}</select>
+                            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%" }}>
+                              <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ sản phẩm khỏi container"><X size={16} /></button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
 
                 {draftSparePartItems.length > 0 && <div className="sbm-container-item-editor" style={{ overflowX: "auto" }}>
                   <div className="sbm-detail-section-heading"><h3 className="sbm-section-title" style={{ color: "#0e7c66" }}>Danh sách linh kiện</h3><span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>{draftSparePartItems.length} dòng · {draftSparePartItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} linh kiện</span></div>
-                  <div className="sbm-container-item-row sbm-container-item-head" style={{ gridTemplateColumns: 'minmax(130px, .7fr) minmax(140px, .9fr) minmax(200px, 1.2fr) minmax(90px, .4fr) minmax(180px, 1fr) 40px', minWidth: '850px' }}><span>Mã linh kiện</span><span>Loại / Danh mục</span><span>Tên linh kiện</span><span>Số lượng</span><span>Vị trí lưu kho</span><span></span></div>
+                  <div className="sbm-container-item-row sbm-container-item-head" style={{ gridTemplateColumns: 'minmax(130px, .7fr) minmax(140px, .9fr) minmax(200px, 1.2fr) minmax(90px, .4fr) minmax(180px, 1fr) 60px', minWidth: '860px' }}><span>Mã linh kiện</span><span>Loại / Danh mục</span><span>Tên linh kiện</span><span>Số lượng</span><span>Vị trí lưu kho</span><span style={{ textAlign: "center" }}></span></div>
                   {draftSparePartItems.map((item) => {
                     const batchItem = (detail.batchItems || []).find((entry) => Number(entry.batchItemId) === Number(item.batchItemId));
                     const sparePartId = item.sparePartId || batchItem?.sparePartId;
                     const sparePart = spareParts.find((part) => Number(part.sparePartId) === Number(sparePartId)) || spareParts.find((part) => normalize(part.partName) === normalize(item.instrumentName));
-                    return <div className={`sbm-container-item-row has-value ${item.isUnexpected ? 'is-unexpected' : ''}`} key={item.localId} style={{ gridTemplateColumns: 'minmax(130px, .7fr) minmax(140px, .9fr) minmax(200px, 1.2fr) minmax(90px, .4fr) minmax(180px, 1fr) 40px', minWidth: '850px' }}>
+                    return <div className={`sbm-container-item-row has-value ${item.isUnexpected ? 'is-unexpected' : ''}`} key={item.localId} style={{ gridTemplateColumns: 'minmax(130px, .7fr) minmax(140px, .9fr) minmax(200px, 1.2fr) minmax(90px, .4fr) minmax(180px, 1fr) 60px', minWidth: '860px' }}>
                       <strong className="sbm-id-badge">{batchItem?.sparePartCode || sparePart?.partCode || "—"}</strong>
                       <span>{sparePart?.category || "Linh kiện"}</span>
                       <div className="sbm-container-item-name">
@@ -2237,7 +2653,9 @@ export default function ReceivingRecordDetail() {
                       </div>
                       <strong>{Number(item.quantity || 0)}</strong>
                       <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho linh kiện"><option value="">Chọn vị trí</option>{warehouseLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""}</option>)}</select>
-                      <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ linh kiện khỏi container"><X size={16} /></button>
+                      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%" }}>
+                        <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ linh kiện khỏi container"><X size={16} /></button>
+                      </div>
                     </div>;
                   })}
                 </div>}
@@ -2408,7 +2826,7 @@ export default function ReceivingRecordDetail() {
                     const sparePartRows = rows.filter(({ product, entry }) => isSparePartItemFn(product) || isSparePartItemFn(entry));
 
                     const renderSubTable = (title, rowList, isSparePartTable) => (
-                      <div className="sbm-container-subtable-block" style={{ marginBottom: !isSparePartTable && sparePartRows.length > 0 ? "20px" : "0" }}>
+                      <div className="sbm-container-subtable-block" style={{ marginBottom: !isSparePartTable && sparePartRows.length > 0 ? "20px" : "0", overflowX: "auto" }}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px", padding: "0 2px" }}>
                           <span style={{ fontSize: "13px", fontWeight: "700", color: isSparePartTable ? "#0e7c66" : "#4f46e5", display: "flex", alignItems: "center", gap: "6px" }}>
                             <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", background: isSparePartTable ? "#0e7c66" : "#4f46e5" }}></span>
@@ -2424,7 +2842,7 @@ export default function ReceivingRecordDetail() {
                             <span>Số lượng thực tế</span>
                             <span>Thời gian nhận</span>
                             <span>Ghi chú</span>
-                            <span>Thao tác</span>
+                            <span style={{ textAlign: "right", paddingRight: "8px" }}>Thao tác</span>
                           </div>
                           {rowList.map(({ product, entry }, rowIndex) => {
                             const isEditing = editingEntryId === entry.receivingQuantityEntryId;
@@ -2459,6 +2877,11 @@ export default function ReceivingRecordDetail() {
                                 <strong className={isSparePartTable ? "sbm-id-badge" : ""}>{codeText}</strong>
                                 <span style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                   {nameText}
+                                  {!isSparePartTable && (isUsedItem(product) || isUsedItem(entry)) && (
+                                    <span className="sbm-badge sbm-badge-purple" style={{ fontSize: '10px', padding: '1px 6px' }}>
+                                      Đàn cũ
+                                    </span>
+                                  )}
                                   {isUnexpected && (
                                     <span className="sbm-badge sbm-badge-red" style={{ fontSize: '10px', padding: '1px 6px' }}>
                                       Sản phẩm ngoài PO
@@ -2839,7 +3262,7 @@ export default function ReceivingRecordDetail() {
 
     return (
       <div className="sbm-modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setEditingEntryModal(null); }}>
-        <div className="sbm-modal-container" style={{ maxWidth: isSparePart ? "640px" : "960px", width: "95%" }} role="dialog" aria-modal="true">
+        <div className="sbm-modal-container" style={{ maxWidth: isSparePart ? "640px" : (editingEntryModal.isUsedPiano ? "1060px" : "980px"), width: "95%" }} role="dialog" aria-modal="true">
           <div className="sbm-modal-header-dark">
             <div>
               <h2 className="sbm-modal-title-light">
@@ -2964,17 +3387,20 @@ export default function ReceivingRecordDetail() {
                   </button>
                 </div>
 
-                <div className="sbm-detail-table-wrapper" style={{ border: "1px solid #e2e8f0", borderRadius: "10px", overflow: "hidden" }}>
-                  <table className="sbm-table" style={{ margin: 0 }}>
+                <div className="sbm-detail-table-wrapper" style={{ border: "1px solid #e2e8f0", borderRadius: "10px", overflowX: "auto" }}>
+                  <table className="sbm-table" style={{ margin: 0, width: "100%", minWidth: editingEntryModal.isUsedPiano ? "960px" : "850px" }}>
                     <thead style={{ background: "#f8fafc" }}>
                       <tr>
-                        <th style={{ width: "50px", textAlign: "center" }}>STT</th>
-                        <th>Tên đàn</th>
-                        <th style={{ width: "160px" }}>Serial Number</th>
-                        <th style={{ width: "100px" }}>Năm SX</th>
-                        <th style={{ width: "130px" }}>Xuất xứ</th>
-                        <th style={{ minWidth: "170px" }}>Vị trí lưu kho *</th>
-                        <th style={{ width: "50px", textAlign: "center" }}></th>
+                        <th style={{ width: "45px", textAlign: "center" }}>STT</th>
+                        <th style={{ minWidth: "130px" }}>Tên đàn</th>
+                        <th style={{ width: "165px" }}>Serial Number <span style={{ color: "#dc2626" }}>*</span></th>
+                        {editingEntryModal.isUsedPiano && (
+                          <th style={{ width: "160px" }}>Khả năng sửa chữa</th>
+                        )}
+                        <th style={{ width: "85px" }}>Năm SX</th>
+                        <th style={{ width: "110px" }}>Xuất xứ</th>
+                        <th style={{ minWidth: "150px" }}>Vị trí lưu kho *</th>
+                        <th style={{ width: "55px", textAlign: "center" }}></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3005,35 +3431,85 @@ export default function ReceivingRecordDetail() {
                             </td>
                             <td style={{ verticalAlign: "middle" }}>
                               {(() => {
-                                const trimmed = it.serialNumber?.trim()?.toLowerCase();
+                                const rawSerial = it.serialNumber || "";
+                                const trimmed = rawSerial.trim().toLowerCase();
                                 const isDupInModal = Boolean(
                                   trimmed &&
-                                  items.filter((o) => o.serialNumber?.trim()?.toLowerCase() === trimmed).length > 1
+                                  items.filter((o) => (o.serialNumber || "").trim().toLowerCase() === trimmed).length > 1
                                 );
+                                const dbErr = rawSerial.trim() ? dbSerialErrors[rawSerial.trim()] : null;
+                                const isChecking = rawSerial.trim() ? checkingSerials[rawSerial.trim()] : false;
 
                                 return (
                                   <div style={{ position: "relative", width: "100%" }}>
                                     <input
                                       className="sbm-input"
-                                      placeholder="Serial..."
+                                      required
+                                      placeholder="Serial Number *"
                                       style={{
                                         padding: "6px 10px",
                                         fontSize: "13px",
-                                        ...(isDupInModal ? { borderColor: "#ef4444", background: "#fef2f2" } : {})
+                                        ...((isDupInModal || dbErr) ? { borderColor: "#ef4444", background: "#fef2f2" } : {})
                                       }}
-                                      title={isDupInModal ? "Số serial bị trùng lặp trong danh sách" : undefined}
-                                      value={it.serialNumber || ""}
-                                      onChange={(e) => updateModalItem(idx, "serialNumber", e.target.value)}
+                                      title={isDupInModal ? "Số serial bị trùng lặp trong danh sách" : (dbErr || undefined)}
+                                      value={rawSerial}
+                                      onChange={(e) => {
+                                        const oldS = it.serialNumber?.trim();
+                                        const newS = e.target.value;
+                                        updateModalItem(idx, "serialNumber", newS);
+                                        if (oldS && oldS !== newS.trim() && dbSerialErrors[oldS]) {
+                                          setDbSerialErrors((prev) => {
+                                            const next = { ...prev };
+                                            delete next[oldS];
+                                            return next;
+                                          });
+                                        }
+                                      }}
+                                      onBlur={() => {
+                                        if (rawSerial.trim()) {
+                                          checkSerialInDb(rawSerial, entry.receivingQuantityEntryId);
+                                        }
+                                      }}
                                     />
+                                    {isChecking && (
+                                      <span style={{ color: "#6366f1", fontSize: "10px", fontWeight: "600", display: "block", marginTop: "2px" }}>
+                                        Đang kiểm tra database...
+                                      </span>
+                                    )}
                                     {isDupInModal && (
                                       <span style={{ color: "#ef4444", fontSize: "10px", fontWeight: "600", display: "block", marginTop: "2px" }}>
                                         Trùng số serial
+                                      </span>
+                                    )}
+                                    {!isChecking && !isDupInModal && dbErr && (
+                                      <span style={{ color: "#ef4444", fontSize: "10px", fontWeight: "600", display: "block", marginTop: "2px" }}>
+                                        {dbErr}
                                       </span>
                                     )}
                                   </div>
                                 );
                               })()}
                             </td>
+                            {editingEntryModal.isUsedPiano && (
+                              <td style={{ verticalAlign: "middle" }}>
+                                <select
+                                  className="sbm-input"
+                                  style={{
+                                    padding: "6px 8px",
+                                    fontSize: "12px",
+                                    borderColor: it.isRepairable === false ? "#fca5a5" : "#93c5fd",
+                                    background: it.isRepairable === false ? "#fef2f2" : "#f0fdf4",
+                                    color: it.isRepairable === false ? "#b91c1c" : "#15803d",
+                                    fontWeight: "600",
+                                  }}
+                                  value={it.isRepairable === false ? "false" : "true"}
+                                  onChange={(e) => updateModalItem(idx, "isRepairable", e.target.value === "true")}
+                                >
+                                  <option value="true">Có thể sửa chữa</option>
+                                  <option value="false">Không thể sửa chữa</option>
+                                </select>
+                              </td>
+                            )}
                             <td style={{ verticalAlign: "middle" }}>
                               <input
                                 className="sbm-input"
@@ -3069,10 +3545,11 @@ export default function ReceivingRecordDetail() {
                                 ))}
                               </select>
                             </td>
-                            <td style={{ textAlign: "center", verticalAlign: "middle" }}>
+                            <td style={{ textAlign: "center", verticalAlign: "middle", width: "55px", padding: "8px" }}>
                               <button
                                 type="button"
                                 className="sbm-icon-button sbm-icon-button-danger"
+                                style={{ margin: "0 auto" }}
                                 onClick={() => removeModalItem(idx)}
                                 title="Xóa cây đàn này"
                               >
@@ -3122,6 +3599,7 @@ export default function ReceivingRecordDetail() {
       || spareParts.find((item) => normalize(item.partName) === normalize(entry.instrumentName))
       || spareParts.find((item) => item.partCode === (product.sparePartCode || batchItem?.sparePartCode));
     const receivedInstruments = getEntryInstruments(entry, product, containerName);
+    const isUsed = isUsedItem(product) || isUsedItem(entry) || receivedInstruments.some((inst) => isUsedItem(inst));
 
     return (
       <div className="sbm-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedProductDetail(null); }}>
@@ -3236,6 +3714,7 @@ export default function ReceivingRecordDetail() {
                         <th style={{ width: "50px", textAlign: "center" }}>STT</th>
                         <th>Model</th>
                         <th>Serial</th>
+                        {isUsed && <th>Khả năng sửa chữa</th>}
                         <th>Năm SX</th>
                         <th>Xuất xứ</th>
                         <th>Vị trí</th>
@@ -3249,6 +3728,15 @@ export default function ReceivingRecordDetail() {
                             <td style={{ textAlign: "center" }}>{index + 1}</td>
                             <td className="sbm-text-bold">{item.modelName || product.modelName || "—"}</td>
                             <td><strong>{item.serialNumber || "—"}</strong></td>
+                            {isUsed && (
+                              <td>
+                                {item.isRepairable === false ? (
+                                  <span className="sbm-badge sbm-badge-red" style={{ fontSize: "11px" }}>Không thể sửa chữa</span>
+                                ) : (
+                                  <span className="sbm-badge sbm-badge-green" style={{ fontSize: "11px" }}>Có thể sửa chữa</span>
+                                )}
+                              </td>
+                            )}
                             <td>{item.year || "—"}</td>
                             <td>{item.origin || "—"}</td>
                             <td>{item.locationCode || entry.locationCode || warehouseLocations.find((loc) => Number(loc.locationId) === Number(item.locationId || entry.locationId))?.locationCode || "—"}</td>
@@ -3267,6 +3755,7 @@ export default function ReceivingRecordDetail() {
                             <td style={{ textAlign: "center" }}>{index + 1}</td>
                             <td className="sbm-text-bold">{product.modelName || "—"}</td>
                             <td>—</td>
+                            {isUsed && <td>—</td>}
                             <td>—</td>
                             <td>—</td>
                             <td>{entry.locationCode || warehouseLocations.find((loc) => Number(loc.locationId) === Number(entry.locationId))?.locationCode || "—"}</td>

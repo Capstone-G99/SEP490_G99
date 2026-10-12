@@ -100,6 +100,7 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
                     .ThenInclude(i => i.SparePart)
             .Include(r => r.Warehouse)
             .Include(r => r.CreatedByUser)
+            .Include(r => r.AssignedTechnician)
             .Include(r => r.Instruments)
                 .ThenInclude(i => i.InstrumentType)
             .Include(r => r.Instruments)

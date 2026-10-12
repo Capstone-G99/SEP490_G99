@@ -13,11 +13,14 @@ import "./SupplierBatchManagement.css";
 
 const purchaseOrderStatusLabels = {
   AwaitingDelivery: "Chờ giao hàng",
+  AwaitingReceiving: "Chờ nhập kho",
   PartiallyReceived: "Đã nhận một phần",
   Inspecting: "Đang kiểm hàng",
   Completed: "Hoàn tất",
   Draft: "Chờ giao hàng",
   Pending: "Chờ giao hàng",
+  WaitingSupplemental: "Chờ PO bổ sung",
+  PendingSupplementalPO: "Chờ PO bổ sung",
 };
 
 const conditionLabels = {
@@ -124,7 +127,7 @@ export default function PurchaseOrderDetail() {
         <div className="sbm-detail-grid">
           <div className="sbm-detail-field"><span>Mã PO</span><strong>{batch.batchCode}</strong></div>
           <div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{supplier?.supplierName || batch.supplier?.supplierName || "—"}</strong></div>
-          <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className="sbm-badge sbm-badge-purple">{purchaseOrderStatusLabels[batch.status] || batch.status || "Chờ giao hàng"}</span></strong></div>
+          <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${batch.status === "Completed" ? "sbm-badge-green" : batch.status === "AwaitingReceiving" ? "sbm-badge-yellow" : ["PartiallyReceived", "Inspecting", "WaitingSupplemental", "PendingSupplementalPO"].includes(batch.status) ? "sbm-badge-purple" : "sbm-badge-gray"}`}>{purchaseOrderStatusLabels[batch.status] || batch.status || "Chờ giao hàng"}</span></strong></div>
           <div className="sbm-detail-field"><span>Kho đích</span><strong>{warehouse?.warehouseName && warehouse.warehouseName !== "Main Piano Warehouse" ? warehouse.warehouseName : "PianoBeauty"}</strong></div>
           <div className="sbm-detail-field"><span>Ngày tạo</span><strong>{formatDate(batch.orderDate)}</strong></div>
           <div className="sbm-detail-field"><span>Dự kiến giao</span><strong>{formatDate(batch.expectedShipDate)}</strong></div>
@@ -146,7 +149,20 @@ export default function PurchaseOrderDetail() {
               )}
             </strong>
           </div>
-          {batch.parentBatchCode && <div className="sbm-detail-field"><span>PO cần bổ sung</span><strong>{batch.parentBatchCode}</strong></div>}
+          {batch.parentBatchCode && (
+            <div className="sbm-detail-field">
+              <span>Đơn PO cha</span>
+              <strong>
+                <span
+                  style={{ color: "#7c3aed", cursor: "pointer", textDecoration: "underline", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                  onClick={() => batch.parentBatchId && navigate(`/supplier-batch-management/orders/${batch.parentBatchId}`)}
+                >
+                  {batch.parentBatchCode}
+                  <ExternalLink size={14} />
+                </span>
+              </strong>
+            </div>
+          )}
         </div>
         {batch.notes && <div className="sbm-detail-notes"><span>Ghi chú</span><p>{batch.notes}</p></div>}
       </section>

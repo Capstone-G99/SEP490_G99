@@ -75,6 +75,12 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
 
         if (!isSparePart && request.Dto.Items != null && request.Dto.Items.Count > 0)
         {
+            var missingSerial = request.Dto.Items.Any(i => string.IsNullOrWhiteSpace(i.SerialNumber));
+            if (missingSerial)
+            {
+                return Result<ReceivingRecordDto>.Failure("Số Serial Number là bắt buộc cho tất cả các cây đàn.", 400);
+            }
+
             var serials = request.Dto.Items
                 .Select(i => i.SerialNumber?.Trim())
                 .Where(s => !string.IsNullOrWhiteSpace(s))
@@ -219,6 +225,7 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                         inst.Year = itemDetail.Year;
                         inst.Origin = itemDetail.Origin?.Trim();
                         inst.LocationId = itemDetail.LocationId ?? location?.LocationId ?? entry.LocationId;
+                        inst.IsRepairable = itemDetail.IsRepairable;
                     }
                     else if (location != null)
                     {
@@ -230,6 +237,9 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                         $"Tên đàn: {entry.InstrumentName}",
                         batchItem is null ? "Sản phẩm giao ngoài PO" : null,
                         $"Container: {entry.ContainerName}",
+                        itemDetail?.IsRepairable.HasValue == true
+                            ? (itemDetail.IsRepairable.Value ? "Khả năng sửa chữa: Có thể sửa chữa" : "Khả năng sửa chữa: Không thể sửa chữa")
+                            : null,
                         request.Dto.Notes
                     };
                     inst.Notes = string.Join("; ", notes.Where(v => !string.IsNullOrWhiteSpace(v)));
@@ -249,6 +259,9 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                             $"Tên đàn: {entry.InstrumentName}",
                             batchItem is null ? "Sản phẩm giao ngoài PO" : null,
                             $"Container: {entry.ContainerName}",
+                            itemDetail?.IsRepairable.HasValue == true
+                                ? (itemDetail.IsRepairable.Value ? "Khả năng sửa chữa: Có thể sửa chữa" : "Khả năng sửa chữa: Không thể sửa chữa")
+                                : null,
                             request.Dto.Notes
                         };
 
@@ -262,6 +275,7 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                             Year = itemDetail?.Year,
                             Origin = itemDetail?.Origin?.Trim(),
                             Condition = batchItem?.Condition ?? "New",
+                            IsRepairable = itemDetail?.IsRepairable,
                             PurchasePrice = batchItem?.ProposedPurchasePrice ?? 0,
                             CurrentCostPrice = batchItem?.ProposedPurchasePrice ?? 0,
                             InspectionResult = "Pending",

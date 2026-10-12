@@ -136,7 +136,7 @@ public sealed class AddReceivingQuantityEntryCommandHandler
             instrumentTypeId = type.InstrumentTypeId;
             modelId = model.ModelId;
             instrumentName = instName;
-            condition = "New";
+            condition = !string.IsNullOrWhiteSpace(request.Dto.Condition) ? request.Dto.Condition.Trim() : "New";
             purchasePrice = 0;
             serialNumber = null;
         }
@@ -152,6 +152,12 @@ public sealed class AddReceivingQuantityEntryCommandHandler
 
         if (!isSparePart && request.Dto.Items != null && request.Dto.Items.Count > 0)
         {
+            var missingSerial = request.Dto.Items.Any(i => string.IsNullOrWhiteSpace(i.SerialNumber));
+            if (missingSerial)
+            {
+                return Result<ReceivingRecordDto>.Failure("Số Serial Number là bắt buộc cho tất cả các cây đàn.", 400);
+            }
+
             var serials = request.Dto.Items
                 .Select(i => i.SerialNumber?.Trim())
                 .Where(s => !string.IsNullOrWhiteSpace(s))
@@ -232,6 +238,9 @@ public sealed class AddReceivingQuantityEntryCommandHandler
                         $"Tên đàn: {instrumentName}",
                         batchItem is null ? "Sản phẩm giao ngoài PO" : null,
                         $"Container: {entry.ContainerName}",
+                        itemDetail?.IsRepairable.HasValue == true
+                            ? (itemDetail.IsRepairable.Value ? "Khả năng sửa chữa: Có thể sửa chữa" : "Khả năng sửa chữa: Không thể sửa chữa")
+                            : null,
                         request.Dto.Notes
                     };
 
@@ -245,6 +254,7 @@ public sealed class AddReceivingQuantityEntryCommandHandler
                         Year = itemDetail?.Year,
                         Origin = itemDetail?.Origin,
                         Condition = condition,
+                        IsRepairable = itemDetail?.IsRepairable,
                         PurchasePrice = purchasePrice,
                         CurrentCostPrice = purchasePrice,
                         InspectionResult = "Pending",

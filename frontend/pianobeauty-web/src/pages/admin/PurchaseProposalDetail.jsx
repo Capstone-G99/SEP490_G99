@@ -259,7 +259,7 @@ export default function PurchaseProposalDetail() {
                 <h2 className="sbm-section-title">Thông tin đề xuất</h2>
                 <div className="sbm-detail-grid">
                   <div className="sbm-detail-field"><span>Mã PP</span><strong>{proposal.proposalCode}</strong></div>
-                  <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${proposal.status === "Approved" ? "sbm-badge-green" : proposal.status === "Rejected" ? "sbm-badge-red" : "sbm-badge-purple"}`}>{statusLabel[proposal.status] || proposal.status}</span></strong></div>
+                  <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${proposal.status === "Approved" ? "sbm-badge-green" : proposal.status === "Rejected" ? "sbm-badge-red" : "sbm-badge-yellow"}`}>{statusLabel[proposal.status] || proposal.status}</span></strong></div>
                   <div className="sbm-detail-field"><span>Kho đề xuất</span><strong>PianoBeauty</strong></div>
                   <div className="sbm-detail-field"><span>Người tạo</span><strong>{proposal.createdByUsername || "—"}</strong></div>
                   <div className="sbm-detail-field"><span>Ngày tạo</span><strong>{formatDate(proposal.createdAt)}</strong></div>

@@ -44,6 +44,7 @@ namespace PianoBeauty.Domain.Entities
         public string? PortOfDischarge { get; set; }
         public string? ContainerName { get; set; }
         public decimal? CifTotal { get; set; }
+        public long? AssignedTechnicianId { get; set; }
 
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
@@ -52,6 +53,7 @@ namespace PianoBeauty.Domain.Entities
         public Batch? Batch { get; set; }
         public Warehouse Warehouse { get; set; } = null!;
         public User CreatedByUser { get; set; } = null!;
+        public User? AssignedTechnician { get; set; }
 
         public ICollection<ReceivingInstrument> Instruments { get; set; } = new List<ReceivingInstrument>();
         public ICollection<ReceivingQuantityEntry> QuantityEntries { get; set; } = new List<ReceivingQuantityEntry>();

@@ -3,12 +3,14 @@ using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Receiving.Commands;
 
-internal static class PurchaseOrderReceivingStatus
+public static class PurchaseOrderReceivingStatus
 {
-    internal const string AwaitingDelivery = "AwaitingDelivery";
-    internal const string PartiallyReceived = "PartiallyReceived";
-    internal const string Inspecting = "Inspecting";
-    internal const string Completed = "Completed";
+    public const string AwaitingDelivery = "AwaitingDelivery";
+    public const string AwaitingReceiving = "AwaitingReceiving";
+    public const string PartiallyReceived = "PartiallyReceived";
+    public const string Inspecting = "Inspecting";
+    public const string WaitingSupplemental = "WaitingSupplemental";
+    public const string Completed = "Completed";
 
     internal static async Task SynchronizeAsync(
         IUnitOfWork unitOfWork,
@@ -24,7 +26,7 @@ internal static class PurchaseOrderReceivingStatus
             .Sum(entry => entry.Quantity) + linkedQuantityAdjustment;
 
         record.Batch.Status = receivedQuantity <= 0
-            ? AwaitingDelivery
+            ? AwaitingReceiving
             : receivedQuantity < orderedQuantity
                 ? PartiallyReceived
                 : Inspecting;
@@ -37,6 +39,15 @@ internal static class PurchaseOrderReceivingStatus
         if (record.Batch is null)
             return;
 
+        // Nếu lô này còn có bất kỳ đơn con/hậu duệ nào chưa Completed thì KHÔNG được Completed!
+        var descendants = await GetAllDescendantBatchesAsync(unitOfWork, record.Batch.BatchId);
+        if (descendants.Count > 0 && descendants.Any(b => b.Status != Completed))
+        {
+            record.Batch.Status = WaitingSupplemental;
+            await unitOfWork.Batches.UpdateAsync(record.Batch);
+            return;
+        }
+
         record.Batch.Status = Completed;
         await unitOfWork.Batches.UpdateAsync(record.Batch);
 
@@ -48,9 +59,9 @@ internal static class PurchaseOrderReceivingStatus
 
     internal static async Task CheckAndCompleteParentBatchAsync(IUnitOfWork unitOfWork, long parentBatchId)
     {
-        var childBatches = await unitOfWork.Batches.GetByParentBatchIdAsync(parentBatchId);
+        var allDescendants = await GetAllDescendantBatchesAsync(unitOfWork, parentBatchId);
 
-        if (childBatches.Count > 0 && childBatches.All(b => b.Status == Completed))
+        if (allDescendants.Count > 0 && allDescendants.All(b => b.Status == Completed))
         {
             var parentBatch = await unitOfWork.Batches.GetByIdAsync(parentBatchId);
             if (parentBatch != null && parentBatch.Status != Completed)
@@ -60,12 +71,30 @@ internal static class PurchaseOrderReceivingStatus
             }
 
             var parentRecords = await unitOfWork.ReceivingRecords.GetByBatchIdAsync(parentBatchId);
-            foreach (var pr in parentRecords.Where(r => r.Status == "WaitingSupplemental" || r.Status == "PendingSupplementalPO"))
+            foreach (var pr in parentRecords.Where(r => r.Status == WaitingSupplemental || r.Status == "PendingSupplementalPO"))
             {
                 pr.Status = Completed;
                 pr.UpdatedAt = DateTime.UtcNow;
                 await unitOfWork.ReceivingRecords.UpdateAsync(pr);
             }
+
+            if (parentBatch?.ParentBatchId.HasValue == true)
+            {
+                await CheckAndCompleteParentBatchAsync(unitOfWork, parentBatch.ParentBatchId.Value);
+            }
         }
+    }
+
+    internal static async Task<List<Batch>> GetAllDescendantBatchesAsync(IUnitOfWork unitOfWork, long batchId)
+    {
+        var descendants = new List<Batch>();
+        var directChildren = await unitOfWork.Batches.GetByParentBatchIdAsync(batchId);
+        foreach (var child in directChildren)
+        {
+            descendants.Add(child);
+            var grandChildren = await GetAllDescendantBatchesAsync(unitOfWork, child.BatchId);
+            descendants.AddRange(grandChildren);
+        }
+        return descendants;
     }
 }

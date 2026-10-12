@@ -147,6 +147,20 @@ public sealed class ReceivingController : ControllerBase
         return Ok(result.Data);
     }
 
+    /// <summary>Assigns or updates the Repair Technician responsible for quality inspection.</summary>
+    [HttpPatch("{id:long}/technician")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> AssignTechnician(
+        long id,
+        [FromBody] AssignReceivingTechnicianDto dto)
+    {
+        var result = await _mediator.Send(new AssignReceivingTechnicianCommand(id, dto));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
     /// <summary>Completes receiving only when every accumulated actual quantity matches the PO.</summary>
     [HttpPost("{id:long}/confirm-quantity")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]

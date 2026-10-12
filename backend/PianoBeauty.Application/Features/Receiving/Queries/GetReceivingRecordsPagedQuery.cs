@@ -74,7 +74,7 @@ public class GetReceivingRecordsPagedQueryHandler
             ParentBatchId = r.Batch?.ParentBatchId,
             ParentBatchCode = r.Batch?.ParentBatch?.BatchCode,
             WarehouseId = r.WarehouseId,
-            Status = r.Status,
+            Status = (r.Status == "Completed" && r.Batch?.Status == "WaitingSupplemental") ? "WaitingSupplemental" : r.Status,
             Notes = r.Notes,
             CreatedBy = r.CreatedBy,
             ReceivedDate = r.ReceivedDate,

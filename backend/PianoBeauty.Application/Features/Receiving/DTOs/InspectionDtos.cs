@@ -19,6 +19,7 @@ public class InspectReceivingRecordDto
     public string Result { get; set; } = null!;
     public string? DiscrepancySummary { get; set; }
     public string? Notes { get; set; }
+    public bool SkipBatchCompletion { get; set; } = false;
     public IReadOnlyList<ReceivingLineInspectionItemDto> LineResults { get; set; }
         = Array.Empty<ReceivingLineInspectionItemDto>();
 }

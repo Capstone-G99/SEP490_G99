@@ -74,9 +74,12 @@ public class GetReceivingRecordByIdQueryHandler
             WarehouseId = r.WarehouseId,
             WarehouseName = r.Warehouse?.WarehouseName,
             Notes = r.Notes,
-            Status = r.Status,
+            Status = (r.Status == "Completed" && r.Batch?.Status == "WaitingSupplemental") ? "WaitingSupplemental" : r.Status,
             CreatedBy = r.CreatedBy,
             CreatedByUsername = r.CreatedByUser?.Username,
+            AssignedTechnicianId = r.AssignedTechnicianId,
+            AssignedTechnicianName = r.AssignedTechnician?.FullName,
+            AssignedTechnicianUsername = r.AssignedTechnician?.Username,
             ReceivedDate = r.ReceivedDate,
             CreatedAt = r.CreatedAt,
             UpdatedAt = r.UpdatedAt,
@@ -105,6 +108,7 @@ public class GetReceivingRecordByIdQueryHandler
                     DiscrepancyReason = i.DiscrepancyReason,
                     Notes = i.Notes,
                     MaterialisedInstrumentId = i.MaterialisedInstrumentId,
+                    IsRepairable = i.IsRepairable,
                     CreatedAt = i.CreatedAt,
                     UpdatedAt = i.UpdatedAt
                 })

@@ -92,7 +92,12 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
                 SupplierId = batch.Supplier.SupplierId,
                 SupplierName = batch.Supplier.SupplierName
             } : null,
-            InstrumentCount = batch.Instruments?.Count ?? 0,
+            InstrumentCount = batchItemDtos
+                .Where(bi => !bi.IsSparePart && !bi.SparePartId.HasValue)
+                .Sum(bi => bi.Quantity),
+            SparePartCount = batchItemDtos
+                .Where(bi => bi.IsSparePart || bi.SparePartId.HasValue)
+                .Sum(bi => bi.Quantity),
             Instruments = batch.Instruments?.Select(i => new InstrumentSummaryDto
             {
                 InstrumentId = i.InstrumentId,
@@ -105,7 +110,7 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
             PaymentMethod = batch.PaymentMethod,
             ExpectedShipDate = batch.ExpectedShipDate,
             TotalQuantity = batch.TotalQuantity,
-            Status = batch.Status,
+            Status = (batch.Status == "Completed" && (await _batchRepository.GetByParentBatchIdAsync(batch.BatchId)).Any(c => c.Status != "Completed")) ? "WaitingSupplemental" : batch.Status,
             PurchaseProposalId = batch.PurchaseProposalId,
             PurchaseProposalCode = batch.PurchaseProposal?.ProposalCode,
             PurchaseProposalTitle = batch.PurchaseProposal?.Title,

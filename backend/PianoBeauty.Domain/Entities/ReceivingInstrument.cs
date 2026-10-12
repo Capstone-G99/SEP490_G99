@@ -34,6 +34,7 @@ namespace PianoBeauty.Domain.Entities
 
         public string? DiscrepancyReason { get; set; }
         public string? Notes { get; set; }
+        public bool? IsRepairable { get; set; }
 
         /// <summary>The <see cref="Instrument"/> that was materialised from this line (after a Passed inspection).</summary>
         public long? MaterialisedInstrumentId { get; set; }

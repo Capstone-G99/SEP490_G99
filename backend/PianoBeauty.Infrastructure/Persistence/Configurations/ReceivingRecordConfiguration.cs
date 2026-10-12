@@ -39,6 +39,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
                 .WithMany()
                 .HasForeignKey(e => e.CreatedBy)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasOne(e => e.AssignedTechnician)
+                .WithMany()
+                .HasForeignKey(e => e.AssignedTechnicianId)
+                .OnDelete(DeleteBehavior.SetNull);
         }
     }
 }

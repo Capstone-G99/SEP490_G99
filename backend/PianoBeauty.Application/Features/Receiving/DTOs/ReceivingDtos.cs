@@ -10,6 +10,7 @@ public class CreateReceivingRecordDto
     public long WarehouseId { get; set; }
     public string? Notes { get; set; }
     public DateTime? ReceivedDate { get; set; }
+    public long? AssignedTechnicianId { get; set; }
 }
 
 /// <summary>Payload to add an instrument line to a <c>ReceivingRecord</c> (UC-58).</summary>
@@ -24,6 +25,7 @@ public class AddReceivingInstrumentDto
     public decimal PurchasePrice { get; set; }
     public decimal CurrentCostPrice { get; set; }
     public string? Notes { get; set; }
+    public bool? IsRepairable { get; set; }
 }
 
 public class ReceivingItemDetailDto 
@@ -32,6 +34,7 @@ public class ReceivingItemDetailDto
     public int? Year { get; set; }
     public string? Origin { get; set; }
     public long? LocationId { get; set; }
+    public bool? IsRepairable { get; set; }
 }
 
 /// <summary>One partial arrival of a PO item, for example 5 units in container A.</summary>
@@ -52,6 +55,7 @@ public class AddReceivingQuantityEntryDto
     public bool? IsSparePart { get; set; }
     public long? SparePartId { get; set; }
     public string? PartName { get; set; }
+    public string? Condition { get; set; }
 }
 
 public class UpdateReceivingQuantityEntryDto
@@ -82,6 +86,9 @@ public class ReceivingRecordDto
     public string Status { get; set; } = null!;
     public long CreatedBy { get; set; }
     public string? CreatedByUsername { get; set; }
+    public long? AssignedTechnicianId { get; set; }
+    public string? AssignedTechnicianName { get; set; }
+    public string? AssignedTechnicianUsername { get; set; }
     public DateTime ReceivedDate { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -196,6 +203,7 @@ public class ReceivingInstrumentDto
     public string? DiscrepancyReason { get; set; }
     public string? Notes { get; set; }
     public long? MaterialisedInstrumentId { get; set; }
+    public bool? IsRepairable { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
@@ -226,5 +234,10 @@ public class ValidateReceivingSerialsResultDto
     public List<string> Errors { get; set; } = new();
     public List<string> DuplicatedSerials { get; set; } = new();
     public List<string> ExistingSerialsInDb { get; set; } = new();
+}
+
+public class AssignReceivingTechnicianDto
+{
+    public long? TechnicianId { get; set; }
 }
 
