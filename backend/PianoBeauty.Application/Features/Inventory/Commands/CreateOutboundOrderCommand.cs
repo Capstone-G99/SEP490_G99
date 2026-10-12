@@ -92,6 +92,6 @@ public sealed class CreateOutboundOrderCommandValidator : AbstractValidator<Crea
         RuleFor(x => x.Dto.ReferenceDocument).NotEmpty().MaximumLength(100);
         RuleFor(x => x.Dto.AssignedTo).GreaterThan(0);
         RuleFor(x => x.Dto.InstrumentIds).NotEmpty().Must(ids => ids.All(id => id > 0) && ids.Distinct().Count() == ids.Count);
-        RuleFor(x => x.Dto.Remarks).MaximumLength(1000);
+        RuleFor(x => x.Dto.Remarks).MaximumLength(4000);
     }
 }

@@ -10,6 +10,24 @@ import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
 import './OutboundOrderManagement.css';
 
+const getReceivedTimestamp = (item) => {
+  const dateStr = item?.receivedDate || item?.createdAt;
+  if (!dateStr) return 0;
+  const time = new Date(dateStr).getTime();
+  return isNaN(time) ? 0 : time;
+};
+
+const formatDate = (dateStr) => {
+  if (!dateStr) return '—';
+  try {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch {
+    return '—';
+  }
+};
+
 export default function OutboundOrderCreate() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -32,7 +50,7 @@ export default function OutboundOrderCreate() {
     const loadInstruments = async () => {
       try {
         const [data, userData, modelData] = await Promise.all([
-          instrumentService.getAll({ status: 'Available', page: 1, pageSize: 100 }),
+          instrumentService.getAll({ status: 'Available', sortOrder: 'asc', page: 1, pageSize: 100 }),
           userService.getEveryUser(),
           instrumentModelService.getAll(),
         ]);
@@ -50,6 +68,9 @@ export default function OutboundOrderCreate() {
             const validCurrentInstruments = currentInstruments.filter(i => i !== null);
             exportableInstruments = [...exportableInstruments, ...validCurrentInstruments];
         }
+
+        // Sắp xếp danh sách nhạc cụ theo thứ tự nhập kho lâu nhất đến mới nhất (FIFO)
+        exportableInstruments.sort((a, b) => getReceivedTimestamp(a) - getReceivedTimestamp(b));
 
         setInstruments(exportableInstruments);
         setModels(Array.isArray(modelData) ? modelData : (modelData?.items || []));
@@ -75,9 +96,21 @@ export default function OutboundOrderCreate() {
     visibleInstruments.forEach((instrument) => {
       const model = models.find((item) => Number(item.modelId) === Number(instrument.modelId));
       const key = String(instrument.modelId || 'unknown');
-      if (!groups.has(key)) groups.set(key, { modelId: key, modelName: model?.modelName || `Model #${instrument.modelId || 'chưa xác định'}`, instruments: [] });
+      if (!groups.has(key)) {
+        groups.set(key, {
+          modelId: key,
+          modelName: model?.modelName || `Model #${instrument.modelId || 'chưa xác định'}`,
+          instruments: []
+        });
+      }
       groups.get(key).instruments.push(instrument);
     });
+
+    // Sắp xếp nhạc cụ trong từng model từ lâu nhất đến mới nhất
+    groups.forEach((group) => {
+      group.instruments.sort((a, b) => getReceivedTimestamp(a) - getReceivedTimestamp(b));
+    });
+
     return [...groups.values()].sort((a, b) => a.modelName.localeCompare(b.modelName, 'vi'));
   }, [visibleInstruments, models]);
 
@@ -152,7 +185,27 @@ export default function OutboundOrderCreate() {
                   <div className="outbound-instrument-grid">{group.instruments.map((item) => {
                     const selected = selectedIds.includes(item.instrumentId);
                     const tag = conditionTag(item.condition);
-                    return <button type="button" key={item.instrumentId} className={`outbound-instrument ${selected ? 'selected' : ''}`} onClick={() => toggleInstrument(item.instrumentId)}><span className="outbound-check">{selected && <Check size={15} />}</span><div><span className="outbound-instrument-name"><strong>{item.inventoryNumber}</strong><b className={`outbound-condition-tag ${tag.className}`}>{tag.label}</b></span><span>Serial: {item.serialNumber || '—'}</span><small>Kho #{item.warehouseId} / Vị trí #{item.locationId}</small></div></button>;
+                    return (
+                      <button
+                        type="button"
+                        key={item.instrumentId}
+                        className={`outbound-instrument ${selected ? 'selected' : ''}`}
+                        onClick={() => toggleInstrument(item.instrumentId)}
+                      >
+                        <span className="outbound-check">{selected && <Check size={15} />}</span>
+                        <div>
+                          <span className="outbound-instrument-name">
+                            <strong>{item.inventoryNumber}</strong>
+                            <b className={`outbound-condition-tag ${tag.className}`}>{tag.label}</b>
+                          </span>
+                          <span>Serial: {item.serialNumber || '—'}</span>
+                          <small>Kho #{item.warehouseId} / Vị trí #{item.locationId}</small>
+                          <small style={{ color: '#6366f1', fontWeight: 600, marginTop: '2px', display: 'block' }}>
+                            Nhập kho: {formatDate(item.receivedDate || item.createdAt)}
+                          </small>
+                        </div>
+                      </button>
+                    );
                   })}</div>
                 </details>;
               })}

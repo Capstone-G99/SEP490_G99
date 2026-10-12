@@ -45,6 +45,32 @@ public sealed class GetOutboundOrderByIdQueryHandler
     {
         var order = await _repository.GetByIdAsync(request.Id, cancellationToken);
         if (order is null) return Result<OutboundOrderDetailDto>.Failure("Không tìm thấy đơn xuất kho", 404);
+        var allDtos = order.Items.Select(item => new OutboundOrderItemDto
+        {
+            OutboundOrderItemId = item.OutboundOrderItemId,
+            InstrumentId = item.InstrumentId,
+            InventoryNumber = item.Instrument?.InventoryNumber ?? "",
+            SerialNumber = item.Instrument?.SerialNumber,
+            Condition = item.Instrument?.Condition,
+            FromWarehouseId = item.FromWarehouseId,
+            FromLocationId = item.FromLocationId,
+            InventoryTransactionId = item.InventoryTransactionId,
+            Status = item.Status,
+            Notes = item.Notes,
+            ReplacedByItemId = item.ReplacedByItemId
+        }).ToList();
+
+        var dtoMap = allDtos.ToDictionary(x => x.OutboundOrderItemId);
+        foreach (var dto in allDtos)
+        {
+            if (dto.ReplacedByItemId.HasValue && dtoMap.TryGetValue(dto.ReplacedByItemId.Value, out var parent))
+            {
+                parent.ReplacementHistory.Add(dto);
+            }
+        }
+
+        var activeDtos = allDtos.Where(x => x.ReplacedByItemId == null).ToList();
+
         return Result<OutboundOrderDetailDto>.Success(new OutboundOrderDetailDto
         {
             OutboundOrderId = order.OutboundOrderId,
@@ -52,25 +78,14 @@ public sealed class GetOutboundOrderByIdQueryHandler
             OutboundDate = order.OutboundDate,
             Status = order.Status,
             Remarks = order.Remarks,
-            ItemCount = order.Items.Count,
+            ItemCount = activeDtos.Count > 0 ? activeDtos.Count : order.Items.Count,
             CreatedBy = order.CreatedBy,
             CreatedAt = order.CreatedAt,
             UpdatedAt = order.UpdatedAt,
             AssignedTo = order.AssignedTo,
             AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username,
-            Items = order.Items.Select(item => new OutboundOrderItemDto
-            {
-                OutboundOrderItemId = item.OutboundOrderItemId,
-                InstrumentId = item.InstrumentId,
-                InventoryNumber = item.Instrument.InventoryNumber,
-                SerialNumber = item.Instrument.SerialNumber,
-                Condition = item.Instrument.Condition,
-                FromWarehouseId = item.FromWarehouseId,
-                FromLocationId = item.FromLocationId,
-                InventoryTransactionId = item.InventoryTransactionId,
-                Status = item.Status,
-                Notes = item.Notes
-            }).ToArray()
+            Items = activeDtos.ToArray(),
+            AllItems = allDtos.ToArray()
         });
     }
 }

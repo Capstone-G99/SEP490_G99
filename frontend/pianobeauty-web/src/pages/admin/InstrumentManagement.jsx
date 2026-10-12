@@ -224,6 +224,8 @@ export default function InstrumentManagement() {
       return <span className="im-status im-status-ready">CÓ SẴN</span>;
     } else if (status === "CHƯA SỬA CHỮA") {
       return <span className="im-status im-status-repair">CHƯA SỬA CHỮA</span>;
+    } else if (status === "CHỜ XUẤT") {
+      return <span className="im-status im-status-pending-outbound">CHỜ XUẤT</span>;
     }
     return <span className="im-status im-status-storage">{status}</span>;
   }
@@ -320,9 +322,9 @@ export default function InstrumentManagement() {
 
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
-                  <span className="im-kpi-label">ĐANG LƯU KHO</span>
-                  <div className="im-kpi-value im-text-primary">{data.filter(i => i.status === "ĐANG LƯU KHO").length}</div>
-                  <span className="im-kpi-desc im-text-primary">Lưu kho định kỳ</span>
+                  <span className="im-kpi-label">CHỜ XUẤT</span>
+                  <div className="im-kpi-value im-text-primary">{data.filter(i => i.status === "CHỜ XUẤT").length}</div>
+                  <span className="im-kpi-desc im-text-primary">Đã chọn xuất kho</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-primary-light im-text-primary">
                   <Warehouse size={20} />
@@ -360,7 +362,7 @@ export default function InstrumentManagement() {
                       <option value="">Tất cả Trạng thái</option>
                       <option value="Available">Có sẵn</option>
                       <option value="Out-for-repair">Chưa sửa chữa</option>
-                      <option value="Reserved">Đang lưu kho</option>
+                      <option value="Reserved">Chờ xuất</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>

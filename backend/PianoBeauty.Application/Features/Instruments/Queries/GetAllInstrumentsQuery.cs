@@ -14,6 +14,8 @@ public record GetAllInstrumentsQuery(
     string? Condition = null,
     long? LocationId = null,
     string? Search = null,
+    string? SortBy = null,
+    string? SortOrder = null,
     int Page = 1,
     int PageSize = 20
 ) : IRequest<Result<PagedResult<InstrumentDto>>>;
@@ -54,7 +56,18 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
 
         if (!string.IsNullOrEmpty(request.Status))
         {
-            instruments = instruments.Where(i => i.Status == request.Status).ToList();
+            var reqStatus = request.Status.Trim();
+            if (string.Equals(reqStatus, "Reserved", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(reqStatus, "Chờ xuất", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(reqStatus, "CHO XUAT", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i => string.Equals(i.Status, "Reserved", StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(i.Status, "Chờ xuất", StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+            else
+            {
+                instruments = instruments.Where(i => string.Equals(i.Status, reqStatus, StringComparison.OrdinalIgnoreCase)).ToList();
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(request.Condition))
@@ -85,8 +98,15 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
         var pageSize = request.PageSize < 1 ? 20 : request.PageSize > 100 ? 100 : request.PageSize;
         var skip = (page - 1) * pageSize;
 
-        var pagedInstruments = instruments
-            .OrderByDescending(i => i.CreatedAt)
+        bool sortAsc = string.Equals(request.SortOrder, "asc", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(request.SortBy, "oldest", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(request.SortBy, "ReceivedDateAsc", StringComparison.OrdinalIgnoreCase);
+
+        var sortedInstruments = sortAsc
+            ? instruments.OrderBy(i => i.Batch != null && i.Batch.ReceivedDate.HasValue ? i.Batch.ReceivedDate.Value : i.CreatedAt)
+            : instruments.OrderByDescending(i => i.CreatedAt);
+
+        var pagedInstruments = sortedInstruments
             .Skip(skip)
             .Take(pageSize)
             .ToList();
@@ -108,6 +128,7 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             WarehouseId = i.WarehouseId,
             LocationId = i.LocationId,
             Notes = i.Notes,
+            ReceivedDate = i.Batch?.ReceivedDate ?? i.CreatedAt,
             CreatedAt = i.CreatedAt,
             UpdatedAt = i.UpdatedAt
         }).ToList();

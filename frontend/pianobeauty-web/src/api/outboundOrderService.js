@@ -21,6 +21,10 @@ const outboundOrderService = {
     const { data } = await axiosClient.put(`${url}/${id}`, payload);
     return data;
   },
+  async swapItem(id, payload) {
+    const { data } = await axiosClient.post(`${url}/${id}/swap`, payload);
+    return data;
+  },
   async remove(id) {
     await axiosClient.delete(`${url}/${id}`);
   },

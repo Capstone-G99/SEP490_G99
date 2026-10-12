@@ -17,6 +17,7 @@ public class InstrumentDto
     public long? WarehouseId { get; set; }
     public long? LocationId { get; set; }
     public string? Notes { get; set; }
+    public DateTime? ReceivedDate { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

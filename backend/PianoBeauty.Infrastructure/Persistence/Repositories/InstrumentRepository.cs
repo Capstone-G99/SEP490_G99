@@ -51,6 +51,7 @@ public class InstrumentRepository : IInstrumentRepository
             .ThenInclude(m => m.Brand)
             .Include(i => i.Warehouse)
             .Include(i => i.Location)
+            .Include(i => i.Batch)
             .OrderByDescending(i => i.CreatedAt)
             .ToListAsync();
     }

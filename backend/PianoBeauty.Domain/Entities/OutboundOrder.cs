@@ -26,7 +26,9 @@ public class OutboundOrderItem
     public long? InventoryTransactionId { get; set; }
     public string? Status { get; set; }
     public string? Notes { get; set; }
+    public long? ReplacedByItemId { get; set; }
     public OutboundOrder OutboundOrder { get; set; } = null!;
     public Instrument Instrument { get; set; } = null!;
     public InventoryTransaction? InventoryTransaction { get; set; }
+    public OutboundOrderItem? ReplacedByItem { get; set; }
 }

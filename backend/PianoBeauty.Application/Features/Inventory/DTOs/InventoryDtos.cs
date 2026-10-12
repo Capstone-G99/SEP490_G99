@@ -98,10 +98,18 @@ public class UpdateOutboundOrderItemDto
     public string? Notes { get; set; }
 }
 
+public class SwapOutboundOrderItemDto
+{
+    public long TargetItemId { get; set; }
+    public long ReplacementInstrumentId { get; set; }
+    public string? Reason { get; set; }
+}
+
 public class OutboundOrderDetailDto : OutboundOrderSummaryDto
 {
     public long CreatedBy { get; set; }
     public IReadOnlyList<OutboundOrderItemDto> Items { get; set; } = [];
+    public IReadOnlyList<OutboundOrderItemDto> AllItems { get; set; } = [];
 }
 
 public class OutboundOrderItemDto
@@ -116,6 +124,8 @@ public class OutboundOrderItemDto
     public long? InventoryTransactionId { get; set; }
     public string? Status { get; set; }
     public string? Notes { get; set; }
+    public long? ReplacedByItemId { get; set; }
+    public List<OutboundOrderItemDto> ReplacementHistory { get; set; } = [];
 }
 
 /// <summary>Payload to record a one-off stock adjustment outside a stocktake (UC-62, UC-63, UC-64).</summary>

@@ -507,6 +507,7 @@
 .im-status-ready { background: #d1fae5; color: #065f46; }
 .im-status-repair { background: #fef3c7; color: #92400e; }
 .im-status-storage { background: #e0e7ff; color: #3730a3; }
+.im-status-pending-outbound { background: #ede9fe; color: #6d28d9; }
 
 .im-type-badge {
   display: inline-flex;

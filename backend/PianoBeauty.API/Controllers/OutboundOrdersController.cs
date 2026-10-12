@@ -46,6 +46,14 @@ public sealed class OutboundOrdersController : ControllerBase
         return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
     }
 
+    [HttpPost("{id:long}/swap")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    public async Task<IActionResult> Swap(long id, [FromBody] SwapOutboundOrderItemDto dto, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new SwapOutboundOrderItemCommand(id, dto), cancellationToken);
+        return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
+    }
+
     [HttpDelete("{id:long}")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     public async Task<IActionResult> Delete(long id, CancellationToken cancellationToken)
