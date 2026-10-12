@@ -19,19 +19,22 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
     private readonly IReceivingRecordRepository _records;
     private readonly ICurrentUserService _currentUser;
     private readonly IMediator _mediator;
+    private readonly IUnitOfWork _uow;
 
     public DecideQuantityDiscrepancyCommandHandler(
         IDiscrepancyReportRepository reports,
         IBatchRepository batches,
         IReceivingRecordRepository records,
         ICurrentUserService currentUser,
-        IMediator mediator)
+        IMediator mediator,
+        IUnitOfWork uow)
     {
         _reports = reports;
         _batches = batches;
         _records = records;
         _currentUser = currentUser;
         _mediator = mediator;
+        _uow = uow;
     }
 
     public async Task<Result<DiscrepancyReportDto>> Handle(DecideQuantityDiscrepancyCommand request, CancellationToken cancellationToken)
@@ -43,11 +46,24 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
             return Result<DiscrepancyReportDto>.Failure("Không tìm thấy báo cáo sai lệch", 404);
         if (!string.Equals(report.Status, "PendingManager", StringComparison.OrdinalIgnoreCase))
             return Result<DiscrepancyReportDto>.Failure("Báo cáo sai lệch đã được xử lý", 409);
-        var record = report.ReceivingRecord;
+
+        var record = await _records.GetByIdWithDetailsAsync(report.ReceivingRecordId, cancellationToken);
         if (record is null)
             return Result<DiscrepancyReportDto>.Failure("Không tìm thấy phiếu nhập kho", 404);
 
-        var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record);
+        var original = await _batches.GetByIdWithInstrumentsAsync(report.BatchId);
+        if (original is null)
+            return Result<DiscrepancyReportDto>.Failure("Không tìm thấy PO gốc", 404);
+
+        record.Batch = original;
+
+        Batch? parentBatch = null;
+        if (original.ParentBatchId.HasValue)
+        {
+            parentBatch = await _batches.GetByIdWithInstrumentsAsync(original.ParentBatchId.Value);
+        }
+
+        var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record, parentBatch);
         var decision = request.Dto.Decision.Trim();
         var requestSupplement = string.Equals(decision, "RequestSupplement", StringComparison.OrdinalIgnoreCase);
         if (!requestSupplement && !string.Equals(decision, "AcceptActual", StringComparison.OrdinalIgnoreCase))
@@ -60,39 +76,85 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
         if (record.Instruments.Count > 0)
         {
             inspectionResult = await _mediator.Send(new InspectReceivingRecordCommand(
-            record.ReceivingRecordId,
-            new InspectReceivingRecordDto
-            {
-                Result = "Passed",
-                Notes = requestSupplement
-                    ? "Manager yêu cầu tạo PO bổ sung; số lượng thực tế đã được nhập kho."
-                    : "Manager chấp nhận số lượng thực tế.",
-                LineResults = record.Instruments.Select(item => new ReceivingLineInspectionItemDto
+                record.ReceivingRecordId,
+                new InspectReceivingRecordDto
                 {
-                    ReceivingInstrumentId = item.ReceivingInstrumentId,
-                    Result = "Passed"
-                }).ToList()
-            }), cancellationToken);
+                    Result = "Passed",
+                    Notes = requestSupplement
+                        ? "Manager yêu cầu tạo PO bổ sung; số lượng thực tế đã được nhập kho."
+                        : "Manager chấp nhận số lượng thực tế.",
+                    LineResults = record.Instruments.Select(item => new ReceivingLineInspectionItemDto
+                    {
+                        ReceivingInstrumentId = item.ReceivingInstrumentId,
+                        Result = "Passed"
+                    }).ToList()
+                }), cancellationToken);
+        }
+
+        if (inspectionResult is not null && !inspectionResult.IsSuccess)
+            return Result<DiscrepancyReportDto>.Failure(inspectionResult.Error ?? "Không thể nhập số lượng thực tế vào kho", inspectionResult.StatusCode);
+
+        // Cập nhật tồn kho cho linh kiện thực nhận (nếu có)
+        var sparePartComparisons = comparisons.Where(c => c.IsSparePart && c.SparePartId.HasValue && c.ActualQuantity > 0).ToList();
+        foreach (var spComp in sparePartComparisons)
+        {
+            var sparePart = await _uow.SpareParts.GetByIdAsync(spComp.SparePartId!.Value, cancellationToken);
+            if (sparePart != null)
+            {
+                sparePart.StockQuantity += spComp.ActualQuantity;
+                var entryLocationId = record.QuantityEntries
+                    .Where(qe => qe.BatchItemId == spComp.BatchItemId && qe.LocationId.HasValue)
+                    .OrderByDescending(qe => qe.CreatedAt)
+                    .Select(qe => qe.LocationId)
+                    .FirstOrDefault();
+
+                if (!entryLocationId.HasValue)
+                {
+                    entryLocationId = record.QuantityEntries
+                        .Where(qe => qe.LocationId.HasValue)
+                        .OrderByDescending(qe => qe.CreatedAt)
+                        .Select(qe => qe.LocationId)
+                        .FirstOrDefault();
+                }
+
+                if (entryLocationId.HasValue)
+                {
+                    sparePart.LocationId = entryLocationId.Value;
+                }
+
+                sparePart.UpdatedAt = DateTime.UtcNow;
+                await _uow.SpareParts.UpdateAsync(sparePart, cancellationToken);
+            }
+        }
+
+        // Cập nhật trạng thái phiếu nhập và đơn PO theo quyết định
+        if (requestSupplement)
+        {
+            record.Status = "WaitingSupplemental";
+            await _records.UpdateAsync(record, cancellationToken);
+
+            original.Status = "WaitingSupplemental";
+            await _batches.UpdateAsync(original);
         }
         else
         {
             record.Status = "Completed";
             await _records.UpdateAsync(record, cancellationToken);
-            if (record.Batch is not null)
+
+            original.Status = "Completed";
+            await _batches.UpdateAsync(original);
+
+            if (original.ParentBatchId.HasValue)
             {
-                record.Batch.Status = "Completed";
-                await _batches.UpdateAsync(record.Batch);
+                await PurchaseOrderReceivingStatus.CheckAndCompleteParentBatchAsync(_uow, original.ParentBatchId.Value);
             }
         }
-        if (inspectionResult is not null && !inspectionResult.IsSuccess)
-            return Result<DiscrepancyReportDto>.Failure(inspectionResult.Error ?? "Không thể nhập số lượng thực tế vào kho", inspectionResult.StatusCode);
+
+        await _uow.SaveChangesAsync(cancellationToken);
 
         Batch? supplementalBatch = null;
         if (requestSupplement)
         {
-            var original = report.Batch ?? await _batches.GetByIdWithInstrumentsAsync(report.BatchId);
-            if (original is null)
-                return Result<DiscrepancyReportDto>.Failure("Không tìm thấy PO gốc", 404);
             var now = DateTime.UtcNow;
             var count = await _batches.CountForDateAsync(DateOnly.FromDateTime(now));
             supplementalBatch = await _batches.AddAsync(new Batch
@@ -148,9 +210,9 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
 
                     return new BatchItem
                     {
-                        Condition = source?.Condition ?? "Normal",
-                        InstrumentTypeId = isSpare ? (source?.InstrumentTypeId > 0 ? source.InstrumentTypeId : 1) : (source?.InstrumentTypeId > 0 ? source.InstrumentTypeId : (item.InstrumentTypeId > 0 ? item.InstrumentTypeId : 1)),
-                        ModelId = isSpare ? (source?.ModelId > 0 ? source.ModelId : 1) : (source?.ModelId > 0 ? source.ModelId : (item.ModelId > 0 ? item.ModelId : 1)),
+                        Condition = source?.Condition ?? (isSpare ? "New" : "Normal"),
+                        InstrumentTypeId = isSpare ? 1 : (source?.InstrumentTypeId > 0 ? source.InstrumentTypeId : (item.InstrumentTypeId > 0 ? item.InstrumentTypeId : 1)),
+                        ModelId = isSpare ? 1 : (source?.ModelId > 0 ? source.ModelId : (item.ModelId > 0 ? item.ModelId : 1)),
                         InstrumentName = item.InstrumentName ?? source?.InstrumentName,
                         Quantity = -item.Difference,
                         Year = source?.Year,

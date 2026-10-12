@@ -20,6 +20,25 @@ const purchaseOrderStatusLabels = {
   Pending: "Chờ giao hàng",
 };
 
+const conditionLabels = {
+  New: "Mới",
+  new: "Mới",
+  Used: "Cũ",
+  used: "Cũ",
+  Good: "Tốt",
+  good: "Tốt",
+  Damaged: "Hư hỏng",
+  damaged: "Hư hỏng",
+  Lost: "Mất",
+  lost: "Mất",
+};
+
+const formatCondition = (cond) => {
+  if (!cond) return "Mới";
+  const s = String(cond).trim();
+  return conditionLabels[s] || conditionLabels[s.toLowerCase()] || cond;
+};
+
 export default function PurchaseOrderDetail() {
   const { batchId } = useParams();
   const navigate = useNavigate();
@@ -82,7 +101,8 @@ export default function PurchaseOrderDetail() {
     Boolean(item.partCode) ||
     Boolean(item.sparePartCode) ||
     Boolean(item.partCategory) ||
-    Boolean(item.sparePartCategory);
+    Boolean(item.sparePartCategory) ||
+    (Number(item.instrumentTypeId) === 1 && Number(item.modelId) === 1);
   const instrumentItems = items.filter((item) => !isSparePartItem(item));
   const sparePartItems = items.filter(isSparePartItem);
   const normalizePartName = (value) => String(value || "").trim().toLocaleLowerCase("vi-VN");
@@ -105,11 +125,11 @@ export default function PurchaseOrderDetail() {
           <div className="sbm-detail-field"><span>Mã PO</span><strong>{batch.batchCode}</strong></div>
           <div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{supplier?.supplierName || batch.supplier?.supplierName || "—"}</strong></div>
           <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className="sbm-badge sbm-badge-purple">{purchaseOrderStatusLabels[batch.status] || batch.status || "Chờ giao hàng"}</span></strong></div>
-          <div className="sbm-detail-field"><span>Kho đích</span><strong>{warehouse?.warehouseName || "—"}</strong></div>
+          <div className="sbm-detail-field"><span>Kho đích</span><strong>{warehouse?.warehouseName && warehouse.warehouseName !== "Main Piano Warehouse" ? warehouse.warehouseName : "PianoBeauty"}</strong></div>
           <div className="sbm-detail-field"><span>Ngày tạo</span><strong>{formatDate(batch.orderDate)}</strong></div>
           <div className="sbm-detail-field"><span>Dự kiến giao</span><strong>{formatDate(batch.expectedShipDate)}</strong></div>
           <div className="sbm-detail-field"><span>Phương thức thanh toán</span><strong>{batch.paymentMethod || "—"}</strong></div>
-          <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} sản phẩm</strong></div>
+          <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{batch.instrumentCount || instrumentItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0} đàn &amp; {batch.sparePartCount || sparePartItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0} linh kiện</strong></div>
           <div className="sbm-detail-field">
             <span>Purchase Proposal nguồn</span>
             <strong>
@@ -139,7 +159,7 @@ export default function PurchaseOrderDetail() {
             const brand = brands.find((entry) => Number(entry.brandId) === Number(model?.brandId));
             const modelName = item.modelName || model?.modelName || "—";
             const instrumentName = item.instrumentName || modelName;
-            return <tr key={item.batchItemId || index}><td data-label="STT">{index + 1}</td><td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "—"}</td><td data-label="Model">{modelName}</td><td data-label="Tên đàn" className="sbm-text-bold">{instrumentName}</td><td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{item.condition || "Mới"}</span></td><td data-label="Số lượng" className="sbm-text-bold">{item.quantity} cây</td><td data-label="Năm SX">{item.year || "—"}</td><td data-label="Xuất xứ">{item.origin || "—"}</td><td data-label="Giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td><td data-label="Serial">{item.serialNumber || "—"}</td></tr>;
+            return <tr key={item.batchItemId || index}><td data-label="STT">{index + 1}</td><td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "—"}</td><td data-label="Model">{modelName}</td><td data-label="Tên đàn" className="sbm-text-bold">{instrumentName}</td><td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{formatCondition(item.condition)}</span></td><td data-label="Số lượng" className="sbm-text-bold">{item.quantity} cây</td><td data-label="Năm SX">{item.year || "—"}</td><td data-label="Xuất xứ">{item.origin || "—"}</td><td data-label="Giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td><td data-label="Serial">{item.serialNumber || "—"}</td></tr>;
           })}
         </tbody></table></div>
       </section>

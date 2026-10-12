@@ -82,6 +82,10 @@ export const receivingService = {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-discrepancy`, { notes });
     return data;
   },
+  async validateSerials(id, payload) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/validate-serials`, payload);
+    return data;
+  },
 };
 
 export const discrepancyService = {

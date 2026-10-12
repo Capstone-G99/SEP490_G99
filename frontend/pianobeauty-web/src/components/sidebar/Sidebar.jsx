@@ -51,6 +51,7 @@ const menuByRole = {
     {
       label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
+      defaultPath: "/supplier-batch-management?tab=proposals",
       icon: Package,
       children: supplierBatchChildren,
     },
@@ -79,6 +80,7 @@ const menuByRole = {
     {
       label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
+      defaultPath: "/supplier-batch-management?tab=proposals",
       icon: Package,
       children: supplierBatchChildren,
     },
@@ -209,7 +211,7 @@ export default function Sidebar() {
                           [item.path]: !isOpen,
                         }));
                         if (!isParentActive) {
-                          navigate(item.path);
+                          navigate(item.defaultPath || item.path);
                         }
                       }}
                     >

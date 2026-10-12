@@ -1921,6 +1921,20 @@ select.sbm-input:hover {
 .sbm-container-item-row:first-child { border-top: 0; }
 .sbm-container-item-row.has-value { background: #f0fdf4; }
 .sbm-container-item-row.has-excess { background: #fff7ed; }
+.sbm-container-item-row.is-unexpected {
+  background: #fff1f2 !important;
+  border-left: 4px solid #ef4444 !important;
+}
+.sbm-container-item-row.is-unexpected:hover {
+  background: #ffe4e6 !important;
+}
+.sbm-container-product-table-row.is-unexpected {
+  background: #fff1f2 !important;
+  border-left: 3px solid #ef4444 !important;
+}
+.sbm-container-product-table-row.is-unexpected:hover {
+  background: #ffe4e6 !important;
+}
 
 .sbm-container-item-head {
   min-height: 42px;
@@ -2772,3 +2786,21 @@ select.sbm-input:hover {
     grid-column: span 1;
   }
 }
+
+/* Supplemental PO & Receiving Child Rows */
+.sbm-child-row {
+  background-color: #faf5ff !important;
+  border-left: 3px solid #8b5cf6 !important;
+  transition: background-color 0.2s ease;
+}
+
+.sbm-child-row:hover {
+  background-color: #f3e8ff !important;
+}
+
+.sbm-child-row td {
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+  border-top: 1px dashed #e9d5ff !important;
+}
+

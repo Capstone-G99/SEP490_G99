@@ -49,6 +49,9 @@ public class AddReceivingQuantityEntryDto
     public List<ReceivingItemDetailDto> Items { get; set; } = new();
     public string? Notes { get; set; }
     public DateTime? ReceivedAt { get; set; }
+    public bool? IsSparePart { get; set; }
+    public long? SparePartId { get; set; }
+    public string? PartName { get; set; }
 }
 
 public class UpdateReceivingQuantityEntryDto
@@ -58,6 +61,8 @@ public class UpdateReceivingQuantityEntryDto
     public long? LocationId { get; set; }
     public string? Notes { get; set; }
     public DateTime? ReceivedAt { get; set; }
+    public List<ReceivingItemDetailDto> Items { get; set; } = new();
+    public bool? IsSparePart { get; set; }
 }
 
 /// <summary>Outbound view of a receiving record header (UC-56).</summary>
@@ -69,6 +74,8 @@ public class ReceivingRecordDto
     public string? SupplierName { get; set; }
     public long? BatchId { get; set; }
     public string? BatchCode { get; set; }
+    public long? ParentBatchId { get; set; }
+    public string? ParentBatchCode { get; set; }
     public long WarehouseId { get; set; }
     public string? WarehouseName { get; set; }
     public string? Notes { get; set; }
@@ -142,6 +149,7 @@ public class ReceivingQuantityEntryDto
     public long CreatedBy { get; set; }
     public string? CreatedByUsername { get; set; }
     public DateTime CreatedAt { get; set; }
+    public bool IsSparePart { get; set; }
 }
 
 /// <summary>Lightweight receiving-record projection for grid/list screens.
@@ -153,6 +161,9 @@ public class ReceivingRecordSummaryDto
     public string ReceivingCode { get; set; } = null!;
     public long? SupplierId { get; set; }
     public long? BatchId { get; set; }
+    public string? BatchCode { get; set; }
+    public long? ParentBatchId { get; set; }
+    public string? ParentBatchCode { get; set; }
     public long WarehouseId { get; set; }
     public string? Notes { get; set; }
     public string Status { get; set; } = null!;
@@ -202,3 +213,18 @@ public class ReceivingInspectionDto
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; }
 }
+
+public class ValidateReceivingSerialsDto
+{
+    public List<string> SerialNumbers { get; set; } = new();
+    public long? CurrentEntryId { get; set; }
+}
+
+public class ValidateReceivingSerialsResultDto
+{
+    public bool IsValid { get; set; }
+    public List<string> Errors { get; set; } = new();
+    public List<string> DuplicatedSerials { get; set; } = new();
+    public List<string> ExistingSerialsInDb { get; set; } = new();
+}
+

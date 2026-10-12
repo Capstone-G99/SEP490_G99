@@ -27,6 +27,8 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
             supplierId, warehouseId, status, search);
 
         return await query
+            .Include(r => r.Batch)
+                .ThenInclude(b => b!.ParentBatch)
             .OrderByDescending(r => r.ReceivedDate)
             .ThenByDescending(r => r.ReceivingRecordId)
             .Skip((page - 1) * pageSize)
@@ -181,5 +183,14 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
     {
         return _context.Batches
             .AnyAsync(b => b.BatchId == batchId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ReceivingRecord>> GetByBatchIdAsync(
+        long batchId,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.ReceivingRecords
+            .Where(r => r.BatchId == batchId)
+            .ToListAsync(cancellationToken);
     }
 }

@@ -61,8 +61,72 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                 return Result<ReceivingRecordDto>.Failure("Vị trí lưu kho không hợp lệ hoặc không thuộc kho nhập", 400);
         }
 
+        BatchItem? batchItem = null;
+        if (entry.BatchItemId.HasValue)
+        {
+            batchItem = record.Batch?.BatchItems.FirstOrDefault(i => i.BatchItemId == entry.BatchItemId.Value);
+        }
+
+        var isSparePart = (request.Dto.IsSparePart ?? false)
+            || (batchItem?.IsSparePart ?? false)
+            || batchItem?.SparePartId != null
+            || (entry.Notes != null && (entry.Notes.ToLower().Contains("linh kiện") || entry.Notes.ToLower().Contains("linh kien") || entry.Notes.ToLower().Contains("spare part")))
+            || (entry.InstrumentName != null && (entry.InstrumentName.ToLower().Contains("linh kiện") || entry.InstrumentName.ToLower().Contains("linh kien")));
+
+        if (!isSparePart && request.Dto.Items != null && request.Dto.Items.Count > 0)
+        {
+            var serials = request.Dto.Items
+                .Select(i => i.SerialNumber?.Trim())
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s!)
+                .ToList();
+
+            var duplicates = serials
+                .GroupBy(s => s, StringComparer.OrdinalIgnoreCase)
+                .Where(g => g.Count() > 1)
+                .Select(g => g.First())
+                .ToList();
+
+            if (duplicates.Count > 0)
+            {
+                return Result<ReceivingRecordDto>.Failure(
+                    $"Số serial '{string.Join(", ", duplicates)}' bị trùng lặp trong danh sách sản phẩm", 400);
+            }
+
+            var oldContainerName = entry.ContainerName;
+            var isEntryOutside = !entry.BatchItemId.HasValue || (entry.Notes != null && entry.Notes.ToLower().Contains("ngoài po"));
+            var currentEntryInstruments = record.Instruments
+                .Where(i => i.InstrumentTypeId == entry.InstrumentTypeId &&
+                            i.ModelId == entry.ModelId &&
+                            i.InspectionResult == "Pending" &&
+                            (i.Notes != null && i.Notes.Contains($"Container: {oldContainerName}")) &&
+                            (isEntryOutside 
+                                ? (i.Notes != null && i.Notes.ToLower().Contains("ngoài po"))
+                                : (i.Notes == null || !i.Notes.ToLower().Contains("ngoài po"))))
+                .Take(oldQuantity)
+                .ToList();
+
+            var excludeIds = currentEntryInstruments.Select(i => i.ReceivingInstrumentId).ToList();
+
+            foreach (var serial in serials.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (await _uow.Instruments.ExistsBySerialNumberAsync(serial, null, cancellationToken))
+                {
+                    return Result<ReceivingRecordDto>.Failure(
+                        $"Số serial '{serial}' đã tồn tại trong kho hàng (database)", 409);
+                }
+
+                if (await _uow.ReceivingInstruments.ExistsSerialAsync(serial, excludeIds, cancellationToken))
+                {
+                    return Result<ReceivingRecordDto>.Failure(
+                        $"Số serial '{serial}' đã tồn tại trong phiếu nhập kho khác hoặc container khác", 409);
+                }
+            }
+        }
+
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
+            var oldContainerName = entry.ContainerName;
             entry.ContainerName = request.Dto.ContainerName.Trim();
             entry.Quantity = newQuantity;
             entry.LocationId = location?.LocationId;
@@ -71,32 +135,96 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
 
             await _uow.ReceivingQuantityEntries.UpdateAsync(entry, ct);
 
-            if (entry.BatchItemId.HasValue && location != null)
+            BatchItem? batchItem = null;
+            if (entry.BatchItemId.HasValue)
             {
-                var batchItem = record.Batch?.BatchItems.FirstOrDefault(i => i.BatchItemId == entry.BatchItemId.Value);
-                if (batchItem?.SparePartId != null)
+                batchItem = record.Batch?.BatchItems.FirstOrDefault(i => i.BatchItemId == entry.BatchItemId.Value);
+            }
+
+            var isSparePart = (request.Dto.IsSparePart ?? false)
+                || (batchItem?.IsSparePart ?? false)
+                || batchItem?.SparePartId != null
+                || (entry.Notes != null && (entry.Notes.ToLower().Contains("linh kiện") || entry.Notes.ToLower().Contains("linh kien") || entry.Notes.ToLower().Contains("spare part")))
+                || (entry.InstrumentName != null && (entry.InstrumentName.ToLower().Contains("linh kiện") || entry.InstrumentName.ToLower().Contains("linh kien")));
+
+            if (isSparePart && !(entry.Notes?.Contains("linh kiện", StringComparison.OrdinalIgnoreCase) ?? false))
+            {
+                entry.Notes = string.IsNullOrWhiteSpace(entry.Notes) ? "[Linh kiện]" : $"[Linh kiện] {entry.Notes}";
+            }
+
+            if (isSparePart && location != null)
+            {
+                SparePart? sparePart = null;
+                if (batchItem?.SparePart != null)
                 {
-                    var sparePart = await _uow.SpareParts.GetByIdAsync(batchItem.SparePartId.Value, ct);
-                    if (sparePart != null)
-                    {
-                        sparePart.LocationId = location.LocationId;
-                        sparePart.UpdatedAt = DateTime.UtcNow;
-                        await _uow.SpareParts.UpdateAsync(sparePart, ct);
-                    }
+                    sparePart = batchItem.SparePart;
+                }
+                else if (batchItem?.SparePartId != null)
+                {
+                    sparePart = await _uow.SpareParts.GetByIdAsync(batchItem.SparePartId.Value, ct);
+                }
+                else if (!string.IsNullOrWhiteSpace(entry.InstrumentName))
+                {
+                    var allParts = await _uow.SpareParts.GetAllAsync();
+                    sparePart = allParts.FirstOrDefault(sp => string.Equals(sp.PartName.Trim(), entry.InstrumentName.Trim(), StringComparison.OrdinalIgnoreCase));
+                }
+
+                if (sparePart != null)
+                {
+                    sparePart.LocationId = location.LocationId;
+                    sparePart.UpdatedAt = DateTime.UtcNow;
+                    await _uow.SpareParts.UpdateAsync(sparePart, ct);
                 }
             }
 
-            // Synchronize instruments
-            if (delta > 0)
+            // Synchronize instruments only for non-spare parts
+            if (!isSparePart)
             {
-                BatchItem? batchItem = null;
-                if (entry.BatchItemId.HasValue)
+                var isEntryOutside = !entry.BatchItemId.HasValue || (entry.Notes != null && entry.Notes.ToLower().Contains("ngoài po"));
+                var existingInstruments = record.Instruments
+                    .Where(i => i.InstrumentTypeId == entry.InstrumentTypeId &&
+                                i.ModelId == entry.ModelId &&
+                                i.InspectionResult == "Pending" &&
+                                (i.Notes != null && i.Notes.Contains($"Container: {oldContainerName}")) &&
+                                (isEntryOutside 
+                                    ? (i.Notes != null && i.Notes.ToLower().Contains("ngoài po"))
+                                    : (i.Notes == null || !i.Notes.ToLower().Contains("ngoài po"))))
+                    .Take(oldQuantity)
+                    .ToList();
+
+                if (existingInstruments.Count < oldQuantity)
                 {
-                    batchItem = record.Batch?.BatchItems.FirstOrDefault(i => i.BatchItemId == entry.BatchItemId.Value);
+                    var more = record.Instruments
+                        .Where(i => i.InstrumentTypeId == entry.InstrumentTypeId &&
+                                    i.ModelId == entry.ModelId &&
+                                    i.InspectionResult == "Pending" &&
+                                    (i.Notes != null && i.Notes.Contains($"Container: {oldContainerName}")) &&
+                                    !existingInstruments.Contains(i))
+                        .Take(oldQuantity - existingInstruments.Count)
+                        .ToList();
+                    existingInstruments.AddRange(more);
                 }
 
-                for (var index = 0; index < delta; index++)
+                var updateCount = Math.Min(existingInstruments.Count, newQuantity);
+                for (var i = 0; i < updateCount; i++)
                 {
+                    var inst = existingInstruments[i];
+                    var itemDetail = request.Dto.Items != null && request.Dto.Items.Count > i
+                        ? request.Dto.Items[i]
+                        : null;
+
+                    if (itemDetail != null)
+                    {
+                        inst.SerialNumber = itemDetail.SerialNumber?.Trim();
+                        inst.Year = itemDetail.Year;
+                        inst.Origin = itemDetail.Origin?.Trim();
+                        inst.LocationId = itemDetail.LocationId ?? location?.LocationId ?? entry.LocationId;
+                    }
+                    else if (location != null)
+                    {
+                        inst.LocationId = location.LocationId;
+                    }
+
                     var notes = new[]
                     {
                         $"Tên đàn: {entry.InstrumentName}",
@@ -104,35 +232,47 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                         $"Container: {entry.ContainerName}",
                         request.Dto.Notes
                     };
-
-                    await _uow.ReceivingInstruments.AddAsync(new ReceivingInstrument
-                    {
-                        ReceivingRecordId = record.ReceivingRecordId,
-                        InstrumentTypeId = entry.InstrumentTypeId,
-                        ModelId = entry.ModelId,
-                        LocationId = entry.LocationId,
-                        SerialNumber = null,
-                        Condition = batchItem?.Condition ?? "New",
-                        PurchasePrice = batchItem?.ProposedPurchasePrice ?? 0,
-                        CurrentCostPrice = batchItem?.ProposedPurchasePrice ?? 0,
-                        InspectionResult = "Pending",
-                        Notes = string.Join("; ", notes.Where(v => !string.IsNullOrWhiteSpace(v)))
-                    }, ct);
+                    inst.Notes = string.Join("; ", notes.Where(v => !string.IsNullOrWhiteSpace(v)));
+                    await _uow.ReceivingInstruments.UpdateAsync(inst, ct);
                 }
-            }
-            else if (delta < 0)
-            {
-                var removeCount = Math.Abs(delta);
-                var pendingInstruments = record.Instruments
-                    .Where(i => i.InstrumentTypeId == entry.InstrumentTypeId &&
-                                i.ModelId == entry.ModelId &&
-                                i.InspectionResult == "Pending")
-                    .Take(removeCount)
-                    .ToList();
 
-                if (pendingInstruments.Count > 0)
+                if (newQuantity > existingInstruments.Count)
                 {
-                    await _uow.ReceivingInstruments.RemoveRangeAsync(pendingInstruments, ct);
+                    for (var i = existingInstruments.Count; i < newQuantity; i++)
+                    {
+                        var itemDetail = request.Dto.Items != null && request.Dto.Items.Count > i
+                            ? request.Dto.Items[i]
+                            : null;
+
+                        var notes = new[]
+                        {
+                            $"Tên đàn: {entry.InstrumentName}",
+                            batchItem is null ? "Sản phẩm giao ngoài PO" : null,
+                            $"Container: {entry.ContainerName}",
+                            request.Dto.Notes
+                        };
+
+                        await _uow.ReceivingInstruments.AddAsync(new ReceivingInstrument
+                        {
+                            ReceivingRecordId = record.ReceivingRecordId,
+                            InstrumentTypeId = entry.InstrumentTypeId,
+                            ModelId = entry.ModelId,
+                            LocationId = itemDetail?.LocationId ?? entry.LocationId,
+                            SerialNumber = itemDetail?.SerialNumber?.Trim(),
+                            Year = itemDetail?.Year,
+                            Origin = itemDetail?.Origin?.Trim(),
+                            Condition = batchItem?.Condition ?? "New",
+                            PurchasePrice = batchItem?.ProposedPurchasePrice ?? 0,
+                            CurrentCostPrice = batchItem?.ProposedPurchasePrice ?? 0,
+                            InspectionResult = "Pending",
+                            Notes = string.Join("; ", notes.Where(v => !string.IsNullOrWhiteSpace(v)))
+                        }, ct);
+                    }
+                }
+                else if (newQuantity < existingInstruments.Count)
+                {
+                    var toRemove = existingInstruments.Skip(newQuantity).ToList();
+                    await _uow.ReceivingInstruments.RemoveRangeAsync(toRemove, ct);
                 }
             }
 

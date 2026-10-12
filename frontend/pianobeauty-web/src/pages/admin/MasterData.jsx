@@ -54,6 +54,7 @@ export default function MasterData() {
   const [isSaved, setIsSaved] = useState(false);
 
   const openModalWith = (type, item = null) => {
+    setError("");
     setModalType(type);
     setEditingItem(item);
     setForm({
@@ -95,6 +96,22 @@ export default function MasterData() {
     if (!editingItem) return;
     const isCurrentlyActive = editingItem.isActive !== false; // handle case where it's undefined (meaning active)
     const actionText = isCurrentlyActive ? 'NGỪNG HOẠT ĐỘNG' : 'KÍCH HOẠT';
+
+    if (isCurrentlyActive) {
+      let hasLinkedInventory = false;
+      if (modalType === 'type') {
+        hasLinkedInventory = instruments.some((item) => item.instrumentTypeId === editingItem.instrumentTypeId);
+      } else if (modalType === 'brand') {
+        hasLinkedInventory = instruments.some((item) => models.find((model) => model.modelId === item.modelId)?.brandId === editingItem.brandId);
+      } else if (modalType === 'model') {
+        hasLinkedInventory = instruments.some((item) => item.modelId === editingItem.modelId);
+      }
+
+      if (hasLinkedInventory) {
+        window.alert("Không thể xóa / ngừng hoạt động vì đang có tồn kho liên kết.");
+        return;
+      }
+    }
     
     if (!window.confirm(`Bạn có chắc chắn muốn chuyển ${modalType === 'type' ? 'phân loại' : modalType === 'brand' ? 'thương hiệu' : 'dòng model'} này sang trạng thái ${actionText}?`)) return;
     
@@ -150,19 +167,58 @@ export default function MasterData() {
     setIsSaving(true);
     setError("");
     try {
-      if (!form.name.trim()) throw new Error("Vui lòng nhập tên dữ liệu.");
+      const inputName = form.name.trim();
+      if (!inputName) throw new Error("Vui lòng nhập tên dữ liệu.");
+      
       if (modalType === "type") {
-        const payload = { typeName: form.name.trim(), description: form.description, typeCode: form.typeCode };
+        const nameExists = types.find(t => t.typeName.toLowerCase() === inputName.toLowerCase() && t.instrumentTypeId !== editingItem?.instrumentTypeId);
+        if (nameExists) throw new Error("Tên phân loại đã tồn tại.");
+
+        let finalCode = (form.typeCode || "").trim();
+        if (!finalCode) {
+          finalCode = inputName.split(/\s+/).map(word => word[0].toUpperCase()).join('');
+        }
+        
+        const codeExists = types.find(t => t.typeCode?.toLowerCase() === finalCode.toLowerCase() && t.instrumentTypeId !== editingItem?.instrumentTypeId);
+        if (codeExists) {
+           if (!(form.typeCode || "").trim()) {
+              throw new Error(`Mã phân loại tự động tạo "${finalCode}" đã tồn tại. Vui lòng tự nhập mã khác.`);
+           } else {
+              throw new Error("Mã phân loại đã tồn tại.");
+           }
+        }
+
+        const payload = { typeName: inputName, description: form.description, typeCode: finalCode };
         if (editingItem) await instrumentTypeService.update(editingItem.instrumentTypeId, { ...payload, isActive: editingItem.isActive });
         else await instrumentTypeService.create(payload);
       } else if (modalType === "brand") {
-        const payload = { brandName: form.name.trim(), description: form.description, brandCode: form.brandCode };
-          if (editingItem) await brandService.update(editingItem.brandId, { ...payload, isActive: editingItem.isActive });
+        const nameExists = brands.find(b => b.brandName.toLowerCase() === inputName.toLowerCase() && b.brandId !== editingItem?.brandId);
+        if (nameExists) throw new Error("Tên hãng đã tồn tại.");
+
+        let finalCode = (form.brandCode || "").trim();
+        if (!finalCode) {
+          finalCode = inputName.split(/\s+/).map(word => word[0].toUpperCase()).join('');
+        }
+        
+        const codeExists = brands.find(b => b.brandCode?.toLowerCase() === finalCode.toLowerCase() && b.brandId !== editingItem?.brandId);
+        if (codeExists) {
+           if (!(form.brandCode || "").trim()) {
+              throw new Error(`Mã hãng tự động tạo "${finalCode}" đã tồn tại. Vui lòng tự nhập mã khác.`);
+           } else {
+              throw new Error("Mã hãng đã tồn tại.");
+           }
+        }
+
+        const payload = { brandName: inputName, description: form.description, brandCode: finalCode };
+        if (editingItem) await brandService.update(editingItem.brandId, { ...payload, isActive: editingItem.isActive });
         else await brandService.create(payload);
       } else {
+        const nameExists = models.find(m => m.modelName.toLowerCase() === inputName.toLowerCase() && m.modelId !== editingItem?.modelId);
+        if (nameExists) throw new Error("Tên dòng model đã tồn tại.");
+        
         if (!form.brandId || !form.instrumentTypeId) throw new Error("Vui lòng chọn hãng và phân loại.");
         const payload = {
-          modelName: form.name.trim(),
+          modelName: inputName,
           brandId: Number(form.brandId),
           instrumentTypeId: Number(form.instrumentTypeId),
           description: form.description,
@@ -182,6 +238,47 @@ export default function MasterData() {
       setIsSaving(false);
     }
   };
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, statusFilter, brandFilter, typeFilter, activeTab]);
+
+  const renderPagination = (totalItems) => {
+    const totalPages = Math.ceil(totalItems / itemsPerPage);
+    if (totalPages <= 1) return null;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '16px', gap: '8px', borderTop: '1px solid #e2e8f0' }}>
+        <button 
+          className="im-btn im-btn-outline" 
+          disabled={currentPage === 1} 
+          onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+        >
+          Trước
+        </button>
+        <span className="im-text-muted" style={{ fontSize: '13px' }}>
+          Trang {currentPage} / {totalPages}
+        </span>
+        <button 
+          className="im-btn im-btn-outline" 
+          disabled={currentPage === totalPages} 
+          onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+        >
+          Sau
+        </button>
+      </div>
+    );
+  };
+
+  const filteredTypes = types.filter((type) => (!statusFilter || type.isActive === (statusFilter === "active")) && [type.typeName, type.typeCode, type.description].some((value) => value?.toLowerCase().includes(search.toLowerCase())));
+  const filteredBrands = brands.filter((brand) => (!statusFilter || brand.isActive === (statusFilter === "active")) && [brand.brandName, brand.brandCode].some((value) => value?.toLowerCase().includes(search.toLowerCase())));
+  const filteredModels = models.filter((model) => (!brandFilter || model.brandId === Number(brandFilter)) && (!typeFilter || model.instrumentTypeId === Number(typeFilter)) && model.modelName.toLowerCase().includes(search.toLowerCase()));
+
+  const paginatedTypes = filteredTypes.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  const paginatedBrands = filteredBrands.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  const paginatedModels = filteredModels.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   return (
     <div className="personnel-layout">
@@ -319,7 +416,7 @@ export default function MasterData() {
                       </tr>
                     </thead>
                     <tbody>
-                      {types.filter((type) => (!statusFilter || type.isActive === (statusFilter === "active")) && [type.typeName, type.typeCode, type.description].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((type) => (
+                      {paginatedTypes.map((type) => (
                         <tr key={type.instrumentTypeId}>
                           <td className="text-center"><span className="im-id-badge">{type.typeCode || type.instrumentTypeId}</span></td>
                           <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary" /> {type.typeName}</strong></td>
@@ -332,6 +429,7 @@ export default function MasterData() {
                     </tbody>
                   </table>
                 </div>
+                {renderPagination(filteredTypes.length)}
               </div>
             )}
 
@@ -371,7 +469,7 @@ export default function MasterData() {
                       </tr>
                     </thead>
                     <tbody>
-                      {brands.filter((brand) => (!statusFilter || brand.isActive === (statusFilter === "active")) && [brand.brandName, brand.brandCode].some((value) => value?.toLowerCase().includes(search.toLowerCase()))).map((brand) => (
+                      {paginatedBrands.map((brand) => (
                         <tr key={brand.brandId}>
                           <td className="text-center"><span className="im-id-badge">{brand.brandCode || brand.brandId}</span></td>
                           <td><strong>{brand.brandName}</strong></td>
@@ -384,6 +482,7 @@ export default function MasterData() {
                     </tbody>
                   </table>
                 </div>
+                {renderPagination(filteredBrands.length)}
               </div>
             )}
 
@@ -427,7 +526,7 @@ export default function MasterData() {
                       </tr>
                     </thead>
                     <tbody>
-                      {models.filter((model) => (!brandFilter || model.brandId === Number(brandFilter)) && (!typeFilter || model.instrumentTypeId === Number(typeFilter)) && model.modelName.toLowerCase().includes(search.toLowerCase())).map((model) => (
+                      {paginatedModels.map((model) => (
                         <tr key={model.modelId}>
                           <td><strong>{model.modelName}</strong></td>
                           <td><span className="im-text-primary">{brands.find((brand) => brand.brandId === model.brandId)?.brandName || '—'}</span><br/><small className="im-text-muted">{types.find((type) => type.instrumentTypeId === model.instrumentTypeId)?.typeName || '—'}</small></td>
@@ -439,6 +538,7 @@ export default function MasterData() {
                     </tbody>
                   </table>
                 </div>
+                {renderPagination(filteredModels.length)}
               </div>
             )}
 
@@ -469,13 +569,19 @@ export default function MasterData() {
                 Sử dụng form này để chuẩn hóa dữ liệu Master Data. Vui lòng nhập thông tin chính xác.
               </p>
               
+              {error && (
+                <div style={{ padding: '10px', backgroundColor: '#fee2e2', color: '#b91c1c', borderRadius: '6px', marginBottom: '16px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <strong>Lỗi:</strong> {error}
+                </div>
+              )}
+              
               <div className="im-form-group" style={{ marginBottom: '16px' }}>
                   <label>{modalType === 'brand' ? 'Tên hãng (BrandName)' : 'Tên / Mã Dữ Liệu'}</label>
                   <input type="text" className="im-input" placeholder="Nhập tên..." value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
                 </div>
                 {modalType === 'brand' && (
                   <div className="im-form-group" style={{ marginBottom: '16px' }}>
-                    <label>Mã hãng (BrandCode)</label>
+                    <label>Mã hãng (Tùy chọn)</label>
                     <input type="text" className="im-input" placeholder="VD: YAM, KAW..." value={form.brandCode || ""} onChange={(event) => setForm({ ...form, brandCode: event.target.value })} />
                   </div>
                 )}
@@ -497,22 +603,36 @@ export default function MasterData() {
             </div>
             
             <div className="im-modal-footer" style={{ display: 'flex', justifyContent: editingItem ? 'space-between' : 'flex-end', width: '100%' }}>
-              {editingItem && (
-                <button 
-                  onClick={handleToggleActive} 
-                  disabled={isSaving} 
-                  className="im-btn" 
-                  style={{ 
-                    background: editingItem.isActive !== false ? '#fee2e2' : '#dcfce3', 
-                    color: editingItem.isActive !== false ? '#ef4444' : '#16a34a', 
-                    border: 'none' 
-                  }}
-                >
-                  <Trash2 size={16} style={{ display: editingItem.isActive !== false ? 'inline' : 'none' }} /> 
-                  <Check size={16} style={{ display: editingItem.isActive !== false ? 'none' : 'inline' }} /> 
-                  {editingItem.isActive !== false ? ' Xóa / Ngừng hoạt động' : ' Kích hoạt lại'}
-                </button>
-              )}
+              {editingItem && (() => {
+                let hasLinkedInventory = false;
+                if (modalType === 'type') {
+                  hasLinkedInventory = instruments.some((item) => item.instrumentTypeId === editingItem.instrumentTypeId);
+                } else if (modalType === 'brand') {
+                  hasLinkedInventory = instruments.some((item) => models.find((model) => model.modelId === item.modelId)?.brandId === editingItem.brandId);
+                } else if (modalType === 'model') {
+                  hasLinkedInventory = instruments.some((item) => item.modelId === editingItem.modelId);
+                }
+                const isCurrentlyActive = editingItem.isActive !== false;
+                
+                return (
+                  <button 
+                    onClick={handleToggleActive} 
+                    disabled={isSaving || (isCurrentlyActive && hasLinkedInventory)} 
+                    className="im-btn" 
+                    style={{ 
+                      background: isCurrentlyActive ? (hasLinkedInventory ? '#f3f4f6' : '#fee2e2') : '#dcfce3', 
+                      color: isCurrentlyActive ? (hasLinkedInventory ? '#9ca3af' : '#ef4444') : '#16a34a', 
+                      border: 'none',
+                      cursor: (isCurrentlyActive && hasLinkedInventory) ? 'not-allowed' : 'pointer'
+                    }}
+                    title={isCurrentlyActive && hasLinkedInventory ? "Không thể xóa / ngừng hoạt động vì đang có tồn kho liên kết" : ""}
+                  >
+                    <Trash2 size={16} style={{ display: isCurrentlyActive ? 'inline' : 'none' }} /> 
+                    <Check size={16} style={{ display: isCurrentlyActive ? 'none' : 'inline' }} /> 
+                    {isCurrentlyActive ? ' Xóa / Ngừng hoạt động' : ' Kích hoạt lại'}
+                  </button>
+                );
+              })()}
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button onClick={closeModal} className="im-btn im-btn-outline">
                   Hủy bỏ

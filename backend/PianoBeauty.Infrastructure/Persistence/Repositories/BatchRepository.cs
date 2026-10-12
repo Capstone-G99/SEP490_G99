@@ -64,6 +64,17 @@ public class BatchRepository : IBatchRepository
             .ToListAsync();
     }
 
+    public async Task<IReadOnlyList<Batch>> GetByParentBatchIdAsync(long parentBatchId)
+    {
+        return await _context.Batches
+            .Where(b => b.ParentBatchId == parentBatchId)
+            .Include(b => b.Supplier)
+            .Include(b => b.PurchaseProposal)
+            .Include(b => b.ParentBatch)
+            .OrderByDescending(b => b.ReceivedDate ?? b.CreatedAt)
+            .ToListAsync();
+    }
+
     public async Task<Batch> AddAsync(Batch batch)
     {
         batch.CreatedAt = DateTime.UtcNow;

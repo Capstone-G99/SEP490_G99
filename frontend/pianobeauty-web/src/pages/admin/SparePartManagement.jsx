@@ -999,7 +999,7 @@ export default function SparePartManagement() {
                       <option value="">-- Chọn kho --</option>
                       {warehouses.map((w) => (
                         <option key={w.warehouseId} value={w.warehouseId}>
-                          {w.warehouseName || `Kho #${w.warehouseId}`}
+                          {w.warehouseName === "Main Piano Warehouse" ? "PianoBeauty" : (w.warehouseName || "PianoBeauty")}
                         </option>
                       ))}
                     </select>

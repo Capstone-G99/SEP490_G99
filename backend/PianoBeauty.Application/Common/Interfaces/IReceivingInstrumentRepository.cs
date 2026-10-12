@@ -32,6 +32,12 @@ public interface IReceivingInstrumentRepository
         string serialNumber,
         CancellationToken cancellationToken = default);
 
+    /// <summary>True if any active receiving record contains this serial number, optionally excluding specific instrument lines.</summary>
+    Task<bool> ExistsSerialAsync(
+        string serialNumber,
+        IEnumerable<long>? excludeInstrumentIds = null,
+        CancellationToken cancellationToken = default);
+
     Task<bool> ModelExistsAsync(long modelId, CancellationToken cancellationToken = default);
 
     Task<bool> InstrumentTypeExistsAsync(long instrumentTypeId, CancellationToken cancellationToken = default);

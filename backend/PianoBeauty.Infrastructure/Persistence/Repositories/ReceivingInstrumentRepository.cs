@@ -66,6 +66,34 @@ public sealed class ReceivingInstrumentRepository : IReceivingInstrumentReposito
                         && i.SerialNumber == serialNumber, cancellationToken);
     }
 
+    public async Task<bool> ExistsSerialAsync(
+        string serialNumber,
+        IEnumerable<long>? excludeInstrumentIds = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(serialNumber))
+        {
+            return false;
+        }
+
+        var trimmed = serialNumber.Trim();
+        var query = _context.ReceivingInstruments
+            .Where(i => i.SerialNumber == trimmed
+                     && i.ReceivingRecord != null
+                     && i.ReceivingRecord.Status != "Cancelled");
+
+        if (excludeInstrumentIds != null)
+        {
+            var excludeList = excludeInstrumentIds.ToList();
+            if (excludeList.Count > 0)
+            {
+                query = query.Where(i => !excludeList.Contains(i.ReceivingInstrumentId));
+            }
+        }
+
+        return await query.AnyAsync(cancellationToken);
+    }
+
     public Task<bool> ModelExistsAsync(
         long modelId,
         CancellationToken cancellationToken = default)

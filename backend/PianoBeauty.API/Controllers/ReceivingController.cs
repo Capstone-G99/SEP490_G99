@@ -136,6 +136,17 @@ public sealed class ReceivingController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
+    /// <summary>Validates serial numbers against duplicates and existing database records.</summary>
+    [HttpPost("{id:long}/validate-serials")]
+    [ProducesResponseType(typeof(ValidateReceivingSerialsResultDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ValidateSerials(
+        long id,
+        [FromBody] ValidateReceivingSerialsDto dto)
+    {
+        var result = await _mediator.Send(new ValidateReceivingSerialsQuery(id, dto));
+        return Ok(result.Data);
+    }
+
     /// <summary>Completes receiving only when every accumulated actual quantity matches the PO.</summary>
     [HttpPost("{id:long}/confirm-quantity")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]

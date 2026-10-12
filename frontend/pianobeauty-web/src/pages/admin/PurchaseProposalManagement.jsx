@@ -193,7 +193,7 @@ export default function PurchaseProposalManagement() {
                   <span className="ppm-card-icon"><ClipboardList size={20} /></span>
                   <span className="ppm-card-title">
                     <strong>{proposal.title}</strong>
-                    <small>{proposal.proposalCode} · {proposal.warehouseName}</small>
+                    <small>{proposal.proposalCode} · {proposal.warehouseName === "Main Piano Warehouse" || !proposal.warehouseName ? "PianoBeauty" : proposal.warehouseName}</small>
                   </span>
                   <span className="ppm-stat">
                     <b>{instrumentCount + sparePartCount}</b>
@@ -266,7 +266,7 @@ export default function PurchaseProposalManagement() {
               <div><span>Số dòng</span><strong>{items.length}</strong></div>
               <div><span>SL đàn</span><strong>{totalInstrumentQuantity} cây</strong></div>
               <div><span>SL linh kiện</span><strong>{totalSparePartQuantity}</strong></div>
-              <div><span>Kho</span><strong>{warehouses[0]?.warehouseName || "—"}</strong></div>
+              <div><span>Kho</span><strong>PianoBeauty</strong></div>
             </div>
             <label className="ppm-field"><span>Tiêu đề *</span><input value={title} onChange={(event) => setTitle(event.target.value)} maxLength="200" required /></label>
             <label className="ppm-field"><span>Mô tả</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength="2000" rows="3" /></label>

@@ -180,6 +180,8 @@ public sealed class ConfirmSparePartReceivingCommandHandler
             record.UpdatedAt = now;
             await _uow.ReceivingRecords.UpdateAsync(record, ct);
 
+            await PurchaseOrderReceivingStatus.CompleteAsync(_uow, record);
+
             await _uow.SaveChangesAsync(ct);
         }, cancellationToken);
 

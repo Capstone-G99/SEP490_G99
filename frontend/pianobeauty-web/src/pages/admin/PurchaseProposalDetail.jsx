@@ -260,7 +260,7 @@ export default function PurchaseProposalDetail() {
                 <div className="sbm-detail-grid">
                   <div className="sbm-detail-field"><span>Mã PP</span><strong>{proposal.proposalCode}</strong></div>
                   <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${proposal.status === "Approved" ? "sbm-badge-green" : proposal.status === "Rejected" ? "sbm-badge-red" : "sbm-badge-purple"}`}>{statusLabel[proposal.status] || proposal.status}</span></strong></div>
-                  <div className="sbm-detail-field"><span>Kho đề xuất</span><strong>{proposal.warehouseName || "—"}</strong></div>
+                  <div className="sbm-detail-field"><span>Kho đề xuất</span><strong>PianoBeauty</strong></div>
                   <div className="sbm-detail-field"><span>Người tạo</span><strong>{proposal.createdByUsername || "—"}</strong></div>
                   <div className="sbm-detail-field"><span>Ngày tạo</span><strong>{formatDate(proposal.createdAt)}</strong></div>
                   <div className="sbm-detail-field"><span>Người duyệt</span><strong>{proposal.reviewedByUsername || "Chưa duyệt"}</strong></div>
@@ -573,8 +573,7 @@ export default function PurchaseProposalDetail() {
                         <strong>Đề xuất:</strong> {proposal?.proposalCode} - {proposal?.title}
                       </div>
                       <div>
-                        <strong>Sản phẩm:</strong> {totalLineCount} dòng (
-                        {totalInstrumentQty} cây đàn{totalSparePartQty > 0 ? `, ${totalSparePartQty} linh kiện` : ""})
+                        <strong>Sản phẩm:</strong> {totalLineCount} dòng ({totalInstrumentQty} đàn &amp; {totalSparePartQty} linh kiện)
                       </div>
                     </div>
 

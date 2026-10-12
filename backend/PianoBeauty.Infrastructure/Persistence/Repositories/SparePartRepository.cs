@@ -74,7 +74,21 @@ public sealed class SparePartRepository : ISparePartRepository
     public async Task<SparePart> UpdateAsync(SparePart entity, CancellationToken cancellationToken = default)
     {
         entity.UpdatedAt = DateTime.UtcNow;
-        _context.SpareParts.Update(entity);
+        var tracked = _context.ChangeTracker.Entries<SparePart>()
+            .FirstOrDefault(e => e.Entity.SparePartId == entity.SparePartId);
+
+        if (tracked != null)
+        {
+            if (!ReferenceEquals(tracked.Entity, entity))
+            {
+                _context.Entry(tracked.Entity).CurrentValues.SetValues(entity);
+            }
+        }
+        else
+        {
+            _context.SpareParts.Update(entity);
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
         return entity;
     }

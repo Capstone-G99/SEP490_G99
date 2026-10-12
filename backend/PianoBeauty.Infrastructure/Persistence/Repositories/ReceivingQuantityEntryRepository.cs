@@ -35,7 +35,19 @@ public sealed class ReceivingQuantityEntryRepository : IReceivingQuantityEntryRe
         ReceivingQuantityEntry entry,
         CancellationToken cancellationToken = default)
     {
-        _context.ReceivingQuantityEntries.Update(entry);
+        var tracked = _context.ChangeTracker.Entries<ReceivingQuantityEntry>()
+            .FirstOrDefault(e => e.Entity.ReceivingQuantityEntryId == entry.ReceivingQuantityEntryId);
+        if (tracked != null)
+        {
+            if (!ReferenceEquals(tracked.Entity, entry))
+            {
+                _context.Entry(tracked.Entity).CurrentValues.SetValues(entry);
+            }
+        }
+        else
+        {
+            _context.ReceivingQuantityEntries.Update(entry);
+        }
         await _context.SaveChangesAsync(cancellationToken);
     }
 

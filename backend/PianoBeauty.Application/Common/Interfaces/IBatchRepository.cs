@@ -10,6 +10,7 @@ public interface IBatchRepository
     Task<Batch?> GetByProposalIdAsync(long purchaseProposalId);
     Task<IReadOnlyList<Batch>> GetAllAsync();
     Task<IReadOnlyList<Batch>> GetBySupplierIdAsync(long supplierId);
+    Task<IReadOnlyList<Batch>> GetByParentBatchIdAsync(long parentBatchId);
     Task<Batch> AddAsync(Batch batch);
     Task UpdateAsync(Batch batch);
     Task<bool> ExistsAsync(long id);

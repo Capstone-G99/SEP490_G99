@@ -69,6 +69,8 @@ public class GetReceivingRecordByIdQueryHandler
             SupplierName = r.Supplier?.SupplierName,
             BatchId = r.BatchId,
             BatchCode = r.Batch?.BatchCode,
+            ParentBatchId = r.Batch?.ParentBatchId,
+            ParentBatchCode = r.Batch?.ParentBatch?.BatchCode ?? parentBatch?.BatchCode,
             WarehouseId = r.WarehouseId,
             WarehouseName = r.Warehouse?.WarehouseName,
             Notes = r.Notes,
@@ -110,25 +112,42 @@ public class GetReceivingRecordByIdQueryHandler
             QuantityEntries = r.QuantityEntries
                 .OrderBy(e => e.ReceivedAt)
                 .ThenBy(e => e.ReceivingQuantityEntryId)
-                .Select(e => new ReceivingQuantityEntryDto
+                .Select(e =>
                 {
-                    ReceivingQuantityEntryId = e.ReceivingQuantityEntryId,
-                    ReceivingRecordId = e.ReceivingRecordId,
-                    BatchItemId = e.BatchItemId,
-                    InstrumentTypeId = e.InstrumentTypeId,
-                    ModelId = e.ModelId,
-                    LocationId = e.LocationId,
-                    LocationCode = e.Location != null ? e.Location.LocationCode : null,
-                    LocationName = e.Location != null ? e.Location.LocationName : null,
-                    ModelName = e.Model?.ModelName,
-                    InstrumentName = e.InstrumentName,
-                    ContainerName = e.ContainerName,
-                    Quantity = e.Quantity,
-                    Notes = e.Notes,
-                    ReceivedAt = e.ReceivedAt,
-                    CreatedBy = e.CreatedBy,
-                    CreatedByUsername = e.CreatedByUser?.Username,
-                    CreatedAt = e.CreatedAt
+                    var isEntrySparePart = false;
+                    if (e.BatchItemId.HasValue)
+                    {
+                        var bi = r.Batch?.BatchItems.FirstOrDefault(b => b.BatchItemId == e.BatchItemId.Value)
+                            ?? parentBatch?.BatchItems.FirstOrDefault(b => b.BatchItemId == e.BatchItemId.Value);
+                        isEntrySparePart = bi?.IsSparePart == true || bi?.SparePartId != null;
+                    }
+                    else
+                    {
+                        isEntrySparePart = (e.Notes != null && (e.Notes.ToLower().Contains("linh kiện") || e.Notes.ToLower().Contains("linh kien") || e.Notes.ToLower().Contains("spare part")))
+                            || (e.InstrumentName != null && (e.InstrumentName.ToLower().Contains("linh kiện") || e.InstrumentName.ToLower().Contains("linh kien")));
+                    }
+
+                    return new ReceivingQuantityEntryDto
+                    {
+                        ReceivingQuantityEntryId = e.ReceivingQuantityEntryId,
+                        ReceivingRecordId = e.ReceivingRecordId,
+                        BatchItemId = e.BatchItemId,
+                        InstrumentTypeId = isEntrySparePart ? 0 : e.InstrumentTypeId,
+                        ModelId = isEntrySparePart ? 0 : e.ModelId,
+                        LocationId = e.LocationId,
+                        LocationCode = e.Location != null ? e.Location.LocationCode : null,
+                        LocationName = e.Location != null ? e.Location.LocationName : null,
+                        ModelName = isEntrySparePart ? null : e.Model?.ModelName,
+                        InstrumentName = e.InstrumentName,
+                        ContainerName = e.ContainerName,
+                        Quantity = e.Quantity,
+                        Notes = e.Notes,
+                        ReceivedAt = e.ReceivedAt,
+                        CreatedBy = e.CreatedBy,
+                        CreatedByUsername = e.CreatedByUser?.Username,
+                        CreatedAt = e.CreatedAt,
+                        IsSparePart = isEntrySparePart
+                    };
                 })
                 .ToList(),
             QuantityComparisons = BuildQuantityComparisons(r, parentBatch),
@@ -262,18 +281,24 @@ public class GetReceivingRecordByIdQueryHandler
             {
                 var sample = group.First();
                 var actualQuantity = group.Sum(entry => entry.Quantity);
+                var isSparePart = group.Any(e =>
+                    (e.Notes != null && (e.Notes.ToLower().Contains("linh kiện") || e.Notes.ToLower().Contains("linh kien") || e.Notes.ToLower().Contains("spare part")))
+                    || (e.InstrumentName != null && (e.InstrumentName.ToLower().Contains("linh kiện") || e.InstrumentName.ToLower().Contains("linh kien")))
+                );
+
                 return new ReceivingQuantityComparisonDto
                 {
                     BatchItemId = null,
-                    InstrumentTypeId = group.Key.InstrumentTypeId,
-                    InstrumentTypeName = sample.InstrumentType?.TypeName,
-                    ModelId = group.Key.ModelId,
-                    ModelName = sample.Model?.ModelName,
+                    InstrumentTypeId = isSparePart ? 0 : group.Key.InstrumentTypeId,
+                    InstrumentTypeName = isSparePart ? null : (sample.InstrumentType?.TypeName ?? "Piano"),
+                    ModelId = isSparePart ? 0 : group.Key.ModelId,
+                    ModelName = isSparePart ? null : (sample.Model?.ModelName ?? sample.InstrumentName),
                     InstrumentName = sample.InstrumentName,
                     OrderedQuantity = 0,
                     ActualQuantity = actualQuantity,
                     Difference = actualQuantity,
-                    Status = "Excess"
+                    Status = "Excess",
+                    IsSparePart = isSparePart
                 };
             })
             .ToList();

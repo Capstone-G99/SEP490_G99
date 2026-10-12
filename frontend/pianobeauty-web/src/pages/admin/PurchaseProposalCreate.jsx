@@ -77,7 +77,8 @@ export default function PurchaseProposalCreate() {
       .then(([warehouseData, typeData, modelData, brandData, sparePartsData]) => {
         setWarehouses(warehouseData);
         if (warehouseData.length > 0) {
-          setSelectedWarehouseId(String(warehouseData[0].warehouseId));
+          const defaultWh = warehouseData.find(w => normalize(w.warehouseName) === normalize("PianoBeauty")) || warehouseData[0];
+          setSelectedWarehouseId(String(defaultWh.warehouseId));
         }
         setTypes(typeData);
         setModels(modelData);
@@ -373,18 +374,13 @@ export default function PurchaseProposalCreate() {
                 >
                   Kho tiếp nhận *
                 </label>
-                <select
+                <input
+                  type="text"
                   className="sbm-input"
-                  value={selectedWarehouseId}
-                  onChange={(event) => setSelectedWarehouseId(event.target.value)}
-                  required
-                >
-                  {warehouses.map((wh) => (
-                    <option key={wh.warehouseId} value={wh.warehouseId}>
-                      {wh.warehouseName}
-                    </option>
-                  ))}
-                </select>
+                  value="PianoBeauty"
+                  disabled
+                  style={{ backgroundColor: "#f8fafc", cursor: "not-allowed", color: "#64748b" }}
+                />
               </div>
             </div>
 
