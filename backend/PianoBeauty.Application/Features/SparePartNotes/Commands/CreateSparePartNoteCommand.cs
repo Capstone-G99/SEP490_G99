@@ -15,20 +15,17 @@ public sealed class CreateSparePartNoteCommandHandler
 {
     private readonly ISparePartNoteRepository _noteRepository;
     private readonly ISparePartRepository _sparePartRepository;
-    private readonly IWarehouseRepository _warehouseRepository;
     private readonly ISupplierRepository _supplierRepository;
     private readonly ICurrentUserService _currentUser;
 
     public CreateSparePartNoteCommandHandler(
         ISparePartNoteRepository noteRepository,
         ISparePartRepository sparePartRepository,
-        IWarehouseRepository warehouseRepository,
         ISupplierRepository supplierRepository,
         ICurrentUserService currentUser)
     {
         _noteRepository = noteRepository;
         _sparePartRepository = sparePartRepository;
-        _warehouseRepository = warehouseRepository;
         _supplierRepository = supplierRepository;
         _currentUser = currentUser;
     }
@@ -36,7 +33,6 @@ public sealed class CreateSparePartNoteCommandHandler
     /// <summary>
     /// Tạo Note đề xuất mua Linh kiện theo UC-XX (FE4 trong specs/features.md).
     ///   - Rule A: User phải authenticated (401 nếu thiếu).
-    ///   - Rule B: Warehouse phải tồn tại (404).
     ///   - Rule C: PreferredSupplier nếu có phải tồn tại (404).
     ///   - Rule D: Mỗi SparePartId trong Items phải tồn tại (404 nếu không).
     ///   - Rule E: Snapshot tên/đơn vị từ SparePart tại thời điểm tạo (giữ lịch sử).
@@ -51,9 +47,6 @@ public sealed class CreateSparePartNoteCommandHandler
 
         var dto = request.Dto;
 
-        if (!await _warehouseRepository.ExistsAsync(dto.WarehouseId))
-            return Result<SparePartNoteDto>.Failure("Không tìm thấy kho", 404);
-
         if (dto.PreferredSupplierId.HasValue &&
             !await _supplierRepository.ExistsAsync(dto.PreferredSupplierId.Value))
             return Result<SparePartNoteDto>.Failure("Không tìm thấy nhà cung cấp", 404);
@@ -63,7 +56,6 @@ public sealed class CreateSparePartNoteCommandHandler
         {
             Title = dto.Title.Trim(),
             Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
-            WarehouseId = dto.WarehouseId,
             PreferredSupplierId = dto.PreferredSupplierId,
             Status = "Draft",
             CreatedBy = _currentUser.UserId.Value,
@@ -103,7 +95,6 @@ public sealed class CreateSparePartNoteCommandValidator
             .NotEmpty().WithMessage("Tiêu đề Note không được để trống")
             .MaximumLength(200).WithMessage("Tiêu đề không vượt quá 200 ký tự");
         RuleFor(x => x.Dto.Description).MaximumLength(2000);
-        RuleFor(x => x.Dto.WarehouseId).GreaterThan(0);
         RuleFor(x => x.Dto.Items).NotEmpty().WithMessage("Phải có ít nhất một dòng linh kiện");
         RuleForEach(x => x.Dto.Items).SetValidator(new CreateSparePartNoteItemDtoValidator());
     }

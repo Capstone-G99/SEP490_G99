@@ -31,9 +31,7 @@ public sealed class ReportReceivingDiscrepancyCommandHandlerTests
     {
         ReceivingRecordId = 1,
         ReceivingCode = "RCV-20260307-0001",
-        WarehouseId = 5,
-        Status = status,
-        Warehouse = new Warehouse { WarehouseId = 5, WarehouseName = "Main" }
+        Status = status
     };
 
     private static ReceivingInstrument BuildLine(

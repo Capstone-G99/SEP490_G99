@@ -52,7 +52,6 @@ public sealed class GetOutboundOrderByIdQueryHandler
             InventoryNumber = item.Instrument?.InventoryNumber ?? "",
             SerialNumber = item.Instrument?.SerialNumber,
             Condition = item.Instrument?.Condition,
-            FromWarehouseId = item.FromWarehouseId,
             FromLocationId = item.FromLocationId,
             InventoryTransactionId = item.InventoryTransactionId,
             Status = item.Status,

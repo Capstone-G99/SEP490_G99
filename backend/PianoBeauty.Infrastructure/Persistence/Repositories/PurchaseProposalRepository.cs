@@ -41,9 +41,6 @@ public sealed class PurchaseProposalRepository : IPurchaseProposalRepository
     public Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default) =>
         _context.PurchaseProposals.AnyAsync(item => item.PurchaseProposalId == id, cancellationToken);
 
-    public Task<bool> WarehouseExistsAsync(long warehouseId, CancellationToken cancellationToken = default) =>
-        _context.Warehouses.AnyAsync(item => item.WarehouseId == warehouseId, cancellationToken);
-
     public Task<bool> ModelBelongsToTypeAsync(
         long modelId,
         long instrumentTypeId,
@@ -76,7 +73,6 @@ public sealed class PurchaseProposalRepository : IPurchaseProposalRepository
 
     private IQueryable<PurchaseProposal> HydratedQuery() =>
         _context.PurchaseProposals
-            .Include(item => item.Warehouse)
             .Include(item => item.CreatedByUser)
             .Include(item => item.ReviewedByUser)
             .Include(item => item.PurchaseOrders)

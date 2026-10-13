@@ -17,9 +17,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => e.TransactionType);
 
             builder.HasOne(e => e.Instrument).WithMany().HasForeignKey(e => e.InstrumentId).OnDelete(DeleteBehavior.Restrict);
-            builder.HasOne(e => e.FromWarehouse).WithMany().HasForeignKey(e => e.FromWarehouseId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(e => e.FromLocation).WithMany().HasForeignKey(e => e.FromLocationId).OnDelete(DeleteBehavior.Restrict);
-            builder.HasOne(e => e.ToWarehouse).WithMany().HasForeignKey(e => e.ToWarehouseId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(e => e.ToLocation).WithMany().HasForeignKey(e => e.ToLocationId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(e => e.PerformedByUser).WithMany().HasForeignKey(e => e.PerformedBy).OnDelete(DeleteBehavior.Restrict);
         }

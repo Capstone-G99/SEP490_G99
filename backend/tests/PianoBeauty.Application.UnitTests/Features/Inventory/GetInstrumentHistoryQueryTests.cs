@@ -48,17 +48,9 @@ public sealed class GetInstrumentHistoryQueryTests
         InstrumentId = InstrumentId,
         TransactionType = type,
         TransactionDate = date,
-        FromWarehouseId = fromLocationId.HasValue ? 1 : null,
-        FromWarehouse = fromLocationId.HasValue
-            ? new Warehouse { WarehouseId = 1, WarehouseName = "Main Warehouse" }
-            : null,
         FromLocationId = fromLocationId,
         FromLocation = fromLocationId.HasValue
             ? new WarehouseLocation { LocationId = fromLocationId.Value, LocationCode = "A-02" }
-            : null,
-        ToWarehouseId = toLocationId.HasValue ? 2 : null,
-        ToWarehouse = toLocationId.HasValue
-            ? new Warehouse { WarehouseId = 2, WarehouseName = "Service" }
             : null,
         ToLocationId = toLocationId,
         ToLocation = toLocationId.HasValue
@@ -93,7 +85,7 @@ public sealed class GetInstrumentHistoryQueryTests
     }
 
     [Fact]
-    public async Task Handle_MergesWarehouseNameAndLocationCode()
+    public async Task Handle_MapsLocationCode()
     {
         SeedHistory(
             BuildTransaction(41, "TransferOut", new DateTime(2026, 3, 7, 10, 30, 0, DateTimeKind.Utc), 10, null));
@@ -101,7 +93,7 @@ public sealed class GetInstrumentHistoryQueryTests
         var result = await Sut.Handle(new GetInstrumentHistoryQuery(InstrumentId));
 
         var entry = result.Data!.Should().ContainSingle().Subject;
-        entry.FromLocation.Should().Be("Main Warehouse / A-02");
+        entry.FromLocation.Should().Be("A-02");
         entry.ToLocation.Should().BeNull();
         entry.PerformedByUsername.Should().Be("warehouse.staff");
     }

@@ -14,7 +14,6 @@ public class InstrumentDto
     public decimal PurchasePrice { get; set; }
     public decimal CurrentCostPrice { get; set; }
     public string Status { get; set; } = null!;
-    public long? WarehouseId { get; set; }
     public long? LocationId { get; set; }
     public string? Notes { get; set; }
     public DateTime? ReceivedDate { get; set; }
@@ -27,7 +26,6 @@ public class InstrumentDetailDto : InstrumentDto
     public InstrumentTypeSummaryDto? InstrumentType { get; set; }
     public ModelSummaryDto? Model { get; set; }
     public BatchSummaryDto? Batch { get; set; }
-    public WarehouseSummaryDto? Warehouse { get; set; }
     public LocationSummaryDto? Location { get; set; }
 }
 
@@ -54,12 +52,6 @@ public class BatchSummaryDto
 {
     public long BatchId { get; set; }
     public string BatchCode { get; set; } = null!;
-}
-
-public class WarehouseSummaryDto
-{
-    public long WarehouseId { get; set; }
-    public string WarehouseName { get; set; } = null!;
 }
 
 public class LocationSummaryDto

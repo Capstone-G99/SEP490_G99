@@ -13,18 +13,15 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
 {
     private readonly IInstrumentRepository _instrumentRepository;
     private readonly IInstrumentModelRepository _modelRepository;
-    private readonly IWarehouseRepository _warehouseRepository;
     private readonly IWarehouseLocationRepository _locationRepository;
 
     public UpdateInstrumentCommandHandler(
         IInstrumentRepository instrumentRepository,
         IInstrumentModelRepository modelRepository,
-        IWarehouseRepository warehouseRepository,
         IWarehouseLocationRepository locationRepository)
     {
         _instrumentRepository = instrumentRepository;
         _modelRepository = modelRepository;
-        _warehouseRepository = warehouseRepository;
         _locationRepository = locationRepository;
     }
 
@@ -47,12 +44,6 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
             return Result<InstrumentDto>.Failure("Không tìm thấy model", 404);
         }
 
-        if (request.Dto.WarehouseId.HasValue &&
-            !await _warehouseRepository.ExistsAsync(request.Dto.WarehouseId.Value))
-        {
-            return Result<InstrumentDto>.Failure("Không tìm thấy kho", 404);
-        }
-
         if (request.Dto.LocationId.HasValue &&
             !await _locationRepository.ExistsAsync(request.Dto.LocationId.Value))
         {
@@ -68,7 +59,6 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
         instrument.PurchasePrice = request.Dto.PurchasePrice;
         instrument.CurrentCostPrice = request.Dto.CurrentCostPrice;
         instrument.Status = request.Dto.Status;
-        instrument.WarehouseId = request.Dto.WarehouseId;
         instrument.LocationId = request.Dto.LocationId;
         instrument.Notes = request.Dto.Notes;
 
@@ -94,7 +84,6 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,
             Status = instrument.Status,
-            WarehouseId = instrument.WarehouseId,
             LocationId = instrument.LocationId,
             Notes = instrument.Notes,
             CreatedAt = instrument.CreatedAt,

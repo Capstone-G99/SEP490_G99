@@ -21,7 +21,6 @@ namespace PianoBeauty.Domain.Entities
 
         public long? SupplierId { get; set; }
         public long? BatchId { get; set; }
-        public long WarehouseId { get; set; }
 
         /// <summary>
         /// Free-form business note. For used instruments, the lifecycle hint
@@ -51,7 +50,6 @@ namespace PianoBeauty.Domain.Entities
 
         public Supplier? Supplier { get; set; }
         public Batch? Batch { get; set; }
-        public Warehouse Warehouse { get; set; } = null!;
         public User CreatedByUser { get; set; } = null!;
         public User? AssignedTechnician { get; set; }
 

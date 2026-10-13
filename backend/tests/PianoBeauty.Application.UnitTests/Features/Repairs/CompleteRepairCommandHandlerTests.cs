@@ -60,9 +60,10 @@ public sealed class CompleteRepairCommandHandlerTests
 
     [Theory]
     [InlineData("PENDING")]
+    [InlineData("IN_PROGRESS")]
     [InlineData("COMPLETED")]
     [InlineData("CANCELLED")]
-    public async Task Handle_Returns409_WhenOrderIsNotInProgress(string status)
+    public async Task Handle_Returns409_WhenOrderIsNotPendingQa(string status)
     {
         _repairOrderRepository
             .Setup(r => r.GetByIdAsync(1, It.IsAny<CancellationToken>()))
@@ -71,7 +72,7 @@ public sealed class CompleteRepairCommandHandlerTests
         var result = await _sut.Handle(Command(), CancellationToken.None);
 
         result.StatusCode.Should().Be(409);
-        result.Error.Should().Contain("IN_PROGRESS");
+        result.Error.Should().Contain("PENDING_QA");
     }
 
     [Fact]
@@ -80,7 +81,7 @@ public sealed class CompleteRepairCommandHandlerTests
         var startDate = DateTime.UtcNow.AddHours(-2);
         _repairOrderRepository
             .Setup(r => r.GetByIdAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildOrder("IN_PROGRESS", startDate));
+            .ReturnsAsync(BuildOrder("PENDING_QA", startDate));
 
         var completionDate = startDate.AddMinutes(-1);
         var result = await _sut.Handle(Command(completionDate), CancellationToken.None);
@@ -92,7 +93,7 @@ public sealed class CompleteRepairCommandHandlerTests
     [Fact]
     public async Task Handle_CompletesOrderAndRecalculatesCost_OnHappyPath()
     {
-        var order = BuildOrder("IN_PROGRESS", DateTime.UtcNow.AddHours(-2));
+        var order = BuildOrder("PENDING_QA", DateTime.UtcNow.AddHours(-2));
         _repairOrderRepository
             .SetupSequence(r => r.GetByIdAsync(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(order)
@@ -115,7 +116,7 @@ public sealed class CompleteRepairCommandHandlerTests
     [Fact]
     public async Task Handle_DefaultsCompletionDateToNow_WhenCallerOmitsIt()
     {
-        var order = BuildOrder("IN_PROGRESS", DateTime.UtcNow.AddHours(-2));
+        var order = BuildOrder("PENDING_QA", DateTime.UtcNow.AddHours(-2));
         _repairOrderRepository
             .SetupSequence(r => r.GetByIdAsync(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(order)
@@ -137,7 +138,7 @@ public sealed class CompleteRepairCommandHandlerTests
     [Fact]
     public async Task Handle_PreservesExistingNotes_WhenCallerDoesNotProvideAny()
     {
-        var order = BuildOrder("IN_PROGRESS", DateTime.UtcNow.AddHours(-2));
+        var order = BuildOrder("PENDING_QA", DateTime.UtcNow.AddHours(-2));
         order.Notes = "Original notes";
         _repairOrderRepository
             .SetupSequence(r => r.GetByIdAsync(1, It.IsAny<CancellationToken>()))

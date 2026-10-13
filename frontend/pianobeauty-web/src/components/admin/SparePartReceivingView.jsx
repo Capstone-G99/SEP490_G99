@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   Package,
@@ -8,75 +8,112 @@ import {
   Boxes,
   Truck,
   MapPin,
+  Trash2,
+  Layers,
+  Plus,
 } from "lucide-react";
 import { receivingService } from "../../api/supplyService";
 import { warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 
 /**
- * SparePartReceivingView — Chế độ nhận hàng cho phiếu nhập chỉ chứa SparePart items.
+ * SparePartReceivingView — Chế độ nhận hàng cho phiếu nhập linh kiện theo thùng.
  *
- * Khác với Instrument receiving:
- *   - Không yêu cầu SerialNumber
- *   - Chỉ cần nhập Số lượng thực nhận cho mỗi loại linh kiện
- *   - Khi bấm "Hoàn tất nhập kho" → gọi API confirm-spare-parts
- *     → backend cộng thẳng vào SparePart.StockQuantity
- *
- * Props:
- *  - receivingId: ID phiếu nhập
- *  - detail: ReceivingRecordDto (đã load từ API)
- *  - onCompleted(): callback sau khi hoàn tất thành công
- *  - onError(msg): callback khi có lỗi
+ * Tính năng chính:
+ *   - Quản lý linh kiện nhập theo Thùng (Box)
+ *   - Yêu cầu điền Mã thùng (Box Code), Số lượng trong thùng và Kệ lưu kho (Rack)
+ *   - Hiển thị danh sách các thùng đã nhập kho và cho phép xóa/hoàn tác thùng
+ *   - Khi nhận đủ số lượng -> Hoàn tất nhập kho & cộng thẳng tồn kho SparePart.StockQuantity
  */
 export default function SparePartReceivingView({ receivingId, detail, onCompleted, onError }) {
+  const [locations, setLocations] = useState([]);
+  const [boxDrafts, setBoxDrafts] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [success, setSuccess] = useState("");
+
   // Lấy các BatchItem thuộc SparePart
-  // Ưu tiên cờ IsSparePart (rõ ràng). Fallback cho data cũ: có SparePartId.
   const sparePartItems = useMemo(() => {
-    const batch = detail?.batch;
-    if (!batch?.batchItems) return [];
-    return batch.batchItems
+    const items = detail?.batchItems || detail?.batch?.batchItems || [];
+    return items
       .filter((it) => it.isSparePart === true || it.sparePartId != null)
       .map((it) => ({
         batchItemId: it.batchItemId,
-        partName: it.instrumentName || "Linh kiện",
+        partName: it.instrumentName || it.partName || "Linh kiện",
+        partCode: it.sparePartCode || it.partCode || "",
+        unit: it.partUnit || "Cái",
+        packageQuantity: it.packageQuantity,
+        quantityPerPackage: it.quantityPerPackage,
         orderedQuantity: it.quantity,
         proposedPrice: it.proposedPurchasePrice,
         sparePartId: it.sparePartId,
       }));
   }, [detail]);
 
+  // Danh sách các thùng đã nhập (QuantityEntries của linh kiện)
+  const sparePartEntries = useMemo(() => {
+    const entries = detail?.quantityEntries || [];
+    const validBatchItemIds = new Set(sparePartItems.map((it) => it.batchItemId));
+    return entries.filter(
+      (e) => validBatchItemIds.has(e.batchItemId) || e.isSparePart
+    );
+  }, [detail, sparePartItems]);
+
   // Tính số lượng thực nhận dựa trên QuantityEntries
   const actualByBatchItem = useMemo(() => {
     const map = {};
-    (detail?.quantityEntries || []).forEach((entry) => {
+    sparePartEntries.forEach((entry) => {
       if (entry.batchItemId) {
         map[entry.batchItemId] = (map[entry.batchItemId] || 0) + (entry.quantity || 0);
       }
     });
     return map;
-  }, [detail]);
+  }, [sparePartEntries]);
 
-  // Form state: draft số lượng thực nhận cho mỗi BatchItem
-  const [drafts, setDrafts] = useState({});
-  const [containerName, setContainerName] = useState("");
-  const [locations, setLocations] = useState([]);
-  const [selectedLocationId, setSelectedLocationId] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [success, setSuccess] = useState("");
+  // Đếm số thùng đã nhận cho mỗi BatchItem
+  const boxesByBatchItem = useMemo(() => {
+    const map = {};
+    sparePartEntries.forEach((entry) => {
+      if (entry.batchItemId) {
+        map[entry.batchItemId] = (map[entry.batchItemId] || 0) + 1;
+      }
+    });
+    return map;
+  }, [sparePartEntries]);
 
-  const handleQuantityChange = (batchItemId, value) => {
-    setDrafts((prev) => ({ ...prev, [batchItemId]: value }));
-  };
-
-  useMemo(() => {
-    if (detail?.warehouseId) {
-      warehouseLocationService.getOptions(detail.warehouseId).then((locs) => {
+  // Tải danh sách vị trí lưu kho dành cho linh kiện (SPARE_PART)
+  useEffect(() => {
+    warehouseLocationService
+      .getOptions({ locationType: "SPARE_PART" })
+      .then((locs) => {
         setLocations(Array.isArray(locs) ? locs : []);
-      }).catch(() => {});
-    }
-  }, [detail?.warehouseId]);
+      })
+      .catch(() => {});
+  }, [detail?.receivingRecordId, detail?.warehouseId]);
 
-  const allFullyReceived = sparePartItems.every(
+  // Tự động khởi tạo giá trị dự thảo (draft) cho từng dòng linh kiện nếu chưa có
+  useEffect(() => {
+    setBoxDrafts((prev) => {
+      const updated = { ...prev };
+      sparePartItems.forEach((it) => {
+        if (!updated[it.batchItemId]) {
+          const actual = actualByBatchItem[it.batchItemId] || 0;
+          const remaining = Math.max(0, it.orderedQuantity - actual);
+          const defaultBoxQty = it.quantityPerPackage
+            ? Math.min(it.quantityPerPackage, remaining || it.quantityPerPackage)
+            : remaining || 1;
+          const nextBoxIndex = sparePartEntries.length + 1;
+          updated[it.batchItemId] = {
+            boxCode: `THUNG-${String(nextBoxIndex).padStart(2, "0")}`,
+            quantity: defaultBoxQty > 0 ? String(defaultBoxQty) : "1",
+            locationId: locations[0]?.locationId ? String(locations[0].locationId) : "",
+          };
+        }
+      });
+      return updated;
+    });
+  }, [sparePartItems, sparePartEntries.length, locations, actualByBatchItem]);
+
+  const allFullyReceived = sparePartItems.length > 0 && sparePartItems.every(
     (it) => (actualByBatchItem[it.batchItemId] || 0) >= it.orderedQuantity
   );
 
@@ -85,15 +122,35 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
     (s, it) => s + (actualByBatchItem[it.batchItemId] || 0),
     0
   );
+  const totalOrderedBoxes = sparePartItems.reduce(
+    (s, it) => s + (Number(it.packageQuantity) || 0),
+    0
+  );
 
-  const handleAddEntry = async (batchItem) => {
-    if (!containerName.trim()) {
-      onError?.("Vui lòng nhập tên container/kiện hàng.");
+  const updateDraft = (batchItemId, field, value) => {
+    setBoxDrafts((prev) => ({
+      ...prev,
+      [batchItemId]: {
+        ...(prev[batchItemId] || {}),
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleAddBox = async (batchItem) => {
+    const draft = boxDrafts[batchItem.batchItemId] || {};
+    const boxCode = (draft.boxCode || "").trim();
+    if (!boxCode) {
+      onError?.("Vui lòng nhập Mã thùng (VD: THUNG-01).");
       return;
     }
-    const qty = Number(drafts[batchItem.batchItemId]);
+    const qty = Number(draft.quantity);
     if (!qty || qty <= 0) {
-      onError?.(`Vui lòng nhập số lượng thực nhận > 0 cho "${batchItem.partName}".`);
+      onError?.(`Vui lòng nhập số lượng linh kiện trong thùng > 0 cho "${batchItem.partName}".`);
+      return;
+    }
+    if (!draft.locationId) {
+      onError?.("Vui lòng chọn kệ lưu trữ tiếp nhận để xếp thùng vào.");
       return;
     }
 
@@ -101,22 +158,43 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
     try {
       await receivingService.addQuantityEntry(receivingId, {
         batchItemId: batchItem.batchItemId,
-        // Với SparePart items, không cần InstrumentTypeId/ModelId thật
-        // Backend vẫn nhận nhưng sẽ dùng batchItemId để match với BatchItem.IsSparePart=true
         instrumentTypeId: 1,
         modelId: 1,
         instrumentName: batchItem.partName,
-        containerName: containerName.trim(),
+        containerName: boxCode,
         quantity: qty,
-        locationId: selectedLocationId ? Number(selectedLocationId) : null,
+        locationId: Number(draft.locationId),
         notes: null,
       });
-      setDrafts((prev) => ({ ...prev, [batchItem.batchItemId]: "" }));
-      setContainerName("");
-      setSuccess(`Đã ghi nhận ${qty} ${batchItem.partName} từ "${containerName}".`);
+
+      const nextBoxIndex = sparePartEntries.length + 2;
+      const actualAfter = (actualByBatchItem[batchItem.batchItemId] || 0) + qty;
+      const remainingAfter = Math.max(0, batchItem.orderedQuantity - actualAfter);
+      const nextDefaultQty = batchItem.quantityPerPackage
+        ? Math.min(batchItem.quantityPerPackage, remainingAfter || batchItem.quantityPerPackage)
+        : remainingAfter || 1;
+
+      updateDraft(batchItem.batchItemId, "boxCode", `THUNG-${String(nextBoxIndex).padStart(2, "0")}`);
+      updateDraft(batchItem.batchItemId, "quantity", nextDefaultQty > 0 ? String(nextDefaultQty) : "1");
+
+      setSuccess(`✅ Đã ghi nhận thùng "${boxCode}" (${qty} ${batchItem.unit}) xếp vào kệ.`);
       if (onCompleted) onCompleted();
     } catch (cause) {
-      onError?.(apiErrorMessage(cause, "Không thể ghi nhận số lượng."));
+      onError?.(apiErrorMessage(cause, "Không thể ghi nhận thùng linh kiện."));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteBox = async (entry) => {
+    if (!window.confirm(`Bạn có chắc muốn xóa thùng "${entry.containerName}" (${entry.quantity} cái)?`)) return;
+    setSubmitting(true);
+    try {
+      await receivingService.deleteQuantityEntry(receivingId, entry.receivingQuantityEntryId);
+      setSuccess(`Đã xóa thùng "${entry.containerName}".`);
+      if (onCompleted) onCompleted();
+    } catch (cause) {
+      onError?.(apiErrorMessage(cause, "Không thể xóa thùng."));
     } finally {
       setSubmitting(false);
     }
@@ -124,15 +202,15 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
 
   const handleConfirm = async () => {
     if (!allFullyReceived) {
-      onError?.("Vui lò� nhận đủ số lượng linh kiện trước khi hoàn tất.");
+      onError?.("Vui lòng nhận đủ số lượng linh kiện trước khi hoàn tất.");
       return;
     }
-    if (!window.confirm("Xác nhận hoàn tất nhập kho cho tất cả linh kiện? Tồn kho sẽ được cộng ngay.")) return;
+    if (!window.confirm("Xác nhận hoàn tất nhập kho cho tất cả linh kiện? Tồn kho sẽ được cộng ngay lập tức.")) return;
 
     setSubmitting(true);
     try {
       const result = await receivingService.confirmSpareParts(receivingId);
-      setSuccess(`✅ Đã hoàn tất nhập kho: cộng ${result.updatedParts.length} loại linh kiện vào tồn.`);
+      setSuccess(`✅ Đã hoàn tất nhập kho: cộng ${result?.updatedParts?.length || sparePartItems.length} loại linh kiện vào tồn.`);
       if (onCompleted) onCompleted(true);
     } catch (cause) {
       onError?.(apiErrorMessage(cause, "Không thể hoàn tất nhập kho."));
@@ -154,12 +232,13 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
 
   return (
     <div style={{ padding: 20 }}>
-      {/* Header info */}
+      {/* Header Info Banner */}
       <div
         style={{
-          background: "linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%)",
-          padding: 16,
-          borderRadius: 10,
+          background: "linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)",
+          border: "1px solid #a7f3d0",
+          padding: 18,
+          borderRadius: 12,
           marginBottom: 16,
           display: "flex",
           alignItems: "center",
@@ -168,24 +247,47 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
           gap: 12,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <Boxes size={28} color="#1d4ed8" />
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 10,
+              background: "#059669",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "#ffffff",
+            }}
+          >
+            <Boxes size={24} />
+          </div>
           <div>
-            <h3 style={{ margin: 0, fontSize: 16, color: "#1e3a8a" }}>
-              Nhập kho linh kiện (không yêu cầu Serial)
+            <h3 style={{ margin: 0, fontSize: 16, color: "#065f46", fontWeight: 700 }}>
+              Nhập kho linh kiện theo thùng
             </h3>
-            <p style={{ margin: "4px 0 0", fontSize: 12, color: "#3b82f6" }}>
-              Phiếu {detail?.receivingCode} • PO {detail?.batchCode}
+            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#047857" }}>
+              Phiếu <strong>{detail?.receivingCode}</strong> • PO <strong>{detail?.batchCode}</strong>
+              {totalOrderedBoxes > 0 && ` • Tổng đặt: ${totalOrderedBoxes} thùng`}
             </p>
           </div>
         </div>
-        <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>TIẾN ĐỘ NHẬN</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: "#1d4ed8" }}>
-            {totalActual} / {totalOrdered}
-            <span style={{ fontSize: 12, color: "#64748b", marginLeft: 6, fontWeight: 500 }}>
-              ({totalOrdered > 0 ? Math.round((totalActual / totalOrdered) * 100) : 0}%)
-            </span>
+
+        <div style={{ textAlign: "right", display: "flex", gap: 20, alignItems: "center" }}>
+          <div style={{ textAlign: "center", background: "#ffffff", padding: "6px 14px", borderRadius: 8, border: "1px solid #bbf7d0" }}>
+            <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>SỐ THÙNG ĐÃ XẾP</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "#047857" }}>
+              {sparePartEntries.length} {totalOrderedBoxes > 0 ? `/ ${totalOrderedBoxes} thùng` : "thùng"}
+            </div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div style={{ fontSize: 11, color: "#64748b", fontWeight: 600 }}>TỔNG TIẾN ĐỘ LINH KIỆN</div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: "#047857" }}>
+              {totalActual} / {totalOrdered}
+              <span style={{ fontSize: 13, color: "#64748b", marginLeft: 6, fontWeight: 500 }}>
+                ({totalOrdered > 0 ? Math.round((totalActual / totalOrdered) * 100) : 0}%)
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -197,167 +299,285 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
             color: "#065f46",
             padding: "10px 14px",
             borderRadius: 8,
-            marginBottom: 12,
+            marginBottom: 16,
             fontSize: 13,
+            fontWeight: 500,
           }}
         >
           {success}
         </div>
       )}
 
-      {/* Container name and Location input (shared) */}
-      <div
-        style={{
-          background: "#f8fafc",
-          padding: 12,
-          borderRadius: 8,
-          marginBottom: 12,
-          display: "flex",
-          gap: 12,
-          alignItems: "center",
-          flexWrap: "wrap",
-          border: "1px solid #e2e8f0",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 240 }}>
-          <Truck size={18} color="#2563eb" />
-          <label style={{ fontSize: 12, fontWeight: 600, color: "#475569" }}>
-            Container / Kiện hàng:
-          </label>
-          <input
-            type="text"
-            value={containerName}
-            onChange={(e) => setContainerName(e.target.value)}
-            placeholder="VD: Thùng 1, Pallet A, Container XYZ-123..."
-            style={{
-              flex: 1,
-              padding: "6px 10px",
-              border: "1px solid #cbd5e1",
-              borderRadius: 6,
-              fontSize: 13,
-              outline: "none",
-            }}
-          />
-        </div>
+      {/* Danh sách các dòng linh kiện cần nhập */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 16, marginBottom: 24 }}>
+        {sparePartItems.map((it) => {
+          const actual = actualByBatchItem[it.batchItemId] || 0;
+          const boxesCount = boxesByBatchItem[it.batchItemId] || 0;
+          const remaining = Math.max(0, it.orderedQuantity - actual);
+          const isDone = actual >= it.orderedQuantity;
+          const draft = boxDrafts[it.batchItemId] || {};
+          const hasPackageSpec = it.packageQuantity && it.quantityPerPackage;
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 240 }}>
-          <MapPin size={18} color="#2563eb" />
-          <label style={{ fontSize: 12, fontWeight: 600, color: "#475569" }}>
-            Vị trí lưu kho:
-          </label>
-          <select
-            value={selectedLocationId}
-            onChange={(e) => setSelectedLocationId(e.target.value)}
-            style={{
-              flex: 1,
-              padding: "6px 10px",
-              border: "1px solid #cbd5e1",
-              borderRadius: 6,
-              fontSize: 13,
-              outline: "none",
-              background: "#ffffff",
-            }}
-          >
-            <option value="">-- Chọn vị trí lưu kho --</option>
-            {locations.map((loc) => (
-              <option key={loc.locationId} value={loc.locationId}>
-                {loc.locationCode}{loc.locationName ? ` (${loc.locationName})` : ""}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+          return (
+            <div
+              key={it.batchItemId}
+              style={{
+                background: "#ffffff",
+                border: isDone ? "1px solid #86efac" : "1px solid #cbd5e1",
+                borderRadius: 12,
+                padding: 16,
+                boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
+              }}
+            >
+              {/* Header của linh kiện */}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  marginBottom: 12,
+                  paddingBottom: 12,
+                  borderBottom: "1px solid #f1f5f9",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <Package size={20} color="#059669" />
+                  <div>
+                    <strong style={{ fontSize: 15, color: "#1e293b" }}>{it.partName}</strong>
+                    {it.partCode && (
+                      <span className="sbm-id-badge" style={{ marginLeft: 8, fontSize: 11 }}>
+                        {it.partCode}
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-      {/* Items table */}
-      <div className="sbm-table-wrapper">
-        <table className="sbm-table">
-          <thead>
-            <tr>
-              <th>Tên linh kiện</th>
-              <th style={{ textAlign: "center" }}>SL PO</th>
-              <th style={{ textAlign: "center" }}>SL Thực nhận</th>
-              <th style={{ textAlign: "center" }}>Còn thiếu</th>
-              <th style={{ textAlign: "right" }}>Đơn giá</th>
-              <th style={{ textAlign: "center" }}>Hành động</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sparePartItems.map((it) => {
-              const actual = actualByBatchItem[it.batchItemId] || 0;
-              const remaining = Math.max(0, it.orderedQuantity - actual);
-              const isDone = actual >= it.orderedQuantity;
-              return (
-                <tr key={it.batchItemId}>
-                  <td>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <Package size={16} color="#2563eb" />
-                      <b>{it.partName}</b>
-                    </div>
-                  </td>
-                  <td style={{ textAlign: "center", fontWeight: 600 }}>
-                    {it.orderedQuantity}
-                  </td>
-                  <td style={{ textAlign: "center" }}>
+                <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+                  {hasPackageSpec && (
                     <span
                       style={{
-                        fontWeight: 700,
-                        color: isDone ? "#059669" : "#dc2626",
+                        background: "#eff6ff",
+                        color: "#1d4ed8",
+                        border: "1px solid #bfdbfe",
+                        padding: "3px 10px",
+                        borderRadius: 6,
+                        fontSize: 12,
+                        fontWeight: 600,
                       }}
                     >
-                      {actual}
+                      Quy cách: {it.packageQuantity} thùng × {it.quantityPerPackage} {it.unit}
                     </span>
-                  </td>
-                  <td style={{ textAlign: "center" }}>
-                    {remaining > 0 ? (
-                      <span className="sbm-badge sbm-badge-red">{remaining}</span>
-                    ) : (
-                      <Check size={16} color="#059669" />
-                    )}
-                  </td>
-                  <td style={{ textAlign: "right" }}>{formatCurrency(it.proposedPrice)}</td>
-                  <td style={{ textAlign: "center" }}>
-                    {!isDone && (
-                      <div style={{ display: "flex", gap: 4, justifyContent: "center" }}>
-                        <input
-                          type="number"
-                          min="1"
-                          max={remaining}
-                          value={drafts[it.batchItemId] || ""}
-                          onChange={(e) => handleQuantityChange(it.batchItemId, e.target.value)}
-                          placeholder="SL"
-                          style={{
-                            width: 60,
-                            padding: "4px 8px",
-                            border: "1px solid #cbd5e1",
-                            borderRadius: 4,
-                            fontSize: 12,
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleAddEntry(it)}
-                          disabled={submitting}
-                          className="sbm-btn sbm-btn-primary sbm-btn-sm"
-                        >
-                          <Save size={12} /> Ghi
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  )}
+
+                  <span style={{ fontSize: 13, color: "#475569" }}>
+                    Đã nhận: <strong style={{ color: isDone ? "#059669" : "#dc2626" }}>{actual}</strong> / {it.orderedQuantity} {it.unit}
+                    {boxesCount > 0 && ` (${boxesCount} thùng)`}
+                  </span>
+
+                  {isDone ? (
+                    <span className="sbm-badge sbm-badge-green" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <Check size={13} /> Đã nhận đủ
+                    </span>
+                  ) : (
+                    <span className="sbm-badge sbm-badge-orange">
+                      Còn thiếu {remaining} {it.unit}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Form nhập mã thùng cho linh kiện này (nếu chưa nhận đủ) */}
+              {!isDone ? (
+                <div
+                  style={{
+                    background: "#f8fafc",
+                    border: "1px dashed #cbd5e1",
+                    borderRadius: 8,
+                    padding: "12px 14px",
+                    display: "grid",
+                    gridTemplateColumns: "180px 140px 1fr auto",
+                    gap: 12,
+                    alignItems: "flex-end",
+                  }}
+                >
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 600, color: "#475569", display: "block", marginBottom: 4 }}>
+                      Mã thùng *
+                    </label>
+                    <input
+                      type="text"
+                      className="sbm-input"
+                      style={{ height: 36, fontSize: 13 }}
+                      placeholder="VD: THUNG-01"
+                      value={draft.boxCode || ""}
+                      onChange={(e) => updateDraft(it.batchItemId, "boxCode", e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 600, color: "#475569", display: "block", marginBottom: 4 }}>
+                      SL trong thùng ({it.unit}) *
+                    </label>
+                    <input
+                      type="number"
+                      className="sbm-input"
+                      min="1"
+                      max={remaining}
+                      style={{ height: 36, fontSize: 13 }}
+                      value={draft.quantity || ""}
+                      onChange={(e) => updateDraft(it.batchItemId, "quantity", e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 600, color: "#475569", display: "block", marginBottom: 4 }}>
+                      Kệ lưu trữ tiếp nhận *
+                    </label>
+                    <select
+                      className="sbm-input"
+                      style={{ height: 36, fontSize: 13, background: "#ffffff" }}
+                      value={draft.locationId || ""}
+                      onChange={(e) => updateDraft(it.batchItemId, "locationId", e.target.value)}
+                    >
+                      <option value="">-- Chọn kệ lưu kho --</option>
+                      {locations.map((loc) => (
+                        <option key={loc.locationId} value={loc.locationId}>
+                          {loc.locationCode} - {loc.locationName || (loc.rack ? `Kệ ${loc.rack}` : "Kệ")}
+                          {loc.aisle ? ` (${loc.aisle})` : ""}
+                          {loc.zone ? ` - ${loc.zone}` : ""}
+                          {` (${loc.boxCount ?? 0} thùng)`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAddBox(it)}
+                    disabled={submitting}
+                    className="sbm-btn sbm-btn-primary"
+                    style={{ height: 36, display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}
+                  >
+                    <Save size={14} /> Xếp thùng vào kệ
+                  </button>
+                </div>
+              ) : (
+                <div style={{ color: "#059669", fontSize: 13, fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
+                  <Check size={16} /> Dòng linh kiện này đã hoàn thành việc xếp thùng vào kệ.
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
-      {/* Confirm button */}
+      {/* Danh sách các thùng đã nhập kho */}
+      <div style={{ marginTop: 24 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+          <h4 style={{ margin: 0, fontSize: 15, color: "#1e293b", display: "flex", alignItems: "center", gap: 8 }}>
+            <Layers size={18} color="#059669" />
+            Danh sách thùng linh kiện đã xếp vào kho ({sparePartEntries.length} thùng)
+          </h4>
+        </div>
+
+        {sparePartEntries.length === 0 ? (
+          <div
+            style={{
+              padding: 24,
+              textAlign: "center",
+              background: "#f8fafc",
+              border: "1px dashed #cbd5e1",
+              borderRadius: 8,
+              color: "#64748b",
+              fontSize: 13,
+            }}
+          >
+            Chưa có thùng linh kiện nào được ghi nhận. Vui lòng nhập mã thùng và xếp vào kệ ở trên.
+          </div>
+        ) : (
+          <div className="sbm-table-wrapper">
+            <table className="sbm-table">
+              <thead>
+                <tr>
+                  <th>STT</th>
+                  <th>Mã thùng</th>
+                  <th>Linh kiện</th>
+                  <th style={{ textAlign: "center" }}>Số lượng trong thùng</th>
+                  <th>Vị trí kệ lưu kho</th>
+                  <th>Thời gian nhận</th>
+                  <th style={{ textAlign: "center" }}>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sparePartEntries.map((entry, index) => {
+                  const loc = locations.find((l) => Number(l.locationId) === Number(entry.locationId));
+                  const locDisplay = loc
+                    ? `${loc.locationCode} - ${loc.rack ? `Kệ ${loc.rack}` : ""}${loc.aisle ? ` (${loc.aisle})` : ""}${loc.zone ? ` - ${loc.zone}` : ""}`
+                    : entry.locationCode || "—";
+
+                  return (
+                    <tr key={entry.receivingQuantityEntryId || index}>
+                      <td>{index + 1}</td>
+                      <td>
+                        <span
+                          style={{
+                            fontWeight: 700,
+                            color: "#1d4ed8",
+                            background: "#eff6ff",
+                            padding: "3px 8px",
+                            borderRadius: 6,
+                            border: "1px solid #bfdbfe",
+                          }}
+                        >
+                          {entry.containerName}
+                        </span>
+                      </td>
+                      <td className="sbm-text-bold">{entry.instrumentName || "Linh kiện"}</td>
+                      <td style={{ textAlign: "center", fontWeight: 700, color: "#047857" }}>
+                        {entry.quantity} cái
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <MapPin size={14} color="#059669" />
+                          <span>{locDisplay}</span>
+                        </div>
+                      </td>
+                      <td style={{ fontSize: 12, color: "#64748b" }}>
+                        {entry.receivedAt
+                          ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(entry.receivedAt))
+                          : "—"}
+                      </td>
+                      <td style={{ textAlign: "center" }}>
+                        <button
+                          type="button"
+                          className="sbm-action-btn sbm-btn-danger"
+                          title="Xóa thùng này"
+                          disabled={submitting}
+                          onClick={() => handleDeleteBox(entry)}
+                          style={{ padding: "4px 8px" }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Confirm button footer */}
       <div
         style={{
-          marginTop: 16,
-          padding: 14,
-          background: allFullyReceived ? "#d1fae5" : "#fef3c7",
-          borderRadius: 8,
+          marginTop: 24,
+          padding: 16,
+          background: allFullyReceived ? "#ecfdf5" : "#fef3c7",
+          border: allFullyReceived ? "1px solid #a7f3d0" : "1px solid #fde68a",
+          borderRadius: 10,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
@@ -368,31 +588,38 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           {allFullyReceived ? (
             <>
-              <Check size={18} color="#059669" />
-              <span style={{ color: "#065f46", fontSize: 13, fontWeight: 600 }}>
-                Đã nhận đủ tất cả linh kiện. Sẵn sàng hoàn tất.
+              <Check size={20} color="#059669" />
+              <span style={{ color: "#065f46", fontSize: 14, fontWeight: 600 }}>
+                Đã xếp đủ tất cả các thùng linh kiện vào kệ. Sẵn sàng hoàn tất nhập kho.
               </span>
             </>
           ) : (
             <>
-              <AlertTriangle size={18} color="#d97706" />
-              <span style={{ color: "#92400e", fontSize: 13, fontWeight: 600 }}>
-                Còn thiếu một số linh kiện. Hãy nhập thêm trước khi hoàn tất.
+              <AlertTriangle size={20} color="#d97706" />
+              <span style={{ color: "#92400e", fontSize: 14, fontWeight: 600 }}>
+                Còn thiếu một số linh kiện chưa xếp đủ thùng ({totalOrdered - totalActual} cái). Hãy nhập thêm trước khi hoàn tất.
               </span>
             </>
           )}
         </div>
+
         <button
           type="button"
           onClick={handleConfirm}
           disabled={!allFullyReceived || submitting}
           className="sbm-btn sbm-btn-primary"
           style={{
-            opacity: !allFullyReceived || submitting ? 0.5 : 1,
+            background: allFullyReceived ? "#059669" : "#94a3b8",
+            borderColor: allFullyReceived ? "#059669" : "#94a3b8",
+            opacity: !allFullyReceived || submitting ? 0.6 : 1,
             cursor: !allFullyReceived || submitting ? "not-allowed" : "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "8px 18px",
           }}
         >
-          <TrendingUp size={14} /> Hoàn tất nhập kho & cộng tồn
+          <TrendingUp size={16} /> Hoàn tất nhập kho & cộng tồn
         </button>
       </div>
     </div>

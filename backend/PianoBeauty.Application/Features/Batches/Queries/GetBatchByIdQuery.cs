@@ -73,7 +73,9 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
                 PartCode = sparePart?.PartCode,
                 PartName = sparePart?.PartName ?? (isSparePart ? instrumentName : null),
                 PartCategory = sparePart?.Category,
-                PartUnit = sparePart?.Unit
+                PartUnit = sparePart?.Unit,
+                PackageQuantity = i.PackageQuantity ?? parentItem?.PackageQuantity,
+                QuantityPerPackage = i.QuantityPerPackage ?? parentItem?.QuantityPerPackage
             };
         }).ToList() ?? new List<BatchItemDto>();
 
@@ -106,7 +108,6 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
             }).ToList() ?? new List<InstrumentSummaryDto>(),
             BatchItems = batchItemDtos,
             OrderDate = batch.OrderDate,
-            WarehouseId = batch.WarehouseId,
             PaymentMethod = batch.PaymentMethod,
             ExpectedShipDate = batch.ExpectedShipDate,
             TotalQuantity = batch.TotalQuantity,

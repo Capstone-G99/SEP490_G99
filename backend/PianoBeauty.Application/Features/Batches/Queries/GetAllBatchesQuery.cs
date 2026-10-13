@@ -63,7 +63,6 @@ public class GetAllBatchesQueryHandler : IRequestHandler<GetAllBatchesQuery, Res
                 CreatedAt = b.CreatedAt,
                 UpdatedAt = b.UpdatedAt,
                 OrderDate = b.OrderDate,
-                WarehouseId = b.WarehouseId,
                 PaymentMethod = b.PaymentMethod,
                 ExpectedShipDate = b.ExpectedShipDate,
                 TotalQuantity = b.TotalQuantity > 0 ? b.TotalQuantity : (instCount + partCount),

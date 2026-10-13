@@ -44,7 +44,7 @@ public sealed class CreateOutboundOrderCommandHandler
         {
             var instrument = await _uow.Instruments.GetByIdAsync(id);
             if (instrument is null) return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
-            if (instrument.Status != "Available" || instrument.WarehouseId is null || instrument.LocationId is null)
+            if (instrument.Status != "Available" || instrument.LocationId is null)
                 return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để giao nhặt hàng", 409);
             instruments.Add(instrument);
         }
@@ -70,7 +70,6 @@ public sealed class CreateOutboundOrderCommandHandler
                 order.Items.Add(new OutboundOrderItem
                 {
                     InstrumentId = instrument.InstrumentId,
-                    FromWarehouseId = instrument.WarehouseId!.Value,
                     FromLocationId = instrument.LocationId!.Value
                 });
                 instrument.Status = "Reserved";

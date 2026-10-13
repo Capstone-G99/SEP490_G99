@@ -172,13 +172,12 @@ public sealed class InventoryController : ControllerBase
         [FromQuery] string? type = null,
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null,
-        [FromQuery] long? warehouseId = null,
         [FromQuery] long? performedBy = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
         var result = await _mediator.Send(new GetInventoryTransactionsPagedQuery(
-            instrumentId, type, from, to, warehouseId, performedBy, page, pageSize));
+            instrumentId, type, from, to, performedBy, page, pageSize));
 
         return result.IsSuccess
             ? Ok(result.Data)

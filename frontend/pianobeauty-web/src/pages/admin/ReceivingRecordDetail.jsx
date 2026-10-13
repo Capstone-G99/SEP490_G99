@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronUp, Edit2, Eye, Filter, Package, PlusCircle, RotateCcw, Save, Search, ShieldCheck, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronUp, Edit2, Eye, Filter, Package, PlusCircle, RotateCcw, Save, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import { receivingService, discrepancyService } from "../../api/supplyService";
@@ -153,6 +153,9 @@ export default function ReceivingRecordDetail() {
     instrumentName: "",
     condition: "New",
     quantity: 1,
+    boxCount: 1,
+    boxCode: "",
+    unitsPerBox: 1,
     locationId: "",
   });
 
@@ -228,6 +231,9 @@ export default function ReceivingRecordDetail() {
   const [showContainerProductOptions, setShowContainerProductOptions] = useState(false);
   const [draftPage, setDraftPage] = useState(1);
   const [addQty, setAddQty] = useState(1);
+  const [addBoxCount, setAddBoxCount] = useState(1);
+  const [addUnitsPerBox, setAddUnitsPerBox] = useState(1);
+  const [addBoxCode, setAddBoxCode] = useState("");
   const DRAFT_PAGE_SIZE = 10;
   const [containerDraft, setContainerDraft] = useState({
     containerName: "",
@@ -236,6 +242,18 @@ export default function ReceivingRecordDetail() {
     items: [],
   });
   const [editingEntryModal, setEditingEntryModal] = useState(null);
+
+  const instrumentLocations = useMemo(() => {
+    return (warehouseLocations || []).filter(
+      (loc) => !loc.locationType || String(loc.locationType).toUpperCase() === "INSTRUMENT"
+    );
+  }, [warehouseLocations]);
+
+  const sparePartLocations = useMemo(() => {
+    return (warehouseLocations || []).filter(
+      (loc) => loc.locationType && String(loc.locationType).toUpperCase() === "SPARE_PART"
+    );
+  }, [warehouseLocations]);
 
   const savedContainers = useMemo(() => {
     return [...new Set((detail?.quantityEntries || []).map((e) => e.containerName).filter(Boolean))];
@@ -321,13 +339,13 @@ export default function ReceivingRecordDetail() {
         maxQuotaForThisEntry,
         isAlreadyUnexpected,
         quantity: entry.quantity || 1,
-        locationId: entry.locationId || sparePart?.locationId || (warehouseLocations[0]?.locationId ?? ""),
+        locationId: entry.locationId || sparePart?.locationId || (sparePartLocations[0]?.locationId ?? ""),
         notes: entry.notes || "",
       });
     } else {
       const isUsed = isUsedItem(product) || isUsedItem(entry);
       const currentInstruments = getEntryInstruments(entry, product, containerName);
-      const defaultLoc = entry.locationId || (warehouseLocations[0]?.locationId ?? "");
+      const defaultLoc = entry.locationId || (instrumentLocations[0]?.locationId ?? "");
       const items = currentInstruments.map((inst) => ({
         receivingInstrumentId: inst.receivingInstrumentId,
         serialNumber: inst.serialNumber || "",
@@ -389,7 +407,7 @@ export default function ReceivingRecordDetail() {
   const addModalItem = () => {
     setEditingEntryModal((current) => {
       if (!current || !current.items) return current;
-      const defaultLoc = current.items[0]?.locationId || current.entry.locationId || (warehouseLocations[0]?.locationId ?? "");
+      const defaultLoc = current.items[0]?.locationId || current.entry.locationId || (instrumentLocations[0]?.locationId ?? "");
       const nextItems = [
         ...current.items,
         {
@@ -787,8 +805,7 @@ export default function ReceivingRecordDetail() {
           || Boolean(bi.partCode)
           || Boolean(bi.sparePartCode)
           || Boolean(bi.partCategory)
-          || Boolean(bi.sparePartCategory)
-          || (Number(bi.instrumentTypeId) === 1 && Number(bi.modelId) === 1));
+          || Boolean(bi.sparePartCategory));
       }
     });
 
@@ -822,7 +839,7 @@ export default function ReceivingRecordDetail() {
         return true;
       }
 
-      return Number(item.instrumentTypeId) === 1 && Number(item.modelId) === 1;
+      return false;
     };
   }, [detail, spareParts]);
 
@@ -856,13 +873,50 @@ export default function ReceivingRecordDetail() {
     return inBatches || inInstruments;
   }, [detail, isSparePartItemFn]);
 
+  // Kiểm tra xem có sai lệch quy cách đóng thùng hoặc số lượng so với PO
+  const hasPackagingDiscrepancy = useMemo(() => {
+    const fromEntries = (detail?.quantityEntries || []).some((e) =>
+      (e.notes || "").includes("Sai lệch SL/thùng")
+    );
+    const fromDraft = (containerDraft.items || []).some((it) =>
+      Boolean(it.isPackagingDiscrepancy)
+    );
+    const fromDiff = (detail?.quantityComparisons || []).some((item) =>
+      Number(item.difference || 0) !== 0
+    );
+    return fromEntries || fromDraft || fromDiff;
+  }, [detail, containerDraft.items]);
+
+  const selectedPoItem = useMemo(() => {
+    if (!containerProductId) return null;
+    return (detail?.quantityComparisons || []).find((c) => Number(c.batchItemId) === Number(containerProductId));
+  }, [containerProductId, detail]);
+
+  const selectedPoBatchItem = useMemo(() => {
+    if (!containerProductId) return null;
+    return (detail?.batchItems || []).find((b) => Number(b.batchItemId) === Number(containerProductId));
+  }, [containerProductId, detail]);
+
+  const selectedPoIsSparePart = useMemo(() => {
+    if (!selectedPoItem) return false;
+    return isSparePartItemFn(selectedPoItem);
+  }, [selectedPoItem, isSparePartItemFn]);
+
+  const poUnitsPerBox = useMemo(() => {
+    if (!selectedPoIsSparePart) return null;
+    return selectedPoBatchItem?.quantityPerPackage || selectedPoItem?.quantityPerPackage || null;
+  }, [selectedPoIsSparePart, selectedPoBatchItem, selectedPoItem]);
+
   // Nút confirm được bật khi:
+  //  - Không có sai lệch quy cách đóng thùng hay số lượng so với PO
   //  - SparePart-only: đủ LK → bấm 1 lần confirm-spare-parts
   //  - Instrument-only: đủ đàn → bấm 1 lần confirm-quantity
   //  - Mixed: nhóm nào đủ thì gọi confirm tương ứng
-  const canConfirm = isSparePartOnly
-    ? allMatched
-    : (hasSpareParts ? allSparePartsMatched : true) && (hasInstruments ? allInstrumentsMatched : true);
+  const canConfirm = !hasPackagingDiscrepancy && (
+    isSparePartOnly
+      ? allMatched
+      : (hasSpareParts ? allSparePartsMatched : true) && (hasInstruments ? allInstrumentsMatched : true)
+  );
   const knownNames = useMemo(() => [...new Set((detail?.quantityComparisons || []).map((item) => item.instrumentName).filter(Boolean))], [detail]);
 
   const comparisonKey = (item) => {
@@ -900,8 +954,7 @@ export default function ReceivingRecordDetail() {
             || Boolean(bi.partCode)
             || Boolean(bi.sparePartCode)
             || Boolean(bi.partCategory)
-            || Boolean(bi.sparePartCategory)
-            || (Number(bi.instrumentTypeId) === 1 && Number(bi.modelId) === 1),
+            || Boolean(bi.sparePartCategory),
           sparePartId: bi.sparePartId,
         });
       }
@@ -1064,6 +1117,10 @@ export default function ReceivingRecordDetail() {
     setContainerProductSearch("");
     setShowContainerProductOptions(false);
     setContainerAddMode("po");
+    setAddQty(1);
+    setAddBoxCount(1);
+    setAddUnitsPerBox(1);
+    setAddBoxCode("");
     setContainerUnexpectedForm({
       isSparePart: false,
       sparePartId: "",
@@ -1073,14 +1130,18 @@ export default function ReceivingRecordDetail() {
       modelId: "",
       modelName: "",
       instrumentName: "",
+      condition: "New",
       quantity: 1,
+      boxCount: 1,
+      boxCode: "",
+      unitsPerBox: 1,
       locationId: "",
     });
     setShowCreateContainer(true);
   };
 
   const addContainerProduct = () => {
-    if (!containerProductId || addQty < 1) return;
+    if (!containerProductId) return;
     const source = (detail?.quantityComparisons || []).find(
       (item) => Number(item.batchItemId) === Number(containerProductId)
     );
@@ -1088,6 +1149,58 @@ export default function ReceivingRecordDetail() {
 
     const isSparePart = isSparePartItemFn(source);
 
+    if (isSparePart) {
+      if (!addBoxCode?.trim()) {
+        setError("Vui lòng nhập Mã thùng cho linh kiện (trường bắt buộc).");
+        return;
+      }
+      const bCount = Math.max(1, Number(addBoxCount) || 1);
+      const uBox = Math.max(1, Number(addUnitsPerBox) || 1);
+      const totalUnits = bCount * uBox;
+      const poUnits = source.quantityPerPackage || null;
+      const isPackagingDiscrepancy = Boolean(poUnits && Number(uBox) !== Number(poUnits));
+
+      setContainerDraft((current) => {
+        let updatedItems = [...current.items];
+        updatedItems.push({
+          localId: `${Date.now()}-${Math.random()}_po_sp`,
+          batchItemId: source.batchItemId,
+          instrumentName: source.instrumentName || source.modelName,
+          instrumentTypeName: source.instrumentTypeName,
+          modelName: source.modelName,
+          instrumentTypeId: source.instrumentTypeId,
+          modelId: source.modelId,
+          orderedQuantity: Number(source.orderedQuantity || 0),
+          actualQuantity: Number(source.actualQuantity || 0),
+          isSparePart: true,
+          sparePartId: source.sparePartId || sparePartMap.get(source.batchItemId)?.sparePartId || null,
+          packageQuantity: bCount,
+          quantityPerPackage: uBox,
+          poQuantityPerPackage: poUnits,
+          boxCode: addBoxCode.trim(),
+          quantity: totalUnits,
+          isPackagingDiscrepancy,
+          serialNumber: '',
+          year: '',
+          origin: '',
+          locationId: '',
+          isUnexpected: false,
+        });
+        return { ...current, items: updatedItems };
+      });
+
+      setContainerProductId("");
+      setContainerProductSearch("");
+      setShowContainerProductOptions(false);
+      setAddBoxCount(1);
+      setAddUnitsPerBox(1);
+      setAddBoxCode("");
+      setAddQty(1);
+      setDraftPage(Math.ceil((containerDraft.items.length + 1) / DRAFT_PAGE_SIZE) || 1);
+      return;
+    }
+
+    if (addQty < 1) return;
     const draftedQty = containerDraft.items
       .filter((item) => !item.isUnexpected && Number(item.batchItemId) === Number(source.batchItemId))
       .reduce((sum, item) => sum + Number(item.quantity || 1), 0);
@@ -1106,132 +1219,65 @@ export default function ReceivingRecordDetail() {
     setContainerDraft((current) => {
       let updatedItems = [...current.items];
 
-      // Thêm sản phẩm thuộc PO
       if (containerAddQty > 0) {
-        if (isSparePart) {
-          const existing = updatedItems.find((item) => item.isSparePart === true
-            && !item.isUnexpected
-            && Number(item.batchItemId) === Number(source.batchItemId));
-          if (existing) {
-            updatedItems = updatedItems.map((item) => item.localId === existing.localId
-              ? { ...item, quantity: Number(item.quantity || 0) + Number(containerAddQty) }
-              : item);
-          } else {
-            updatedItems.push({
-              localId: `${Date.now()}-${Math.random()}_po`,
-              batchItemId: source.batchItemId,
-              instrumentName: source.instrumentName || source.modelName,
-              instrumentTypeName: source.instrumentTypeName,
-              modelName: source.modelName,
-              instrumentTypeId: source.instrumentTypeId,
-              modelId: source.modelId,
-              orderedQuantity: Number(source.orderedQuantity || 0),
-              actualQuantity: Number(source.actualQuantity || 0),
-              isSparePart: true,
-              sparePartId: source.sparePartId || sparePartMap.get(source.batchItemId)?.sparePartId || null,
-              quantity: Number(containerAddQty),
-              serialNumber: '',
-              year: '',
-              origin: '',
-              locationId: '',
-              isUnexpected: false,
-            });
-          }
-        } else {
-          const batchItem = (detail?.batchItems || []).find((b) => Number(b.batchItemId) === Number(source.batchItemId));
-          const itemCond = source.condition || batchItem?.condition || "New";
-          const isUsed = itemCond === "Used" || itemCond === "Cũ" || String(itemCond).toLowerCase() === "used";
+        const batchItem = (detail?.batchItems || []).find((b) => Number(b.batchItemId) === Number(source.batchItemId));
+        const itemCond = source.condition || batchItem?.condition || "New";
+        const isUsed = itemCond === "Used" || itemCond === "Cũ" || String(itemCond).toLowerCase() === "used";
 
-          for (let i = 0; i < containerAddQty; i++) {
-            updatedItems.push({
-              localId: `${Date.now()}-${Math.random()}_po_${i}`,
-              batchItemId: source.batchItemId,
-              instrumentName: source.instrumentName || source.modelName,
-              instrumentTypeName: source.instrumentTypeName,
-              modelName: source.modelName,
-              instrumentTypeId: source.instrumentTypeId,
-              modelId: source.modelId,
-              condition: itemCond,
-              isRepairable: isUsed ? true : null,
-              orderedQuantity: Number(source.orderedQuantity || 0),
-              actualQuantity: Number(source.actualQuantity || 0),
-              isSparePart: false,
-              sparePartId: null,
-              quantity: 1,
-              serialNumber: '',
-              year: '',
-              origin: '',
-              locationId: '',
-              isUnexpected: false,
-            });
-          }
+        for (let i = 0; i < containerAddQty; i++) {
+          updatedItems.push({
+            localId: `${Date.now()}-${Math.random()}_po_${i}`,
+            batchItemId: source.batchItemId,
+            instrumentName: source.instrumentName || source.modelName,
+            instrumentTypeName: source.instrumentTypeName,
+            modelName: source.modelName,
+            instrumentTypeId: source.instrumentTypeId,
+            modelId: source.modelId,
+            condition: itemCond,
+            isRepairable: isUsed ? true : null,
+            orderedQuantity: Number(source.orderedQuantity || 0),
+            actualQuantity: Number(source.actualQuantity || 0),
+            isSparePart: false,
+            sparePartId: null,
+            quantity: 1,
+            serialNumber: '',
+            year: '',
+            origin: '',
+            locationId: '',
+            isUnexpected: false,
+          });
         }
       }
 
-      // Thêm sản phẩm vượt quá PO (ngoài PO) cùng vào container này
       if (unexpectedAddQty > 0) {
-        if (isSparePart) {
-          const existing = updatedItems.find((item) => item.isSparePart === true
-            && item.isUnexpected === true
-            && (item.sparePartId === (source.sparePartId || sparePartMap.get(source.batchItemId)?.sparePartId || null)
-                || item.instrumentName === (source.instrumentName || source.modelName)));
-          if (existing) {
-            updatedItems = updatedItems.map((item) => item.localId === existing.localId
-              ? { ...item, quantity: Number(item.quantity || 0) + Number(unexpectedAddQty) }
-              : item);
-          } else {
-            updatedItems.push({
-              localId: `${Date.now()}-${Math.random()}_unexp`,
-              batchItemId: null,
-              originalBatchItemId: source.batchItemId,
-              instrumentName: source.instrumentName || source.modelName,
-              instrumentTypeName: source.instrumentTypeName,
-              modelName: source.modelName,
-              instrumentTypeId: source.instrumentTypeId || null,
-              modelId: source.modelId || null,
-              orderedQuantity: 0,
-              actualQuantity: 0,
-              isSparePart: true,
-              sparePartId: source.sparePartId || sparePartMap.get(source.batchItemId)?.sparePartId || null,
-              quantity: Number(unexpectedAddQty),
-              serialNumber: '',
-              year: '',
-              origin: '',
-              locationId: '',
-              isUnexpected: true,
-              notes: 'Vượt quá số lượng PO',
-            });
-          }
-        } else {
-          const batchItem = (detail?.batchItems || []).find((b) => Number(b.batchItemId) === Number(source.batchItemId));
-          const itemCond = source.condition || batchItem?.condition || "New";
-          const isUsed = itemCond === "Used" || itemCond === "Cũ" || String(itemCond).toLowerCase() === "used";
+        const batchItem = (detail?.batchItems || []).find((b) => Number(b.batchItemId) === Number(source.batchItemId));
+        const itemCond = source.condition || batchItem?.condition || "New";
+        const isUsed = itemCond === "Used" || itemCond === "Cũ" || String(itemCond).toLowerCase() === "used";
 
-          for (let i = 0; i < unexpectedAddQty; i++) {
-            updatedItems.push({
-              localId: `${Date.now()}-${Math.random()}_unexp_${i}`,
-              batchItemId: null,
-              originalBatchItemId: source.batchItemId,
-              instrumentName: source.instrumentName || source.modelName,
-              instrumentTypeName: source.instrumentTypeName,
-              modelName: source.modelName,
-              instrumentTypeId: source.instrumentTypeId || null,
-              modelId: source.modelId || null,
-              condition: itemCond,
-              isRepairable: isUsed ? true : null,
-              orderedQuantity: 0,
-              actualQuantity: 0,
-              isSparePart: false,
-              sparePartId: null,
-              quantity: 1,
-              serialNumber: '',
-              year: '',
-              origin: '',
-              locationId: '',
-              isUnexpected: true,
-              notes: 'Vượt quá số lượng PO',
-            });
-          }
+        for (let i = 0; i < unexpectedAddQty; i++) {
+          updatedItems.push({
+            localId: `${Date.now()}-${Math.random()}_unexp_${i}`,
+            batchItemId: null,
+            originalBatchItemId: source.batchItemId,
+            instrumentName: source.instrumentName || source.modelName,
+            instrumentTypeName: source.instrumentTypeName,
+            modelName: source.modelName,
+            instrumentTypeId: source.instrumentTypeId || null,
+            modelId: source.modelId || null,
+            condition: itemCond,
+            isRepairable: isUsed ? true : null,
+            orderedQuantity: 0,
+            actualQuantity: 0,
+            isSparePart: false,
+            sparePartId: null,
+            quantity: 1,
+            serialNumber: '',
+            year: '',
+            origin: '',
+            locationId: '',
+            isUnexpected: true,
+            notes: 'Vượt quá số lượng PO',
+          });
         }
       }
 
@@ -1248,7 +1294,6 @@ export default function ReceivingRecordDetail() {
 
   const handleAddUnexpectedToContainer = () => {
     const isPart = Boolean(containerUnexpectedForm.isSparePart);
-    const qty = Math.max(1, Number(containerUnexpectedForm.quantity) || 1);
 
     if (isPart) {
       const partName = containerUnexpectedForm.partName?.trim();
@@ -1256,47 +1301,40 @@ export default function ReceivingRecordDetail() {
         setError("Vui lòng nhập hoặc chọn tên linh kiện ngoài PO.");
         return;
       }
+      if (!containerUnexpectedForm.boxCode?.trim()) {
+        setError("Vui lòng nhập Mã thùng cho linh kiện ngoài PO (trường bắt buộc).");
+        return;
+      }
+      const bCount = Math.max(1, Number(containerUnexpectedForm.boxCount) || 1);
+      const uBox = Math.max(1, Number(containerUnexpectedForm.unitsPerBox) || 1);
+      const bCode = containerUnexpectedForm.boxCode?.trim() || "";
+      const totalUnits = bCount * uBox;
 
       setContainerDraft((current) => {
-        const existing = current.items.find((item) =>
-          item.isSparePart === true &&
-          item.isUnexpected === true &&
-          ((containerUnexpectedForm.sparePartId && item.sparePartId === containerUnexpectedForm.sparePartId)
-            || normalize(item.instrumentName) === normalize(partName))
-        );
-
         let updatedItems = [...current.items];
-        if (existing) {
-          updatedItems = updatedItems.map((item) =>
-            item.localId === existing.localId
-              ? {
-                  ...item,
-                  quantity: Number(item.quantity || 0) + qty,
-                }
-              : item
-          );
-        } else {
-          updatedItems.push({
-            localId: `${Date.now()}-${Math.random()}_unexp_sp`,
-            batchItemId: null,
-            originalBatchItemId: null,
-            instrumentName: partName,
-            partName: partName,
-            instrumentTypeName: "Linh kiện",
-            modelName: partName,
-            orderedQuantity: 0,
-            actualQuantity: 0,
-            isSparePart: true,
-            sparePartId: containerUnexpectedForm.sparePartId || null,
-            quantity: qty,
-            serialNumber: "",
-            year: "",
-            origin: "",
-            locationId: "",
-            isUnexpected: true,
-            notes: "Sản phẩm ngoài PO",
-          });
-        }
+        updatedItems.push({
+          localId: `${Date.now()}-${Math.random()}_unexp_sp`,
+          batchItemId: null,
+          originalBatchItemId: null,
+          instrumentName: partName,
+          partName: partName,
+          instrumentTypeName: "Linh kiện",
+          modelName: partName,
+          orderedQuantity: 0,
+          actualQuantity: 0,
+          isSparePart: true,
+          sparePartId: containerUnexpectedForm.sparePartId || null,
+          packageQuantity: bCount,
+          quantityPerPackage: uBox,
+          boxCode: bCode,
+          quantity: totalUnits,
+          serialNumber: "",
+          year: "",
+          origin: "",
+          locationId: "",
+          isUnexpected: true,
+          notes: "Linh kiện ngoài PO",
+        });
         return { ...current, items: updatedItems };
       });
 
@@ -1304,13 +1342,16 @@ export default function ReceivingRecordDetail() {
         ...prev,
         partName: "",
         sparePartId: "",
+        boxCount: 1,
+        boxCode: "",
+        unitsPerBox: 1,
         quantity: 1,
       }));
       setError("");
     } else {
       const typeName = containerUnexpectedForm.instrumentTypeName?.trim();
       const modelName = containerUnexpectedForm.modelName?.trim();
-      const instName = containerUnexpectedForm.instrumentName?.trim() || modelName;
+      const instName = `${typeName} · Model ${modelName}`;
       const cond = containerUnexpectedForm.condition || "New";
       const isUsed = cond === "Used" || cond === "Cũ" || cond === "used";
 
@@ -1323,9 +1364,11 @@ export default function ReceivingRecordDetail() {
         return;
       }
 
+      const unexpCount = Math.max(1, Number(containerUnexpectedForm.quantity) || 1);
+
       setContainerDraft((current) => {
         const newItems = [...current.items];
-        for (let i = 0; i < qty; i++) {
+        for (let i = 0; i < unexpCount; i++) {
           newItems.push({
             localId: `${Date.now()}-${Math.random()}_unexp_${i}`,
             batchItemId: null,
@@ -1412,8 +1455,18 @@ export default function ReceivingRecordDetail() {
     const selectedItems = containerDraft.items;
 
     if (!containerName) return setError("Vui lòng nhập mã hoặc tên container.");
-    if (selectedItems.length === 0) return setError("Vui lòng nhập ít nhất một sản phẩm.");
     if (selectedItems.some((item) => !item.locationId)) return setError("Vui lòng chọn vị trí lưu kho cho tất cả sản phẩm và linh kiện trong container.");
+
+    for (const item of selectedItems) {
+      const loc = warehouseLocations.find((l) => Number(l.locationId) === Number(item.locationId));
+      const isPart = isSparePartItemFn(item);
+      if (isPart && loc && loc.locationType && loc.locationType.toUpperCase() === "INSTRUMENT") {
+        return setError(`Linh kiện "${item.instrumentName || item.partName}" chỉ được xếp vào vị trí lưu kho linh kiện (kệ), không được chọn vị trí nhạc cụ.`);
+      }
+      if (!isPart && loc && loc.locationType && loc.locationType.toUpperCase() === "SPARE_PART") {
+        return setError(`Nhạc cụ "${item.instrumentName || item.modelName}" chỉ được xếp vào vị trí lưu kho nhạc cụ (zone), không được chọn vị trí linh kiện.`);
+      }
+    }
 
     // Validate Serial Numbers for instruments
     const instItems = selectedItems.filter((item) => !isSparePartItemFn(item));
@@ -1422,6 +1475,13 @@ export default function ReceivingRecordDetail() {
     const missingSerial = instItems.some((item) => !item.serialNumber?.trim());
     if (missingSerial) {
       return setError("Số Serial Number là bắt buộc cho tất cả các cây đàn. Vui lòng nhập đầy đủ trước khi lưu container.");
+    }
+
+    // Bắt buộc phải nhập Mã thùng cho tất cả linh kiện
+    const partItems = selectedItems.filter((item) => isSparePartItemFn(item));
+    const missingBoxCode = partItems.some((item) => !item.boxCode?.trim());
+    if (missingBoxCode) {
+      return setError("Mã thùng là trường bắt buộc cho tất cả linh kiện. Vui lòng nhập đầy đủ mã thùng trước khi lưu container.");
     }
 
     const serialList = instItems
@@ -1498,6 +1558,19 @@ export default function ReceivingRecordDetail() {
         const bId = sanitizeInt(batchItemId);
         if (!bId) continue;
 
+        const notesParts = [];
+        if (isSparePart) {
+          const firstSp = groupItems[0];
+          if (firstSp?.boxCode) notesParts.push(`Mã thùng: ${firstSp.boxCode}`);
+          if (firstSp?.packageQuantity && firstSp?.quantityPerPackage) {
+            notesParts.push(`Quy cách: ${firstSp.packageQuantity} thùng × ${firstSp.quantityPerPackage} cái`);
+          }
+          if (firstSp?.poQuantityPerPackage && Number(firstSp.quantityPerPackage) !== Number(firstSp.poQuantityPerPackage)) {
+            notesParts.push(`[Sai lệch SL/thùng: PO là ${firstSp.poQuantityPerPackage}]`);
+          }
+        }
+        if (containerDraft.notes?.trim()) notesParts.push(containerDraft.notes.trim());
+
         const payload = {
           batchItemId: bId,
           isSparePart: Boolean(isSparePart),
@@ -1511,7 +1584,7 @@ export default function ReceivingRecordDetail() {
             : groupItems.length,
           items: payloadItems,
           receivedAt: sanitizeDate(containerDraft.receivedAt),
-          notes: containerDraft.notes?.trim() || null,
+          notes: notesParts.filter(Boolean).join("; ") || null,
           locationId: rootLocationId,
         };
 
@@ -1565,6 +1638,16 @@ export default function ReceivingRecordDetail() {
         const partName = isPart ? (first.instrumentName?.trim() || first.partName?.trim() || "Linh kiện ngoài PO") : null;
         const sparePartId = isPart ? sanitizeInt(first.sparePartId) : null;
 
+        const unexpNotes = ["Sản phẩm ngoài PO"];
+        if (isPart) {
+          unexpNotes.push("Linh kiện");
+          if (first?.boxCode) unexpNotes.push(`Mã thùng: ${first.boxCode}`);
+          if (first?.packageQuantity && first?.quantityPerPackage) {
+            unexpNotes.push(`Quy cách: ${first.packageQuantity} thùng × ${first.quantityPerPackage} cái`);
+          }
+        }
+        if (containerDraft.notes?.trim()) unexpNotes.push(containerDraft.notes.trim());
+
         const payload = {
           batchItemId: null,
           isSparePart: Boolean(isPart),
@@ -1582,7 +1665,7 @@ export default function ReceivingRecordDetail() {
             : groupItems.length,
           items: payloadItems,
           receivedAt: sanitizeDate(containerDraft.receivedAt),
-          notes: ["Sản phẩm ngoài PO", isPart ? "Linh kiện" : null, containerDraft.notes?.trim()].filter(Boolean).join("; ") || null,
+          notes: unexpNotes.filter(Boolean).join("; ") || null,
           locationId: rootLocationId,
         };
 
@@ -1912,29 +1995,42 @@ export default function ReceivingRecordDetail() {
         </div>
       </section>
 
-      {discrepancyReport && (
-        <section
-          className="sbm-detail-section"
-          style={{
-            background: discrepancyReport.status === "PendingManager" ? "#fffbeb" : "#f0fdf4",
-            border: `1px solid ${discrepancyReport.status === "PendingManager" ? "#fde68a" : "#bbf7d0"}`,
-            borderLeft: `5px solid ${discrepancyReport.status === "PendingManager" ? "#d97706" : "#16a34a"}`,
-            padding: "16px 20px",
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
-                <ShieldCheck size={22} color={discrepancyReport.status === "PendingManager" ? "#d97706" : "#16a34a"} />
-                <h2 style={{ margin: 0, fontSize: "16px", fontWeight: "700", color: discrepancyReport.status === "PendingManager" ? "#92400e" : "#166534" }}>
-                  {discrepancyReport.status === "PendingManager"
-                    ? "Báo cáo sai lệch đang chờ Quản lý phê duyệt"
-                    : "Báo cáo sai lệch đã được xử lý"}
-                </h2>
-                <span className={`sbm-badge ${getReceivingStatusBadgeClass(discrepancyReport.status)}`}>
-                  {formatReceivingStatus(discrepancyReport.status)}
-                </span>
-              </div>
+      {discrepancyReport && (() => {
+        const isPending = discrepancyReport.status === "PendingManager" || discrepancyReport.status === "Pending";
+        const isSupplement = discrepancyReport.status === "SupplementRequired" || discrepancyReport.status === "RequestSupplement";
+        const isAcceptedActual = discrepancyReport.status === "AcceptedActual" || discrepancyReport.status === "AcceptActual";
+
+        const bg = isPending ? "#fffbeb" : isSupplement ? "#f0fdf4" : "#fef2f2";
+        const border = isPending ? "#fde68a" : isSupplement ? "#bbf7d0" : "#fecaca";
+        const borderLeft = isPending ? "#d97706" : isSupplement ? "#16a34a" : "#dc2626";
+        const titleColor = isPending ? "#92400e" : isSupplement ? "#166534" : "#991b1b";
+        const iconColor = isPending ? "#d97706" : isSupplement ? "#16a34a" : "#dc2626";
+
+        return (
+          <section
+            className="sbm-detail-section"
+            style={{
+              background: bg,
+              border: `1px solid ${border}`,
+              borderLeft: `5px solid ${borderLeft}`,
+              padding: "16px 20px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                  <ShieldCheck size={22} color={iconColor} />
+                  <h2 style={{ margin: 0, fontSize: "16px", fontWeight: "700", color: titleColor }}>
+                    {isPending
+                      ? "Báo cáo sai lệch đang chờ Quản lý phê duyệt"
+                      : isSupplement
+                      ? "Báo cáo sai lệch đã duyệt (Tạo PO bổ sung)"
+                      : "Báo cáo sai lệch không duyệt (Chấp nhận số lượng thực tế)"}
+                  </h2>
+                  <span className={`sbm-badge ${isSupplement ? 'sbm-badge-green' : isAcceptedActual ? 'sbm-badge-red' : 'sbm-badge-yellow'}`}>
+                    {formatReceivingStatus(discrepancyReport.status)}
+                  </span>
+                </div>
               <div style={{ fontSize: "13px", color: "#334155", marginTop: "6px" }}>
                 <strong>Ghi chú sai lệch: </strong>
                 <span style={{ fontStyle: "italic" }}>{discrepancyReport.notes || "Không có ghi chú"}</span>
@@ -1989,7 +2085,8 @@ export default function ReceivingRecordDetail() {
             )}
           </div>
         </section>
-      )}
+      );
+    })()}
 
 
 
@@ -2028,10 +2125,40 @@ export default function ReceivingRecordDetail() {
           </div>
         </div>
 
-        {isEditable && (
-          <div className="sbm-discrepancy-action-row">
-            <button type="button" className="sbm-btn sbm-btn-danger" disabled={allMatched || loading} onClick={() => setShowDiscrepancy(true)}>
-              Báo cáo sai lệch
+        {isEditable && hasPackagingDiscrepancy && (
+          <div
+            style={{
+              background: "#fffaf9",
+              border: "1px solid #fecaca",
+              borderLeft: "5px solid #dc2626",
+              borderRadius: "10px",
+              padding: "14px 18px",
+              marginBottom: "16px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: "12px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <AlertTriangle size={22} color="#dc2626" style={{ flexShrink: 0 }} />
+              <div>
+                <strong style={{ color: "#991b1b", fontSize: "14px", display: "block" }}>
+                  Phát hiện sai lệch quy cách thùng hoặc số lượng so với PO!
+                </strong>
+                <span style={{ fontSize: "13px", color: "#7f1d1d" }}>
+                  Đơn nhập kho có sản phẩm khác quy cách số lượng/thùng hoặc số lượng PO. Bạn bắt buộc phải tạo <b>Báo cáo sai lệch</b> để Quản lý duyệt trước, không thể bấm Hoàn tất nhập kho trực tiếp.
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="sbm-btn sbm-btn-danger"
+              style={{ display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}
+              onClick={() => setShowDiscrepancy(true)}
+            >
+              <AlertTriangle size={16} /> Báo cáo sai lệch ngay
             </button>
           </div>
         )}
@@ -2069,7 +2196,11 @@ export default function ReceivingRecordDetail() {
                 <div className={`sbm-overview-row status-${item.status?.toLowerCase()}`} key={comparisonKey(item)}>
                   <div className="sbm-overview-product">
                     <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                      <strong>{item.instrumentName || item.modelName}</strong>
+                      <strong>
+                        {isPart
+                          ? (item.instrumentName || item.modelName)
+                          : (item.instrumentTypeName ? `${item.instrumentTypeName} · Model ${item.modelName || item.instrumentName}` : (item.modelName || item.instrumentName))}
+                      </strong>
                       {isUnexpected && (
                         <span className="sbm-badge sbm-badge-red" style={{ fontSize: "10px", padding: "1px 6px" }}>
                           Ngoài PO
@@ -2081,9 +2212,14 @@ export default function ReceivingRecordDetail() {
                         </span>
                       )}
                     </div>
-                    <small>
-                      {isPart ? (item.sparePartCategory || "Linh kiện") : `${item.instrumentTypeName || "—"} · ${item.modelName || "—"}`}
-                    </small>
+                    {isPart && (
+                      <small>
+                        {item.sparePartCategory || "Linh kiện"}
+                        {item.packageQuantity && item.quantityPerPackage
+                          ? ` · ${item.packageQuantity} thùng × ${item.quantityPerPackage} cái`
+                          : ""}
+                      </small>
+                    )}
                   </div>
                   <div className="sbm-container-distribution">
                     {Object.keys(byContainer).length === 0
@@ -2256,8 +2392,10 @@ export default function ReceivingRecordDetail() {
                                 const sparePartId = item.sparePartId || batchItem?.sparePartId;
                                 const sparePart = spareParts.find((part) => Number(part.sparePartId) === Number(sparePartId));
                                 const partCode = item.sparePartCode || batchItem?.sparePartCode || sparePart?.partCode || batchItem?.partCode;
-                                const displayName = sparePart?.partName || item.instrumentName || item.modelName || 'Chưa có tên';
-                                const selectedLabel = isSparePart ? `${partCode || 'Chưa có mã'} — ${displayName}` : `${displayName} — ${item.instrumentTypeName} / ${item.modelName}`;
+                                const displayName = isSparePart
+                                  ? (sparePart?.partName || item.instrumentName || item.modelName || 'Chưa có tên')
+                                  : (item.instrumentTypeName ? `${item.instrumentTypeName} · Model ${item.modelName || item.instrumentName}` : (item.modelName || item.instrumentName || 'Chưa có tên'));
+                                const selectedLabel = isSparePart ? `${partCode || 'Chưa có mã'} — ${displayName}` : displayName;
                                 return { item, remaining, isSparePart, partCode, displayName, selectedLabel };
                               })
                               .filter(({ item, remaining, partCode, displayName }) => {
@@ -2282,17 +2420,124 @@ export default function ReceivingRecordDetail() {
                                   setContainerProductId(String(item.batchItemId));
                                   setContainerProductSearch(selectedLabel);
                                   setShowContainerProductOptions(false);
+                                  if (isSparePart) {
+                                    const bi = (detail?.batchItems || []).find((b) => Number(b.batchItemId) === Number(item.batchItemId));
+                                    const poUnits = Number(bi?.quantityPerPackage || item.quantityPerPackage || 1);
+                                    const poBoxes = Number(bi?.packageQuantity) || (poUnits > 0 ? Math.ceil(remaining / poUnits) : 1);
+                                    setAddBoxCount(poBoxes || 1);
+                                    setAddUnitsPerBox(poUnits || 1);
+                                    setAddBoxCode(bi?.boxCode || "");
+                                  } else {
+                                    setAddQty(Math.min(remaining, 1));
+                                  }
                                 }}
                               >
                                 <strong>{isSparePart ? `${partCode || 'Chưa có mã'} · ${displayName}` : displayName}</strong>
-                                <span>{isSparePart ? `Linh kiện · Còn thiếu ${remaining}` : `${item.instrumentTypeName} · Model ${item.modelName} · Còn thiếu ${remaining}`}</span>
+                                <span>{isSparePart ? `Linh kiện · Còn thiếu ${remaining}` : `Còn thiếu ${remaining}`}</span>
                               </button>
                             ));
                           })()}
                         </div>}
                       </div>
                     </label>
-                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}><input type="number" min="1" max="100" className="sbm-input" style={{ width: "60px", padding: "0 8px", textAlign: "center" }} value={addQty} onChange={(e) => setAddQty(Number(e.target.value) || 1)} title="Số lượng muốn thêm" /><button type="button" className="sbm-btn sbm-btn-outline" disabled={!containerProductId} onClick={addContainerProduct}><PlusCircle size={16} /> Thêm</button></div>
+                    {selectedPoIsSparePart ? (
+                      <div style={{ display: "flex", gap: "12px", alignItems: "flex-end", flexWrap: "wrap", marginTop: "12px", background: "#f8fafc", padding: "12px 14px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                        <div className="sbm-form-group" style={{ marginBottom: 0 }}>
+                          <span className="sbm-field-label">Số thùng *</span>
+                          <input
+                            type="number"
+                            min="1"
+                            max="1000"
+                            className="sbm-input"
+                            style={{ width: "90px", textAlign: "center" }}
+                            value={addBoxCount}
+                            onChange={(e) => setAddBoxCount(Math.max(1, Number(e.target.value) || 1))}
+                            title="Số thùng linh kiện nhận về"
+                          />
+                        </div>
+
+                        <div className="sbm-form-group" style={{ marginBottom: 0 }}>
+                          <span className="sbm-field-label">
+                            SL / Thùng *
+                            {poUnitsPerBox ? (
+                              <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "normal" }}> (PO: {poUnitsPerBox})</span>
+                            ) : null}
+                          </span>
+                          <input
+                            type="number"
+                            min="1"
+                            max="10000"
+                            className="sbm-input"
+                            style={{
+                              width: "100px",
+                              textAlign: "center",
+                              ...(poUnitsPerBox && Number(addUnitsPerBox) !== Number(poUnitsPerBox)
+                                ? { borderColor: "#ef4444", background: "#fef2f2", color: "#b91c1c", fontWeight: "bold" }
+                                : {})
+                            }}
+                            value={addUnitsPerBox}
+                            onChange={(e) => setAddUnitsPerBox(Math.max(1, Number(e.target.value) || 1))}
+                            title="Số lượng linh kiện trong 1 thùng (mặc định lấy từ PO, có thể sửa)"
+                          />
+                        </div>
+
+                        <div className="sbm-form-group" style={{ marginBottom: 0 }}>
+                          <span className="sbm-field-label">Mã thùng <span style={{ color: "#ef4444" }}>*</span></span>
+                          <input
+                            type="text"
+                            className="sbm-input"
+                            placeholder="Mã thùng (vd: THUNG-01)..."
+                            style={{ width: "130px", ...(!addBoxCode?.trim() && containerProductId ? { borderColor: "#ef4444" } : {}) }}
+                            value={addBoxCode}
+                            onChange={(e) => setAddBoxCode(e.target.value)}
+                          />
+                        </div>
+
+                        <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", minWidth: "110px" }}>
+                          <span className="sbm-field-label" style={{ marginBottom: "2px" }}>Tổng linh kiện</span>
+                          <span style={{ fontWeight: "700", color: "#0e7c66", fontSize: "14px" }}>
+                            {Math.max(1, Number(addBoxCount) || 1) * Math.max(1, Number(addUnitsPerBox) || 1)} cái
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="sbm-btn sbm-btn-primary"
+                          disabled={!containerProductId}
+                          onClick={addContainerProduct}
+                          style={{ height: "38px", whiteSpace: "nowrap" }}
+                        >
+                          <PlusCircle size={16} /> Thêm vào container
+                        </button>
+
+                        {poUnitsPerBox && Number(addUnitsPerBox) !== Number(poUnitsPerBox) && (
+                          <div style={{ width: "100%", fontSize: "12px", color: "#dc2626", fontWeight: "600", marginTop: "4px" }}>
+                            ⚠️ Quy cách ({addUnitsPerBox} cái/thùng) khác PO ({poUnitsPerBox} cái/thùng) — Bắt buộc phải tạo Báo cáo sai lệch và Quản lý phê duyệt!
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          className="sbm-input"
+                          style={{ width: "60px", padding: "0 8px", textAlign: "center" }}
+                          value={addQty}
+                          onChange={(e) => setAddQty(Number(e.target.value) || 1)}
+                          title="Số lượng muốn thêm"
+                        />
+                        <button
+                          type="button"
+                          className="sbm-btn sbm-btn-outline"
+                          disabled={!containerProductId}
+                          onClick={addContainerProduct}
+                        >
+                          <PlusCircle size={16} /> Thêm
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div
@@ -2379,7 +2624,6 @@ export default function ReceivingRecordDetail() {
                               ...prev,
                               modelName: val,
                               modelId: exact?.modelId || "",
-                              instrumentName: prev.instrumentName || val,
                             }));
                           }}
                           onSelect={(opt) => {
@@ -2387,18 +2631,8 @@ export default function ReceivingRecordDetail() {
                               ...prev,
                               modelName: opt.label,
                               modelId: opt.id,
-                              instrumentName: prev.instrumentName || opt.label,
                             }));
                           }}
-                        />
-
-                        <ReceivingAutocompleteField
-                          label="Tên đàn"
-                          value={containerUnexpectedForm.instrumentName || ""}
-                          options={knownNames.map((n) => ({ id: n, label: n }))}
-                          placeholder="Tên đàn (mặc định theo model)..."
-                          onInput={(val) => setContainerUnexpectedForm((prev) => ({ ...prev, instrumentName: val }))}
-                          onSelect={(opt) => setContainerUnexpectedForm((prev) => ({ ...prev, instrumentName: opt.label }))}
                         />
 
                         <div className="sbm-form-group" style={{ marginBottom: 0 }}>
@@ -2439,7 +2673,7 @@ export default function ReceivingRecordDetail() {
                         </div>
                       </div>
                     ) : (
-                      <div style={{ display: "grid", gridTemplateColumns: "minmax(240px, 2fr) 120px auto", gap: "12px", alignItems: "flex-end" }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 2fr) 90px 110px 130px 90px auto", gap: "10px", alignItems: "flex-end", flexWrap: "wrap" }}>
                         <ReceivingAutocompleteField
                           label="Tên linh kiện *"
                           value={containerUnexpectedForm.partName || ""}
@@ -2463,16 +2697,63 @@ export default function ReceivingRecordDetail() {
                         />
 
                         <div className="sbm-form-group" style={{ marginBottom: 0 }}>
-                          <span className="sbm-field-label">Số lượng *</span>
+                          <span className="sbm-field-label">Số thùng *</span>
                           <input
                             type="number"
                             min="1"
                             max="1000"
                             className="sbm-input"
-                            value={containerUnexpectedForm.quantity}
-                            onChange={(e) => setContainerUnexpectedForm((prev) => ({ ...prev, quantity: Math.max(1, Number(e.target.value) || 1) }))}
+                            value={containerUnexpectedForm.boxCount || 1}
+                            onChange={(e) => {
+                              const bc = Math.max(1, Number(e.target.value) || 1);
+                              setContainerUnexpectedForm((prev) => ({
+                                ...prev,
+                                boxCount: bc,
+                                quantity: bc * (prev.unitsPerBox || 1),
+                              }));
+                            }}
                             style={{ textAlign: "center" }}
+                            title="Số lượng thùng"
                           />
+                        </div>
+
+                        <div className="sbm-form-group" style={{ marginBottom: 0 }}>
+                          <span className="sbm-field-label">SL / Thùng *</span>
+                          <input
+                            type="number"
+                            min="1"
+                            max="10000"
+                            className="sbm-input"
+                            value={containerUnexpectedForm.unitsPerBox || 1}
+                            onChange={(e) => {
+                              const upb = Math.max(1, Number(e.target.value) || 1);
+                              setContainerUnexpectedForm((prev) => ({
+                                ...prev,
+                                unitsPerBox: upb,
+                                quantity: (prev.boxCount || 1) * upb,
+                              }));
+                            }}
+                            style={{ textAlign: "center" }}
+                            title="Số linh kiện trong 1 thùng"
+                          />
+                        </div>
+
+                        <div className="sbm-form-group" style={{ marginBottom: 0 }}>
+                          <span className="sbm-field-label">Mã thùng <span style={{ color: "#ef4444" }}>*</span></span>
+                          <input
+                            type="text"
+                            className="sbm-input"
+                            placeholder="VD: THUNG-01"
+                            value={containerUnexpectedForm.boxCode || ""}
+                            onChange={(e) => setContainerUnexpectedForm((prev) => ({ ...prev, boxCode: e.target.value }))}
+                          />
+                        </div>
+
+                        <div style={{ display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                          <span className="sbm-field-label" style={{ marginBottom: "2px" }}>Tổng SL</span>
+                          <strong style={{ color: "#0e7c66", fontSize: "14px" }}>
+                            {(containerUnexpectedForm.boxCount || 1) * (containerUnexpectedForm.unitsPerBox || 1)} cái
+                          </strong>
                         </div>
 
                         <div style={{ marginBottom: 0 }}>
@@ -2534,7 +2815,7 @@ export default function ReceivingRecordDetail() {
                           <div className={`sbm-container-item-row has-value ${item.isUnexpected ? 'is-unexpected' : ''}`} key={item.localId} style={{ gridTemplateColumns: gridCols, minWidth }}>
                             <div className="sbm-container-item-name">
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                <strong>{item.instrumentName}</strong>
+                                <strong>{item.instrumentTypeName ? `${item.instrumentTypeName} · Model ${item.modelName || item.instrumentName}` : (item.modelName || item.instrumentName)}</strong>
                                 {item.isUnexpected && (
                                   <span className="sbm-badge sbm-badge-red" style={{ fontSize: '11px', padding: '2px 8px', fontWeight: '600' }}>
                                     Sản phẩm ngoài PO
@@ -2546,7 +2827,6 @@ export default function ReceivingRecordDetail() {
                                   </span>
                                 )}
                               </div>
-                              <small>{item.instrumentTypeName} · Model {item.modelName}</small>
                             </div>
                             <div style={{ position: "relative", width: "100%" }}>
                               <input
@@ -2620,7 +2900,7 @@ export default function ReceivingRecordDetail() {
                             )}
                             <input className="sbm-input" type="number" placeholder="Năm" value={item.year || ""} onChange={(event) => patchContainerItem(item.localId, 'year', event.target.value)} />
                             <input className="sbm-input" type="text" placeholder="Xuất xứ" value={item.origin || ""} onChange={(event) => patchContainerItem(item.localId, 'origin', event.target.value)} />
-                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho"><option value="">Chọn vị trí</option>{warehouseLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""} ({location.instrumentCount ?? 0} đàn)</option>)}</select>
+                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho"><option value="">Chọn vị trí đàn</option>{instrumentLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""} ({location.instrumentCount ?? 0} đàn)</option>)}</select>
                             <div style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%" }}>
                               <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ sản phẩm khỏi container"><X size={16} /></button>
                             </div>
@@ -2632,31 +2912,125 @@ export default function ReceivingRecordDetail() {
                 })()}
 
                 {draftSparePartItems.length > 0 && <div className="sbm-container-item-editor" style={{ overflowX: "auto" }}>
-                  <div className="sbm-detail-section-heading"><h3 className="sbm-section-title" style={{ color: "#0e7c66" }}>Danh sách linh kiện</h3><span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>{draftSparePartItems.length} dòng · {draftSparePartItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} linh kiện</span></div>
-                  <div className="sbm-container-item-row sbm-container-item-head" style={{ gridTemplateColumns: 'minmax(130px, .7fr) minmax(140px, .9fr) minmax(200px, 1.2fr) minmax(90px, .4fr) minmax(180px, 1fr) 60px', minWidth: '860px' }}><span>Mã linh kiện</span><span>Loại / Danh mục</span><span>Tên linh kiện</span><span>Số lượng</span><span>Vị trí lưu kho</span><span style={{ textAlign: "center" }}></span></div>
+                  <div className="sbm-detail-section-heading">
+                    <h3 className="sbm-section-title" style={{ color: "#0e7c66" }}>Danh sách linh kiện</h3>
+                    <span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>
+                      {draftSparePartItems.length} dòng · {draftSparePartItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} linh kiện ({draftSparePartItems.reduce((sum, item) => sum + Number(item.packageQuantity || 1), 0)} thùng)
+                    </span>
+                  </div>
+                  <div
+                    className="sbm-container-item-row sbm-container-item-head"
+                    style={{
+                      gridTemplateColumns: 'minmax(110px, .7fr) minmax(170px, 1.2fr) minmax(85px, .6fr) minmax(110px, .8fr) minmax(110px, .7fr) minmax(85px, .5fr) minmax(180px, 1.2fr) 50px',
+                      minWidth: '920px'
+                    }}
+                  >
+                    <span>Mã LK</span>
+                    <span>Tên linh kiện</span>
+                    <span>Số thùng</span>
+                    <span>Mã thùng <span style={{ color: "#ef4444" }}>*</span></span>
+                    <span>SL / Thùng</span>
+                    <span>Tổng SL</span>
+                    <span>Vị trí lưu kho (kệ)</span>
+                    <span style={{ textAlign: "center" }}></span>
+                  </div>
                   {draftSparePartItems.map((item) => {
                     const batchItem = (detail.batchItems || []).find((entry) => Number(entry.batchItemId) === Number(item.batchItemId));
                     const sparePartId = item.sparePartId || batchItem?.sparePartId;
                     const sparePart = spareParts.find((part) => Number(part.sparePartId) === Number(sparePartId)) || spareParts.find((part) => normalize(part.partName) === normalize(item.instrumentName));
-                    return <div className={`sbm-container-item-row has-value ${item.isUnexpected ? 'is-unexpected' : ''}`} key={item.localId} style={{ gridTemplateColumns: 'minmax(130px, .7fr) minmax(140px, .9fr) minmax(200px, 1.2fr) minmax(90px, .4fr) minmax(180px, 1fr) 60px', minWidth: '860px' }}>
-                      <strong className="sbm-id-badge">{batchItem?.sparePartCode || sparePart?.partCode || "—"}</strong>
-                      <span>{sparePart?.category || "Linh kiện"}</span>
-                      <div className="sbm-container-item-name">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          <strong>{sparePart?.partName || item.instrumentName}</strong>
-                          {item.isUnexpected && (
-                            <span className="sbm-badge sbm-badge-red" style={{ fontSize: '11px', padding: '2px 8px', fontWeight: '600' }}>
-                              Sản phẩm ngoài PO
+                    const poUnits = item.poQuantityPerPackage || batchItem?.quantityPerPackage || null;
+                    const isDiffPo = Boolean(poUnits && Number(item.quantityPerPackage) !== Number(poUnits));
+
+                    return (
+                      <div
+                        className={`sbm-container-item-row has-value ${item.isUnexpected ? 'is-unexpected' : ''}`}
+                        key={item.localId}
+                        style={{
+                          gridTemplateColumns: 'minmax(110px, .7fr) minmax(170px, 1.2fr) minmax(85px, .6fr) minmax(110px, .8fr) minmax(110px, .7fr) minmax(85px, .5fr) minmax(180px, 1.2fr) 50px',
+                          minWidth: '920px'
+                        }}
+                      >
+                        <strong className="sbm-id-badge">{batchItem?.sparePartCode || sparePart?.partCode || "—"}</strong>
+                        <div className="sbm-container-item-name">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <strong>{sparePart?.partName || item.instrumentName}</strong>
+                            {item.isUnexpected && (
+                              <span className="sbm-badge sbm-badge-red" style={{ fontSize: '11px', padding: '2px 8px', fontWeight: '600' }}>
+                                Ngoài PO
+                              </span>
+                            )}
+                          </div>
+                          <small>{sparePart?.category || "Linh kiện"}</small>
+                        </div>
+                        <input
+                          type="number"
+                          min="1"
+                          max="1000"
+                          className="sbm-input"
+                          style={{ textAlign: "center" }}
+                          value={item.packageQuantity || 1}
+                          onChange={(e) => {
+                            const bc = Math.max(1, Number(e.target.value) || 1);
+                            patchContainerItem(item.localId, 'packageQuantity', bc);
+                            patchContainerItem(item.localId, 'quantity', bc * (item.quantityPerPackage || 1));
+                          }}
+                          title="Số thùng"
+                        />
+                        <input
+                          type="text"
+                          className="sbm-input"
+                          placeholder="Mã thùng (*)..."
+                          value={item.boxCode || ""}
+                          style={!item.boxCode?.trim() ? { borderColor: "#ef4444", backgroundColor: "#fff5f5" } : {}}
+                          onChange={(e) => patchContainerItem(item.localId, 'boxCode', e.target.value)}
+                        />
+                        <div>
+                          <input
+                            type="number"
+                            min="1"
+                            max="10000"
+                            className="sbm-input"
+                            style={{
+                              textAlign: "center",
+                              ...(isDiffPo ? { borderColor: "#ef4444", background: "#fef2f2", color: "#b91c1c", fontWeight: "bold" } : {})
+                            }}
+                            value={item.quantityPerPackage || 1}
+                            onChange={(e) => {
+                              const upb = Math.max(1, Number(e.target.value) || 1);
+                              patchContainerItem(item.localId, 'quantityPerPackage', upb);
+                              patchContainerItem(item.localId, 'quantity', (item.packageQuantity || 1) * upb);
+                              if (poUnits) {
+                                patchContainerItem(item.localId, 'isPackagingDiscrepancy', Number(upb) !== Number(poUnits));
+                              }
+                            }}
+                            title="Số lượng linh kiện trong 1 thùng"
+                          />
+                          {isDiffPo && (
+                            <span style={{ fontSize: "10px", color: "#dc2626", fontWeight: "600", display: "block", marginTop: "2px" }}>
+                              ⚠️ PO: {poUnits}/thùng
                             </span>
                           )}
                         </div>
+                        <strong style={{ color: "#0e7c66" }}>{Number(item.quantity || 0)}</strong>
+                        <select
+                          className="sbm-input sbm-product-location-select"
+                          required
+                          value={item.locationId || ""}
+                          onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)}
+                          aria-label="Vị trí lưu kho linh kiện"
+                        >
+                          <option value="">Chọn kệ linh kiện</option>
+                          {sparePartLocations.map((location) => (
+                            <option key={location.locationId} value={location.locationId}>
+                              {location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""} ({location.boxCount ?? 0} thùng)
+                            </option>
+                          ))}
+                        </select>
+                        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%" }}>
+                          <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ linh kiện khỏi container"><X size={16} /></button>
+                        </div>
                       </div>
-                      <strong>{Number(item.quantity || 0)}</strong>
-                      <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho linh kiện"><option value="">Chọn vị trí</option>{warehouseLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""}</option>)}</select>
-                      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%" }}>
-                        <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ linh kiện khỏi container"><X size={16} /></button>
-                      </div>
-                    </div>;
+                    );
                   })}
                 </div>}
 
@@ -2866,7 +3240,7 @@ export default function ReceivingRecordDetail() {
 
                             const nameText = isSparePartTable
                               ? (sparePart?.partName || entry.instrumentName || product.instrumentName || product.modelName || "—")
-                              : (product.instrumentName || product.modelName || "—");
+                              : (product.instrumentTypeName ? `${product.instrumentTypeName} · Model ${product.modelName || product.instrumentName}` : (product.modelName || product.instrumentName || "—"));
 
                             const isUnexpected = isOutsidePoEntry(entry) || !product.batchItemId;
 
@@ -2960,8 +3334,8 @@ export default function ReceivingRecordDetail() {
                                     </>
                                   ) : (
                                     <>
-                                      <strong className="sbm-product-name">{item.instrumentName || item.modelName}</strong>
-                                      <span className="sbm-product-subtitle">{item.instrumentTypeName} - Model {item.modelName}{!item.batchItemId ? " · Ngoài PO" : ""}</span>
+                                      <strong className="sbm-product-name">{item.instrumentTypeName ? `${item.instrumentTypeName} · Model ${item.modelName || item.instrumentName}` : (item.modelName || item.instrumentName)}</strong>
+                                      {!item.batchItemId && <span className="sbm-product-subtitle">Ngoài PO</span>}
                                     </>
                                   )}
                                 </div>
@@ -3257,8 +3631,9 @@ export default function ReceivingRecordDetail() {
     const { entry, product, containerName, isSparePart, totalOrdered, maxQuotaForThisEntry, isAlreadyUnexpected, notes, items, quantity, locationId } = editingEntryModal;
     const currentCount = isSparePart ? Number(quantity || 0) : (items?.length || 0);
     const isExceeding = !isAlreadyUnexpected && currentCount > maxQuotaForThisEntry;
-    const excessAmount = Math.max(0, currentCount - maxQuotaForThisEntry);
-    const productName = product.instrumentName || product.modelName || editingEntryModal.sparePart?.partName || "Sản phẩm";
+    const productName = isSparePart
+      ? (editingEntryModal.sparePart?.partName || product.instrumentName || product.modelName || "Linh kiện")
+      : (product.instrumentTypeName ? `${product.instrumentTypeName} · Model ${product.modelName || product.instrumentName}` : (product.modelName || product.instrumentName || "Nhạc cụ"));
 
     return (
       <div className="sbm-modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setEditingEntryModal(null); }}>
@@ -3351,10 +3726,10 @@ export default function ReceivingRecordDetail() {
                       value={locationId || ""}
                       onChange={(e) => setEditingEntryModal((m) => ({ ...m, locationId: e.target.value }))}
                     >
-                      <option value="">Chọn vị trí...</option>
-                      {warehouseLocations.map((loc) => (
+                      <option value="">Chọn kệ linh kiện...</option>
+                      {sparePartLocations.map((loc) => (
                         <option key={loc.locationId} value={loc.locationId}>
-                          {loc.locationCode}{loc.locationName ? ` — ${loc.locationName}` : ""}
+                          {loc.locationCode}{loc.locationName ? ` — ${loc.locationName}` : ""} ({loc.boxCount ?? 0} thùng)
                         </option>
                       ))}
                     </select>
@@ -3537,10 +3912,10 @@ export default function ReceivingRecordDetail() {
                                 value={it.locationId || ""}
                                 onChange={(e) => updateModalItem(idx, "locationId", e.target.value)}
                               >
-                                <option value="">Chọn vị trí...</option>
-                                {warehouseLocations.map((loc) => (
+                                <option value="">Chọn vị trí đàn...</option>
+                                {instrumentLocations.map((loc) => (
                                   <option key={loc.locationId} value={loc.locationId}>
-                                    {loc.locationCode}{loc.locationName ? ` — ${loc.locationName}` : ""}
+                                    {loc.locationCode}{loc.locationName ? ` — ${loc.locationName}` : ""} ({loc.instrumentCount ?? 0} đàn)
                                   </option>
                                 ))}
                               </select>
@@ -3627,7 +4002,9 @@ export default function ReceivingRecordDetail() {
               <div className="sbm-detail-grid">
                 <div className="sbm-detail-field">
                   <span>Tên {isSparePart ? "linh kiện" : "sản phẩm"}</span>
-                  <strong>{sparePart?.partName || entry.instrumentName || product.instrumentName || product.modelName || "—"}</strong>
+                  <strong>{isSparePart
+                    ? (sparePart?.partName || entry.instrumentName || product.instrumentName || product.modelName || "—")
+                    : (product.instrumentTypeName ? `${product.instrumentTypeName} · Model ${product.modelName || product.instrumentName}` : (product.modelName || product.instrumentName || entry.instrumentName || "—"))}</strong>
                 </div>
                 <div className="sbm-detail-field">
                   <span>Nguồn sản phẩm</span>

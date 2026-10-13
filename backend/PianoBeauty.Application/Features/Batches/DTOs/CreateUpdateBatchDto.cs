@@ -9,7 +9,6 @@ public class CreateBatchDto
     public string? Notes { get; set; }
     
     public DateTime? OrderDate { get; set; }
-    public long? WarehouseId { get; set; }
     public string? PaymentMethod { get; set; }
     public DateTime? ExpectedShipDate { get; set; }
     public int TotalQuantity { get; set; }

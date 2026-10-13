@@ -12,6 +12,7 @@ import PurchaseProposalCreate from "./pages/admin/PurchaseProposalCreate";
 import PurchaseProposalDetail from "./pages/admin/PurchaseProposalDetail";
 import InstrumentManagement from "./pages/admin/InstrumentManagement";
 import MasterData from "./pages/admin/MasterData";
+import SupplierManagement from "./pages/admin/SupplierManagement";
 import SupplierBatchManagement, { PurchaseOrderCreate } from "./pages/admin/SupplierBatchManagement";
 import PurchaseOrderDetail from "./pages/admin/PurchaseOrderDetail";
 import ReceivingRecordDetail from "./pages/admin/ReceivingRecordDetail";
@@ -47,13 +48,15 @@ export default function App() {
           <Route path="/admin-dashboard" element={<Dashboard />} />
           <Route path="/owner/dashboard" element={<Dashboard />} />
           <Route path="/warehouse-location" element={<WarehouseLocation />} />
-          <Route path="/warehouse-management" element={<WarehouseManagement />} />
+          <Route path="/warehouse-management" element={<Navigate to="/warehouse-management/instruments" replace />} />
           <Route path="/warehouse-management/instruments" element={<InstrumentManagement />} />
           <Route path="/warehouse-management/parts" element={<SparePartManagement />} />
           <Route path="/purchase-proposals/create" element={<PurchaseProposalCreate />} />
           <Route path="/purchase-proposals/:proposalId" element={<PurchaseProposalDetail />} />
           <Route path="/master-data" element={<MasterData />} />
           <Route path="/supplier-batch-management" element={<SupplierBatchManagement />} />
+          <Route path="/supplier-management" element={<SupplierManagement />} />
+          <Route path="/suppliers" element={<SupplierManagement />} />
           <Route path="/supplier-batch-management/create" element={<PurchaseOrderCreate />} />
           <Route path="/supplier-batch-management/orders/:batchId" element={<PurchaseOrderDetail />} />
           <Route path="/supplier-batch-management/receiving/:receivingRecordId" element={<ErrorBoundary><ReceivingRecordDetail /></ErrorBoundary>} />

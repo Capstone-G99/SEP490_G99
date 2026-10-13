@@ -12,7 +12,6 @@ public class BatchDto
     public DateTime UpdatedAt { get; set; }
     
     public DateTime? OrderDate { get; set; }
-    public long? WarehouseId { get; set; }
     public string? PaymentMethod { get; set; }
     public DateTime? ExpectedShipDate { get; set; }
     public int TotalQuantity { get; set; }
@@ -67,4 +66,6 @@ public class BatchItemDto
     public string? PartName { get; set; }
     public string? PartCategory { get; set; }
     public string? PartUnit { get; set; }
+    public int? PackageQuantity { get; set; }
+    public int? QuantityPerPackage { get; set; }
 }

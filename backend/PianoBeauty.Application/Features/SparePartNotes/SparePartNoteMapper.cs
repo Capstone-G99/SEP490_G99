@@ -14,8 +14,6 @@ public static class SparePartNoteMapper
         SparePartNoteId = note.SparePartNoteId,
         Title = note.Title,
         Description = note.Description,
-        WarehouseId = note.WarehouseId,
-        WarehouseName = note.Warehouse?.WarehouseName,
         PreferredSupplierId = note.PreferredSupplierId,
         PreferredSupplierName = note.PreferredSupplier?.SupplierName,
         Status = note.Status,

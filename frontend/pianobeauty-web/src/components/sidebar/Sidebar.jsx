@@ -26,10 +26,10 @@ const supplierBatchChildren = [
   { label: "Danh sách đơn đặt hàng", path: "/supplier-batch-management?tab=orders" },
   { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
   { label: "Danh sách báo cáo sai lệch", path: "/supplier-batch-management?tab=discrepancies" },
+  { label: "Quản lý nhà cung cấp", path: "/supplier-management" },
 ];
 
 const warehouseManagementChildren = [
-  { label: "Tồn kho Model", path: "/warehouse-management" },
   { label: "Quản lý đàn", path: "/warehouse-management/instruments" },
   { label: "Quản lý linh kiện", path: "/warehouse-management/parts" },
 ];
@@ -64,6 +64,7 @@ const menuByRole = {
     { 
       label: "Quản lý kho", 
       path: "/warehouse-management", 
+      defaultPath: "/warehouse-management/instruments",
       icon: Warehouse,
       children: warehouseManagementChildren,
     },

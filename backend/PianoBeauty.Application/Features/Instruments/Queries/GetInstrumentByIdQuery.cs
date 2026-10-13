@@ -38,7 +38,6 @@ public class GetInstrumentByIdQueryHandler : IRequestHandler<GetInstrumentByIdQu
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,
             Status = instrument.Status,
-            WarehouseId = instrument.WarehouseId,
             LocationId = instrument.LocationId,
             Notes = instrument.Notes,
             CreatedAt = instrument.CreatedAt,
@@ -62,11 +61,6 @@ public class GetInstrumentByIdQueryHandler : IRequestHandler<GetInstrumentByIdQu
             {
                 BatchId = instrument.Batch.BatchId,
                 BatchCode = instrument.Batch.BatchCode
-            } : null,
-            Warehouse = instrument.Warehouse != null ? new WarehouseSummaryDto
-            {
-                WarehouseId = instrument.Warehouse.WarehouseId,
-                WarehouseName = instrument.Warehouse.WarehouseName
             } : null,
             Location = instrument.Location != null ? new LocationSummaryDto
             {

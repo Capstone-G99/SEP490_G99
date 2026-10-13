@@ -68,7 +68,6 @@ public sealed class ConvertNoteToProposalCommandHandler
         var proposal = new PurchaseProposal
         {
             ProposalCode = $"PP-{now:yyyyMMdd}-{dailyCount + 1:D4}",
-            WarehouseId = note.WarehouseId,
             Title = note.Title,
             Description = string.IsNullOrWhiteSpace(note.Description)
                 ? $"Tạo tự động từ Note #{note.SparePartNoteId}"

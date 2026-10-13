@@ -44,8 +44,6 @@ public sealed class CreatePurchaseProposalCommandHandler
             return Result<PurchaseProposalDto>.Failure("Chưa đăng nhập", 401);
 
         var dto = request.Dto;
-        if (!await _repository.WarehouseExistsAsync(dto.WarehouseId, cancellationToken))
-            return Result<PurchaseProposalDto>.Failure("Không tìm thấy kho", 404);
 
         // Must have at least one item (either instrument or spare part)
         var hasInstrumentItems = dto.Items?.Count > 0;
@@ -57,6 +55,12 @@ public sealed class CreatePurchaseProposalCommandHandler
         var resolvedItems = new List<(CreatePurchaseProposalItemDto Source, InstrumentType Type, InstrumentModel Model)>();
         foreach (var item in dto.Items ?? [])
         {
+            if (string.IsNullOrWhiteSpace(item.InstrumentName))
+            {
+                var inferredName = $"{item.BrandName} {item.ModelName}".Trim();
+                item.InstrumentName = string.IsNullOrWhiteSpace(inferredName) ? (item.ModelName ?? "Piano") : inferredName;
+            }
+
             Brand? brand = null;
             if (item.BrandId.GetValueOrDefault() > 0)
                 brand = await _brandRepository.GetByIdAsync(item.BrandId!.Value);
@@ -136,10 +140,10 @@ public sealed class CreatePurchaseProposalCommandHandler
             resolvedItems.Add((item, type, model));
         }
 
-        var uniqueKeys = resolvedItems.Select(item => $"{item.Model.ModelId}:{item.Source.InstrumentName.Trim().ToUpperInvariant()}").ToArray();
+        var uniqueKeys = resolvedItems.Select(item => $"{item.Model.ModelId}:{item.Source.Condition.Trim().ToUpperInvariant()}:{item.Source.InstrumentName.Trim().ToUpperInvariant()}").ToArray();
         if (uniqueKeys.Distinct().Count() != uniqueKeys.Length)
             return Result<PurchaseProposalDto>.Failure(
-                "Tên đàn trong cùng một Model không được nhập trùng",
+                "Đã tồn tại dòng đàn cùng Model và tình trạng trong đơn đề xuất",
                 409);
 
         // --- Process Spare Part Items ---
@@ -189,7 +193,6 @@ public sealed class CreatePurchaseProposalCommandHandler
         var proposal = new PurchaseProposal
         {
             ProposalCode = $"PP-{now2:yyyyMMdd}-{dailyCount + 1:D4}",
-            WarehouseId = dto.WarehouseId,
             Title = dto.Title.Trim(),
             Description = string.IsNullOrWhiteSpace(dto.Description)
                 ? null
@@ -222,13 +225,19 @@ public sealed class CreatePurchaseProposalCommandHandler
         foreach (var resolved in resolvedSpareParts)
         {
             var item = resolved.Source;
+            var recommendedQty = (item.PackageQuantity.HasValue && item.QuantityPerPackage.HasValue && item.PackageQuantity.Value > 0 && item.QuantityPerPackage.Value > 0)
+                ? item.PackageQuantity.Value * item.QuantityPerPackage.Value
+                : item.RecommendedQuantity;
+
             proposal.SparePartItems.Add(new PurchaseProposalSparePartItem
             {
                 SparePartId = resolved.SparePart.SparePartId,
                 PartName = resolved.SparePart.PartName,
                 Category = resolved.SparePart.Category,
                 Unit = resolved.SparePart.Unit,
-                RecommendedQuantity = item.RecommendedQuantity,
+                PackageQuantity = item.PackageQuantity,
+                QuantityPerPackage = item.QuantityPerPackage,
+                RecommendedQuantity = recommendedQty,
                 PurchasePrice = item.PurchasePrice,
                 NoteSnapshot = string.IsNullOrWhiteSpace(item.Note)
                     ? "Dòng linh kiện được thêm trực tiếp vào Purchase Proposal."
@@ -251,8 +260,6 @@ public sealed class CreatePurchaseProposalCommandValidator
             .MaximumLength(200).WithMessage("Tiêu đề không được vượt quá 200 ký tự");
         RuleFor(item => item.Dto.Description)
             .MaximumLength(2000).WithMessage("Mô tả không được vượt quá 2000 ký tự");
-        RuleFor(item => item.Dto.WarehouseId)
-            .GreaterThan(0).WithMessage("Kho không hợp lệ");
         RuleFor(item => item.Dto)
             .Must(dto => (dto.Items?.Count ?? 0) > 0 || (dto.SparePartItems?.Count ?? 0) > 0)
             .WithMessage("Phải thêm ít nhất một dòng sản phẩm (đàn hoặc linh kiện)");
@@ -281,7 +288,6 @@ public sealed class CreatePurchaseProposalItemDtoValidator
         RuleFor(item => item.ModelName).MaximumLength(150);
         RuleFor(item => item.BrandName).MaximumLength(150);
         RuleFor(item => item.InstrumentName)
-            .NotEmpty().WithMessage("Tên đàn không được để trống")
             .MaximumLength(200).WithMessage("Tên đàn không được vượt quá 200 ký tự");
         RuleFor(item => item.Condition)
             .NotEmpty().WithMessage("Tình trạng không được để trống")
@@ -313,6 +319,14 @@ public sealed class CreatePurchaseProposalSparePartItemDtoValidator
             .WithMessage("Đơn vị tính không được để trống khi tạo linh kiện mới");
         RuleFor(item => item.Category).MaximumLength(100);
         RuleFor(item => item.PartCode).MaximumLength(50);
+        RuleFor(item => item.PackageQuantity)
+            .GreaterThan(0)
+            .When(item => item.PackageQuantity.HasValue)
+            .WithMessage("Số thùng phải lớn hơn 0");
+        RuleFor(item => item.QuantityPerPackage)
+            .GreaterThan(0)
+            .When(item => item.QuantityPerPackage.HasValue)
+            .WithMessage("Số lượng mỗi thùng phải lớn hơn 0");
         RuleFor(item => item.RecommendedQuantity)
             .GreaterThan(0)
             .WithMessage("Số lượng đề xuất phải lớn hơn 0");

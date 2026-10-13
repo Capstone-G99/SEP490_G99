@@ -26,13 +26,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => e.ModelId);
             builder.HasIndex(e => e.BatchId);
             builder.HasIndex(e => e.InstrumentTypeId);
-            builder.HasIndex(e => e.WarehouseId);
             builder.HasIndex(e => e.LocationId);
 
             builder.HasOne(e => e.Batch).WithMany(b => b.Instruments).HasForeignKey(e => e.BatchId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(e => e.InstrumentType).WithMany().HasForeignKey(e => e.InstrumentTypeId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(e => e.Model).WithMany().HasForeignKey(e => e.ModelId).OnDelete(DeleteBehavior.Restrict);
-            builder.HasOne(e => e.Warehouse).WithMany().HasForeignKey(e => e.WarehouseId).OnDelete(DeleteBehavior.Restrict);
             builder.HasOne(e => e.Location).WithMany().HasForeignKey(e => e.LocationId).OnDelete(DeleteBehavior.Restrict);
         }
     }

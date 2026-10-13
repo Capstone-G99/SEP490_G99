@@ -1,19 +1,34 @@
 namespace PianoBeauty.Application.Features.WarehouseLocations.DTOs;
 
+public class LocationContainerDto
+{
+    public string ContainerName { get; set; } = null!;
+    public long? ReceivingRecordId { get; set; }
+    public string? ReceivingCode { get; set; }
+    public int Quantity { get; set; }
+    public string? ItemName { get; set; }
+    public DateTime? ReceivedAt { get; set; }
+}
+
 public class WarehouseLocationDto
 {
     public long LocationId { get; set; }
-    public long WarehouseId { get; set; }
     public string LocationCode { get; set; } = null!;
     public string? LocationName { get; set; }
     public string? Description { get; set; }
+    public string LocationType { get; set; } = "INSTRUMENT";
+    public string? Zone { get; set; }
+    public string? Aisle { get; set; }
+    public string? Rack { get; set; }
+    public int? QuantityBox { get; set; }
     public bool IsActive { get; set; }
+    public IReadOnlyList<LocationContainerDto> Containers { get; set; } = Array.Empty<LocationContainerDto>();
 }
 
 public class WarehouseLocationDetailDto : WarehouseLocationDto
 {
-    public WarehouseSummaryDto? Warehouse { get; set; }
     public int InstrumentCount { get; set; }
+    public int SparePartCount { get; set; }
 }
 
 /// <summary>
@@ -23,14 +38,13 @@ public class WarehouseLocationDetailDto : WarehouseLocationDto
 public class WarehouseLocationOptionDto
 {
     public long LocationId { get; set; }
-    public long WarehouseId { get; set; }
     public string LocationCode { get; set; } = null!;
     public string? LocationName { get; set; }
+    public string LocationType { get; set; } = "INSTRUMENT";
+    public string? Zone { get; set; }
+    public string? Aisle { get; set; }
+    public string? Rack { get; set; }
+    public int? QuantityBox { get; set; }
     public int InstrumentCount { get; set; }
-}
-
-public class WarehouseSummaryDto
-{
-    public long WarehouseId { get; set; }
-    public string WarehouseName { get; set; } = null!;
+    public int BoxCount { get; set; }
 }

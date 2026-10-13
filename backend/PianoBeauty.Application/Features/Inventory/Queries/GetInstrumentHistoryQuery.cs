@@ -73,8 +73,8 @@ public class GetInstrumentHistoryQueryHandler
             {
                 InventoryTransactionId = t.InventoryTransactionId,
                 TransactionType = t.TransactionType,
-                FromLocation = FormatLocation(t.FromWarehouse?.WarehouseName, t.FromLocation?.LocationCode),
-                ToLocation = FormatLocation(t.ToWarehouse?.WarehouseName, t.ToLocation?.LocationCode),
+                FromLocation = t.FromLocation?.LocationCode,
+                ToLocation = t.ToLocation?.LocationCode,
                 PerformedByUsername = t.PerformedByUser?.Username,
                 OccurredAt = t.TransactionDate,
                 Notes = t.Notes,
@@ -84,19 +84,5 @@ public class GetInstrumentHistoryQueryHandler
             .ToList();
 
         return Result<IReadOnlyList<InstrumentHistoryEntryDto>>.Success(entries);
-    }
-
-    /// <summary>
-    /// Gộp tên kho và mã vị trí thành nhãn hiển thị. Trả null khi cả hai vắng mặt
-    /// (ví dụ dòng chỉ ghi <c>From</c> thì phần đích hiển thị rỗng) và bỏ qua
-    /// phần null để không sinh chuỗi dạng <c>" / A-02"</c> hoặc <c>"Main / "</c>.
-    /// </summary>
-    private static string? FormatLocation(string? warehouseName, string? locationCode)
-    {
-        var parts = new[] { warehouseName, locationCode }
-            .Where(part => !string.IsNullOrWhiteSpace(part))
-            .ToArray();
-
-        return parts.Length == 0 ? null : string.Join(" / ", parts);
     }
 }

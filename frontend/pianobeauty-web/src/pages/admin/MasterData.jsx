@@ -462,7 +462,6 @@ export default function MasterData() {
                       <tr>
                         <th className="text-center">MÃ HÃNG</th>
                         <th>TÊN THƯƠNG HIỆU</th>
-                        <th>QUỐC GIA XUẤT XỨ</th>
                         <th className="text-center">TỒN KHO LIÊN KẾT</th>
                         <th className="text-center">TRẠNG THÁI</th>
                         <th className="text-center">THAO TÁC</th>
@@ -473,7 +472,6 @@ export default function MasterData() {
                         <tr key={brand.brandId}>
                           <td className="text-center"><span className="im-id-badge">{brand.brandCode || brand.brandId}</span></td>
                           <td><strong>{brand.brandName}</strong></td>
-                          <td>—</td>
                           <td className="text-center"><button className="im-btn im-btn-outline" style={{ padding: '4px 12px', fontSize: '12px', minHeight: 'unset', height: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '0 auto' }} onClick={() => navigate('/warehouse-management/instruments', { state: { filterBrandId: brand.brandId } })} title="Xem các đàn"><Search size={12} /> {instruments.filter((item) => models.find((model) => model.modelId === item.modelId)?.brandId === brand.brandId).length} cây</button></td>
                           <td className="text-center"><span className={`im-status ${brand.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{brand.isActive ? 'Kích hoạt' : 'Tạm ngưng'}</span></td>
                           <td className="text-center"><button className="im-icon-btn" onClick={() => openModalWith('brand', brand)}><Search size={14}/></button></td>

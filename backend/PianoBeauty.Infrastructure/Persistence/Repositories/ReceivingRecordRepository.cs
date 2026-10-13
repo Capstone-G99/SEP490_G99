@@ -62,11 +62,6 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
             query = query.Where(r => r.SupplierId == supplierId.Value);
         }
 
-        if (warehouseId.HasValue)
-        {
-            query = query.Where(r => r.WarehouseId == warehouseId.Value);
-        }
-
         if (!string.IsNullOrWhiteSpace(status))
         {
             query = query.Where(r => r.Status == status);
@@ -98,7 +93,6 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
             .Include(r => r.Batch)
                 .ThenInclude(b => b!.BatchItems)
                     .ThenInclude(i => i.SparePart)
-            .Include(r => r.Warehouse)
             .Include(r => r.CreatedByUser)
             .Include(r => r.AssignedTechnician)
             .Include(r => r.Instruments)
@@ -168,14 +162,6 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
     {
         return _context.Suppliers
             .AnyAsync(s => s.SupplierId == supplierId, cancellationToken);
-    }
-
-    public Task<bool> WarehouseExistsAsync(
-        long warehouseId,
-        CancellationToken cancellationToken = default)
-    {
-        return _context.Warehouses
-            .AnyAsync(w => w.WarehouseId == warehouseId, cancellationToken);
     }
 
     public Task<bool> BatchExistsAsync(

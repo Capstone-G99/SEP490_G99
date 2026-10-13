@@ -19,11 +19,6 @@ public sealed class PurchaseProposalConfiguration : IEntityTypeConfiguration<Pur
         builder.HasIndex(item => item.Status);
         builder.HasIndex(item => item.CreatedAt);
 
-        builder.HasOne(item => item.Warehouse)
-            .WithMany()
-            .HasForeignKey(item => item.WarehouseId)
-            .OnDelete(DeleteBehavior.Restrict);
-
         builder.HasOne(item => item.CreatedByUser)
             .WithMany()
             .HasForeignKey(item => item.CreatedBy)

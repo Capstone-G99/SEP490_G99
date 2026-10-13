@@ -20,6 +20,7 @@ import {
   Archive,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   Search,
   Database,
   X,
@@ -44,10 +45,12 @@ const purchaseOrderStatusLabels = {
   PartiallyReceived: "Đã nhận một phần",
   Inspecting: "Đang kiểm hàng",
   Completed: "Hoàn tất",
-  Draft: "Chờ giao hàng",
-  Pending: "Chờ giao hàng",
+  Draft: "Bản nháp",
+  Pending: "Chờ xử lý",
   WaitingSupplemental: "Chờ PO bổ sung",
   PendingSupplementalPO: "Chờ PO bổ sung",
+  SupplementRequired: "Chờ PO bổ sung",
+  Cancelled: "Đã hủy",
 };
 
 export const conditionLabels = {
@@ -85,6 +88,10 @@ export const receivingStatusLabels = {
   AwaitingReceiving: "Chờ nhập kho",
   WaitingSupplemental: "Chờ PO bổ sung",
   PendingSupplementalPO: "Chờ PO bổ sung",
+  SupplementRequired: "Đã duyệt (Tạo PO bổ sung)",
+  RequestSupplement: "Đã duyệt (Tạo PO bổ sung)",
+  AcceptedActual: "Không duyệt (Chấp nhận thực tế)",
+  AcceptActual: "Không duyệt (Chấp nhận thực tế)",
 };
 
 export const formatReceivingStatus = (status) => {
@@ -95,16 +102,24 @@ export const formatReceivingStatus = (status) => {
 export const getReceivingStatusBadgeClass = (status) => {
   switch (status) {
     case "Completed":
+    case "SupplementRequired":
+    case "RequestSupplement":
       return "sbm-badge-green";
     case "Inspecting":
     case "WaitingSupplemental":
     case "PendingSupplementalPO":
       return "sbm-badge-purple";
+    case "PendingManager":
+    case "AwaitingManager":
+    case "Pending":
+      return "sbm-badge-yellow";
+    case "AcceptedActual":
+    case "AcceptActual":
+    case "Cancelled":
+      return "sbm-badge-red";
     case "Discrepancy":
     case "DiscrepancyReported":
       return "sbm-badge-orange";
-    case "Cancelled":
-      return "sbm-badge-red";
     default:
       return "sbm-badge-gray";
   }
@@ -363,6 +378,57 @@ export default function SupplierBatchManagement() {
   const [receivingRecords, setReceivingRecords] = useState([]);
   const [receivingDetails, setReceivingDetails] = useState({});
   const [discrepancyReports, setDiscrepancyReports] = useState([]);
+  const [collapsedBatchIds, setCollapsedBatchIds] = useState(new Set());
+  const [collapsedReceivingIds, setCollapsedReceivingIds] = useState(new Set());
+
+  const toggleBatchCollapse = (batchId, e) => {
+    e?.stopPropagation?.();
+    setCollapsedBatchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(batchId)) next.delete(batchId);
+      else next.add(batchId);
+      return next;
+    });
+  };
+
+  const collapseAllBatches = () => {
+    const idsWithChildren = batches
+      .filter((b) => batches.some((child) => Number(child.parentBatchId) === Number(b.batchId)))
+      .map((b) => b.batchId);
+    setCollapsedBatchIds(new Set(idsWithChildren));
+  };
+
+  const expandAllBatches = () => {
+    setCollapsedBatchIds(new Set());
+  };
+
+  const toggleReceivingCollapse = (recId, e) => {
+    e?.stopPropagation?.();
+    setCollapsedReceivingIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(recId)) next.delete(recId);
+      else next.add(recId);
+      return next;
+    });
+  };
+
+  const collapseAllReceivings = () => {
+    const idsWithChildren = receivingRecords
+      .filter((r) => {
+        return receivingRecords.some((child) => {
+          if (child.receivingRecordId === r.receivingRecordId) return false;
+          const b = batches.find((entry) => Number(entry.batchId) === Number(child.batchId));
+          const pId = child.parentBatchId || b?.parentBatchId;
+          return pId && Number(pId) === Number(r.batchId);
+        });
+      })
+      .map((r) => r.receivingRecordId);
+    setCollapsedReceivingIds(new Set(idsWithChildren));
+  };
+
+  const expandAllReceivings = () => {
+    setCollapsedReceivingIds(new Set());
+  };
   const [activeTab, setActiveTab] = useState(() => {
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
     return ["proposals", "orders", "receiving", "discrepancies"].includes(requestedTab) ? requestedTab : "orders";
@@ -532,7 +598,13 @@ export default function SupplierBatchManagement() {
     const list = Array.isArray(purchaseProposals) ? purchaseProposals : [];
     return list.filter((item) => {
       if (supplierFilter && item.supplierId && Number(item.supplierId) !== Number(supplierFilter)) return false;
-      if (statusFilter && item.status !== statusFilter) return false;
+      if (statusFilter) {
+        const itemStatusUpper = String(item.status || "").toUpperCase();
+        const filterUpper = String(statusFilter).toUpperCase();
+        const hasPo = Boolean(item.purchaseOrderId || (item.purchaseOrderCode && item.purchaseOrderCode !== "Chưa tạo PO"));
+        const effectiveStatus = (itemStatusUpper === "POCREATED" || itemStatusUpper === "ORDERED" || hasPo) ? "POCREATED" : itemStatusUpper;
+        if (effectiveStatus !== filterUpper) return false;
+      }
       if (fromDate || toDate) {
         const cDate = getItemCreatedDate(item, "proposal");
         if (!checkDateRange(cDate)) return false;
@@ -1013,8 +1085,7 @@ export default function SupplierBatchManagement() {
       return setError("Vui lòng nhập tên container/lô nhận và số lượng thực nhận lớn hơn 0.");
     }
 
-    const isSparePart = comparison.isSparePart === true || comparison.sparePartId != null || Boolean(comparison.partCode)
-      || (Number(comparison.instrumentTypeId) === 1 && Number(comparison.modelId) === 1);
+    const isSparePart = comparison.isSparePart === true || comparison.sparePartId != null || Boolean(comparison.partCode);
     const pendingQty = Number(comparison.expectedQuantity || 0) - Number(comparison.actualQuantity || 0);
     const draftQty = Number(draft.quantity);
     
@@ -1222,6 +1293,7 @@ export default function SupplierBatchManagement() {
 
     const childBatches = batches.filter((child) => Number(child.parentBatchId) === Number(b.batchId));
     const isRoot = level === 0;
+    const isCollapsed = collapsedBatchIds.has(b.batchId);
 
     return (
       <Fragment key={`batch-${b.batchId}`}>
@@ -1244,7 +1316,32 @@ export default function SupplierBatchManagement() {
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <div className={selectedBatchId === b.batchId ? 'sbm-status-dot active' : 'sbm-status-dot inactive'}></div>
                 <div>
-                  <div className="sbm-text-bold">{b.batchCode}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <div className="sbm-text-bold">{b.batchCode}</div>
+                    {childBatches.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => toggleBatchCollapse(b.batchId, e)}
+                        style={{
+                          background: isCollapsed ? "#fef3c7" : "#ede9fe",
+                          border: `1px solid ${isCollapsed ? "#fcd34d" : "#ddd6fe"}`,
+                          borderRadius: "4px",
+                          cursor: "pointer",
+                          padding: "1px 5px",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "3px",
+                          fontSize: "11px",
+                          color: isCollapsed ? "#b45309" : "#6d28d9",
+                          fontWeight: "600"
+                        }}
+                        title={isCollapsed ? `Mở rộng ${childBatches.length} đơn PO con` : "Thu gọn đơn PO con"}
+                      >
+                        {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                        <span>{childBatches.length} con</span>
+                      </button>
+                    )}
+                  </div>
                   {receivingRecord && <div className="sbm-receiving-code">{receivingRecord.receivingCode}</div>}
                 </div>
               </div>
@@ -1299,13 +1396,14 @@ export default function SupplierBatchManagement() {
         </tr>
 
         {/* Đệ quy hiển thị các đơn PO bổ sung con */}
-        {childBatches.map((childBatch) => renderBatchTree(childBatch, level + 1))}
+        {!isCollapsed && childBatches.map((childBatch) => renderBatchTree(childBatch, level + 1))}
       </Fragment>
     );
   };
 
   const renderReceivingTree = (record, level = 0, rootIndex = null) => {
     const isRoot = level === 0;
+    const isCollapsed = collapsedReceivingIds.has(record.receivingRecordId);
     const childRecords = receivingRecords.filter((child) => {
       if (child.receivingRecordId === record.receivingRecordId) return false;
       const b = batches.find((entry) => Number(entry.batchId) === Number(child.batchId));
@@ -1327,7 +1425,32 @@ export default function SupplierBatchManagement() {
           </td>
           <td>
             {isRoot ? (
-              <b>{record.receivingCode}</b>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <b>{record.receivingCode}</b>
+                {childRecords.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => toggleReceivingCollapse(record.receivingRecordId, e)}
+                    style={{
+                      background: isCollapsed ? "#fef3c7" : "#ede9fe",
+                      border: `1px solid ${isCollapsed ? "#fcd34d" : "#ddd6fe"}`,
+                      borderRadius: "4px",
+                      cursor: "pointer",
+                      padding: "1px 5px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "3px",
+                      fontSize: "11px",
+                      color: isCollapsed ? "#b45309" : "#6d28d9",
+                      fontWeight: "600"
+                    }}
+                    title={isCollapsed ? `Mở rộng ${childRecords.length} phiếu con` : "Thu gọn phiếu con"}
+                  >
+                    {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                    <span>{childRecords.length} con</span>
+                  </button>
+                )}
+              </div>
             ) : (
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', paddingLeft: `${12 + (level - 1) * 20}px` }}>
                 <span style={{ color: '#8b5cf6', fontWeight: 'bold' }}>↳</span>
@@ -1354,7 +1477,7 @@ export default function SupplierBatchManagement() {
         </tr>
 
         {/* Đệ quy hiển thị các phiếu nhập bổ sung con */}
-        {childRecords.map((childRecord) => renderReceivingTree(childRecord, level + 1))}
+        {!isCollapsed && childRecords.map((childRecord) => renderReceivingTree(childRecord, level + 1))}
       </Fragment>
     );
   };
@@ -1493,34 +1616,14 @@ export default function SupplierBatchManagement() {
                   <span>Tạo Đơn Đề Xuất</span>
                 </button>
               ) : activeTab === "orders" ? (
-                <>
-                  <button
-                    className="sbm-btn sbm-btn-outline"
-                    type="button"
-                    style={{ borderColor: "#f59e0b", color: "#92400e", background: "#fef3c7" }}
-                    onClick={() => {
-                      // Manager/Admin có thể vào trang tạo PO trực tiếp, các role khác bị redirect
-                      const role = getCurrentUser()?.role?.trim().toUpperCase() || "";
-                      if (["ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(role)) {
-                        navigate("/supplier-batch-management/create");
-                      } else {
-                        alert("Đơn đặt hàng phải được tạo thông qua Đơn đề xuất mua hàng. Vui lòng tạo đề xuất trước.");
-                        navigate("/purchase-proposals/create");
-                      }
-                    }}
-                  >
-                    <PlusCircle size={18} color="#92400e" />
-                    <span>PO Trực Tiếp (Manager)</span>
-                  </button>
-                  <button
-                    className="sbm-btn sbm-btn-primary"
-                    type="button"
-                    onClick={() => navigate("/purchase-proposals/create")}
-                  >
-                    <Piano size={18} color="#ffffff" />
-                    <span>Tạo Đơn Đề Xuất</span>
-                  </button>
-                </>
+                <button
+                  className="sbm-btn sbm-btn-primary"
+                  type="button"
+                  onClick={() => navigate("/purchase-proposals/create")}
+                >
+                  <Piano size={18} color="#ffffff" />
+                  <span>Tạo Đơn Đề Xuất</span>
+                </button>
               ) : (
                 <button className="sbm-btn sbm-btn-primary" type="button" onClick={() => navigate("/purchase-proposals/create")}>
                   <Piano size={18} color="#ffffff" />
@@ -1672,6 +1775,7 @@ export default function SupplierBatchManagement() {
                       <>
                         <option value="PendingApproval">Chờ duyệt</option>
                         <option value="Approved">Đã duyệt</option>
+                        <option value="PoCreated">Đã tạo đơn nhập hàng</option>
                         <option value="Rejected">Từ chối</option>
                       </>
                     )}
@@ -1774,15 +1878,16 @@ export default function SupplierBatchManagement() {
                         <tr><td colSpan="9" className="sbm-empty-cell">{hasActiveFilter ? "Không tìm thấy đề xuất nào phù hợp với bộ lọc." : "Chưa có đề xuất mua hàng."}</td></tr>
                       ) : paginatedList.map((proposal, index) => {
                         const statusUpper = String(proposal.status || "").toUpperCase();
-                        const isPending = statusUpper === "PENDINGAPPROVAL" || statusUpper === "PENDING" || statusUpper === "DRAFT";
-                        const isApproved = statusUpper === "APPROVED";
-                        const isRejected = statusUpper === "REJECTED";
+                        const isPoCreated = statusUpper === "POCREATED" || statusUpper === "ORDERED" || Boolean(proposal.purchaseOrderId || (proposal.purchaseOrderCode && proposal.purchaseOrderCode !== "Chưa tạo PO"));
+                        const isApproved = !isPoCreated && statusUpper === "APPROVED";
+                        const isPending = !isPoCreated && (statusUpper === "PENDINGAPPROVAL" || statusUpper === "PENDING" || statusUpper === "DRAFT");
+                        const isRejected = !isPoCreated && statusUpper === "REJECTED";
                         
                         const instrumentQty = proposal.items?.reduce((sum, item) => sum + Number(item.recommendedQuantity || item.quantity || 0), 0) || 0;
                         const partQty = proposal.sparePartItems?.reduce((sum, item) => sum + Number(item.recommendedQuantity || item.quantity || 0), 0) || 0;
 
-                        const rowClass = isApproved ? "sbm-row-approved" : isRejected ? "sbm-row-rejected" : "sbm-row-pending";
-                        const statusBadgeClass = isApproved ? "sbm-badge-green" : isRejected ? "sbm-badge-red" : "sbm-badge-yellow";
+                        const rowClass = isPoCreated ? "sbm-row-approved" : isApproved ? "sbm-row-approved" : isRejected ? "sbm-row-rejected" : "sbm-row-pending";
+                        const statusBadgeClass = isPoCreated ? "sbm-badge-purple" : isApproved ? "sbm-badge-green" : isRejected ? "sbm-badge-red" : "sbm-badge-yellow";
 
                         return (
                           <tr
@@ -1805,7 +1910,7 @@ export default function SupplierBatchManagement() {
                             <td className="sbm-text-bold">
                               <span style={{ color: '#0f172a' }}>{instrumentQty} đàn</span> <span style={{ color: '#94a3b8', margin: '0 4px' }}>&amp;</span> <span style={{ color: '#0f172a' }}>{partQty} linh kiện</span>
                             </td>
-                            <td><span className={`sbm-badge ${statusBadgeClass}`}>{isPending ? "Chờ duyệt" : isApproved ? "Đã duyệt" : isRejected ? "Từ chối" : proposal.status}</span></td>
+                            <td><span className={`sbm-badge ${statusBadgeClass}`}>{isPoCreated ? "Đã tạo đơn nhập hàng" : isPending ? "Chờ duyệt" : isApproved ? "Đã duyệt" : isRejected ? "Từ chối" : proposal.status}</span></td>
                             <td>
                               {proposal.purchaseOrderCode && proposal.purchaseOrderCode !== "Chưa tạo PO" ? (
                                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -1834,7 +1939,7 @@ export default function SupplierBatchManagement() {
                                 >
                                   Xem chi tiết
                                 </button>
-                                {isApproved && !proposal.purchaseOrderId && (!proposal.purchaseOrderCode || proposal.purchaseOrderCode === "Chưa tạo PO") && (
+                                {isApproved && !isPoCreated && (
                                   <button
                                     type="button"
                                     className="sbm-btn sbm-btn-primary sbm-table-btn"
@@ -1913,10 +2018,30 @@ export default function SupplierBatchManagement() {
             {/* Orders Panel */}
             {activeTab === "orders" && (
             <div className="sbm-panel" style={{ flex: 1 }}>
-              <div className="sbm-panel-header">
+              <div className="sbm-panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                 <div className="sbm-panel-title">
                   <Database color="#8f55d9" size={20} />
                   <span>Danh Sách Đơn Nhập Hàng (PO)</span>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                    style={{ fontSize: '12px', padding: '4px 10px' }}
+                    onClick={collapseAllBatches}
+                    title="Chỉ hiển thị đơn PO mẹ, ẩn tất cả đơn PO con"
+                  >
+                    Thu gọn
+                  </button>
+                  <button
+                    type="button"
+                    className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                    style={{ fontSize: '12px', padding: '4px 10px' }}
+                    onClick={expandAllBatches}
+                    title="Mở rộng tất cả đơn PO con"
+                  >
+                    Mở rộng tất cả
+                  </button>
                 </div>
               </div>
               <div className="sbm-table-wrapper">
@@ -1997,7 +2122,32 @@ export default function SupplierBatchManagement() {
             {/* Receiving Records Panel */}
             {activeTab === "receiving" && (
               <div className="sbm-panel sbm-receiving-list-panel" style={{ flex: 1 }}>
-                <div className="sbm-panel-header"><div className="sbm-panel-title"><Archive color="#7c3aed" size={20} /><span>Danh sách phiếu nhập kho</span></div></div>
+                <div className="sbm-panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                  <div className="sbm-panel-title">
+                    <Archive color="#7c3aed" size={20} />
+                    <span>Danh sách phiếu nhập kho</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                      style={{ fontSize: '12px', padding: '4px 10px' }}
+                      onClick={collapseAllReceivings}
+                      title="Chỉ hiển thị phiếu nhập kho mẹ, ẩn tất cả phiếu con"
+                    >
+                      Thu gọn
+                    </button>
+                    <button
+                      type="button"
+                      className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                      style={{ fontSize: '12px', padding: '4px 10px' }}
+                      onClick={expandAllReceivings}
+                      title="Mở rộng tất cả phiếu nhập con"
+                    >
+                      Mở rộng tất cả
+                    </button>
+                  </div>
+                </div>
                 <div className="sbm-table-wrapper"><table className="sbm-table"><thead><tr><th>STT</th><th>Mã phiếu</th><th>Ngày nhận</th><th>Trạng thái</th><th>Ngày Tạo</th><th>Ngày Cập Nhật</th><th>Thao tác</th></tr></thead><tbody>
                   {paginatedList.length === 0 ? (
                     <tr><td colSpan="7" className="sbm-empty-cell">{hasActiveFilter ? "Không tìm thấy phiếu nhập kho nào phù hợp với bộ lọc." : "Chưa có phiếu nhập kho."}</td></tr>
@@ -2050,9 +2200,43 @@ export default function SupplierBatchManagement() {
             {/* Discrepancies Panel */}
             {activeTab === "discrepancies" && (
               <div className="sbm-panel sbm-discrepancy-panel" style={{ flex: 1 }}>
-                <div className="sbm-panel-header"><div className="sbm-panel-title"><ShieldCheck color="#dc2626" size={20} /><span>Báo cáo sai lệch chờ Manager</span></div></div>
+                <div className="sbm-panel-header"><div className="sbm-panel-title"><ShieldCheck color="#dc2626" size={20} /><span>Danh Sách Báo Cáo Sai Lệch</span></div></div>
                 <div className="sbm-table-wrapper"><table className="sbm-table"><thead><tr><th>STT</th><th>Phiếu nhập</th><th>PO gốc</th><th>Trạng thái</th><th>Ngày Tạo</th><th>Ngày Cập Nhật</th><th>Thao tác</th></tr></thead><tbody>
-                  {paginatedList.length === 0 ? <tr><td colSpan="7" className="sbm-empty-cell">{hasActiveFilter ? "Không tìm thấy báo cáo sai lệch nào phù hợp với bộ lọc." : "Chưa có báo cáo sai lệch."}</td></tr> : paginatedList.map((report, index) => <tr key={report.discrepancyReportId}><td className="sbm-text-muted">{(currentPage - 1) * PAGE_SIZE + index + 1}</td><td><b>{report.receivingCode}</b></td><td>{report.batchCode}</td><td><span className={`sbm-badge ${getReceivingStatusBadgeClass(report.status)}`}>{formatReceivingStatus(report.status)}</span>{report.supplementalBatchCode && <small className="sbm-receiving-code"> → {report.supplementalBatchCode}</small>}</td><td>{formatDate(getItemCreatedDate(report, "discrepancy"))}</td><td>{formatDate(getItemUpdatedDate(report, "discrepancy"))}</td><td><div className="sbm-table-actions"><button type="button" className="sbm-btn sbm-btn-outline sbm-table-btn" onClick={() => navigate(`/supplier-batch-management/receiving/${report.receivingRecordId}`)}>Xem chi tiết</button></div></td></tr>)}
+                  {paginatedList.length === 0 ? (
+                    <tr><td colSpan="7" className="sbm-empty-cell">{hasActiveFilter ? "Không tìm thấy báo cáo sai lệch nào phù hợp với bộ lọc." : "Chưa có báo cáo sai lệch."}</td></tr>
+                  ) : (
+                    paginatedList.map((report, index) => {
+                      const isPendingDisc = report.status === "PendingManager" || report.status === "Pending" || report.status === "AwaitingManager";
+                      const isSuppDisc = report.status === "SupplementRequired" || report.status === "RequestSupplement";
+                      const isRejectDisc = report.status === "AcceptedActual" || report.status === "AcceptActual";
+
+                      const rowBg = isPendingDisc ? "#fffbeb" : isSuppDisc ? "#f0fdf4" : isRejectDisc ? "#fef2f2" : undefined;
+                      const badgeClass = isSuppDisc ? "sbm-badge-green" : isRejectDisc ? "sbm-badge-red" : "sbm-badge-yellow";
+
+                      return (
+                        <tr key={report.discrepancyReportId} style={{ background: rowBg }}>
+                          <td className="sbm-text-muted">{(currentPage - 1) * PAGE_SIZE + index + 1}</td>
+                          <td><b>{report.receivingCode}</b></td>
+                          <td>{report.batchCode}</td>
+                          <td>
+                            <span className={`sbm-badge ${badgeClass}`}>
+                              {formatReceivingStatus(report.status)}
+                            </span>
+                            {report.supplementalBatchCode && <small className="sbm-receiving-code"> → {report.supplementalBatchCode}</small>}
+                          </td>
+                          <td>{formatDate(getItemCreatedDate(report, "discrepancy"))}</td>
+                          <td>{formatDate(getItemUpdatedDate(report, "discrepancy"))}</td>
+                          <td>
+                            <div className="sbm-table-actions">
+                              <button type="button" className="sbm-btn sbm-btn-outline sbm-table-btn" onClick={() => navigate(`/supplier-batch-management/receiving/${report.receivingRecordId}`)}>
+                                Xem chi tiết
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody></table></div>
 
                 <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', background: '#ffffff', borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '10px' }}>
@@ -2157,7 +2341,6 @@ export default function SupplierBatchManagement() {
                         <th>STT</th>
                         <th>Thương hiệu</th>
                         <th>Model</th>
-                        <th>Tên đàn</th>
                         <th>Tình trạng</th>
                         <th>SL</th>
                         <th>Năm SX</th>
@@ -2175,7 +2358,6 @@ export default function SupplierBatchManagement() {
                             <td data-label="STT">{index + 1}</td>
                             <td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "-"}</td>
                             <td data-label="Model">{model?.modelName || "-"}</td>
-                            <td data-label="Tên đàn" className="sbm-text-bold">{item.instrumentName || model?.modelName || "-"}</td>
                             <td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{formatCondition(item.condition)}</span></td>
                             <td data-label="Số lượng" className="sbm-text-bold">{item.quantity || 0}</td>
                             <td data-label="Năm SX">{item.year || "-"}</td>
@@ -2295,7 +2477,6 @@ export default function SupplierBatchManagement() {
                                 <th>STT</th>
                                 <th>Thương hiệu</th>
                                 <th>Model</th>
-                                <th>Tên đàn</th>
                                 <th>Tình trạng</th>
                                 <th>Số lượng</th>
                                 <th>Năm SX</th>
@@ -2313,7 +2494,6 @@ export default function SupplierBatchManagement() {
                                     <td data-label="STT">{index + 1}</td>
                                     <td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "-"}</td>
                                     <td data-label="Model">{model?.modelName || "-"}</td>
-                                    <td data-label="Tên đàn" className="sbm-text-bold">{item.instrumentName || model?.modelName || "-"}</td>
                                     <td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{formatCondition(item.condition)}</span></td>
                                     <td data-label="Số lượng" className="sbm-text-bold">{item.quantity || 0}</td>
                                     <td data-label="Năm SX">{item.year || "-"}</td>

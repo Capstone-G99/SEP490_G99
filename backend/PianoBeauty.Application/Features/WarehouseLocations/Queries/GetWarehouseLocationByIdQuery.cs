@@ -10,38 +10,44 @@ public record GetWarehouseLocationByIdQuery(long Id) : IRequest<Result<Warehouse
 public class GetWarehouseLocationByIdQueryHandler : IRequestHandler<GetWarehouseLocationByIdQuery, Result<WarehouseLocationDetailDto>>
 {
     private readonly IWarehouseLocationRepository _locationRepository;
-    private readonly IWarehouseRepository _warehouseRepository;
 
-    public GetWarehouseLocationByIdQueryHandler(
-        IWarehouseLocationRepository locationRepository,
-        IWarehouseRepository warehouseRepository)
+    public GetWarehouseLocationByIdQueryHandler(IWarehouseLocationRepository locationRepository)
     {
         _locationRepository = locationRepository;
-        _warehouseRepository = warehouseRepository;
     }
 
     public async Task<Result<WarehouseLocationDetailDto>> Handle(GetWarehouseLocationByIdQuery request, CancellationToken cancellationToken)
     {
-        var location = await _locationRepository.GetByIdWithWarehouseAsync(request.Id);
+        var location = await _locationRepository.GetByIdAsync(request.Id);
         if (location == null)
         {
             return Result<WarehouseLocationDetailDto>.Failure("Không tìm thấy vị trí", 404);
         }
 
+        var containers = await _locationRepository.GetContainersByLocationIdsAsync(new[] { location.LocationId }, cancellationToken);
+
         var dto = new WarehouseLocationDetailDto
         {
             LocationId = location.LocationId,
-            WarehouseId = location.WarehouseId,
             LocationCode = location.LocationCode,
             LocationName = location.LocationName,
             Description = location.Description,
+            LocationType = location.LocationType,
+            Zone = location.Zone,
+            Aisle = location.Aisle,
+            Rack = location.Rack,
+            QuantityBox = location.QuantityBox,
             IsActive = location.IsActive,
-            Warehouse = location.Warehouse != null ? new WarehouseSummaryDto
+            InstrumentCount = 0,
+            Containers = containers.Select(c => new LocationContainerDto
             {
-                WarehouseId = location.Warehouse.WarehouseId,
-                WarehouseName = location.Warehouse.WarehouseName
-            } : null,
-            InstrumentCount = 0
+                ContainerName = c.ContainerName,
+                ReceivingRecordId = c.ReceivingRecordId,
+                ReceivingCode = c.ReceivingCode,
+                Quantity = c.Quantity,
+                ItemName = c.ItemName,
+                ReceivedAt = c.ReceivedAt
+            }).ToList()
         };
 
         return Result<WarehouseLocationDetailDto>.Success(dto);

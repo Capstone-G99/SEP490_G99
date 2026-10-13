@@ -11,7 +11,6 @@ public interface IUnitOfWork : IDisposable
     IInstrumentModelRepository InstrumentModels { get; }
     ISupplierRepository Suppliers { get; }
     IBatchRepository Batches { get; }
-    IWarehouseRepository Warehouses { get; }
     IWarehouseLocationRepository WarehouseLocations { get; }
     IInstrumentRepository Instruments { get; }
     IReceivingRecordRepository ReceivingRecords { get; }

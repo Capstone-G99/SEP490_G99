@@ -26,12 +26,6 @@ public sealed class SparePartNoteConfiguration : IEntityTypeConfiguration<SpareP
 
         builder.Property(n => n.ConvertedToProposalId).IsRequired(false);
 
-        // FK: Warehouse (Restrict — không cho xóa kho nếu còn Note)
-        builder.HasOne(n => n.Warehouse)
-            .WithMany()
-            .HasForeignKey(n => n.WarehouseId)
-            .OnDelete(DeleteBehavior.Restrict);
-
         // FK: User (Restrict)
         builder.HasOne(n => n.Creator)
             .WithMany()
@@ -51,7 +45,6 @@ public sealed class SparePartNoteConfiguration : IEntityTypeConfiguration<SpareP
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(n => n.Status);
-        builder.HasIndex(n => n.WarehouseId);
         builder.HasIndex(n => n.CreatedBy);
         builder.HasIndex(n => n.ConvertedToProposalId);
     }

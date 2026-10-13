@@ -12,7 +12,6 @@ public class SparePartNote
     public long SparePartNoteId { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
-    public long WarehouseId { get; set; }
     public long? PreferredSupplierId { get; set; }
     /// <summary>Trạng thái: Draft / Converted / Archived.</summary>
     public string Status { get; set; } = "Draft";
@@ -22,7 +21,6 @@ public class SparePartNote
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
-    public Warehouse Warehouse { get; set; } = null!;
     public User Creator { get; set; } = null!;
     public Supplier? PreferredSupplier { get; set; }
     public PurchaseProposal? ConvertedToProposal { get; set; }

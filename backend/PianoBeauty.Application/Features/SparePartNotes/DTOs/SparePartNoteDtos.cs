@@ -8,8 +8,6 @@ public sealed class SparePartNoteDto
     public long SparePartNoteId { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
-    public long WarehouseId { get; set; }
-    public string? WarehouseName { get; set; }
     public long? PreferredSupplierId { get; set; }
     public string? PreferredSupplierName { get; set; }
     public string Status { get; set; } = "Draft";
@@ -43,7 +41,6 @@ public sealed class CreateSparePartNoteDto
 {
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
-    public long WarehouseId { get; set; }
     public long? PreferredSupplierId { get; set; }
     public IReadOnlyList<CreateSparePartNoteItemDto> Items { get; set; } = [];
 }
@@ -60,7 +57,6 @@ public sealed class UpdateSparePartNoteDto
 {
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
-    public long WarehouseId { get; set; }
     public long? PreferredSupplierId { get; set; }
     /// <summary>Chỉ áp dụng khi Status=Draft; với Converted chỉ cho phép đổi Title/Description.</summary>
     public IReadOnlyList<CreateSparePartNoteItemDto> Items { get; set; } = [];

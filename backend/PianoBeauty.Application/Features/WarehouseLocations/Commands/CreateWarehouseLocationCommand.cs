@@ -12,34 +12,33 @@ public record CreateWarehouseLocationCommand(CreateWarehouseLocationDto Dto) : I
 public class CreateWarehouseLocationCommandHandler : IRequestHandler<CreateWarehouseLocationCommand, Result<WarehouseLocationDto>>
 {
     private readonly IWarehouseLocationRepository _locationRepository;
-    private readonly IWarehouseRepository _warehouseRepository;
 
-    public CreateWarehouseLocationCommandHandler(
-        IWarehouseLocationRepository locationRepository,
-        IWarehouseRepository warehouseRepository)
+    public CreateWarehouseLocationCommandHandler(IWarehouseLocationRepository locationRepository)
     {
         _locationRepository = locationRepository;
-        _warehouseRepository = warehouseRepository;
     }
 
     public async Task<Result<WarehouseLocationDto>> Handle(CreateWarehouseLocationCommand request, CancellationToken cancellationToken = default)
     {
-        if (!await _warehouseRepository.ExistsAsync(request.Dto.WarehouseId))
+        if (await _locationRepository.ExistsByCodeAsync(request.Dto.LocationCode))
         {
-            return Result<WarehouseLocationDto>.Failure("Không tìm thấy kho", 404);
+            return Result<WarehouseLocationDto>.Failure("Mã vị trí đã tồn tại", 409);
         }
 
-        if (await _locationRepository.ExistsByWarehouseAndCodeAsync(request.Dto.WarehouseId, request.Dto.LocationCode))
-        {
-            return Result<WarehouseLocationDto>.Failure("Mã vị trí đã tồn tại trong kho này", 409);
-        }
+        var locationType = string.Equals(request.Dto.LocationType, "SPARE_PART", StringComparison.OrdinalIgnoreCase)
+            ? "SPARE_PART"
+            : "INSTRUMENT";
 
         var location = new WarehouseLocation
         {
-            WarehouseId = request.Dto.WarehouseId,
-            LocationCode = request.Dto.LocationCode,
-            LocationName = request.Dto.LocationName,
-            Description = request.Dto.Description,
+            LocationCode = request.Dto.LocationCode.Trim(),
+            LocationName = request.Dto.LocationName?.Trim(),
+            Description = request.Dto.Description?.Trim(),
+            LocationType = locationType,
+            Zone = request.Dto.Zone?.Trim(),
+            Aisle = locationType == "SPARE_PART" ? request.Dto.Aisle?.Trim() : null,
+            Rack = locationType == "SPARE_PART" ? request.Dto.Rack?.Trim() : null,
+            QuantityBox = locationType == "SPARE_PART" ? request.Dto.QuantityBox : null,
             IsActive = true
         };
 
@@ -48,10 +47,14 @@ public class CreateWarehouseLocationCommandHandler : IRequestHandler<CreateWareh
         var dto = new WarehouseLocationDto
         {
             LocationId = created.LocationId,
-            WarehouseId = created.WarehouseId,
             LocationCode = created.LocationCode,
             LocationName = created.LocationName,
             Description = created.Description,
+            LocationType = created.LocationType,
+            Zone = created.Zone,
+            Aisle = created.Aisle,
+            Rack = created.Rack,
+            QuantityBox = created.QuantityBox,
             IsActive = created.IsActive
         };
 
@@ -63,9 +66,6 @@ public class CreateWarehouseLocationCommandValidator : AbstractValidator<CreateW
 {
     public CreateWarehouseLocationCommandValidator()
     {
-        RuleFor(x => x.Dto.WarehouseId)
-            .GreaterThan(0).WithMessage("Kho không hợp lệ");
-
         RuleFor(x => x.Dto.LocationCode)
             .NotEmpty().WithMessage("Mã vị trí không được để trống")
             .MaximumLength(50).WithMessage("Mã vị trí không được vượt quá 50 ký tự");
@@ -75,5 +75,17 @@ public class CreateWarehouseLocationCommandValidator : AbstractValidator<CreateW
 
         RuleFor(x => x.Dto.Description)
             .MaximumLength(500).WithMessage("Mô tả không được vượt quá 500 ký tự");
+
+        RuleFor(x => x.Dto.Zone)
+            .MaximumLength(100).WithMessage("Khu vực (Zone) không được vượt quá 100 ký tự");
+
+        RuleFor(x => x.Dto.Aisle)
+            .MaximumLength(50).WithMessage("Dãy (Aisle) không được vượt quá 50 ký tự");
+
+        RuleFor(x => x.Dto.Rack)
+            .MaximumLength(50).WithMessage("Kệ (Rack) không được vượt quá 50 ký tự");
+
+        RuleFor(x => x.Dto.QuantityBox)
+            .GreaterThanOrEqualTo(0).When(x => x.Dto.QuantityBox.HasValue).WithMessage("Số lượng thùng (QuantityBox) phải lớn hơn hoặc bằng 0");
     }
 }

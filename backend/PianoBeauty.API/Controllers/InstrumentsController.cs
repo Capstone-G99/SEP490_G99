@@ -29,7 +29,6 @@ public class InstrumentsController : ControllerBase
         [FromQuery] long? typeId = null,
         [FromQuery] long? brandId = null,
         [FromQuery] long? modelId = null,
-        [FromQuery] long? warehouseId = null,
         [FromQuery] string? status = null,
         [FromQuery] string? condition = null,
         [FromQuery] long? locationId = null,
@@ -40,7 +39,23 @@ public class InstrumentsController : ControllerBase
         [FromQuery] int pageSize = 20)
     {
         var result = await _mediator.Send(new GetAllInstrumentsQuery(
-            typeId, brandId, modelId, warehouseId, status, condition, locationId, search, sortBy, sortOrder, page, pageSize));
+            typeId, brandId, modelId, status, condition, locationId, search, sortBy, sortOrder, page, pageSize));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(InstrumentStatsDto), 200)]
+    public async Task<IActionResult> GetSummary(
+        [FromQuery] long? typeId = null,
+        [FromQuery] long? brandId = null,
+        [FromQuery] long? modelId = null,
+        [FromQuery] long? locationId = null,
+        [FromQuery] string? search = null)
+    {
+        var result = await _mediator.Send(new GetInstrumentSummaryQuery(
+            typeId, brandId, modelId, locationId, search));
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });

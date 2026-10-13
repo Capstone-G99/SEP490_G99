@@ -83,7 +83,7 @@ public class TransferInventoryCommandHandler
                 "Nhạc cụ đã ở vị trí đích", 400);
         }
 
-        var targetLocation = await _uow.WarehouseLocations.GetByIdWithWarehouseAsync(
+        var targetLocation = await _uow.WarehouseLocations.GetByIdAsync(
             request.Dto.ToLocationId);
         if (targetLocation is null)
         {
@@ -98,7 +98,6 @@ public class TransferInventoryCommandHandler
         }
 
         var fromLocationId = instrument.LocationId;
-        var fromWarehouseId = instrument.WarehouseId;
         var now = DateTime.UtcNow;
         var performedBy = _currentUser.UserId.Value;
         var notes = request.Dto.Notes?.Trim();
@@ -115,9 +114,7 @@ public class TransferInventoryCommandHandler
             {
                 InstrumentId = instrument.InstrumentId,
                 TransactionType = "TransferOut",
-                FromWarehouseId = fromWarehouseId,
                 FromLocationId = fromLocationId,
-                ToWarehouseId = null,
                 ToLocationId = null,
                 ReferenceType = "InventoryTransfer",
                 ReferenceId = null,
@@ -130,9 +127,7 @@ public class TransferInventoryCommandHandler
             {
                 InstrumentId = instrument.InstrumentId,
                 TransactionType = "TransferIn",
-                FromWarehouseId = null,
                 FromLocationId = null,
-                ToWarehouseId = targetLocation.WarehouseId,
                 ToLocationId = targetLocation.LocationId,
                 ReferenceType = "InventoryTransfer",
                 ReferenceId = null,
@@ -141,7 +136,6 @@ public class TransferInventoryCommandHandler
                 Notes = notes ?? $"Transfer in to location {targetLocation.LocationCode}"
             }, ct);
 
-            instrument.WarehouseId = targetLocation.WarehouseId;
             instrument.LocationId = targetLocation.LocationId;
             instrument.UpdatedAt = now;
             await _uow.Instruments.UpdateAsync(instrument, ct);
@@ -151,9 +145,7 @@ public class TransferInventoryCommandHandler
         {
             InstrumentId = instrument.InstrumentId,
             InventoryNumber = instrument.InventoryNumber,
-            FromWarehouseId = fromWarehouseId,
             FromLocationId = fromLocationId,
-            ToWarehouseId = targetLocation.WarehouseId,
             ToLocationId = targetLocation.LocationId,
             TransferOutTransactionId = transferOut!.InventoryTransactionId,
             TransferInTransactionId = transferIn!.InventoryTransactionId,

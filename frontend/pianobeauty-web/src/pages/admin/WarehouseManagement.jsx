@@ -48,7 +48,6 @@ export default function WarehouseManagement() {
     const counts = new Map();
     instruments.forEach((instrument) => {
       if (!STOCK_STATUSES.has(instrument.status)) return;
-      if (warehouse && instrument.warehouseId !== warehouse.warehouseId) return;
       const current = counts.get(instrument.modelId) || { total: 0, available: 0, reserved: 0, repair: 0 };
       current.total += 1;
       if (instrument.status === "Available") current.available += 1;

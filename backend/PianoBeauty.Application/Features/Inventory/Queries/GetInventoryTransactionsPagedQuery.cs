@@ -19,7 +19,6 @@ public record GetInventoryTransactionsPagedQuery(
     string? TransactionType = null,
     DateTime? From = null,
     DateTime? To = null,
-    long? WarehouseId = null,
     long? PerformedBy = null,
     int Page = 1,
     int PageSize = 20) : IRequest<Result<PagedResult<InventoryTransactionDto>>>;
@@ -34,23 +33,6 @@ public class GetInventoryTransactionsPagedQueryHandler
         _transactions = transactions;
     }
 
-    /// <summary>
-    /// Trả về nhật ký giao dịch có phân trang cho màn hình tìm kiếm movement
-    /// (UC-11 trong specs/features.md FE2.1, specs/api-contracts.md §4.4).
-    ///   - Filter (AND): <c>InstrumentId</c>, <c>TransactionType</c> (so khớp
-    ///     chuỗi, không whitelist để dòng lịch sử cũ vẫn tìm được),
-    ///     khoảng thời gian <c>From</c> / <c>To</c> trên <c>TransactionDate</c>,
-    ///     <c>WarehouseId</c> (khớp kho đầu hoặc kho đích), <c>PerformedBy</c>.
-    ///   - Rule: <c>Page</c> &lt; 1 → 1; <c>PageSize</c> &lt; 1 → 20, &gt; 100 → clamp 100.
-    ///   - Sort: <c>TransactionDate</c> giảm dần, tie-break bằng
-    ///     <c>InventoryTransactionId</c> giảm dần để phân trang ổn định.
-    ///   - <c>CountAsync</c> riêng để tính <c>Total</c> mà không nạp toàn bảng.
-    ///   - DTO map kèm mã kho / mã vị trí / username để FE không phải join.
-    /// Trả 200 với <c>PagedResult</c>; danh sách rỗng vẫn là 200 (không phải 404).
-    /// </summary>
-    /// <param name="request">Query chứa bộ lọc và thông tin phân trang đã clamp.</param>
-    /// <param name="cancellationToken">Token hủy từ pipeline.</param>
-    /// <returns>Result&lt;PagedResult&lt;InventoryTransactionDto&gt;&gt; với một trang giao dịch.</returns>
     public async Task<Result<PagedResult<InventoryTransactionDto>>> Handle(
         GetInventoryTransactionsPagedQuery request,
         CancellationToken cancellationToken = default)
@@ -63,7 +45,7 @@ public class GetInventoryTransactionsPagedQueryHandler
             request.TransactionType,
             request.From,
             request.To,
-            request.WarehouseId,
+            null,
             request.PerformedBy,
             cancellationToken);
 
@@ -72,7 +54,7 @@ public class GetInventoryTransactionsPagedQueryHandler
             request.TransactionType,
             request.From,
             request.To,
-            request.WarehouseId,
+            null,
             request.PerformedBy,
             page,
             pageSize,
@@ -84,23 +66,14 @@ public class GetInventoryTransactionsPagedQueryHandler
             new PagedResult<InventoryTransactionDto>(dtos, total, page, pageSize));
     }
 
-    /// <summary>
-    /// Chiếu một dòng nhật ký sang DTO, đọc navigation đã được
-    /// <c>Include</c> sẵn. Navigation chưa nạp (unit test dựng entity trần) vẫn
-    /// map được vì các thuộc tính text đều là nullable-safe.
-    /// </summary>
     private static InventoryTransactionDto Map(InventoryTransaction transaction) => new()
     {
         InventoryTransactionId = transaction.InventoryTransactionId,
         InstrumentId = transaction.InstrumentId,
         InventoryNumber = transaction.Instrument?.InventoryNumber ?? string.Empty,
         TransactionType = transaction.TransactionType,
-        FromWarehouseId = transaction.FromWarehouseId,
-        FromWarehouseName = transaction.FromWarehouse?.WarehouseName,
         FromLocationId = transaction.FromLocationId,
         FromLocationCode = transaction.FromLocation?.LocationCode,
-        ToWarehouseId = transaction.ToWarehouseId,
-        ToWarehouseName = transaction.ToWarehouse?.WarehouseName,
         ToLocationId = transaction.ToLocationId,
         ToLocationCode = transaction.ToLocation?.LocationCode,
         ReferenceType = transaction.ReferenceType,

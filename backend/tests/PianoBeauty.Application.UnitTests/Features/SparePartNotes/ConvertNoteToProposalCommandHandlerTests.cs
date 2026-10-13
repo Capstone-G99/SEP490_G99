@@ -139,7 +139,6 @@ public sealed class ConvertNoteToProposalCommandHandlerTests
 
         captured.Should().NotBeNull();
         captured!.Status.Should().Be("PendingApproval");
-        captured.WarehouseId.Should().Be(note.WarehouseId);
         captured.Title.Should().Be(note.Title);
         captured.CreatedBy.Should().Be(42);
         captured.SparePartItems.Should().HaveCount(1);
@@ -160,7 +159,6 @@ public sealed class ConvertNoteToProposalCommandHandlerTests
             SparePartNoteId = id,
             Title = $"Note #{id}",
             Description = null,
-            WarehouseId = 1,
             PreferredSupplierId = null,
             Status = status,
             CreatedBy = 1,

@@ -23,7 +23,6 @@ namespace PianoBeauty.Application.UnitTests.Features.Receiving;
 public sealed class InspectReceivingRecordCommandTests
 {
     private const long InspectorId = 7;
-    private const long WarehouseId = 5;
 
     private readonly Mock<IUnitOfWork> _uow = new(MockBehavior.Loose);
     private readonly Mock<IReceivingRecordRepository> _receivingRecords = new(MockBehavior.Loose);
@@ -94,12 +93,10 @@ public sealed class InspectReceivingRecordCommandTests
         {
             ReceivingRecordId = 1,
             ReceivingCode = "RCV-20260307-0001",
-            WarehouseId = WarehouseId,
             BatchId = 8,
             Status = status,
             ReceivedDate = new DateTime(2026, 3, 7, 0, 0, 0, DateTimeKind.Utc),
             CreatedBy = 1,
-            Warehouse = new Warehouse { WarehouseId = WarehouseId, WarehouseName = "Main" },
             CreatedByUser = new User { UserId = 1, Username = "creator" },
             Instruments = new List<ReceivingInstrument>(lines)
         };
@@ -361,7 +358,6 @@ public sealed class InspectReceivingRecordCommandTests
         createdInstruments[0].InventoryNumber.Should().Be($"INS-{DateTime.UtcNow:yyyyMMdd}-0005");
         createdInstruments[1].InventoryNumber.Should().Be($"INS-{DateTime.UtcNow:yyyyMMdd}-0006");
         createdInstruments.Should().OnlyContain(i => i.Status == "Available");
-        createdInstruments.Should().OnlyContain(i => i.WarehouseId == WarehouseId);
         createdInstruments.Should().OnlyContain(i => i.BatchId == 8);
         createdInstruments[0].SerialNumber.Should().Be("SN-1");
         createdInstruments[1].SerialNumber.Should().Be("SN-2");
@@ -374,8 +370,6 @@ public sealed class InspectReceivingRecordCommandTests
         createdTransactions.Should().OnlyContain(t => t.ReferenceType == "ReceivingRecord");
         createdTransactions.Should().OnlyContain(t => t.ReferenceId == 1);
         createdTransactions.Should().OnlyContain(t => t.PerformedBy == InspectorId);
-        createdTransactions.Should().OnlyContain(t => t.ToWarehouseId == WarehouseId);
-        createdTransactions.Should().OnlyContain(t => t.FromWarehouseId == null);
         createdTransactions[0].InstrumentId.Should().Be(createdInstruments[0].InstrumentId);
         createdTransactions[1].InstrumentId.Should().Be(createdInstruments[1].InstrumentId);
 

@@ -15,7 +15,6 @@ namespace PianoBeauty.Application.Features.Receiving.Queries;
 /// </summary>
 public record GetReceivingRecordsPagedQuery(
     long? SupplierId = null,
-    long? WarehouseId = null,
     string? Status = null,
     string? Search = null,
     int Page = 1,
@@ -31,20 +30,6 @@ public class GetReceivingRecordsPagedQueryHandler
         _receivingRecords = receivingRecords;
     }
 
-    /// <summary>
-    /// Trả về danh sách phiếu nhập có phân trang cho màn hình danh sách (FE6.1 / UC-56).
-    ///   - Filter: <c>SupplierId</c>, <c>WarehouseId</c>, <c>Status</c>
-    ///     (<c>Draft</c> · <c>Completed</c> · <c>Discrepancy</c> · <c>Cancelled</c>),
-    ///     và <c>Search</c> khớp <c>ReceivingCode</c> hoặc <c>SupplierName</c>.
-    ///   - Rule: <c>Page</c> &lt; 1 → mặc định 1; <c>PageSize</c> &lt; 1 → 20,
-    ///     &gt; 100 → bị clamp về 100 (chống abuse).
-    ///   - Sort: <c>ReceivedDate</c> giảm dần, tie-break bằng <c>ReceivingRecordId</c> giảm dần.
-    ///   - Dùng <c>CountAsync</c> riêng để tính <c>Total</c> mà không load toàn bảng
-    ///     (xem <c>AGENT.md</c> §4.2).
-    ///   - DTO là dạng tóm tắt: không kèm danh sách dòng nhạc cụ / inspection
-    ///     (tránh N+1 cho màn hình grid); chi tiết dùng <c>GetReceivingRecordByIdQuery</c>.
-    /// Trả 200 với <c>PagedResult</c>; 400 nếu page/pageSize không hợp lệ sau clamp.
-    /// </summary>
     public async Task<Result<PagedResult<ReceivingRecordSummaryDto>>> Handle(
         GetReceivingRecordsPagedQuery request,
         CancellationToken cancellationToken = default)
@@ -53,11 +38,11 @@ public class GetReceivingRecordsPagedQueryHandler
         var pageSize = request.PageSize < 1 ? 20 : request.PageSize > 100 ? 100 : request.PageSize;
 
         var total = await _receivingRecords.CountAsync(
-            request.SupplierId, request.WarehouseId, request.Status, request.Search, cancellationToken);
+            request.SupplierId, null, request.Status, request.Search, cancellationToken);
 
         var records = await _receivingRecords.GetAllAsync(
             request.SupplierId,
-            request.WarehouseId,
+            null,
             request.Status,
             request.Search,
             page,
@@ -73,7 +58,6 @@ public class GetReceivingRecordsPagedQueryHandler
             BatchCode = r.Batch?.BatchCode,
             ParentBatchId = r.Batch?.ParentBatchId,
             ParentBatchCode = r.Batch?.ParentBatch?.BatchCode,
-            WarehouseId = r.WarehouseId,
             Status = (r.Status == "Completed" && r.Batch?.Status == "WaitingSupplemental") ? "WaitingSupplemental" : r.Status,
             Notes = r.Notes,
             CreatedBy = r.CreatedBy,

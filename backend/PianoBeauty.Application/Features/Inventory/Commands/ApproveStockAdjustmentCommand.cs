@@ -98,9 +98,7 @@ public class ApproveStockAdjustmentCommandHandler
             {
                 InstrumentId = adjustment.InstrumentId,
                 TransactionType = "Adjustment",
-                FromWarehouseId = instrument.WarehouseId,
                 FromLocationId = instrument.LocationId,
-                ToWarehouseId = null,
                 ToLocationId = null,
                 ReferenceType = "StockAdjustment",
                 ReferenceId = adjustment.StockAdjustmentId,

@@ -7,82 +7,34 @@ namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
 public class WarehouseRepository : IWarehouseRepository
 {
-    private readonly PianoBeautyDbContext _context;
-
-    public WarehouseRepository(PianoBeautyDbContext context)
+    private static readonly Warehouse DefaultWarehouse = new()
     {
-        _context = context;
-    }
+        WarehouseId = 1,
+        WarehouseCode = "PB-01",
+        WarehouseName = "PianoBeauty",
+        Address = "Kho PianoBeauty",
+        Status = "Active",
+        CreatedAt = DateTime.UtcNow,
+        UpdatedAt = DateTime.UtcNow
+    };
 
-    public async Task<Warehouse?> GetByIdAsync(long id)
-    {
-        return await _context.Warehouses.FindAsync(id);
-    }
+    public Task<Warehouse?> GetByIdAsync(long id) => Task.FromResult<Warehouse?>(DefaultWarehouse);
 
-    public async Task<Warehouse?> GetByCodeAsync(string code)
-    {
-        return await _context.Warehouses
-            .FirstOrDefaultAsync(w => w.WarehouseCode == code);
-    }
+    public Task<Warehouse?> GetByCodeAsync(string code) => Task.FromResult<Warehouse?>(DefaultWarehouse);
 
-    public async Task<IReadOnlyList<Warehouse>> GetAllAsync()
-    {
-        return await _context.Warehouses
-            .OrderBy(w => w.WarehouseName)
-            .ToListAsync();
-    }
+    public Task<IReadOnlyList<Warehouse>> GetAllAsync() => Task.FromResult<IReadOnlyList<Warehouse>>(new[] { DefaultWarehouse });
 
-    public async Task<IReadOnlyList<Warehouse>> GetByStatusAsync(string status)
-    {
-        return await _context.Warehouses
-            .Where(w => w.Status == status)
-            .OrderBy(w => w.WarehouseName)
-            .ToListAsync();
-    }
+    public Task<IReadOnlyList<Warehouse>> GetByStatusAsync(string status) => Task.FromResult<IReadOnlyList<Warehouse>>(new[] { DefaultWarehouse });
 
-    public async Task<Warehouse> AddAsync(Warehouse warehouse)
-    {
-        warehouse.CreatedAt = DateTime.UtcNow;
-        warehouse.UpdatedAt = DateTime.UtcNow;
-        _context.Warehouses.Add(warehouse);
-        await _context.SaveChangesAsync();
-        return warehouse;
-    }
+    public Task<Warehouse> AddAsync(Warehouse warehouse) => Task.FromResult(warehouse);
 
-    public async Task UpdateAsync(Warehouse warehouse)
-    {
-        warehouse.UpdatedAt = DateTime.UtcNow;
-        _context.Warehouses.Update(warehouse);
-        await _context.SaveChangesAsync();
-    }
+    public Task UpdateAsync(Warehouse warehouse) => Task.CompletedTask;
 
-    public async Task<bool> ExistsAsync(long id)
-    {
-        return await _context.Warehouses.AnyAsync(w => w.WarehouseId == id);
-    }
+    public Task<bool> ExistsAsync(long id) => Task.FromResult(true);
 
-    public async Task<bool> ExistsByCodeAsync(string code, long? excludeId = null)
-    {
-        var query = _context.Warehouses.Where(w => w.WarehouseCode == code);
-        if (excludeId.HasValue)
-        {
-            query = query.Where(w => w.WarehouseId != excludeId.Value);
-        }
-        return await query.AnyAsync();
-    }
+    public Task<bool> ExistsByCodeAsync(string code, long? excludeId = null) => Task.FromResult(false);
 
-    public async Task<bool> ExistsByNameAsync(string name, long? excludeId = null)
-    {
-        var query = _context.Warehouses.Where(w => w.WarehouseName == name);
-        if (excludeId.HasValue)
-        {
-            query = query.Where(w => w.WarehouseId != excludeId.Value);
-        }
-        return await query.AnyAsync();
-    }
+    public Task<bool> ExistsByNameAsync(string name, long? excludeId = null) => Task.FromResult(false);
 
-    public async Task<int> CountAsync()
-    {
-        return await _context.Warehouses.CountAsync();
-    }
+    public Task<int> CountAsync() => Task.FromResult(1);
 }

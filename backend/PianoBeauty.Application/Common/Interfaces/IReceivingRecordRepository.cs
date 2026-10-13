@@ -44,8 +44,6 @@ public interface IReceivingRecordRepository
 
     Task<bool> SupplierExistsAsync(long supplierId, CancellationToken cancellationToken = default);
 
-    Task<bool> WarehouseExistsAsync(long warehouseId, CancellationToken cancellationToken = default);
-
     Task<bool> BatchExistsAsync(long batchId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ReceivingRecord>> GetByBatchIdAsync(long batchId, CancellationToken cancellationToken = default);

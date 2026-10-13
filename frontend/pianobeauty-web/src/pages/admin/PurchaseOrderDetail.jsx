@@ -102,10 +102,7 @@ export default function PurchaseOrderDetail() {
     item.isSparePart === true ||
     Number(item.sparePartId) > 0 ||
     Boolean(item.partCode) ||
-    Boolean(item.sparePartCode) ||
-    Boolean(item.partCategory) ||
-    Boolean(item.sparePartCategory) ||
-    (Number(item.instrumentTypeId) === 1 && Number(item.modelId) === 1);
+    Boolean(item.sparePartCode);
   const instrumentItems = items.filter((item) => !isSparePartItem(item));
   const sparePartItems = items.filter(isSparePartItem);
   const normalizePartName = (value) => String(value || "").trim().toLocaleLowerCase("vi-VN");
@@ -168,28 +165,62 @@ export default function PurchaseOrderDetail() {
       </section>
 
       <section className="sbm-detail-section">
-        <div className="sbm-detail-section-heading"><h2 className="sbm-section-title">Danh sách đàn</h2><span className="sbm-badge sbm-badge-purple">{instrumentItems.length} dòng</span></div>
-        <div className="sbm-detail-table-wrapper"><table className="sbm-table sbm-detail-table"><thead><tr><th>STT</th><th>Thương hiệu</th><th>Model</th><th>Tên đàn</th><th>Tình trạng</th><th>SL</th><th>Năm SX</th><th>Xuất xứ</th><th>Giá dự kiến</th><th>Serial</th></tr></thead><tbody>
-          {instrumentItems.length === 0 ? <tr><td colSpan="10" className="sbm-empty-cell">Đơn hàng chưa có đàn.</td></tr> : instrumentItems.map((item, index) => {
+        <div className="sbm-detail-section-heading">
+          <h2 className="sbm-section-title">Danh sách đàn</h2>
+          <span className="sbm-badge sbm-badge-purple">
+            {instrumentItems.length} dòng · {instrumentItems.reduce((s, it) => s + (Number(it.quantity) || 0), 0)} cây
+          </span>
+        </div>
+        <div className="sbm-detail-table-wrapper"><table className="sbm-table sbm-detail-table"><thead><tr><th>STT</th><th>Thương hiệu</th><th>Model</th><th>Tình trạng</th><th>SL</th><th>Năm SX</th><th>Xuất xứ</th><th>Giá dự kiến</th><th>Serial</th></tr></thead><tbody>
+          {instrumentItems.length === 0 ? <tr><td colSpan="9" className="sbm-empty-cell">Đơn hàng chưa có đàn.</td></tr> : instrumentItems.map((item, index) => {
             const model = models.find((entry) => Number(entry.modelId) === Number(item.modelId));
             const brand = brands.find((entry) => Number(entry.brandId) === Number(model?.brandId));
             const modelName = item.modelName || model?.modelName || "—";
-            const instrumentName = item.instrumentName || modelName;
-            return <tr key={item.batchItemId || index}><td data-label="STT">{index + 1}</td><td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "—"}</td><td data-label="Model">{modelName}</td><td data-label="Tên đàn" className="sbm-text-bold">{instrumentName}</td><td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{formatCondition(item.condition)}</span></td><td data-label="Số lượng" className="sbm-text-bold">{item.quantity} cây</td><td data-label="Năm SX">{item.year || "—"}</td><td data-label="Xuất xứ">{item.origin || "—"}</td><td data-label="Giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td><td data-label="Serial">{item.serialNumber || "—"}</td></tr>;
+            return <tr key={item.batchItemId || index}><td data-label="STT">{index + 1}</td><td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "—"}</td><td data-label="Model">{modelName}</td><td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{formatCondition(item.condition)}</span></td><td data-label="Số lượng" className="sbm-text-bold">{item.quantity} cây</td><td data-label="Năm SX">{item.year || "—"}</td><td data-label="Xuất xứ">{item.origin || "—"}</td><td data-label="Giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td><td data-label="Serial">{item.serialNumber || "—"}</td></tr>;
           })}
         </tbody></table></div>
       </section>
 
       <section className="sbm-detail-section">
-        <div className="sbm-detail-section-heading"><h2 className="sbm-section-title" style={{ color: "#0e7c66" }}>Danh sách linh kiện</h2><span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>{sparePartItems.length} dòng</span></div>
-        <div className="sbm-detail-table-wrapper"><table className="sbm-table sbm-detail-table"><thead><tr><th>STT</th><th>Mã linh kiện</th><th>Loại / Danh mục</th><th>Tên linh kiện</th><th>Đơn vị</th><th>Số lượng</th><th>Đơn giá dự kiến</th></tr></thead><tbody>
-          {sparePartItems.length === 0 ? <tr><td colSpan="7" className="sbm-empty-cell">Đơn hàng chưa có linh kiện.</td></tr> : sparePartItems.map((item, index) => {
+        <div className="sbm-detail-section-heading">
+          <h2 className="sbm-section-title" style={{ color: "#0e7c66" }}>Danh sách linh kiện</h2>
+          <span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>
+            {sparePartItems.length} dòng · {sparePartItems.reduce((s, it) => s + (Number(it.quantity) || 0), 0)} linh kiện
+            {sparePartItems.some((i) => i.packageQuantity)
+              ? ` (${sparePartItems.reduce((s, i) => s + (Number(i.packageQuantity) || 0), 0)} thùng)`
+              : ""}
+          </span>
+        </div>
+        <div className="sbm-detail-table-wrapper"><table className="sbm-table sbm-detail-table"><thead><tr><th>STT</th><th>Mã linh kiện</th><th>Loại / Danh mục</th><th>Tên linh kiện</th><th>Đơn vị</th><th>Quy cách đóng gói</th><th>Số lượng</th><th>Đơn giá dự kiến</th></tr></thead><tbody>
+          {sparePartItems.length === 0 ? <tr><td colSpan="8" className="sbm-empty-cell">Đơn hàng chưa có linh kiện.</td></tr> : sparePartItems.map((item, index) => {
             const sparePart = resolveSparePart(item);
             const category = item.partCategory || sparePart?.category || "Linh kiện";
             const partCode = item.partCode || sparePart?.partCode || "—";
             const partName = item.partName || sparePart?.partName || item.instrumentName || "—";
             const unit = item.partUnit || sparePart?.unit || "Cái";
-            return <tr key={item.batchItemId || index}><td data-label="STT">{index + 1}</td><td data-label="Mã linh kiện"><span className="sbm-id-badge">{partCode}</span></td><td data-label="Loại / Danh mục">{category}</td><td data-label="Tên linh kiện" className="sbm-text-bold">{partName}</td><td data-label="Đơn vị">{unit}</td><td data-label="Số lượng" className="sbm-text-bold">{item.quantity} {unit}</td><td data-label="Đơn giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td></tr>;
+            const hasPkg = item.packageQuantity && item.quantityPerPackage;
+            return (
+              <tr key={item.batchItemId || index}>
+                <td data-label="STT">{index + 1}</td>
+                <td data-label="Mã linh kiện"><span className="sbm-id-badge">{partCode}</span></td>
+                <td data-label="Loại / Danh mục">{category}</td>
+                <td data-label="Tên linh kiện" className="sbm-text-bold">{partName}</td>
+                <td data-label="Đơn vị">{unit}</td>
+                <td data-label="Quy cách đóng gói">
+                  {hasPkg ? (
+                    <span style={{ fontWeight: 600, color: "#2563eb" }}>
+                      {item.packageQuantity} thùng × {item.quantityPerPackage} {unit}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td data-label="Số lượng" className="sbm-text-bold" style={{ color: "#0e7c66" }}>
+                  {item.quantity} {unit}
+                </td>
+                <td data-label="Đơn giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td>
+              </tr>
+            );
           })}
         </tbody></table></div>
       </section>

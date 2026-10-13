@@ -29,6 +29,18 @@ public class GetAllSuppliersQueryHandler : IRequestHandler<GetAllSuppliersQuery,
             suppliers = await _repository.GetAllAsync();
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var search = request.Search.Trim();
+            suppliers = suppliers.Where(s =>
+                (s.SupplierName != null && s.SupplierName.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+                (s.SupplierCode != null && s.SupplierCode.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+                (s.Phone != null && s.Phone.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+                (s.Email != null && s.Email.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+                (s.Address != null && s.Address.Contains(search, StringComparison.OrdinalIgnoreCase))
+            ).ToList();
+        }
+
         var dtos = suppliers.Select(s => new SupplierDto
         {
             SupplierId = s.SupplierId,

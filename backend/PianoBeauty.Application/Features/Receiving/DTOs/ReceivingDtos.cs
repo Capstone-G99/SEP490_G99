@@ -7,7 +7,6 @@ public class CreateReceivingRecordDto
 {
     public long? SupplierId { get; set; }
     public long? BatchId { get; set; }
-    public long WarehouseId { get; set; }
     public string? Notes { get; set; }
     public DateTime? ReceivedDate { get; set; }
     public long? AssignedTechnicianId { get; set; }
@@ -80,8 +79,6 @@ public class ReceivingRecordDto
     public string? BatchCode { get; set; }
     public long? ParentBatchId { get; set; }
     public string? ParentBatchCode { get; set; }
-    public long WarehouseId { get; set; }
-    public string? WarehouseName { get; set; }
     public string? Notes { get; set; }
     public string Status { get; set; } = null!;
     public long CreatedBy { get; set; }
@@ -116,6 +113,8 @@ public class ReceivingBatchItemDto
     public string? SparePartCategory { get; set; }
     /// <summary>True nếu đây là linh kiện (thay cho magic InstrumentTypeId=1, ModelId=1).</summary>
     public bool IsSparePart { get; set; }
+    public int? PackageQuantity { get; set; }
+    public int? QuantityPerPackage { get; set; }
 }
 
 public class ReceivingQuantityComparisonDto
@@ -135,6 +134,8 @@ public class ReceivingQuantityComparisonDto
     public long? SparePartId { get; set; }
     public string? SparePartCode { get; set; }
     public string? SparePartCategory { get; set; }
+    public int? PackageQuantity { get; set; }
+    public int? QuantityPerPackage { get; set; }
 }
 
 public class ReceivingQuantityEntryDto
@@ -171,7 +172,6 @@ public class ReceivingRecordSummaryDto
     public string? BatchCode { get; set; }
     public long? ParentBatchId { get; set; }
     public string? ParentBatchCode { get; set; }
-    public long WarehouseId { get; set; }
     public string? Notes { get; set; }
     public string Status { get; set; } = null!;
     public long CreatedBy { get; set; }

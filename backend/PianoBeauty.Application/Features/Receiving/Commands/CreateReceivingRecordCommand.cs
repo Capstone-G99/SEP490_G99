@@ -49,11 +49,6 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
             return Result<ReceivingRecordDto>.Failure("Chưa đăng nhập", 401);
         }
 
-        if (!await _receivingRecords.WarehouseExistsAsync(request.Dto.WarehouseId, cancellationToken))
-        {
-            return Result<ReceivingRecordDto>.Failure("Không tìm thấy kho", 404);
-        }
-
         if (request.Dto.SupplierId.HasValue &&
             !await _receivingRecords.SupplierExistsAsync(request.Dto.SupplierId.Value, cancellationToken))
         {
@@ -78,7 +73,6 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
             ReceivingCode = receivingCode,
             SupplierId = request.Dto.SupplierId,
             BatchId = request.Dto.BatchId,
-            WarehouseId = request.Dto.WarehouseId,
             Notes = request.Dto.Notes?.Trim(),
             // Header starts in Draft; AddReceivingInstrument / Inspect will
             // transition the aggregate as line items and inspections come in.
@@ -103,7 +97,7 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
         // AddAsync only persists the header, so the navigation properties are not
         // populated yet. Re-read the aggregate so the response carries the same
         // display names as GetReceivingRecordByIdQuery (supplierName,
-        // warehouseName, createdByUsername) instead of silently returning nulls.
+        // createdByUsername) instead of silently returning nulls.
         var hydrated = await _receivingRecords.GetByIdWithDetailsAsync(
             created.ReceivingRecordId, cancellationToken) ?? created;
 
@@ -118,8 +112,6 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
         SupplierName = r.Supplier?.SupplierName,
         BatchId = r.BatchId,
         BatchCode = r.Batch?.BatchCode,
-        WarehouseId = r.WarehouseId,
-        WarehouseName = r.Warehouse?.WarehouseName,
         Notes = r.Notes,
         Status = r.Status,
         CreatedBy = r.CreatedBy,
@@ -138,9 +130,6 @@ public class CreateReceivingRecordCommandValidator : AbstractValidator<CreateRec
 {
     public CreateReceivingRecordCommandValidator()
     {
-        RuleFor(x => x.Dto.WarehouseId)
-            .GreaterThan(0).WithMessage("Kho không hợp lệ");
-
         RuleFor(x => x.Dto.SupplierId)
             .GreaterThan(0).When(x => x.Dto.SupplierId.HasValue)
             .WithMessage("Nhà cung cấp không hợp lệ");

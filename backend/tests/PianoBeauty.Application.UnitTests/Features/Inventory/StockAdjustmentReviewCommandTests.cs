@@ -81,7 +81,6 @@ public sealed class StockAdjustmentReviewCommandTests
         ModelId = 3,
         Condition = "Used",
         Status = "Available",
-        WarehouseId = 1,
         LocationId = 10,
         Notes = null
     };

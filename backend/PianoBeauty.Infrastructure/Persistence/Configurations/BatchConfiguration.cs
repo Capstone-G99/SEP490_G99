@@ -22,11 +22,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
                 .HasForeignKey(e => e.SupplierId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasOne(e => e.Warehouse)
-                .WithMany()
-                .HasForeignKey(e => e.WarehouseId)
-                .OnDelete(DeleteBehavior.Restrict);
-
             builder.HasOne(e => e.PurchaseProposal)
                 .WithMany(e => e.PurchaseOrders)
                 .HasForeignKey(e => e.PurchaseProposalId)

@@ -15,7 +15,6 @@ namespace PianoBeauty.Domain.Entities
         public DateTime UpdatedAt { get; set; }
 
         public DateTime? OrderDate { get; set; }
-        public long? WarehouseId { get; set; }
         public string? PaymentMethod { get; set; }
         public DateTime? ExpectedShipDate { get; set; }
         public int TotalQuantity { get; set; }
@@ -24,7 +23,6 @@ namespace PianoBeauty.Domain.Entities
         public long? ParentBatchId { get; set; }
 
         public Supplier? Supplier { get; set; }
-        public Warehouse? Warehouse { get; set; }
         public PurchaseProposal? PurchaseProposal { get; set; }
         public Batch? ParentBatch { get; set; }
         public ICollection<Batch> SupplementalBatches { get; set; } = new List<Batch>();

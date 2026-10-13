@@ -250,12 +250,6 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
         context.Users.AddRange(managerUser, readOnlyUser, adjusterUser);
         await context.SaveChangesAsync();
 
-        var warehouse = new Warehouse
-        {
-            WarehouseCode = "WH-MAIN",
-            WarehouseName = "Main Warehouse",
-            Status = "Active"
-        };
         var supplier = new Supplier
         {
             SupplierCode = "SUP-TEST",
@@ -274,7 +268,6 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
             BrandName = "Test Brand",
             IsActive = true
         };
-        context.Warehouses.Add(warehouse);
         context.Suppliers.Add(supplier);
         context.InstrumentTypes.Add(instrumentType);
         context.Brands.Add(brand);
@@ -290,27 +283,14 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
         context.InstrumentModels.Add(model);
         await context.SaveChangesAsync();
 
-        // A second warehouse with its own location so the transfer tests can move
-        // an instrument across warehouses, not just across bins.
-        var serviceWarehouse = new Warehouse
-        {
-            WarehouseCode = "WH-SVC",
-            WarehouseName = "Service Warehouse",
-            Status = "Active"
-        };
-        context.Warehouses.Add(serviceWarehouse);
-        await context.SaveChangesAsync();
-
         var originLocation = new WarehouseLocation
         {
-            WarehouseId = warehouse.WarehouseId,
             LocationCode = "A-01",
             LocationName = "Main warehouse aisle A",
             IsActive = true
         };
         var targetLocation = new WarehouseLocation
         {
-            WarehouseId = serviceWarehouse.WarehouseId,
             LocationCode = "S-01",
             LocationName = "Service floor staging",
             IsActive = true
@@ -329,7 +309,6 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
             SerialNumber = "SN-TEST-0001",
             Condition = "Used",
             Status = "Available",
-            WarehouseId = warehouse.WarehouseId,
             LocationId = originLocation.LocationId,
             PurchasePrice = 1000.00m,
             CurrentCostPrice = 1000.00m
@@ -342,8 +321,6 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
             ManagerUserId = managerUser.UserId,
             ReadOnlyUserId = readOnlyUser.UserId,
             AdjusterUserId = adjusterUser.UserId,
-            WarehouseId = warehouse.WarehouseId,
-            ServiceWarehouseId = serviceWarehouse.WarehouseId,
             SupplierId = supplier.SupplierId,
             InstrumentTypeId = instrumentType.InstrumentTypeId,
             ModelId = model.ModelId,
@@ -381,7 +358,6 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
             .SingleAsync(i => i.InstrumentId == Seeded.InstrumentId);
 
         instrument.Status = "Available";
-        instrument.WarehouseId = Seeded.WarehouseId;
         instrument.LocationId = Seeded.OriginLocationId;
         instrument.Notes = null;
 
@@ -438,8 +414,6 @@ public sealed class SeededIds
     public long ManagerUserId { get; init; }
     public long ReadOnlyUserId { get; init; }
     public long AdjusterUserId { get; init; }
-    public long WarehouseId { get; init; }
-    public long ServiceWarehouseId { get; init; }
     public long SupplierId { get; init; }
     public long InstrumentTypeId { get; init; }
     public long ModelId { get; init; }

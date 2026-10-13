@@ -37,13 +37,17 @@ const emptyLine = () => ({
   partCode: "",
   partName: "",
   category: "",
-  unit: "",
+  unit: "Cái",
+  packageQuantity: "1",
+  quantityPerPackage: "1",
   isNewSparePart: false, // true nếu tạo LK mới
 });
 
 const emptySparePartLine = () => ({
   ...emptyLine(),
   itemType: "sparePart",
+  packageQuantity: "1",
+  quantityPerPackage: "1",
   recommendedQuantity: "1",
 });
 
@@ -88,19 +92,26 @@ export default function PurchaseProposalCreate() {
         // Pre-fill từ SparePartTab: items đã có sparePartItems
         const state = location.state;
         if (state?.sparePartItems?.length) {
-          const spLines = state.sparePartItems.map((sp) => ({
-            localId: `${Date.now()}-${Math.random()}-sp`,
-            itemType: "sparePart",
-            sparePartId: sp.sparePartId || null,
-            partCode: sp.partCode || "",
-            partName: sp.partName || "",
-            category: sp.category || "",
-            unit: sp.unit || "",
-            recommendedQuantity: String(sp.recommendedQuantity || 1),
-            purchasePrice: String(sp.purchasePrice || ""),
-            note: sp.note || "",
-            isNewSparePart: false,
-          }));
+          const spLines = state.sparePartItems.map((sp) => {
+            const pkgQty = String(sp.packageQuantity || 1);
+            const qtyPerPkg = String(sp.quantityPerPackage || sp.recommendedQuantity || 1);
+            const totalQty = String(sp.recommendedQuantity || (Number(pkgQty) * Number(qtyPerPkg)));
+            return {
+              localId: `${Date.now()}-${Math.random()}-sp`,
+              itemType: "sparePart",
+              sparePartId: sp.sparePartId || null,
+              partCode: sp.partCode || "",
+              partName: sp.partName || "",
+              category: sp.category || "",
+              unit: sp.unit || "Cái",
+              packageQuantity: pkgQty,
+              quantityPerPackage: qtyPerPkg,
+              recommendedQuantity: totalQty,
+              purchasePrice: String(sp.purchasePrice || ""),
+              note: sp.note || "",
+              isNewSparePart: false,
+            };
+          });
           setItems(spLines.length > 0 ? spLines : [emptyLine()]);
           // Update title if it's a default one
           if (state.source === "spare-parts-tab") {
@@ -130,10 +141,6 @@ export default function PurchaseProposalCreate() {
     label: brand.brandName,
     value: brand,
   }));
-  const knownNames = useMemo(
-    () => [...new Set(models.map((model) => model.modelName).filter(Boolean))],
-    [models]
-  );
   const sparePartOptions = useMemo(
     () =>
       spareParts.map((sp) => ({
@@ -144,16 +151,28 @@ export default function PurchaseProposalCreate() {
     [spareParts]
   );
   const totalQuantity = items.reduce(
-    (sum, item) => sum + Number(item.recommendedQuantity || 0),
+    (sum, item) =>
+      sum +
+      (item.itemType === "sparePart"
+        ? (Number(item.packageQuantity) || 1) * (Number(item.quantityPerPackage) || 1)
+        : Number(item.recommendedQuantity || 0)),
     0
   );
   const instrumentCount = items.filter((it) => it.itemType === "instrument").length;
   const sparePartCount = items.filter((it) => it.itemType === "sparePart").length;
+  const totalSparePartBoxes = items
+    .filter((it) => it.itemType === "sparePart")
+    .reduce((sum, it) => sum + (Number(it.packageQuantity) || 1), 0);
+  const totalEstimatedCost = items.reduce((sum, item) => {
+    const qty =
+      item.itemType === "sparePart"
+        ? (Number(item.packageQuantity) || 1) * (Number(item.quantityPerPackage) || 1)
+        : Number(item.recommendedQuantity || 0);
+    return sum + qty * (Number(item.purchasePrice) || 0);
+  }, 0);
 
   const handleOpenConfirm = (event) => {
     event.preventDefault();
-    const targetWarehouseId = selectedWarehouseId || warehouses[0]?.warehouseId;
-    if (!targetWarehouseId) return setError("Không tìm thấy kho để tạo đề xuất.");
 
     const instrumentItems = items.filter((it) => it.itemType === "instrument");
     const sparePartItems = items.filter((it) => it.itemType === "sparePart");
@@ -168,7 +187,6 @@ export default function PurchaseProposalCreate() {
           (item) =>
             !item.instrumentTypeName.trim() ||
             !item.modelName.trim() ||
-            !item.instrumentName.trim() ||
             Number(item.recommendedQuantity) <= 0
         )
       )
@@ -199,10 +217,12 @@ export default function PurchaseProposalCreate() {
         sparePartItems.some(
           (item) =>
             !item.partName.trim() ||
+            Number(item.packageQuantity) <= 0 ||
+            Number(item.quantityPerPackage) <= 0 ||
             Number(item.recommendedQuantity) <= 0
         )
       )
-        return setError("Vui lòng nhập tên và số lượng ≥ 1 cho các dòng linh kiện.");
+        return setError("Vui lòng nhập tên, số thùng (≥ 1) và số lượng từng thùng (≥ 1) cho các dòng linh kiện.");
       if (
         sparePartItems.some(
           (item) =>
@@ -220,7 +240,7 @@ export default function PurchaseProposalCreate() {
   };
 
   const handleConfirmSubmit = async () => {
-    const targetWarehouseId = selectedWarehouseId || warehouses[0]?.warehouseId;
+    const targetWarehouseId = selectedWarehouseId || warehouses[0]?.warehouseId || 0;
     setSaving(true);
     setError("");
     try {
@@ -238,22 +258,31 @@ export default function PurchaseProposalCreate() {
           modelName: item.modelName.trim(),
           brandId: item.brandId ? Number(item.brandId) : null,
           brandName: item.brandName.trim(),
-          instrumentName: item.instrumentName.trim(),
+          instrumentName:
+            [item.brandName?.trim(), item.modelName?.trim()].filter(Boolean).join(" ") ||
+            item.modelName.trim(),
           recommendedQuantity: Number(item.recommendedQuantity),
           condition: item.condition,
           purchasePrice: Number(item.purchasePrice || 0),
           note: item.note ? item.note.trim() : null,
         })),
-        sparePartItems: sparePartItems.map((item) => ({
-          sparePartId: item.sparePartId || null,
-          partCode: item.partCode?.trim() || null,
-          partName: item.partName.trim(),
-          category: item.category?.trim() || null,
-          unit: item.unit?.trim() || null,
-          recommendedQuantity: Number(item.recommendedQuantity),
-          purchasePrice: Number(item.purchasePrice || 0),
-          note: item.note ? item.note.trim() : null,
-        })),
+        sparePartItems: sparePartItems.map((item) => {
+          const pkg = Number(item.packageQuantity) || 1;
+          const qpp = Number(item.quantityPerPackage) || 1;
+          const total = pkg * qpp;
+          return {
+            sparePartId: item.sparePartId || null,
+            partCode: item.partCode?.trim() || null,
+            partName: item.partName.trim(),
+            category: item.category?.trim() || null,
+            unit: item.unit?.trim() || null,
+            packageQuantity: pkg,
+            quantityPerPackage: qpp,
+            recommendedQuantity: total > 0 ? total : Number(item.recommendedQuantity || 1),
+            purchasePrice: Number(item.purchasePrice || 0),
+            note: item.note ? item.note.trim() : null,
+          };
+        }),
       });
       setShowConfirmModal(false);
       navigate("/supplier-batch-management?tab=proposals", {
@@ -317,7 +346,7 @@ export default function PurchaseProposalCreate() {
                   TỔNG SỐ LƯỢNG
                 </span>
                 <strong style={{ fontSize: "16px", color: "#7c3aed" }}>
-                  {items.length} dòng ({totalQuantity} SL) · {instrumentCount} đàn · {sparePartCount} LK
+                  {items.length} dòng ({totalQuantity} SL) · {instrumentCount} đàn · {sparePartCount} LK{sparePartCount > 0 ? ` (${totalSparePartBoxes} thùng)` : ""}
                 </strong>
               </div>
             </div>
@@ -334,54 +363,25 @@ export default function PurchaseProposalCreate() {
             <h2 className="sbm-section-title" style={{ marginBottom: "16px" }}>
               Thông tin chung đơn đề xuất
             </h2>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-                gap: "16px",
-              }}
-            >
-              <div className="sbm-form-group">
-                <label
-                  style={{
-                    fontSize: "12px",
-                    fontWeight: "600",
-                    color: "#475569",
-                    marginBottom: "6px",
-                    display: "block",
-                  }}
-                >
-                  Tiêu đề đơn đề xuất *
-                </label>
-                <input
-                  className="sbm-input"
-                  required
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  placeholder="Nhập tiêu đề đề xuất..."
-                />
-              </div>
-
-              <div className="sbm-form-group">
-                <label
-                  style={{
-                    fontSize: "12px",
-                    fontWeight: "600",
-                    color: "#475569",
-                    marginBottom: "6px",
-                    display: "block",
-                  }}
-                >
-                  Kho tiếp nhận *
-                </label>
-                <input
-                  type="text"
-                  className="sbm-input"
-                  value="PianoBeauty"
-                  disabled
-                  style={{ backgroundColor: "#f8fafc", cursor: "not-allowed", color: "#64748b" }}
-                />
-              </div>
+            <div className="sbm-form-group">
+              <label
+                style={{
+                  fontSize: "12px",
+                  fontWeight: "600",
+                  color: "#475569",
+                  marginBottom: "6px",
+                  display: "block",
+                }}
+              >
+                Tiêu đề đơn đề xuất *
+              </label>
+              <input
+                className="sbm-input"
+                required
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="Nhập tiêu đề đề xuất..."
+              />
             </div>
 
             <div className="sbm-form-group" style={{ marginTop: "16px" }}>
@@ -465,11 +465,6 @@ export default function PurchaseProposalCreate() {
                     value: model,
                   }));
 
-                const nameOptions = knownNames.map((name) => ({
-                  id: name,
-                  label: name,
-                }));
-
                 return (
                   <div
                     key={item.localId}
@@ -507,9 +502,9 @@ export default function PurchaseProposalCreate() {
                         >
                           {item.itemType === "sparePart" ? "📦 Linh kiện" : "🎹 Đàn"} #{index + 1}
                         </span>
-                        {item.instrumentName && (
+                        {item.itemType === "instrument" && (item.modelName || item.brandName) && (
                           <span style={{ color: "#334155", fontWeight: "600", fontSize: "13px" }}>
-                            {item.instrumentName}
+                            {[item.brandName, item.modelName].filter(Boolean).join(" ")}
                           </span>
                         )}
                         {item.itemType === "sparePart" && item.partName && (
@@ -747,60 +742,235 @@ export default function PurchaseProposalCreate() {
                             })
                           }
                         />
-
-                        <AutocompleteField
-                          label="Tên đàn *"
-                          value={item.instrumentName}
-                          options={nameOptions}
-                          placeholder="VD: Piano Yamaha U3H..."
-                          required
-                          onInput={(value) =>
-                            patchLine(item.localId, { instrumentName: value })
-                          }
-                          onSelect={(option) =>
-                            patchLine(item.localId, { instrumentName: option.label })
-                          }
-                        />
                       </div>
                       </div>
                       )}
 
-                      {/* Bottom Row: 4 fields (Quantity, Condition, PurchasePrice, Note) */}
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(12, minmax(0, 1fr))",
-                          gap: "16px",
-                        }}
-                      >
-                        <div className="sbm-form-group" style={{ gridColumn: "span 2" }}>
-                          <label
-                            style={{
-                              fontSize: "12px",
-                              fontWeight: "600",
-                              color: "#475569",
-                              marginBottom: "6px",
-                              display: "block",
-                            }}
-                          >
-                            Số lượng đề xuất *
-                          </label>
-                          <input
-                            type="number"
-                            className="sbm-input"
-                            min="1"
-                            style={{ height: "36px" }}
-                            value={item.recommendedQuantity}
-                            onChange={(event) =>
-                              patchLine(item.localId, {
-                                recommendedQuantity: event.target.value,
-                              })
-                            }
-                            required
-                          />
-                        </div>
+                      {/* Bottom Row: fields dependent on itemType */}
+                      {item.itemType === "sparePart" ? (
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(12, minmax(0, 1fr))",
+                            gap: "16px",
+                            alignItems: "flex-end",
+                          }}
+                        >
+                          <div className="sbm-form-group" style={{ gridColumn: "span 2" }}>
+                            <label
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            >
+                              Số thùng *
+                            </label>
+                            <input
+                              type="number"
+                              className="sbm-input"
+                              min="1"
+                              style={{ height: "36px" }}
+                              value={item.packageQuantity || "1"}
+                              onChange={(event) => {
+                                const pkg = event.target.value;
+                                const qpp = item.quantityPerPackage || "1";
+                                const total = Math.max(1, (Number(pkg) || 0) * (Number(qpp) || 0));
+                                patchLine(item.localId, {
+                                  packageQuantity: pkg,
+                                  recommendedQuantity: String(total),
+                                });
+                              }}
+                              required
+                            />
+                          </div>
 
-                        {item.itemType === "instrument" && (
+                          <div className="sbm-form-group" style={{ gridColumn: "span 2" }}>
+                            <label
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            >
+                              Số lượng / thùng *
+                            </label>
+                            <input
+                              type="number"
+                              className="sbm-input"
+                              min="1"
+                              style={{ height: "36px" }}
+                              value={item.quantityPerPackage || "1"}
+                              onChange={(event) => {
+                                const qpp = event.target.value;
+                                const pkg = item.packageQuantity || "1";
+                                const total = Math.max(1, (Number(pkg) || 0) * (Number(qpp) || 0));
+                                patchLine(item.localId, {
+                                  quantityPerPackage: qpp,
+                                  recommendedQuantity: String(total),
+                                });
+                              }}
+                              required
+                            />
+                          </div>
+
+                          <div className="sbm-form-group" style={{ gridColumn: "span 2" }}>
+                            <label
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            >
+                              Tổng số lượng
+                            </label>
+                            <div
+                              style={{
+                                height: "36px",
+                                display: "flex",
+                                alignItems: "center",
+                                padding: "0 12px",
+                                background: "#f1f5f9",
+                                border: "1px solid #cbd5e1",
+                                borderRadius: "8px",
+                                fontWeight: "700",
+                                color: "#0e7c66",
+                                fontSize: "14px",
+                                boxSizing: "border-box",
+                              }}
+                            >
+                              {(Number(item.packageQuantity) || 1) * (Number(item.quantityPerPackage) || 1)} {item.unit || "Cái"}
+                            </div>
+                          </div>
+
+                          <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
+                            <label
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            >
+                              Giá nhập (VNĐ) *
+                            </label>
+                            <input
+                              type="number"
+                              className="sbm-input"
+                              min="0"
+                              step="1000"
+                              placeholder="Nhập giá nhập"
+                              style={{ height: "36px" }}
+                              value={item.purchasePrice}
+                              onChange={(event) =>
+                                patchLine(item.localId, {
+                                  purchasePrice: event.target.value,
+                                })
+                              }
+                              required
+                            />
+                          </div>
+
+                          <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
+                            <label
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            >
+                              Thành tiền dự kiến
+                            </label>
+                            <div
+                              style={{
+                                height: "36px",
+                                display: "flex",
+                                alignItems: "center",
+                                padding: "0 12px",
+                                background: "#ecfdf5",
+                                border: "1px solid #a7f3d0",
+                                borderRadius: "8px",
+                                fontWeight: "700",
+                                color: "#047857",
+                                fontSize: "13px",
+                                boxSizing: "border-box",
+                              }}
+                            >
+                              {new Intl.NumberFormat("vi-VN").format(
+                                ((Number(item.packageQuantity) || 1) * (Number(item.quantityPerPackage) || 1)) *
+                                  (Number(item.purchasePrice) || 0)
+                              )} đ
+                            </div>
+                          </div>
+
+                          <div className="sbm-form-group" style={{ gridColumn: "span 12" }}>
+                            <label
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            >
+                              Ghi chú sản phẩm
+                            </label>
+                            <input
+                              type="text"
+                              className="sbm-input"
+                              placeholder="Ghi chú quy cách đóng gói, xuất xứ, bảo quản..."
+                              style={{ height: "36px" }}
+                              value={item.note}
+                              onChange={(event) =>
+                                patchLine(item.localId, { note: event.target.value })
+                              }
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(12, minmax(0, 1fr))",
+                            gap: "16px",
+                          }}
+                        >
+                          <div className="sbm-form-group" style={{ gridColumn: "span 2" }}>
+                            <label
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            >
+                              Số lượng đề xuất *
+                            </label>
+                            <input
+                              type="number"
+                              className="sbm-input"
+                              min="1"
+                              style={{ height: "36px" }}
+                              value={item.recommendedQuantity}
+                              onChange={(event) =>
+                                patchLine(item.localId, {
+                                  recommendedQuantity: event.target.value,
+                                })
+                              }
+                              required
+                            />
+                          </div>
+
                           <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
                             <label
                               style={{
@@ -883,61 +1053,61 @@ export default function PurchaseProposalCreate() {
                               </button>
                             </div>
                           </div>
-                        )}
-                        
-                        <div className="sbm-form-group" style={{ gridColumn: item.itemType === "sparePart" ? "span 5" : "span 3" }}>
-                          <label
-                            style={{
-                              fontSize: "12px",
-                              fontWeight: "600",
-                              color: "#475569",
-                              marginBottom: "6px",
-                              display: "block",
-                            }}
-                          >
-                            Giá nhập (VNĐ) *
-                          </label>
-                          <input
-                            type="number"
-                            className="sbm-input"
-                            min="0"
-                            step="1000"
-                            placeholder="Nhập giá nhập"
-                            style={{ height: "36px" }}
-                            value={item.purchasePrice}
-                            onChange={(event) =>
-                              patchLine(item.localId, {
-                                purchasePrice: event.target.value,
-                              })
-                            }
-                            required
-                          />
-                        </div>
 
-                        <div className="sbm-form-group" style={{ gridColumn: item.itemType === "sparePart" ? "span 5" : "span 4" }}>
-                          <label
-                            style={{
-                              fontSize: "12px",
-                              fontWeight: "600",
-                              color: "#475569",
-                              marginBottom: "6px",
-                              display: "block",
-                            }}
-                          >
-                            Ghi chú sản phẩm
-                          </label>
-                          <input
-                            type="text"
-                            className="sbm-input"
-                            placeholder="Ghi chú màu sắc, tình trạng..."
-                            style={{ height: "36px" }}
-                            value={item.note}
-                            onChange={(event) =>
-                              patchLine(item.localId, { note: event.target.value })
-                            }
-                          />
+                          <div className="sbm-form-group" style={{ gridColumn: "span 3" }}>
+                            <label
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            >
+                              Giá nhập (VNĐ) *
+                            </label>
+                            <input
+                              type="number"
+                              className="sbm-input"
+                              min="0"
+                              step="1000"
+                              placeholder="Nhập giá nhập"
+                              style={{ height: "36px" }}
+                              value={item.purchasePrice}
+                              onChange={(event) =>
+                                patchLine(item.localId, {
+                                  purchasePrice: event.target.value,
+                                })
+                              }
+                              required
+                            />
+                          </div>
+
+                          <div className="sbm-form-group" style={{ gridColumn: "span 4" }}>
+                            <label
+                              style={{
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                color: "#475569",
+                                marginBottom: "6px",
+                                display: "block",
+                              }}
+                            >
+                              Ghi chú sản phẩm
+                            </label>
+                            <input
+                              type="text"
+                              className="sbm-input"
+                              placeholder="Ghi chú màu sắc, tình trạng..."
+                              style={{ height: "36px" }}
+                              value={item.note}
+                              onChange={(event) =>
+                                patchLine(item.localId, { note: event.target.value })
+                              }
+                            />
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -1055,15 +1225,57 @@ export default function PurchaseProposalCreate() {
               <div style={{ padding: "24px" }}>
                 <p
                   style={{
-                    margin: 0,
+                    margin: "0 0 16px",
                     fontSize: "14px",
                     lineHeight: "1.5",
                     color: "#334155",
                     fontWeight: "500",
                   }}
                 >
-                  Vui lòng kiểm tra kỹ thông tin đơn đề xuất trước khi gửi cho Chủ doanh nghiệp phê duyệt.
+                  Vui lòng kiểm tra kỹ thông tin đơn đề xuất trước khi gửi cho Chủ doanh nghiệp phê duyệt:
                 </p>
+
+                <div
+                  style={{
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "10px",
+                    padding: "14px 16px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                    fontSize: "13px",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ color: "#64748b" }}>Tiêu đề:</span>
+                    <strong style={{ color: "#1e293b", maxWidth: "260px", textAlign: "right" }}>{title}</strong>
+                  </div>
+                  {instrumentCount > 0 && (
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: "#64748b" }}>Nhạc cụ:</span>
+                      <strong>{instrumentCount} dòng</strong>
+                    </div>
+                  )}
+                  {sparePartCount > 0 && (
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: "#64748b" }}>Linh kiện:</span>
+                      <strong style={{ color: "#0e7c66" }}>
+                        {sparePartCount} dòng ({totalSparePartBoxes} thùng)
+                      </strong>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ color: "#64748b" }}>Tổng số lượng:</span>
+                    <strong style={{ color: "#7c3aed" }}>{totalQuantity} sản phẩm</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px dashed #cbd5e1", paddingTop: "8px", marginTop: "4px" }}>
+                    <span style={{ color: "#64748b", fontWeight: 600 }}>Tổng tiền dự kiến:</span>
+                    <strong style={{ color: "#059669", fontSize: "15px" }}>
+                      {new Intl.NumberFormat("vi-VN").format(totalEstimatedCost)} đ
+                    </strong>
+                  </div>
+                </div>
               </div>
 
               {/* Footer */}

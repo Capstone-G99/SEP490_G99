@@ -1,0 +1,332 @@
+/* ==========================================================================
+   SUPPLIER MANAGEMENT STYLES (PianoBeauty)
+   ========================================================================== */
+
+.supplier-code-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  letter-spacing: 0.5px;
+}
+
+.supplier-name-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.supplier-name-main {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.supplier-meta-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.supplier-contact-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #2563eb;
+  text-decoration: none;
+  font-size: 13px;
+  transition: color 0.15s ease;
+}
+
+.supplier-contact-link:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.supplier-contact-empty {
+  color: #94a3b8;
+  font-style: italic;
+  font-size: 12px;
+}
+
+.supplier-address-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 260px;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.4;
+}
+
+.supplier-address-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #94a3b8;
+}
+
+.supplier-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.supplier-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.supplier-action-btn:hover {
+  background: #f8fafc;
+  color: #1e293b;
+  border-color: #cbd5e1;
+  transform: translateY(-1px);
+}
+
+.supplier-action-btn.btn-view:hover {
+  background: #eff6ff;
+  color: #2563eb;
+  border-color: #bfdbfe;
+}
+
+.supplier-action-btn.btn-edit:hover {
+  background: #faf5ff;
+  color: #7c3aed;
+  border-color: #ddd6fe;
+}
+
+.supplier-action-btn.btn-delete:hover {
+  background: #fef2f2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.supplier-action-btn.btn-restore:hover {
+  background: #f0fdf4;
+  color: #16a34a;
+  border-color: #bbf7d0;
+}
+
+/* Modal Form Styles */
+.supplier-modal-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.supplier-modal-grid-full {
+  grid-column: 1 / -1;
+}
+
+.supplier-code-input-wrapper {
+  display: flex;
+  gap: 8px;
+}
+
+.supplier-code-input-wrapper input {
+  flex: 1;
+}
+
+.supplier-btn-autocode {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.supplier-btn-autocode:hover {
+  background: #e2e8f0;
+  color: #1e293b;
+}
+
+.supplier-status-toggle {
+  display: flex;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.supplier-status-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 8px;
+  cursor: pointer;
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
+  transition: all 0.15s ease;
+}
+
+.supplier-status-option.selected.active {
+  background: #f0fdf4;
+  border-color: #22c55e;
+  color: #15803d;
+}
+
+.supplier-status-option.selected.inactive {
+  background: #fff7ed;
+  border-color: #f97316;
+  color: #c2410c;
+}
+
+/* Detail Card Styles */
+.supplier-detail-header-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  margin-bottom: 20px;
+}
+
+.supplier-detail-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #7c3aed, #4f46e5);
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.supplier-detail-header-info {
+  flex: 1;
+}
+
+.supplier-detail-header-title {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.supplier-detail-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.supplier-detail-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.supplier-detail-card-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.supplier-detail-box {
+  padding: 14px 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.supplier-detail-box-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  margin-bottom: 6px;
+}
+
+.supplier-detail-box-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+  word-break: break-word;
+}
+
+.supplier-detail-box-full {
+  grid-column: 1 / -1;
+}
+
+/* Empty State */
+.supplier-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 16px;
+  text-align: center;
+  color: #64748b;
+}
+
+.supplier-empty-icon {
+  margin-bottom: 12px;
+  color: #94a3b8;
+}
+
+.supplier-empty-state h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #1e293b;
+}
+
+.supplier-empty-state p {
+  margin: 0;
+  font-size: 13px;
+  max-width: 400px;
+}
+
+/* Success notification toast */
+.supplier-toast-success {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  border-radius: 8px;
+  color: #15803d;
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 16px;
+  animation: supplier-fade-in 0.2s ease-out;
+}
+
+@keyframes supplier-fade-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+

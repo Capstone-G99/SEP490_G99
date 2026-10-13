@@ -54,7 +54,6 @@ public sealed class CreateReceivingRecordHandlerTests
                         ReceivingCode = persisted.ReceivingCode,
                         SupplierId = persisted.SupplierId,
                         BatchId = persisted.BatchId,
-                        WarehouseId = persisted.WarehouseId,
                         Notes = persisted.Notes,
                         Status = persisted.Status,
                         CreatedBy = persisted.CreatedBy,
@@ -64,11 +63,6 @@ public sealed class CreateReceivingRecordHandlerTests
                         Supplier = persisted.SupplierId.HasValue
                             ? new Supplier { SupplierId = persisted.SupplierId.Value, SupplierName = "Acme Pianos" }
                             : null,
-                        Warehouse = new Warehouse
-                        {
-                            WarehouseId = persisted.WarehouseId,
-                            WarehouseName = "Main Warehouse"
-                        },
                         CreatedByUser = new User
                         {
                             UserId = persisted.CreatedBy,
@@ -87,7 +81,6 @@ public sealed class CreateReceivingRecordHandlerTests
         {
             SupplierId = supplierId,
             BatchId = batchId,
-            WarehouseId = 1,
             Notes = "  Shipment from vendor  ",
             ReceivedDate = null
         });
@@ -103,26 +96,6 @@ public sealed class CreateReceivingRecordHandlerTests
         result.StatusCode.Should().Be(401);
         result.IsSuccess.Should().BeFalse();
         _receivingRecords.Verify(
-            r => r.WarehouseExistsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        _receivingRecords.Verify(
-            r => r.AddAsync(It.IsAny<ReceivingRecord>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    [Fact]
-    public async Task Handle_Returns404_WhenWarehouseDoesNotExist()
-    {
-        Authenticate();
-        _receivingRecords
-            .Setup(r => r.WarehouseExistsAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
-        var result = await _sut.Handle(ValidCommand(), CancellationToken.None);
-
-        result.StatusCode.Should().Be(404);
-        result.Error.Should().Contain("kho");
-        _receivingRecords.Verify(
             r => r.AddAsync(It.IsAny<ReceivingRecord>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -131,9 +104,6 @@ public sealed class CreateReceivingRecordHandlerTests
     public async Task Handle_Returns404_WhenSupplierDoesNotExist()
     {
         Authenticate();
-        _receivingRecords
-            .Setup(r => r.WarehouseExistsAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         _receivingRecords
             .Setup(r => r.SupplierExistsAsync(3, It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
@@ -151,9 +121,6 @@ public sealed class CreateReceivingRecordHandlerTests
     public async Task Handle_Returns404_WhenBatchDoesNotExist()
     {
         Authenticate();
-        _receivingRecords
-            .Setup(r => r.WarehouseExistsAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         _receivingRecords
             .Setup(r => r.SupplierExistsAsync(3, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
@@ -174,9 +141,6 @@ public sealed class CreateReceivingRecordHandlerTests
     public async Task Handle_SkipsOptionalLookups_WhenSupplierAndBatchAreOmitted()
     {
         Authenticate();
-        _receivingRecords
-            .Setup(r => r.WarehouseExistsAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         _receivingRecords
             .Setup(r => r.CountForDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
@@ -209,9 +173,6 @@ public sealed class CreateReceivingRecordHandlerTests
     public async Task Handle_GeneratesCodeAndStartsInInspecting_OnHappyPath()
     {
         Authenticate(userId: 7);
-        _receivingRecords
-            .Setup(r => r.WarehouseExistsAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         _receivingRecords
             .Setup(r => r.SupplierExistsAsync(3, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
@@ -248,7 +209,6 @@ public sealed class CreateReceivingRecordHandlerTests
         result.IsSuccess.Should().BeTrue();
         result.Data!.ReceivingRecordId.Should().Be(42);
         result.Data.SupplierName.Should().Be("Acme Pianos");
-        result.Data.WarehouseName.Should().Be("Main Warehouse");
         result.Data.CreatedByUsername.Should().Be("wh.manager");
 
         persisted.Should().NotBeNull();
@@ -256,7 +216,6 @@ public sealed class CreateReceivingRecordHandlerTests
         persisted.ReceivingCode.Should().EndWith("-0006");
         persisted.Status.Should().Be("Draft");
         persisted.CreatedBy.Should().Be(7);
-        persisted.WarehouseId.Should().Be(1);
         persisted.SupplierId.Should().Be(3);
         persisted.BatchId.Should().Be(4);
         persisted.Notes.Should().Be("Shipment from vendor");
@@ -271,9 +230,6 @@ public sealed class CreateReceivingRecordHandlerTests
     public async Task Handle_UsesReceivedDate_ForCodeDateAndSequence()
     {
         Authenticate();
-        _receivingRecords
-            .Setup(r => r.WarehouseExistsAsync(1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         _receivingRecords
             .Setup(r => r.SupplierExistsAsync(3, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
@@ -304,7 +260,6 @@ public sealed class CreateReceivingRecordHandlerTests
             {
                 SupplierId = 3,
                 BatchId = 4,
-                WarehouseId = 1,
                 ReceivedDate = receivedDate
             }),
             CancellationToken.None);

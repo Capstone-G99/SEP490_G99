@@ -33,14 +33,13 @@ public sealed class ReceivingController : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetAll(
         [FromQuery] long? supplierId = null,
-        [FromQuery] long? warehouseId = null,
         [FromQuery] string? status = null,
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
         var result = await _mediator.Send(new GetReceivingRecordsPagedQuery(
-            supplierId, warehouseId, status, search, page, pageSize));
+            supplierId, status, search, page, pageSize));
 
         return result.IsSuccess
             ? Ok(result.Data)

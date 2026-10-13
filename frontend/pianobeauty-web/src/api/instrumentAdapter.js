@@ -1,8 +1,12 @@
 const statusLabels = {
   Available: 'CÓ SẴN',
+  'Có sẵn': 'CÓ SẴN',
   Reserved: 'CHỜ XUẤT',
   'Chờ xuất': 'CHỜ XUẤT',
-  'Out-for-repair': 'CHƯA SỬA CHỮA',
+  'Out-for-repair': 'CHỜ SỬA CHỮA',
+  'Chờ sửa chữa': 'CHỜ SỬA CHỮA',
+  'Chưa sửa chữa': 'CHỜ SỬA CHỮA',
+  'CHƯA SỬA CHỮA': 'CHỜ SỬA CHỮA',
   Sold: 'ĐÃ BÁN',
   Scrapped: 'ĐÃ THANH LÝ',
   Lost: 'BỊ MẤT',

@@ -144,7 +144,6 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
         var instrument = await db.Instruments.AsNoTracking()
             .SingleAsync(i => i.InstrumentId == _factory.Seeded.InstrumentId);
         instrument.LocationId.Should().Be(_factory.Seeded.TargetLocationId);
-        instrument.WarehouseId.Should().Be(_factory.Seeded.ServiceWarehouseId);
 
         var moves = await db.InventoryTransactions.AsNoTracking()
             .Where(t => t.InstrumentId == _factory.Seeded.InstrumentId
@@ -663,7 +662,6 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
                 ModelId = _factory.Seeded.ModelId,
                 Condition = "Used",
                 Status = "Available",
-                WarehouseId = _factory.Seeded.WarehouseId,
                 LocationId = _factory.Seeded.OriginLocationId
             };
             db.Instruments.Add(fresh);

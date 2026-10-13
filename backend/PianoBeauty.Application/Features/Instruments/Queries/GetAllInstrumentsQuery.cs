@@ -9,7 +9,6 @@ public record GetAllInstrumentsQuery(
     long? TypeId = null,
     long? BrandId = null,
     long? ModelId = null,
-    long? WarehouseId = null,
     string? Status = null,
     string? Condition = null,
     long? LocationId = null,
@@ -49,11 +48,6 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             instruments = instruments.Where(i => i.ModelId == request.ModelId.Value).ToList();
         }
 
-        if (request.WarehouseId.HasValue)
-        {
-            instruments = instruments.Where(i => i.WarehouseId == request.WarehouseId.Value).ToList();
-        }
-
         if (!string.IsNullOrEmpty(request.Status))
         {
             var reqStatus = request.Status.Trim();
@@ -64,6 +58,13 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
                 instruments = instruments.Where(i => string.Equals(i.Status, "Reserved", StringComparison.OrdinalIgnoreCase) ||
                                                      string.Equals(i.Status, "Chờ xuất", StringComparison.OrdinalIgnoreCase)).ToList();
             }
+            else if (string.Equals(reqStatus, "Lost", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "Bị mất", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "BI MAT", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i => string.Equals(i.Status, "Lost", StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(i.Status, "Bị mất", StringComparison.OrdinalIgnoreCase)).ToList();
+            }
             else
             {
                 instruments = instruments.Where(i => string.Equals(i.Status, reqStatus, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -72,12 +73,26 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
 
         if (!string.IsNullOrWhiteSpace(request.Condition))
         {
-            instruments = instruments
-                .Where(i => string.Equals(
-                    i.Condition,
-                    request.Condition.Trim(),
-                    StringComparison.OrdinalIgnoreCase))
-                .ToList();
+            var reqCond = request.Condition.Trim();
+            if (string.Equals(reqCond, "Damaged", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(reqCond, "Hư hỏng", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(reqCond, "HU HONG", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i =>
+                    string.Equals(i.Condition, "Damaged", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(i.Condition, "Hư hỏng", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(i.Status, "Damaged", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(i.Status, "Hư hỏng", StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+            else
+            {
+                instruments = instruments
+                    .Where(i => string.Equals(
+                        i.Condition,
+                        reqCond,
+                        StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
         }
 
         if (request.LocationId.HasValue)
@@ -125,7 +140,6 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             PurchasePrice = i.PurchasePrice,
             CurrentCostPrice = i.CurrentCostPrice,
             Status = i.Status,
-            WarehouseId = i.WarehouseId,
             LocationId = i.LocationId,
             Notes = i.Notes,
             ReceivedDate = i.Batch?.ReceivedDate ?? i.CreatedAt,

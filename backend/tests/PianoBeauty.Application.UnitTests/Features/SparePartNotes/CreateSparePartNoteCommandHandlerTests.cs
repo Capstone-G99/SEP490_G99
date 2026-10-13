@@ -10,7 +10,6 @@ namespace PianoBeauty.Application.UnitTests.Features.SparePartNotes;
 /// <summary>
 /// Unit tests cho <see cref="CreateSparePartNoteCommandHandler"/>:
 ///   - User phải authenticated (401).
-///   - Warehouse phải tồn tại (404).
 ///   - PreferredSupplier (nếu có) phải tồn tại (404).
 ///   - Mỗi SparePartId trong Items phải tồn tại (404).
 ///   - Happy path: tạo Note với snapshot PartName/Unit từ SparePart.
@@ -19,7 +18,6 @@ public sealed class CreateSparePartNoteCommandHandlerTests
 {
     private readonly Mock<ISparePartNoteRepository> _noteRepo = new(MockBehavior.Strict);
     private readonly Mock<ISparePartRepository> _spRepo = new(MockBehavior.Strict);
-    private readonly Mock<IWarehouseRepository> _warehouseRepo = new(MockBehavior.Strict);
     private readonly Mock<ISupplierRepository> _supplierRepo = new(MockBehavior.Strict);
     private readonly Mock<ICurrentUserService> _currentUser = new(MockBehavior.Strict);
     private readonly CreateSparePartNoteCommandHandler _sut;
@@ -27,7 +25,7 @@ public sealed class CreateSparePartNoteCommandHandlerTests
     public CreateSparePartNoteCommandHandlerTests()
     {
         _sut = new CreateSparePartNoteCommandHandler(
-            _noteRepo.Object, _spRepo.Object, _warehouseRepo.Object,
+            _noteRepo.Object, _spRepo.Object,
             _supplierRepo.Object, _currentUser.Object);
     }
 
@@ -43,7 +41,7 @@ public sealed class CreateSparePartNoteCommandHandlerTests
         _currentUser.Setup(c => c.IsAuthenticated).Returns(false);
 
         var result = await _sut.Handle(
-            new CreateSparePartNoteCommand(new CreateSparePartNoteDto { Title = "T", WarehouseId = 1 }),
+            new CreateSparePartNoteCommand(new CreateSparePartNoteDto { Title = "T" }),
             CancellationToken.None);
 
         result.IsSuccess.Should().BeFalse();
@@ -51,31 +49,15 @@ public sealed class CreateSparePartNoteCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WarehouseNotFound_Returns404()
-    {
-        Authenticate();
-        _warehouseRepo.Setup(w => w.ExistsAsync(99)).ReturnsAsync(false);
-
-        var result = await _sut.Handle(
-            new CreateSparePartNoteCommand(new CreateSparePartNoteDto { Title = "T", WarehouseId = 99 }),
-            CancellationToken.None);
-
-        result.IsSuccess.Should().BeFalse();
-        result.StatusCode.Should().Be(404);
-        result.Error.Should().Contain("kho");
-    }
-
-    [Fact]
     public async Task Handle_SupplierNotFound_Returns404()
     {
         Authenticate();
-        _warehouseRepo.Setup(w => w.ExistsAsync(1)).ReturnsAsync(true);
         _supplierRepo.Setup(s => s.ExistsAsync(99)).ReturnsAsync(false);
 
         var result = await _sut.Handle(
             new CreateSparePartNoteCommand(new CreateSparePartNoteDto
             {
-                Title = "T", WarehouseId = 1, PreferredSupplierId = 99
+                Title = "T", PreferredSupplierId = 99
             }),
             CancellationToken.None);
 
@@ -88,14 +70,13 @@ public sealed class CreateSparePartNoteCommandHandlerTests
     public async Task Handle_SparePartNotFound_Returns404()
     {
         Authenticate();
-        _warehouseRepo.Setup(w => w.ExistsAsync(1)).ReturnsAsync(true);
         _spRepo.Setup(s => s.GetByIdAsync(88, It.IsAny<CancellationToken>()))
                .ReturnsAsync((SparePart?)null);
 
         var result = await _sut.Handle(
             new CreateSparePartNoteCommand(new CreateSparePartNoteDto
             {
-                Title = "T", WarehouseId = 1,
+                Title = "T",
                 Items = new List<CreateSparePartNoteItemDto>
                 {
                     new() { SparePartId = 88, RecommendedQuantity = 1, EstimatedUnitPrice = 100 }
@@ -112,7 +93,6 @@ public sealed class CreateSparePartNoteCommandHandlerTests
     public async Task Handle_HappyPath_CreatesNote_SnapshotsPartNameAndUnit()
     {
         Authenticate(userId: 7);
-        _warehouseRepo.Setup(w => w.ExistsAsync(1)).ReturnsAsync(true);
 
         var sp = new SparePart
         {
@@ -141,7 +121,6 @@ public sealed class CreateSparePartNoteCommandHandlerTests
             {
                 Title = "Note Q4",
                 Description = "Mô tả",
-                WarehouseId = 1,
                 Items = new List<CreateSparePartNoteItemDto>
                 {
                     new() { SparePartId = 11, RecommendedQuantity = 3, EstimatedUnitPrice = 1500000 }

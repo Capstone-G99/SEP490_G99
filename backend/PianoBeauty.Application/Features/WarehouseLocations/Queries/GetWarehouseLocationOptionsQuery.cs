@@ -10,7 +10,7 @@ namespace PianoBeauty.Application.Features.WarehouseLocations.Queries;
 /// Sort tăng dần theo số lượng → gợi ý vị trí trống nhiều nhất lên đầu.
 /// Dùng cho dropdown chọn vị trí nhập hàng / chọn vị trí đặt đàn.
 /// </summary>
-public record GetWarehouseLocationOptionsQuery(long WarehouseId) : IRequest<Result<IReadOnlyList<WarehouseLocationOptionDto>>>;
+public record GetWarehouseLocationOptionsQuery(string? LocationType = null, long? WarehouseId = null) : IRequest<Result<IReadOnlyList<WarehouseLocationOptionDto>>>;
 
 public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWarehouseLocationOptionsQuery, Result<IReadOnlyList<WarehouseLocationOptionDto>>>
 {
@@ -25,18 +25,26 @@ public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWareho
         GetWarehouseLocationOptionsQuery request,
         CancellationToken cancellationToken = default)
     {
-        if (request.WarehouseId <= 0)
-            return Result<IReadOnlyList<WarehouseLocationOptionDto>>.Failure("WarehouseId không hợp lệ", 400);
+        var rows = await _repository.GetWithCountAsync();
 
-        var rows = await _repository.GetByWarehouseIdWithCountAsync(request.WarehouseId);
+        var query = rows.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(request.LocationType))
+        {
+            query = query.Where(r => string.Equals(r.Location.LocationType, request.LocationType, StringComparison.OrdinalIgnoreCase));
+        }
 
-        var dtos = rows.Select(r => new WarehouseLocationOptionDto
+        var dtos = query.Select(r => new WarehouseLocationOptionDto
         {
             LocationId = r.Location.LocationId,
-            WarehouseId = r.Location.WarehouseId,
             LocationCode = r.Location.LocationCode,
             LocationName = r.Location.LocationName,
-            InstrumentCount = r.InstrumentCount
+            LocationType = r.Location.LocationType,
+            Zone = r.Location.Zone,
+            Aisle = r.Location.Aisle,
+            Rack = r.Location.Rack,
+            QuantityBox = r.Location.QuantityBox,
+            InstrumentCount = r.InstrumentCount,
+            BoxCount = r.BoxCount
         }).ToList();
 
         return Result<IReadOnlyList<WarehouseLocationOptionDto>>.Success(dtos);

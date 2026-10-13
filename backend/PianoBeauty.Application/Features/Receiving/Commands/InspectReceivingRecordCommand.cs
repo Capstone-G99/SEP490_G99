@@ -184,6 +184,12 @@ public class InspectReceivingRecordCommandHandler
                 nextSeq++;
                 var inventoryNumber = $"INS-{now:yyyyMMdd}-{nextSeq:D4}";
 
+                var isUsed = (!string.IsNullOrWhiteSpace(line.Condition) &&
+                    (string.Equals(line.Condition, "Used", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(line.Condition, "Cũ", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(line.Condition, "Đã qua sử dụng", StringComparison.OrdinalIgnoreCase))) ||
+                    line.IsRepairable.HasValue;
+
                 var instrument = new Instrument
                 {
                     InventoryNumber = inventoryNumber,
@@ -196,8 +202,7 @@ public class InspectReceivingRecordCommandHandler
                     Condition = line.Condition,
                     PurchasePrice = line.PurchasePrice,
                     CurrentCostPrice = line.CurrentCostPrice,
-                    Status = "Available",
-                    WarehouseId = record.WarehouseId,
+                    Status = isUsed ? "Out-for-repair" : "Available",
                     LocationId = line.LocationId,
                     Year = line.Year,
                     Origin = line.Origin,
@@ -209,9 +214,7 @@ public class InspectReceivingRecordCommandHandler
                 {
                     InstrumentId = created.InstrumentId,
                     TransactionType = "Receipt",
-                    FromWarehouseId = null,
                     FromLocationId = null,
-                    ToWarehouseId = record.WarehouseId,
                     ToLocationId = line.LocationId,
                     ReferenceType = "ReceivingRecord",
                     ReferenceId = record.ReceivingRecordId,
@@ -291,8 +294,6 @@ public class InspectReceivingRecordCommandHandler
             SupplierName = r.Supplier?.SupplierName,
             BatchId = r.BatchId,
             BatchCode = r.Batch?.BatchCode,
-            WarehouseId = r.WarehouseId,
-            WarehouseName = r.Warehouse?.WarehouseName,
             Notes = r.Notes,
             Status = r.Status,
             CreatedBy = r.CreatedBy,
@@ -351,7 +352,9 @@ public class InspectReceivingRecordCommandHandler
                     ProposedPurchasePrice = bi.ProposedPurchasePrice,
                     SparePartId = bi.SparePartId,
                     SparePartCode = bi.SparePart != null ? bi.SparePart.PartCode : null,
-                    IsSparePart = bi.IsSparePart
+                    IsSparePart = bi.IsSparePart,
+                    PackageQuantity = bi.PackageQuantity,
+                    QuantityPerPackage = bi.QuantityPerPackage
                 })
                 .ToList() ?? new List<ReceivingBatchItemDto>()
         };

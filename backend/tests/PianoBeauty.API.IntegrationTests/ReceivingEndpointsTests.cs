@@ -59,11 +59,10 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
     private HttpClient ReadOnlyClient() =>
         _factory.CreateAuthenticatedClient(_factory.Seeded.ReadOnlyUserId, ReadOnlyRole);
 
-    private static object CreateRecordBody(long warehouseId, long? supplierId = null) => new
+    private static object CreateRecordBody(long? supplierId = null) => new
     {
         supplierId,
         batchId = (long?)null,
-        warehouseId,
         notes = "Integration test shipment"
     };
 
@@ -84,7 +83,7 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
     {
         var response = await client.PostAsJsonAsync(
             "/api/v1/receiving/records",
-            CreateRecordBody(_factory.Seeded.WarehouseId, _factory.Seeded.SupplierId));
+            CreateRecordBody(_factory.Seeded.SupplierId));
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
     }
@@ -117,7 +116,7 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
 
         var response = await _factory.CreateClient().PostAsJsonAsync(
             "/api/v1/receiving/records",
-            CreateRecordBody(_factory.Seeded.WarehouseId));
+            CreateRecordBody());
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
@@ -130,7 +129,7 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
         // WAREHOUSE_STAFF only holds inventory.read.
         var response = await ReadOnlyClient().PostAsJsonAsync(
             "/api/v1/receiving/records",
-            CreateRecordBody(_factory.Seeded.WarehouseId));
+            CreateRecordBody());
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
@@ -146,37 +145,6 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
     }
 
     // ---------- validation and not-found ----------
-
-    [Fact]
-    public async Task CreateRecord_Returns400_WhenWarehouseIdIsInvalid()
-    {
-        if (Skip) return;
-
-        // WarehouseId = 0 trips the FluentValidation rule in the request pipeline
-        // before the handler runs.
-        var response = await ManagerClient().PostAsJsonAsync(
-            "/api/v1/receiving/records",
-            CreateRecordBody(0));
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-    }
-
-    [Fact]
-    public async Task CreateRecord_Returns404_WhenWarehouseDoesNotExist()
-    {
-        if (Skip) return;
-
-        var response = await ManagerClient().PostAsJsonAsync(
-            "/api/v1/receiving/records",
-            CreateRecordBody(999_999));
-
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
-        body.GetProperty("error").GetProperty("code").GetString()
-            .Should().Be("RECEIVING_ERROR");
-        body.GetProperty("error").GetProperty("message").GetString()
-            .Should().Contain("kho");
-    }
 
     [Fact]
     public async Task GetRecordById_Returns404_WhenRecordDoesNotExist()
@@ -253,7 +221,6 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
         var instrument = await db.Instruments.AsNoTracking()
             .SingleAsync(i => i.InstrumentId == materialisedId);
         instrument.InventoryNumber.Should().MatchRegex(@"^INS-\d{8}-\d{4}$");
-        instrument.WarehouseId.Should().Be(_factory.Seeded.WarehouseId);
         instrument.SerialNumber.Should().Be(line.GetProperty("serialNumber").GetString());
         instrument.PurchasePrice.Should().Be(1000.00m);
 
@@ -262,8 +229,6 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
         receipt.TransactionType.Should().Be("Receipt");
         receipt.ReferenceType.Should().Be("ReceivingRecord");
         receipt.ReferenceId.Should().Be(recordId);
-        receipt.ToWarehouseId.Should().Be(_factory.Seeded.WarehouseId);
-        receipt.FromWarehouseId.Should().BeNull();
         receipt.PerformedBy.Should().Be(_factory.Seeded.ManagerUserId);
 
         var inspection = await db.ReceivingInspections.AsNoTracking()

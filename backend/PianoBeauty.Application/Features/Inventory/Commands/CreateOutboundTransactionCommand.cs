@@ -73,7 +73,7 @@ public sealed class CreateOutboundTransactionCommandHandler
                     $"Nhạc cụ '{instrument.InventoryNumber}' không ở trạng thái Available", 409);
             }
 
-            if (instrument.WarehouseId is null || instrument.LocationId is null)
+            if (instrument.LocationId is null)
             {
                 return Result<OutboundTransactionResultDto>.Failure(
                     $"Nhạc cụ '{instrument.InventoryNumber}' chưa có vị trí kho hợp lệ", 409);
@@ -112,9 +112,7 @@ public sealed class CreateOutboundTransactionCommandHandler
                     {
                         InstrumentId = instrument.InstrumentId,
                         TransactionType = "Outbound",
-                        FromWarehouseId = instrument.WarehouseId,
                         FromLocationId = instrument.LocationId,
-                        ToWarehouseId = null,
                         ToLocationId = null,
                         ReferenceType = referenceDocument,
                         ReferenceId = order.OutboundOrderId,
@@ -127,12 +125,10 @@ public sealed class CreateOutboundTransactionCommandHandler
                 order.Items.Add(new OutboundOrderItem
                 {
                     InstrumentId = instrument.InstrumentId,
-                    FromWarehouseId = instrument.WarehouseId!.Value,
                     FromLocationId = instrument.LocationId!.Value,
                     InventoryTransactionId = transaction.InventoryTransactionId
                 });
                 instrument.Status = "Sold";
-                instrument.WarehouseId = null;
                 instrument.LocationId = null;
                 instrument.UpdatedAt = issuedAt;
                 await _uow.Instruments.UpdateAsync(instrument, ct);
@@ -146,7 +142,6 @@ public sealed class CreateOutboundTransactionCommandHandler
                 InventoryTransactionId = transaction.InventoryTransactionId,
                 InstrumentId = instrument.InstrumentId,
                 InventoryNumber = instrument.InventoryNumber,
-                FromWarehouseId = transaction.FromWarehouseId!.Value,
                 FromLocationId = transaction.FromLocationId!.Value
             }).ToArray();
 

@@ -76,6 +76,8 @@ public sealed class CreatePurchaseOrderFromProposalCommandHandler
             ModelId = 1, // Placeholder cho SparePart
             InstrumentName = item.PartName,
             Quantity = item.RecommendedQuantity,
+            PackageQuantity = item.PackageQuantity,
+            QuantityPerPackage = item.QuantityPerPackage,
             ProposedPurchasePrice = item.PurchasePrice,
             IsSparePart = true, // Cờ rõ ràng thay cho magic InstrumentTypeId=1, ModelId=1
             SparePartId = item.SparePartId // Link tới SparePart thực tế để cộng tồn kho khi nhận
@@ -89,7 +91,6 @@ public sealed class CreatePurchaseOrderFromProposalCommandHandler
             Source = "PurchaseProposal",
             PurchaseProposalId = proposal.PurchaseProposalId,
             SupplierId = request.Dto.SupplierId,
-            WarehouseId = proposal.WarehouseId,
             OrderDate = request.Dto.OrderDate ?? now,
             ExpectedShipDate = request.Dto.ExpectedShipDate,
             PaymentMethod = string.IsNullOrWhiteSpace(request.Dto.PaymentMethod) ? null : request.Dto.PaymentMethod.Trim(),
@@ -102,13 +103,17 @@ public sealed class CreatePurchaseOrderFromProposalCommandHandler
         };
 
         var created = await _batchRepository.AddAsync(batch);
+
+        proposal.Status = "PoCreated";
+        proposal.UpdatedAt = now;
+        await _proposalRepository.UpdateAsync(proposal, cancellationToken);
+
         return Result<BatchDto>.Success(new BatchDto
         {
             BatchId = created.BatchId,
             BatchCode = created.BatchCode,
             Source = created.Source,
             SupplierId = created.SupplierId,
-            WarehouseId = created.WarehouseId,
             OrderDate = created.OrderDate,
             ExpectedShipDate = created.ExpectedShipDate,
             PaymentMethod = created.PaymentMethod,

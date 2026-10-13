@@ -19,9 +19,7 @@ public class TransferInventoryResultDto
 {
     public long InstrumentId { get; set; }
     public string InventoryNumber { get; set; } = null!;
-    public long? FromWarehouseId { get; set; }
     public long? FromLocationId { get; set; }
-    public long? ToWarehouseId { get; set; }
     public long? ToLocationId { get; set; }
     public long TransferOutTransactionId { get; set; }
     public long TransferInTransactionId { get; set; }
@@ -55,7 +53,6 @@ public class OutboundTransactionItemResultDto
     public long InventoryTransactionId { get; set; }
     public long InstrumentId { get; set; }
     public string InventoryNumber { get; set; } = null!;
-    public long FromWarehouseId { get; set; }
     public long FromLocationId { get; set; }
 }
 
@@ -119,7 +116,6 @@ public class OutboundOrderItemDto
     public string InventoryNumber { get; set; } = null!;
     public string? SerialNumber { get; set; }
     public string? Condition { get; set; }
-    public long FromWarehouseId { get; set; }
     public long FromLocationId { get; set; }
     public long? InventoryTransactionId { get; set; }
     public string? Status { get; set; }
@@ -165,12 +161,8 @@ public class InventoryTransactionDto
     /// </summary>
     public string TransactionType { get; set; } = null!;
 
-    public long? FromWarehouseId { get; set; }
-    public string? FromWarehouseName { get; set; }
     public long? FromLocationId { get; set; }
     public string? FromLocationCode { get; set; }
-    public long? ToWarehouseId { get; set; }
-    public string? ToWarehouseName { get; set; }
     public long? ToLocationId { get; set; }
     public string? ToLocationCode { get; set; }
     public string? ReferenceType { get; set; }

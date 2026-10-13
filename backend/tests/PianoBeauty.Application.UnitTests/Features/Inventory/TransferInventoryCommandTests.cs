@@ -21,9 +21,7 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory;
 public sealed class TransferInventoryCommandTests
 {
     private const long UserId = 42;
-    private const long FromWarehouseId = 1;
     private const long FromLocationId = 10;
-    private const long ToWarehouseId = 2;
     private const long ToLocationId = 20;
 
     private readonly Mock<IUnitOfWork> _uow = new(MockBehavior.Loose);
@@ -66,23 +64,20 @@ public sealed class TransferInventoryCommandTests
         ModelId = 3,
         Condition = "Used",
         Status = status,
-        WarehouseId = FromWarehouseId,
         LocationId = locationId
     };
 
     private static WarehouseLocation BuildTargetLocation(bool isActive = true) => new()
     {
         LocationId = ToLocationId,
-        WarehouseId = ToWarehouseId,
         LocationCode = "B-01",
-        IsActive = isActive,
-        Warehouse = new Warehouse { WarehouseId = ToWarehouseId, WarehouseName = "Service" }
+        IsActive = isActive
     };
 
     private Task SeedHappyPath()
     {
         _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
-        _locations.Setup(l => l.GetByIdWithWarehouseAsync(ToLocationId)).ReturnsAsync(BuildTargetLocation());
+        _locations.Setup(l => l.GetByIdAsync(ToLocationId)).ReturnsAsync(BuildTargetLocation());
         return Task.CompletedTask;
     }
 
@@ -102,14 +97,12 @@ public sealed class TransferInventoryCommandTests
         result.Data!.InventoryNumber.Should().Be("INS-20260307-0001");
         result.Data.FromLocationId.Should().Be(FromLocationId);
         result.Data.ToLocationId.Should().Be(ToLocationId);
-        result.Data.ToWarehouseId.Should().Be(ToWarehouseId);
         result.Data.TransferOutTransactionId.Should().NotBe(result.Data.TransferInTransactionId);
 
         _transactions.Verify(t => t.AddAsync(
             It.Is<InventoryTransaction>(x =>
                 x.TransactionType == "TransferOut" &&
                 x.FromLocationId == FromLocationId &&
-                x.FromWarehouseId == FromWarehouseId &&
                 x.ToLocationId == null),
             It.IsAny<CancellationToken>()), Times.Once);
 
@@ -117,12 +110,11 @@ public sealed class TransferInventoryCommandTests
             It.Is<InventoryTransaction>(x =>
                 x.TransactionType == "TransferIn" &&
                 x.ToLocationId == ToLocationId &&
-                x.ToWarehouseId == ToWarehouseId &&
                 x.FromLocationId == null),
             It.IsAny<CancellationToken>()), Times.Once);
 
         _instruments.Verify(i => i.UpdateAsync(
-            It.Is<Instrument>(x => x.LocationId == ToLocationId && x.WarehouseId == ToWarehouseId),
+            It.Is<Instrument>(x => x.LocationId == ToLocationId),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -176,7 +168,7 @@ public sealed class TransferInventoryCommandTests
     public async Task Handle_TargetLocationMissing_Returns404()
     {
         _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
-        _locations.Setup(l => l.GetByIdWithWarehouseAsync(ToLocationId)).ReturnsAsync((WarehouseLocation?)null);
+        _locations.Setup(l => l.GetByIdAsync(ToLocationId)).ReturnsAsync((WarehouseLocation?)null);
                 var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
         {
             InstrumentId = 100,
@@ -190,7 +182,7 @@ public sealed class TransferInventoryCommandTests
     public async Task Handle_TargetLocationInactive_Returns409()
     {
         _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
-        _locations.Setup(l => l.GetByIdWithWarehouseAsync(ToLocationId))
+        _locations.Setup(l => l.GetByIdAsync(ToLocationId))
             .ReturnsAsync(BuildTargetLocation(isActive: false));
                 var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
         {

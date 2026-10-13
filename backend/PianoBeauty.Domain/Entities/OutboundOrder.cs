@@ -21,7 +21,6 @@ public class OutboundOrderItem
     public long OutboundOrderItemId { get; set; }
     public long OutboundOrderId { get; set; }
     public long InstrumentId { get; set; }
-    public long FromWarehouseId { get; set; }
     public long FromLocationId { get; set; }
     public long? InventoryTransactionId { get; set; }
     public string? Status { get; set; }

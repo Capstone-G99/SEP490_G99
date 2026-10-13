@@ -44,7 +44,6 @@ public sealed class EntityContractTests
         var instrument = new Instrument();
 
         instrument.Batch.Should().BeNull();
-        instrument.Warehouse.Should().BeNull();
         instrument.Location.Should().BeNull();
         // Required navs stay null until EF hydrates them; the `null!` initializer
         // is suppressed at compile time and only matters at runtime when EF

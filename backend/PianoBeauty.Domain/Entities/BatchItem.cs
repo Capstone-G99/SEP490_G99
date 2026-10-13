@@ -33,6 +33,16 @@ namespace PianoBeauty.Domain.Entities
         /// </summary>
         public long? SparePartId { get; set; }
 
+        /// <summary>
+        /// Số thùng mua (cho linh kiện).
+        /// </summary>
+        public int? PackageQuantity { get; set; }
+
+        /// <summary>
+        /// Số lượng linh kiện trong mỗi thùng.
+        /// </summary>
+        public int? QuantityPerPackage { get; set; }
+
         public Batch? Batch { get; set; }
         public InstrumentType? InstrumentType { get; set; }
         public InstrumentModel? InstrumentModel { get; set; }

@@ -8,6 +8,10 @@ const instrumentService = {
     const { data } = await axiosClient.get(url, { params });
     return data;
   },
+  async getSummary(params = {}) {
+    const { data } = await axiosClient.get(`${url}/summary`, { params });
+    return data;
+  },
   async getEveryItem() {
     const items = [];
     let page = 1;

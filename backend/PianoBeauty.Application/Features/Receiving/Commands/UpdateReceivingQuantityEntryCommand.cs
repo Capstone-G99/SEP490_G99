@@ -56,9 +56,9 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
         WarehouseLocation? location = null;
         if (request.Dto.LocationId.HasValue)
         {
-            location = await _uow.WarehouseLocations.GetByIdWithWarehouseAsync(request.Dto.LocationId.Value);
-            if (location is null || location.WarehouseId != record.WarehouseId || !location.IsActive)
-                return Result<ReceivingRecordDto>.Failure("Vị trí lưu kho không hợp lệ hoặc không thuộc kho nhập", 400);
+            location = await _uow.WarehouseLocations.GetByIdAsync(request.Dto.LocationId.Value);
+            if (location is null || !location.IsActive)
+                return Result<ReceivingRecordDto>.Failure("Vị trí lưu kho không hợp lệ", 400);
         }
 
         BatchItem? batchItem = null;
@@ -232,6 +232,11 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                         inst.LocationId = location.LocationId;
                     }
 
+                    if (itemDetail?.IsRepairable.HasValue == true)
+                    {
+                        inst.IsRepairable = itemDetail.IsRepairable;
+                    }
+
                     var notes = new[]
                     {
                         $"Tên đàn: {entry.InstrumentName}",
@@ -274,7 +279,7 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                             SerialNumber = itemDetail?.SerialNumber?.Trim(),
                             Year = itemDetail?.Year,
                             Origin = itemDetail?.Origin?.Trim(),
-                            Condition = batchItem?.Condition ?? "New",
+                            Condition = batchItem?.Condition ?? existingInstruments.FirstOrDefault()?.Condition ?? (itemDetail?.IsRepairable.HasValue == true ? "Used" : "New"),
                             IsRepairable = itemDetail?.IsRepairable,
                             PurchasePrice = batchItem?.ProposedPurchasePrice ?? 0,
                             CurrentCostPrice = batchItem?.ProposedPurchasePrice ?? 0,

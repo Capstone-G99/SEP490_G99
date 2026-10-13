@@ -20,7 +20,6 @@ public sealed class SparePartNoteRepository : ISparePartNoteRepository
         var query = _context.SparePartNotes
             .AsNoTracking()
             .Include(n => n.Items)
-            .Include(n => n.Warehouse)
             .Include(n => n.Creator)
             .Include(n => n.PreferredSupplier);
 
@@ -38,7 +37,6 @@ public sealed class SparePartNoteRepository : ISparePartNoteRepository
     public Task<SparePartNote?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
         _context.SparePartNotes
             .Include(n => n.Items)
-            .Include(n => n.Warehouse)
             .Include(n => n.Creator)
             .Include(n => n.PreferredSupplier)
             .FirstOrDefaultAsync(n => n.SparePartNoteId == id, cancellationToken);
@@ -64,7 +62,6 @@ public sealed class SparePartNoteRepository : ISparePartNoteRepository
 
         existing.Title = note.Title;
         existing.Description = note.Description;
-        existing.WarehouseId = note.WarehouseId;
         existing.PreferredSupplierId = note.PreferredSupplierId;
         existing.Status = note.Status;
         existing.UpdatedAt = note.UpdatedAt;

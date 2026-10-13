@@ -45,7 +45,13 @@ public sealed class CreateQuantityDiscrepancyCommandHandler
             return Result<DiscrepancyReportDto>.Failure("Phiếu nhập đã có báo cáo sai lệch đang chờ duyệt", 409);
 
         var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record);
-        if (comparisons.Count == 0 || comparisons.All(item => item.Difference == 0))
+        var hasQuantityDifference = comparisons.Count > 0 && comparisons.Any(item => item.Difference != 0);
+        var hasPackagingDiscrepancy = record.QuantityEntries.Any(entry =>
+            !string.IsNullOrWhiteSpace(entry.Notes) &&
+            (entry.Notes.Contains("sai lệch quy cách", StringComparison.OrdinalIgnoreCase) ||
+             entry.Notes.Contains("Quy cách:", StringComparison.OrdinalIgnoreCase)));
+
+        if (!hasQuantityDifference && !hasPackagingDiscrepancy && !request.Notes.Contains("quy cách", StringComparison.OrdinalIgnoreCase))
             return Result<DiscrepancyReportDto>.Failure("Số lượng thực tế đang khớp với PO", 409);
 
         var now = DateTime.UtcNow;

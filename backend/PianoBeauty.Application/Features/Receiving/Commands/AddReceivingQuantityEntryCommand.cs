@@ -41,9 +41,9 @@ public sealed class AddReceivingQuantityEntryCommandHandler
         WarehouseLocation? location = null;
         if (request.Dto.LocationId.HasValue)
         {
-            location = await _uow.WarehouseLocations.GetByIdWithWarehouseAsync(request.Dto.LocationId.Value);
-            if (location is null || location.WarehouseId != record.WarehouseId || !location.IsActive)
-                return Result<ReceivingRecordDto>.Failure("Vị trí lưu kho không hợp lệ hoặc không thuộc kho nhập", 400);
+            location = await _uow.WarehouseLocations.GetByIdAsync(request.Dto.LocationId.Value);
+            if (location is null || !location.IsActive)
+                return Result<ReceivingRecordDto>.Failure("Vị trí lưu kho không hợp lệ", 400);
         }
 
         BatchItem? batchItem = null;

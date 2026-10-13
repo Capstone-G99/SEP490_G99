@@ -13,18 +13,15 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
 {
     private readonly IInstrumentRepository _instrumentRepository;
     private readonly IInstrumentModelRepository _modelRepository;
-    private readonly IWarehouseRepository _warehouseRepository;
     private readonly IWarehouseLocationRepository _locationRepository;
 
     public CreateInstrumentCommandHandler(
         IInstrumentRepository instrumentRepository,
         IInstrumentModelRepository modelRepository,
-        IWarehouseRepository warehouseRepository,
         IWarehouseLocationRepository locationRepository)
     {
         _instrumentRepository = instrumentRepository;
         _modelRepository = modelRepository;
-        _warehouseRepository = warehouseRepository;
         _locationRepository = locationRepository;
     }
 
@@ -46,12 +43,6 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
             return Result<InstrumentDto>.Failure("Không tìm thấy model", 404);
         }
 
-        if (request.Dto.WarehouseId.HasValue &&
-            !await _warehouseRepository.ExistsAsync(request.Dto.WarehouseId.Value))
-        {
-            return Result<InstrumentDto>.Failure("Không tìm thấy kho", 404);
-        }
-
         if (request.Dto.LocationId.HasValue &&
             !await _locationRepository.ExistsAsync(request.Dto.LocationId.Value))
         {
@@ -70,8 +61,12 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
             Condition = request.Dto.Condition,
             PurchasePrice = request.Dto.PurchasePrice,
             CurrentCostPrice = request.Dto.CurrentCostPrice,
-            Status = "Available",
-            WarehouseId = request.Dto.WarehouseId,
+            Status = (!string.IsNullOrWhiteSpace(request.Dto.Condition) &&
+                (string.Equals(request.Dto.Condition, "Used", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(request.Dto.Condition, "Cũ", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(request.Dto.Condition, "Đã qua sử dụng", StringComparison.OrdinalIgnoreCase)))
+                ? "Out-for-repair"
+                : "Available",
             LocationId = request.Dto.LocationId,
             Notes = request.Dto.Notes
         };
@@ -98,7 +93,6 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,
             Status = instrument.Status,
-            WarehouseId = instrument.WarehouseId,
             LocationId = instrument.LocationId,
             Notes = instrument.Notes,
             CreatedAt = instrument.CreatedAt,

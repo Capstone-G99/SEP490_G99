@@ -17,7 +17,6 @@ public class UnitOfWork : IUnitOfWork
     private IInstrumentModelRepository? _instrumentModels;
     private ISupplierRepository? _suppliers;
     private IBatchRepository? _batches;
-    private IWarehouseRepository? _warehouses;
     private IWarehouseLocationRepository? _warehouseLocations;
     private IInstrumentRepository? _instruments;
     private IReceivingRecordRepository? _receivingRecords;
@@ -39,7 +38,6 @@ public class UnitOfWork : IUnitOfWork
     public IInstrumentModelRepository InstrumentModels => _instrumentModels ??= new InstrumentModelRepository(_context);
     public ISupplierRepository Suppliers => _suppliers ??= new SupplierRepository(_context);
     public IBatchRepository Batches => _batches ??= new BatchRepository(_context);
-    public IWarehouseRepository Warehouses => _warehouses ??= new WarehouseRepository(_context);
     public IWarehouseLocationRepository WarehouseLocations => _warehouseLocations ??= new WarehouseLocationRepository(_context);
     public IInstrumentRepository Instruments => _instruments ??= new InstrumentRepository(_context);
     public IReceivingRecordRepository ReceivingRecords => _receivingRecords ??= new ReceivingRecordRepository(_context);

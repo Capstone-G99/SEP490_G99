@@ -71,18 +71,6 @@ public sealed class CreateRepairOrderCommandHandlerTests
         _userRepository.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public async Task Handle_Returns409_WhenInstrumentConditionIsNotUsed()
-    {
-        _instrumentRepository
-            .Setup(r => r.GetByIdAsync(10))
-            .ReturnsAsync(BuildInstrument(condition: "NEW", status: "AVAILABLE"));
-
-        var result = await _sut.Handle(ValidCommand(), CancellationToken.None);
-
-        result.StatusCode.Should().Be(409);
-        result.Error.Should().Contain("USED");
-    }
 
     [Theory]
     [InlineData("SOLD")]

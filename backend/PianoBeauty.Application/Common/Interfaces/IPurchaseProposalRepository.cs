@@ -12,7 +12,6 @@ public interface IPurchaseProposalRepository
     Task<PurchaseProposal?> GetByIdAsync(long id, CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default);
 
-    Task<bool> WarehouseExistsAsync(long warehouseId, CancellationToken cancellationToken = default);
     Task<bool> ModelBelongsToTypeAsync(long modelId, long instrumentTypeId, CancellationToken cancellationToken = default);
 
     Task<PurchaseProposal> CreateAsync(

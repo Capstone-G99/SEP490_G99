@@ -18,7 +18,6 @@ namespace PianoBeauty.Domain.Entities
         public decimal PurchasePrice { get; set; }
         public decimal CurrentCostPrice { get; set; }
         public string Status { get; set; } = null!;
-        public long? WarehouseId { get; set; }
         public long? LocationId { get; set; }
         public string? Notes { get; set; }
         public DateTime CreatedAt { get; set; }
@@ -27,7 +26,6 @@ namespace PianoBeauty.Domain.Entities
         public Batch? Batch { get; set; }
         public InstrumentType InstrumentType { get; set; } = null!;
         public InstrumentModel Model { get; set; } = null!;
-        public Warehouse? Warehouse { get; set; }
         public WarehouseLocation? Location { get; set; }
     }
 }

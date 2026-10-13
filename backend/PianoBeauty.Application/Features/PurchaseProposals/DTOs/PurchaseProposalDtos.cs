@@ -6,8 +6,6 @@ public sealed class PurchaseProposalDto
 {
     public long PurchaseProposalId { get; set; }
     public string ProposalCode { get; set; } = null!;
-    public long WarehouseId { get; set; }
-    public string? WarehouseName { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
     public string Status { get; set; } = null!;
@@ -48,13 +46,14 @@ public sealed class PurchaseProposalSparePartItemDto
     public string? Category { get; set; }
     public string Unit { get; set; } = null!;
     public int RecommendedQuantity { get; set; }
+    public int? PackageQuantity { get; set; }
+    public int? QuantityPerPackage { get; set; }
     public decimal PurchasePrice { get; set; }
     public string Note { get; set; } = null!;
 }
 
 public sealed class CreatePurchaseProposalDto
 {
-    public long WarehouseId { get; set; }
     public string Title { get; set; } = null!;
     public string? Description { get; set; }
     public IReadOnlyList<CreatePurchaseProposalItemDto> Items { get; set; } = [];
@@ -69,7 +68,7 @@ public sealed class CreatePurchaseProposalItemDto
     public string? ModelName { get; set; }
     public long? BrandId { get; set; }
     public string? BrandName { get; set; }
-    public string InstrumentName { get; set; } = null!;
+    public string? InstrumentName { get; set; }
     public string Condition { get; set; } = null!;
     public int RecommendedQuantity { get; set; }
     public decimal PurchasePrice { get; set; }
@@ -88,6 +87,8 @@ public sealed class CreatePurchaseProposalSparePartItemDto
     public string? Category { get; set; }
     public string? Unit { get; set; }
     public int RecommendedQuantity { get; set; }
+    public int? PackageQuantity { get; set; }
+    public int? QuantityPerPackage { get; set; }
     public decimal PurchasePrice { get; set; }
     public string? Note { get; set; }
 }
@@ -98,11 +99,9 @@ public static class PurchaseProposalMapper
     {
         PurchaseProposalId = item.PurchaseProposalId,
         ProposalCode = item.ProposalCode,
-        WarehouseId = item.WarehouseId,
-        WarehouseName = item.Warehouse?.WarehouseName,
         Title = item.Title,
         Description = item.Description,
-        Status = item.Status,
+        Status = (item.PurchaseOrders.Count > 0 || item.Status == "PoCreated" || item.Status == "Ordered") ? "PoCreated" : item.Status,
         CreatedBy = item.CreatedBy,
         CreatedByUsername = item.CreatedByUser?.Username,
         ReviewedBy = item.ReviewedBy,
@@ -140,6 +139,8 @@ public static class PurchaseProposalMapper
                 Category = item.Category,
                 Unit = item.Unit,
                 RecommendedQuantity = item.RecommendedQuantity,
+                PackageQuantity = item.PackageQuantity,
+                QuantityPerPackage = item.QuantityPerPackage,
                 PurchasePrice = item.PurchasePrice,
                 Note = item.NoteSnapshot
             })

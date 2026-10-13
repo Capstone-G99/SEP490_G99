@@ -12,7 +12,6 @@ public class CreateInstrumentDto
     public string Condition { get; set; } = null!;
     public decimal PurchasePrice { get; set; }
     public decimal CurrentCostPrice { get; set; }
-    public long? WarehouseId { get; set; }
     public long? LocationId { get; set; }
     public string? Notes { get; set; }
 }
@@ -28,7 +27,6 @@ public class UpdateInstrumentDto
     public decimal PurchasePrice { get; set; }
     public decimal CurrentCostPrice { get; set; }
     public string Status { get; set; } = null!;
-    public long? WarehouseId { get; set; }
     public long? LocationId { get; set; }
     public string? Notes { get; set; }
 }

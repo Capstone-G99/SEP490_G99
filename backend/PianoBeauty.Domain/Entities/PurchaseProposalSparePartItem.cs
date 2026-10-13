@@ -20,6 +20,16 @@ public class PurchaseProposalSparePartItem
     public int RecommendedQuantity { get; set; }
 
     /// <summary>
+    /// Số thùng mua.
+    /// </summary>
+    public int? PackageQuantity { get; set; }
+
+    /// <summary>
+    /// Số lượng linh kiện trong mỗi thùng.
+    /// </summary>
+    public int? QuantityPerPackage { get; set; }
+
+    /// <summary>
     /// Giá nhập tại thời điểm đề xuất.
     /// </summary>
     public decimal PurchasePrice { get; set; }

@@ -24,10 +24,10 @@ public class WarehouseLocationsController : ControllerBase
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<WarehouseLocationDto>), 200)]
     public async Task<IActionResult> GetAll(
-        [FromQuery] long? warehouseId = null,
-        [FromQuery] bool? isActive = null)
+        [FromQuery] string? locationType = null,
+        [FromQuery] bool? isActive = true)
     {
-        var result = await _mediator.Send(new GetAllWarehouseLocationsQuery(warehouseId, isActive));
+        var result = await _mediator.Send(new GetAllWarehouseLocationsQuery(locationType, isActive));
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
@@ -49,9 +49,9 @@ public class WarehouseLocationsController : ControllerBase
     /// </summary>
     [HttpGet("options")]
     [ProducesResponseType(typeof(IReadOnlyList<WarehouseLocationOptionDto>), 200)]
-    public async Task<IActionResult> GetOptions([FromQuery] long warehouseId)
+    public async Task<IActionResult> GetOptions([FromQuery] string? locationType = null, [FromQuery] long? warehouseId = null)
     {
-        var result = await _mediator.Send(new GetWarehouseLocationOptionsQuery(warehouseId));
+        var result = await _mediator.Send(new GetWarehouseLocationOptionsQuery(locationType, warehouseId));
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });

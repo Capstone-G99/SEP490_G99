@@ -26,7 +26,6 @@ public class InstrumentRepository : IInstrumentRepository
             .Include(i => i.InstrumentType)
             .Include(i => i.Model)
             .ThenInclude(m => m.Brand)
-            .Include(i => i.Warehouse)
             .Include(i => i.Location)
             .FirstOrDefaultAsync(i => i.InstrumentId == id);
     }
@@ -49,7 +48,6 @@ public class InstrumentRepository : IInstrumentRepository
             .Include(i => i.InstrumentType)
             .Include(i => i.Model)
             .ThenInclude(m => m.Brand)
-            .Include(i => i.Warehouse)
             .Include(i => i.Location)
             .Include(i => i.Batch)
             .OrderByDescending(i => i.CreatedAt)

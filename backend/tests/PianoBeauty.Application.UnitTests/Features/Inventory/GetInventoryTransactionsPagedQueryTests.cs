@@ -38,14 +38,10 @@ public sealed class GetInventoryTransactionsPagedQueryTests
         InstrumentId = instrumentId,
         TransactionType = type,
         TransactionDate = date,
-        FromWarehouseId = 1,
-        FromWarehouse = new Warehouse { WarehouseId = 1, WarehouseName = "Main Warehouse" },
         FromLocationId = 10,
-        FromLocation = new WarehouseLocation { LocationId = 10, WarehouseId = 1, LocationCode = "A-02" },
-        ToWarehouseId = 2,
-        ToWarehouse = new Warehouse { WarehouseId = 2, WarehouseName = "Service" },
+        FromLocation = new WarehouseLocation { LocationId = 10, LocationCode = "A-02" },
         ToLocationId = 20,
-        ToLocation = new WarehouseLocation { LocationId = 20, WarehouseId = 2, LocationCode = "B-01" },
+        ToLocation = new WarehouseLocation { LocationId = 20, LocationCode = "B-01" },
         PerformedBy = 7,
         PerformedByUser = new User { UserId = 7, Username = "warehouse.staff" },
         Instrument = new Instrument { InstrumentId = instrumentId, InventoryNumber = "INS-20260307-0001" },
@@ -77,9 +73,7 @@ public sealed class GetInventoryTransactionsPagedQueryTests
         item.InventoryTransactionId.Should().Be(41);
         item.InventoryNumber.Should().Be("INS-20260307-0001");
         item.TransactionType.Should().Be("TransferOut");
-        item.FromWarehouseName.Should().Be("Main Warehouse");
         item.FromLocationCode.Should().Be("A-02");
-        item.ToWarehouseName.Should().Be("Service");
         item.ToLocationCode.Should().Be("B-01");
         item.PerformedByUsername.Should().Be("warehouse.staff");
         item.Notes.Should().Be("Moved to service floor");
@@ -104,14 +98,14 @@ public sealed class GetInventoryTransactionsPagedQueryTests
 
         await Sut.Handle(new GetInventoryTransactionsPagedQuery(
             InstrumentId: 100, TransactionType: "Adjustment",
-            From: from, To: to, WarehouseId: 2, PerformedBy: 7,
+            From: from, To: to, PerformedBy: 7,
             Page: 3, PageSize: 50));
 
         _transactions.Verify(t => t.GetAllAsync(
-            100, "Adjustment", from, to, 2, 7, 3, 50, It.IsAny<CancellationToken>()),
+            100, "Adjustment", from, to, null, 7, 3, 50, It.IsAny<CancellationToken>()),
             Times.Once);
         _transactions.Verify(t => t.CountAsync(
-            100, "Adjustment", from, to, 2, 7, It.IsAny<CancellationToken>()),
+            100, "Adjustment", from, to, null, 7, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -226,7 +220,7 @@ public sealed class GetInventoryTransactionsPagedQueryTests
         var item = result.Data!.Items.Should().ContainSingle().Subject;
         item.TransactionType.Should().Be("Adjustment");
         item.InventoryNumber.Should().BeEmpty();
-        item.FromWarehouseName.Should().BeNull();
+        item.FromLocationCode.Should().BeNull();
         item.PerformedByUsername.Should().BeNull();
     }
 }

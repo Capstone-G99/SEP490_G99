@@ -71,8 +71,6 @@ public class GetReceivingRecordByIdQueryHandler
             BatchCode = r.Batch?.BatchCode,
             ParentBatchId = r.Batch?.ParentBatchId,
             ParentBatchCode = r.Batch?.ParentBatch?.BatchCode ?? parentBatch?.BatchCode,
-            WarehouseId = r.WarehouseId,
-            WarehouseName = r.Warehouse?.WarehouseName,
             Notes = r.Notes,
             Status = (r.Status == "Completed" && r.Batch?.Status == "WaitingSupplemental") ? "WaitingSupplemental" : r.Status,
             CreatedBy = r.CreatedBy,
@@ -203,7 +201,9 @@ public class GetReceivingRecordByIdQueryHandler
                         SparePartId = sparePartId,
                         SparePartCode = sparePart?.PartCode,
                         SparePartCategory = sparePart?.Category,
-                        IsSparePart = isSparePart
+                        IsSparePart = isSparePart,
+                        PackageQuantity = bi.PackageQuantity ?? parentItem?.PackageQuantity,
+                        QuantityPerPackage = bi.QuantityPerPackage ?? parentItem?.QuantityPerPackage
                     };
                 })
                 .ToList() ?? new List<ReceivingBatchItemDto>()
@@ -269,7 +269,9 @@ public class GetReceivingRecordByIdQueryHandler
                 IsSparePart = isSparePart,
                 SparePartId = sparePartId,
                 SparePartCode = sparePart?.PartCode,
-                SparePartCategory = sparePart?.Category
+                SparePartCategory = sparePart?.Category,
+                PackageQuantity = orderedItem.PackageQuantity ?? parentItem?.PackageQuantity,
+                QuantityPerPackage = orderedItem.QuantityPerPackage ?? parentItem?.QuantityPerPackage
             };
         }).ToList();
 

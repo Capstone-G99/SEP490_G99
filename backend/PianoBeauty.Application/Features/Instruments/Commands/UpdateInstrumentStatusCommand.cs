@@ -50,7 +50,6 @@ public class UpdateInstrumentStatusCommandHandler : IRequestHandler<UpdateInstru
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,
             Status = instrument.Status,
-            WarehouseId = instrument.WarehouseId,
             LocationId = instrument.LocationId,
             Notes = instrument.Notes,
             CreatedAt = instrument.CreatedAt,

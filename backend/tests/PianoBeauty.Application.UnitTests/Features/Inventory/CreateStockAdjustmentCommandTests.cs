@@ -60,7 +60,6 @@ public sealed class CreateStockAdjustmentCommandTests
         ModelId = 3,
         Condition = "Used",
         Status = status,
-        WarehouseId = 1,
         LocationId = 10
     };
 

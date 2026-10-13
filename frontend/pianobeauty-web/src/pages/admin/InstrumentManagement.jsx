@@ -9,7 +9,6 @@ import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
 import {
   RefreshCw,
-  Plus,
   TrendingUp,
   Package,
   CheckCircle,
@@ -47,6 +46,14 @@ export default function InstrumentManagement() {
   const [filterStatus, setFilterStatus] = useState("");
   const [filterCondition, setFilterCondition] = useState("");
   const [filterLocation, setFilterLocation] = useState("");
+  const [summaryStats, setSummaryStats] = useState({
+    total: 0,
+    available: 0,
+    outForRepair: 0,
+    reserved: 0,
+    damaged: 0,
+    lost: 0
+  });
   const [activeDropdown, setActiveDropdown] = useState(null);
 
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -62,12 +69,35 @@ export default function InstrumentManagement() {
   const [formData, setFormData] = useState({});
   const navigate = useNavigate();
 
-  const loadData = async (targetPage = page, query = search) => {
+  const loadData = async (targetPage = page, query = search, overrides = {}) => {
     setLoading(true);
     setError("");
+    const brandIdVal = overrides.brandId !== undefined ? overrides.brandId : filterBrandId;
+    const typeIdVal = overrides.typeId !== undefined ? overrides.typeId : filterTypeId;
+    const modelIdVal = overrides.modelId !== undefined ? overrides.modelId : filterModelId;
+    const statusVal = overrides.status !== undefined ? overrides.status : filterStatus;
+    const conditionVal = overrides.condition !== undefined ? overrides.condition : filterCondition;
+    const locationVal = overrides.locationId !== undefined ? overrides.locationId : filterLocation;
     try {
-      const [result, brands, models, locations] = await Promise.all([
-        instrumentService.getAll({ page: targetPage, pageSize: 20, search: query || undefined, brandId: filterBrandId || undefined, typeId: filterTypeId || undefined, modelId: filterModelId || undefined, status: filterStatus || undefined, condition: filterCondition || undefined, locationId: filterLocation || undefined }),
+      const [result, summary, brands, models, locations] = await Promise.all([
+        instrumentService.getAll({
+          page: targetPage,
+          pageSize: 20,
+          search: query || undefined,
+          brandId: brandIdVal || undefined,
+          typeId: typeIdVal || undefined,
+          modelId: modelIdVal || undefined,
+          status: statusVal || undefined,
+          condition: conditionVal || undefined,
+          locationId: locationVal || undefined
+        }),
+        instrumentService.getSummary({
+          search: query || undefined,
+          brandId: brandIdVal || undefined,
+          typeId: typeIdVal || undefined,
+          modelId: modelIdVal || undefined,
+          locationId: locationVal || undefined
+        }).catch(() => null),
         brandService.getAll(),
         instrumentModelService.getAll(),
         warehouseLocationService.getAll(),
@@ -77,6 +107,9 @@ export default function InstrumentManagement() {
       setData(result.items.map((item) => toInstrumentView(item, nextCatalogs)));
       setTotal(result.total);
       setPage(result.page);
+      if (summary) {
+        setSummaryStats(summary);
+      }
     } catch (cause) {
       setError(apiErrorMessage(cause));
     } finally {
@@ -162,7 +195,7 @@ export default function InstrumentManagement() {
       if (editingItem) {
         await instrumentService.update(editingItem.instrumentId, {
           ...payload,
-          status: { "CÓ SẴN": "Available", "ĐANG LƯU KHO": "Reserved", "CHƯA SỬA CHỮA": "Out-for-repair" }[formData.status] || formData.raw?.status || "Available",
+          status: { "CÓ SẴN": "Available", "ĐANG LƯU KHO": "Reserved", "CHỜ XUẤT": "Reserved", "CHỜ SỬA CHỮA": "Out-for-repair", "CHƯA SỬA CHỮA": "Out-for-repair" }[formData.status] || formData.raw?.status || "Available",
           color: formData.raw?.color || null,
           size: formData.raw?.size || null,
         });
@@ -222,10 +255,12 @@ export default function InstrumentManagement() {
   function renderStatus(status) {
     if (status === "CÓ SẴN") {
       return <span className="im-status im-status-ready">CÓ SẴN</span>;
-    } else if (status === "CHƯA SỬA CHỮA") {
-      return <span className="im-status im-status-repair">CHƯA SỬA CHỮA</span>;
+    } else if (status === "CHỜ SỬA CHỮA" || status === "CHƯA SỬA CHỮA") {
+      return <span className="im-status im-status-repair">CHỜ SỬA CHỮA</span>;
     } else if (status === "CHỜ XUẤT") {
       return <span className="im-status im-status-pending-outbound">CHỜ XUẤT</span>;
+    } else if (status === "BỊ MẤT" || status === "Lost" || status === "Bị mất") {
+      return <span className="im-status im-status-lost">BỊ MẤT</span>;
     }
     return <span className="im-status im-status-storage">{status}</span>;
   }
@@ -266,10 +301,6 @@ export default function InstrumentManagement() {
                   <RefreshCw size={14} />
                   Làm mới
                 </button>
-                <button onClick={handleAddClick} className="im-btn im-btn-primary">
-                  <Plus size={16} />
-                  Thêm Đàn Mới
-                </button>
               </div>
             </div>
 
@@ -277,9 +308,9 @@ export default function InstrumentManagement() {
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
                   <span className="im-kpi-label">TỔNG NHẠC CỤ</span>
-                  <div className="im-kpi-value">{total}</div>
+                  <div className="im-kpi-value">{summaryStats.total || total}</div>
                   <span className="im-kpi-trend im-text-success">
-                    <TrendingUp size={12} /> +1 tuần này
+                    <TrendingUp size={12} /> Toàn bộ kho
                   </span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-blue-light im-text-blue">
@@ -290,7 +321,7 @@ export default function InstrumentManagement() {
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
                   <span className="im-kpi-label">CÓ SẴN</span>
-                  <div className="im-kpi-value im-text-success">{data.filter(i => i.status === "CÓ SẴN").length}</div>
+                  <div className="im-kpi-value im-text-success">{summaryStats.available}</div>
                   <span className="im-kpi-desc">Sẵn sàng sử dụng</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-success-light im-text-success">
@@ -300,8 +331,8 @@ export default function InstrumentManagement() {
 
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
-                  <span className="im-kpi-label">CHƯA SỬA CHỮA</span>
-                  <div className="im-kpi-value im-text-warning">{data.filter(i => i.status === "CHƯA SỬA CHỮA").length}</div>
+                  <span className="im-kpi-label">CHỜ SỬA CHỮA</span>
+                  <div className="im-kpi-value im-text-warning">{summaryStats.outForRepair}</div>
                   <span className="im-kpi-desc im-text-warning">Đàn cũ chờ sửa chữa</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-warning-light im-text-warning">
@@ -311,23 +342,34 @@ export default function InstrumentManagement() {
 
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
-                  <span className="im-kpi-label">HƯ HỎNG</span>
-                  <div className="im-kpi-value im-text-danger">{data.filter(i => i.condition === "Hư hỏng").length}</div>
-                  <span className="im-kpi-desc im-text-danger">Chờ linh kiện</span>
+                  <span className="im-kpi-label">CHỜ XUẤT</span>
+                  <div className="im-kpi-value im-text-primary">{summaryStats.reserved}</div>
+                  <span className="im-kpi-desc im-text-primary">Đã chọn xuất kho</span>
                 </div>
-                <div className="im-kpi-icon-wrap im-bg-danger-light im-text-danger">
+                <div className="im-kpi-icon-wrap im-bg-primary-light im-text-primary">
+                  <Warehouse size={20} />
+                </div>
+              </div>
+
+              <div className="im-kpi-card">
+                <div className="im-kpi-info">
+                  <span className="im-kpi-label">HƯ HỎNG</span>
+                  <div className="im-kpi-value im-text-amber">{summaryStats.damaged}</div>
+                  <span className="im-kpi-desc im-text-amber">Cần thẩm định / sửa</span>
+                </div>
+                <div className="im-kpi-icon-wrap im-bg-amber-light im-text-amber">
                   <AlertTriangle size={20} />
                 </div>
               </div>
 
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
-                  <span className="im-kpi-label">CHỜ XUẤT</span>
-                  <div className="im-kpi-value im-text-primary">{data.filter(i => i.status === "CHỜ XUẤT").length}</div>
-                  <span className="im-kpi-desc im-text-primary">Đã chọn xuất kho</span>
+                  <span className="im-kpi-label">BỊ MẤT</span>
+                  <div className="im-kpi-value im-text-danger">{summaryStats.lost}</div>
+                  <span className="im-kpi-desc im-text-danger">Ghi nhận thất thoát</span>
                 </div>
-                <div className="im-kpi-icon-wrap im-bg-primary-light im-text-primary">
-                  <Warehouse size={20} />
+                <div className="im-kpi-icon-wrap im-bg-danger-light im-text-danger">
+                  <AlertTriangle size={20} />
                 </div>
               </div>
             </div>
@@ -346,11 +388,26 @@ export default function InstrumentManagement() {
               
               <div className="im-filter-grid">
                 <div className="im-filter-item">
-                  <label>THƯƠNG HIỆU</label>
+                  <label>MODEL</label>
                   <div className="im-select-wrapper">
-                    <select className="im-select" value={filterBrandId} onChange={(e) => setFilterBrandId(e.target.value)}>
-                      <option value="">Tất cả Thương hiệu</option>
-                      {catalogs.brands.map(b => <option key={b.brandId} value={b.brandId}>{b.brandName}</option>)}
+                    <select
+                      className="im-select"
+                      value={filterModelId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFilterModelId(val);
+                        loadData(1, search, { modelId: val });
+                      }}
+                    >
+                      <option value="">Tất cả Model</option>
+                      {catalogs.models.map(m => {
+                        const brand = catalogs.brands.find(b => b.brandId === m.brandId);
+                        return (
+                          <option key={m.modelId} value={m.modelId}>
+                            {m.modelName}{brand ? ` (${brand.brandName})` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -358,11 +415,20 @@ export default function InstrumentManagement() {
                 <div className="im-filter-item">
                   <label>TRẠNG THÁI</label>
                   <div className="im-select-wrapper">
-                    <select className="im-select" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+                    <select
+                      className="im-select"
+                      value={filterStatus}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFilterStatus(val);
+                        loadData(1, search, { status: val });
+                      }}
+                    >
                       <option value="">Tất cả Trạng thái</option>
                       <option value="Available">Có sẵn</option>
-                      <option value="Out-for-repair">Chưa sửa chữa</option>
+                      <option value="Out-for-repair">Chờ sửa chữa</option>
                       <option value="Reserved">Chờ xuất</option>
+                      <option value="Lost">Bị mất</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -370,10 +436,19 @@ export default function InstrumentManagement() {
                 <div className="im-filter-item">
                   <label>PHÂN LOẠI ĐÀN</label>
                   <div className="im-select-wrapper">
-                    <select className="im-select" value={filterCondition} onChange={(e) => setFilterCondition(e.target.value)}>
+                    <select
+                      className="im-select"
+                      value={filterCondition}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFilterCondition(val);
+                        loadData(1, search, { condition: val });
+                      }}
+                    >
                       <option value="">Tất cả phân loại</option>
                       <option value="New">Đàn mới</option>
                       <option value="Used">Đàn cũ</option>
+                      <option value="Damaged">Hư hỏng</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -381,7 +456,15 @@ export default function InstrumentManagement() {
                 <div className="im-filter-item">
                   <label>VỊ TRÍ</label>
                   <div className="im-select-wrapper">
-                    <select className="im-select" value={filterLocation} onChange={(e) => setFilterLocation(e.target.value)}>
+                    <select
+                      className="im-select"
+                      value={filterLocation}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFilterLocation(val);
+                        loadData(1, search, { locationId: val });
+                      }}
+                    >
                       <option value="">Tất cả Vị trí</option>
                       {catalogs.locations.map(l => <option key={l.locationId} value={l.locationId}>{l.locationCode}</option>)}
                     </select>
@@ -399,10 +482,9 @@ export default function InstrumentManagement() {
                   <thead>
                     <tr>
                       <th className="text-center"><input type="checkbox" className="im-checkbox" /></th>
-                      <th className="text-center">MÃ ĐÀN</th>
+                      <th className="text-center">SỐ SERIAL</th>
                       <th>TÊN ĐÀN & THƯƠNG HIỆU</th>
                       <th>MODEL</th>
-                      <th>SỐ SERIAL</th>
                       <th className="text-center">PHÂN LOẠI</th>
                       <th className="text-center">TRẠNG THÁI</th>
                       <th className="text-center">THAO TÁC</th>
@@ -413,7 +495,7 @@ export default function InstrumentManagement() {
                       <tr key={item.id}>
                         <td className="text-center"><input type="checkbox" className="im-checkbox" /></td>
                         <td className="text-center">
-                          <span className="im-id-badge">{item.id}</span>
+                          <span className="im-id-badge">{item.serial || "—"}</span>
                         </td>
                         <td>
                           <div className="im-item-info">
@@ -431,7 +513,6 @@ export default function InstrumentManagement() {
                           </div>
                         </td>
                         <td className="im-font-mono">{item.model}</td>
-                        <td className="im-font-mono im-font-bold">{item.serial}</td>
                         <td className="text-center">{renderInstrumentType(item)}</td>
                         <td className="text-center">{renderStatus(item.status)}</td>
                         <td className="text-center im-dropdown-container">
@@ -577,7 +658,7 @@ export default function InstrumentManagement() {
                   <div className="im-select-wrapper">
                     <select value={formData.status || "CÓ SẴN"} onChange={(e) => setFormData({ ...formData, status: e.target.value })} className="im-select">
                       <option value="CÓ SẴN">CÓ SẴN</option>
-                      <option value="CHƯA SỬA CHỮA">CHƯA SỬA CHỮA</option>
+                      <option value="CHỜ SỬA CHỮA">CHỜ SỬA CHỮA</option>
                       <option value="ĐANG LƯU KHO">ĐANG LƯU KHO</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
@@ -711,7 +792,7 @@ export default function InstrumentManagement() {
               {viewingIsUsed && !repairContext.loading && !repairContext.activeOrder && !repairContext.completedOrder && (
                 <div className="im-detail-row">
                   <span>Sửa chữa</span>
-                  <strong>Chưa sửa chữa</strong>
+                  <strong>Chờ sửa chữa</strong>
                 </div>
               )}
 

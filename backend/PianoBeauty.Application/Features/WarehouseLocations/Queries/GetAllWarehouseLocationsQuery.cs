@@ -5,7 +5,7 @@ using PianoBeauty.Application.Features.WarehouseLocations.DTOs;
 
 namespace PianoBeauty.Application.Features.WarehouseLocations.Queries;
 
-public record GetAllWarehouseLocationsQuery(long? WarehouseId = null, bool? IsActive = null) : IRequest<Result<IReadOnlyList<WarehouseLocationDto>>>;
+public record GetAllWarehouseLocationsQuery(string? LocationType = null, bool? IsActive = true) : IRequest<Result<IReadOnlyList<WarehouseLocationDto>>>;
 
 public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWarehouseLocationsQuery, Result<IReadOnlyList<WarehouseLocationDto>>>
 {
@@ -18,32 +18,46 @@ public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWareho
 
     public async Task<Result<IReadOnlyList<WarehouseLocationDto>>> Handle(GetAllWarehouseLocationsQuery request, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<Domain.Entities.WarehouseLocation> locations;
+        var locations = request.IsActive.HasValue
+            ? await _repository.GetByStatusAsync(request.IsActive.Value)
+            : await _repository.GetAllAsync();
 
-        if (request.WarehouseId.HasValue)
-        {
-            locations = request.IsActive.HasValue
-                ? await _repository.GetByWarehouseIdAndStatusAsync(request.WarehouseId.Value, request.IsActive.Value)
-                : await _repository.GetByWarehouseIdAsync(request.WarehouseId.Value);
-        }
-        else
-        {
-            locations = await _repository.GetAllAsync();
+        var filteredLocations = locations
+            .Where(l => string.IsNullOrWhiteSpace(request.LocationType) ||
+                        string.Equals(l.LocationType, request.LocationType, StringComparison.OrdinalIgnoreCase))
+            .ToList();
 
-            if (request.IsActive.HasValue)
-            {
-                locations = locations.Where(l => l.IsActive == request.IsActive.Value).ToList();
-            }
-        }
+        var containerTuples = await _repository.GetContainersByLocationIdsAsync(
+            filteredLocations.Select(l => l.LocationId),
+            cancellationToken);
 
-        var dtos = locations.Select(l => new WarehouseLocationDto
+        var containersByLocation = containerTuples
+            .GroupBy(c => c.LocationId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<LocationContainerDto>)g.Select(c => new LocationContainerDto
+                {
+                    ContainerName = c.ContainerName,
+                    ReceivingRecordId = c.ReceivingRecordId,
+                    ReceivingCode = c.ReceivingCode,
+                    Quantity = c.Quantity,
+                    ItemName = c.ItemName,
+                    ReceivedAt = c.ReceivedAt
+                }).ToList());
+
+        var dtos = filteredLocations.Select(l => new WarehouseLocationDto
         {
             LocationId = l.LocationId,
-            WarehouseId = l.WarehouseId,
             LocationCode = l.LocationCode,
             LocationName = l.LocationName,
             Description = l.Description,
-            IsActive = l.IsActive
+            LocationType = l.LocationType,
+            Zone = l.Zone,
+            Aisle = l.Aisle,
+            Rack = l.Rack,
+            QuantityBox = l.QuantityBox,
+            IsActive = l.IsActive,
+            Containers = containersByLocation.TryGetValue(l.LocationId, out var cList) ? cList : Array.Empty<LocationContainerDto>()
         }).ToList();
 
         return Result<IReadOnlyList<WarehouseLocationDto>>.Success(dtos);

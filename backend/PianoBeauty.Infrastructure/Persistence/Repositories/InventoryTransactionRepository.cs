@@ -108,9 +108,7 @@ public sealed class InventoryTransactionRepository : IInventoryTransactionReposi
             .AsNoTracking()
             .AsQueryable()
             .Include(t => t.Instrument)
-            .Include(t => t.FromWarehouse)
             .Include(t => t.FromLocation)
-            .Include(t => t.ToWarehouse)
             .Include(t => t.ToLocation)
             .Include(t => t.PerformedByUser);
 
@@ -144,12 +142,6 @@ public sealed class InventoryTransactionRepository : IInventoryTransactionReposi
         if (to.HasValue)
         {
             query = query.Where(t => t.TransactionDate <= to.Value);
-        }
-
-        if (warehouseId.HasValue)
-        {
-            query = query.Where(t => t.FromWarehouseId == warehouseId.Value
-                                     || t.ToWarehouseId == warehouseId.Value);
         }
 
         if (performedBy.HasValue)

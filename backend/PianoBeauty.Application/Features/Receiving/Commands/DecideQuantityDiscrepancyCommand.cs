@@ -139,7 +139,6 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                 Source = "Supplemental",
                 ParentBatchId = original.BatchId,
                 SupplierId = original.SupplierId,
-                WarehouseId = original.WarehouseId,
                 OrderDate = now,
                 ExpectedShipDate = original.ExpectedShipDate,
                 PaymentMethod = original.PaymentMethod,

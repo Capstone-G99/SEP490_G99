@@ -10,7 +10,14 @@ import { apiErrorMessage } from "../../api/apiError";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
 
-const statusLabel = { PendingApproval: "Chờ duyệt", Pending: "Chờ duyệt", Approved: "Đã duyệt", Rejected: "Từ chối" };
+const statusLabel = {
+  PendingApproval: "Chờ duyệt",
+  Pending: "Chờ duyệt",
+  Approved: "Đã duyệt",
+  PoCreated: "Đã tạo đơn nhập hàng",
+  Ordered: "Đã tạo đơn nhập hàng",
+  Rejected: "Từ chối"
+};
 
 export default function PurchaseProposalDetail() {
   const { proposalId } = useParams();
@@ -234,7 +241,7 @@ export default function PurchaseProposalDetail() {
                   <PlusCircle size={17} /> Tạo đơn đặt hàng
                 </button>
               )}
-              {(proposal?.purchaseOrderId || proposal?.purchaseOrderCode) && (
+              {(proposal?.purchaseOrderId || (proposal?.purchaseOrderCode && proposal?.purchaseOrderCode !== "Chưa tạo PO")) && (
                 <button type="button" className="sbm-btn sbm-btn-primary" onClick={handleNavigateToPO}>
                   <ExternalLink size={17} /> Xem PO {proposal.purchaseOrderCode || proposal.purchaseOrderId}
                 </button>
@@ -259,7 +266,24 @@ export default function PurchaseProposalDetail() {
                 <h2 className="sbm-section-title">Thông tin đề xuất</h2>
                 <div className="sbm-detail-grid">
                   <div className="sbm-detail-field"><span>Mã PP</span><strong>{proposal.proposalCode}</strong></div>
-                  <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${proposal.status === "Approved" ? "sbm-badge-green" : proposal.status === "Rejected" ? "sbm-badge-red" : "sbm-badge-yellow"}`}>{statusLabel[proposal.status] || proposal.status}</span></strong></div>
+                  <div className="sbm-detail-field">
+                    <span>Trạng thái</span>
+                    <strong>
+                      <span className={`sbm-badge ${
+                        proposal.status === "PoCreated" || proposal.status === "Ordered" || (proposal.purchaseOrderId || (proposal.purchaseOrderCode && proposal.purchaseOrderCode !== "Chưa tạo PO"))
+                          ? "sbm-badge-purple"
+                          : proposal.status === "Approved"
+                          ? "sbm-badge-green"
+                          : proposal.status === "Rejected"
+                          ? "sbm-badge-red"
+                          : "sbm-badge-yellow"
+                      }`}>
+                        {(proposal.status === "PoCreated" || proposal.status === "Ordered" || (proposal.purchaseOrderId || (proposal.purchaseOrderCode && proposal.purchaseOrderCode !== "Chưa tạo PO")))
+                          ? "Đã tạo đơn nhập hàng"
+                          : (statusLabel[proposal.status] || proposal.status)}
+                      </span>
+                    </strong>
+                  </div>
                   <div className="sbm-detail-field"><span>Kho đề xuất</span><strong>PianoBeauty</strong></div>
                   <div className="sbm-detail-field"><span>Người tạo</span><strong>{proposal.createdByUsername || "—"}</strong></div>
                   <div className="sbm-detail-field"><span>Ngày tạo</span><strong>{formatDate(proposal.createdAt)}</strong></div>
@@ -268,7 +292,7 @@ export default function PurchaseProposalDetail() {
                   <div className="sbm-detail-field">
                     <span>PO liên kết</span>
                     <strong>
-                      {proposal.purchaseOrderCode || proposal.purchaseOrderId || proposal.batchId ? (
+                      {(proposal.purchaseOrderCode && proposal.purchaseOrderCode !== "Chưa tạo PO") || proposal.purchaseOrderId || proposal.batchId ? (
                         <span
                           style={{ color: "#7c3aed", cursor: "pointer", textDecoration: "underline", display: "inline-flex", alignItems: "center", gap: "4px" }}
                           onClick={handleNavigateToPO}
@@ -328,28 +352,59 @@ export default function PurchaseProposalDetail() {
                   </h2>
                   <span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>
                     {sparePartItems.length} dòng · {totalSparePartQty} linh kiện
+                    {sparePartItems.some((i) => i.packageQuantity)
+                      ? ` (${sparePartItems.reduce((s, i) => s + (Number(i.packageQuantity) || 0), 0)} thùng)`
+                      : ""}
                   </span>
                 </div>
                 <div className="sbm-detail-table-wrapper">
                   <table className="sbm-table">
                     <thead>
-                      <tr><th>STT</th><th>Mã linh kiện</th><th>Tên linh kiện</th><th>Đơn vị</th><th>Số lượng</th><th>Đơn giá dự kiến</th><th>Ghi chú</th></tr>
+                      <tr>
+                        <th>STT</th>
+                        <th>Mã linh kiện</th>
+                        <th>Tên linh kiện</th>
+                        <th>Đơn vị</th>
+                        <th>Quy cách đóng gói</th>
+                        <th>Tổng số lượng</th>
+                        <th>Đơn giá dự kiến</th>
+                        <th>Thành tiền dự kiến</th>
+                        <th>Ghi chú</th>
+                      </tr>
                     </thead>
                     <tbody>
                       {sparePartItems.length === 0 ? (
-                        <tr><td colSpan="7" className="sbm-empty-cell">Không có dòng linh kiện nào.</td></tr>
+                        <tr><td colSpan="9" className="sbm-empty-cell">Không có dòng linh kiện nào.</td></tr>
                       ) : (
-                        sparePartItems.map((item, index) => (
-                          <tr key={item.purchaseProposalSparePartItemId || index}>
-                            <td>{index + 1}</td>
-                            <td><span className="sbm-id-badge">{sparePartCodeById.get(String(item.sparePartId)) || item.partCode || "—"}</span></td>
-                            <td className="sbm-text-bold">{item.partName || "—"}</td>
-                            <td>{item.unit || "Cái"}</td>
-                            <td className="sbm-text-bold">{item.recommendedQuantity} {item.unit || "Cái"}</td>
-                            <td>{new Intl.NumberFormat("vi-VN").format(item.purchasePrice || 0)} đ</td>
-                            <td>{item.note || "—"}</td>
-                          </tr>
-                        ))
+                        sparePartItems.map((item, index) => {
+                          const hasPkg = item.packageQuantity && item.quantityPerPackage;
+                          const totalLineCost = (Number(item.recommendedQuantity) || 0) * (Number(item.purchasePrice) || 0);
+                          return (
+                            <tr key={item.purchaseProposalSparePartItemId || index}>
+                              <td>{index + 1}</td>
+                              <td><span className="sbm-id-badge">{sparePartCodeById.get(String(item.sparePartId)) || item.partCode || "—"}</span></td>
+                              <td className="sbm-text-bold">{item.partName || "—"}</td>
+                              <td>{item.unit || "Cái"}</td>
+                              <td>
+                                {hasPkg ? (
+                                  <span style={{ fontWeight: 600, color: "#2563eb" }}>
+                                    {item.packageQuantity} thùng × {item.quantityPerPackage} {item.unit || "cái"}
+                                  </span>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                              <td className="sbm-text-bold" style={{ color: "#0e7c66" }}>
+                                {item.recommendedQuantity} {item.unit || "Cái"}
+                              </td>
+                              <td>{new Intl.NumberFormat("vi-VN").format(item.purchasePrice || 0)} đ</td>
+                              <td style={{ fontWeight: 600, color: "#047857" }}>
+                                {new Intl.NumberFormat("vi-VN").format(totalLineCost)} đ
+                              </td>
+                              <td>{item.note || "—"}</td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

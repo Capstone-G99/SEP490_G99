@@ -69,7 +69,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             {
                 var instrument = await _uow.Instruments.GetByIdAsync(id);
                 if (instrument is null) return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
-                if (instrument.Status != "Available" || instrument.WarehouseId is null || instrument.LocationId is null)
+                if (instrument.Status != "Available" || instrument.LocationId is null)
                     return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để xuất kho", 409);
                 
                 var condition = instrument.Condition?.Trim().ToLowerInvariant() ?? "";
@@ -102,7 +102,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     order.Items.Add(new PianoBeauty.Domain.Entities.OutboundOrderItem
                     {
                         InstrumentId = instrument.InstrumentId,
-                        FromWarehouseId = instrument.WarehouseId!.Value,
                         FromLocationId = instrument.LocationId!.Value
                     });
                     instrument.Status = "Reserved";
@@ -126,7 +125,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                         {
                             // Missing / Lost instrument during outbound inspection
                             instrument.Status = "Lost";
-                            instrument.WarehouseId = null;
                             instrument.LocationId = null;
                             var noteText = string.IsNullOrWhiteSpace(item.Notes)
                                 ? "Bị mất / thất thoát khi kiểm xuất kho"
@@ -141,9 +139,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                             {
                                 InstrumentId = instrument.InstrumentId,
                                 TransactionType = "Loss",
-                                FromWarehouseId = item.FromWarehouseId,
                                 FromLocationId = item.FromLocationId,
-                                ToWarehouseId = null,
                                 ToLocationId = null,
                                 ReferenceType = order.OrderCode,
                                 ReferenceId = order.OutboundOrderId,
@@ -168,7 +164,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                             }
 
                             instrument.Status = "Sold";
-                            instrument.WarehouseId = null;
                             instrument.LocationId = null;
                             var noteText = string.IsNullOrWhiteSpace(item.Notes)
                                 ? "Hư hỏng khi kiểm xuất kho (Đã chuyển condition sang Used)"
@@ -183,9 +178,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                             {
                                 InstrumentId = instrument.InstrumentId,
                                 TransactionType = "Outbound",
-                                FromWarehouseId = item.FromWarehouseId,
                                 FromLocationId = item.FromLocationId,
-                                ToWarehouseId = null,
                                 ToLocationId = null,
                                 ReferenceType = order.OrderCode,
                                 ReferenceId = order.OutboundOrderId,
@@ -201,7 +194,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                         {
                             // Standard item export
                             instrument.Status = "Sold";
-                            instrument.WarehouseId = null;
                             instrument.LocationId = null;
                             if (!string.IsNullOrWhiteSpace(item.Notes))
                             {
@@ -215,9 +207,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                             {
                                 InstrumentId = instrument.InstrumentId,
                                 TransactionType = "Outbound",
-                                FromWarehouseId = item.FromWarehouseId,
                                 FromLocationId = item.FromLocationId,
-                                ToWarehouseId = null,
                                 ToLocationId = null,
                                 ReferenceType = order.OrderCode,
                                 ReferenceId = order.OutboundOrderId,
@@ -318,7 +308,7 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
         if (replacementInstrument is null)
             return Result<OutboundOrderDetailDto>.Failure("Không tìm thấy nhạc cụ thay thế", 404);
 
-        if (replacementInstrument.Status != "Available" || replacementInstrument.WarehouseId is null || replacementInstrument.LocationId is null)
+        if (replacementInstrument.Status != "Available" || replacementInstrument.LocationId is null)
             return Result<OutboundOrderDetailDto>.Failure($"Nhạc cụ '{replacementInstrument.InventoryNumber}' không sẵn sàng trong kho", 409);
 
         // Chỉ được chọn đàn NEW hoặc REPAIRED, không được đổi đàn CŨ (Used)
@@ -342,7 +332,6 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
                 if (targetInstrument is not null)
                 {
                     targetInstrument.Status = "Lost";
-                    targetInstrument.WarehouseId = null;
                     targetInstrument.LocationId = null;
                     var noteText = string.IsNullOrWhiteSpace(request.Dto.Reason)
                         ? "Bị mất khi kiểm xuất kho (Đã đổi cây đàn khác)"
@@ -356,9 +345,7 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
                     {
                         InstrumentId = targetInstrument.InstrumentId,
                         TransactionType = "Loss",
-                        FromWarehouseId = targetItem.FromWarehouseId,
                         FromLocationId = targetItem.FromLocationId,
-                        ToWarehouseId = null,
                         ToLocationId = null,
                         ReferenceType = order.OrderCode,
                         ReferenceId = order.OutboundOrderId,
@@ -396,7 +383,6 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
             {
                 OutboundOrderId = order.OutboundOrderId,
                 InstrumentId = replacementInstrument.InstrumentId,
-                FromWarehouseId = replacementInstrument.WarehouseId!.Value,
                 FromLocationId = replacementInstrument.LocationId!.Value,
                 Status = "pass",
                 Notes = $"Đổi thay thế cho {targetInstrument?.InventoryNumber ?? $"#{targetItem.OutboundOrderItemId}"}"
@@ -431,7 +417,6 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
             InventoryNumber = item.Instrument?.InventoryNumber ?? "",
             SerialNumber = item.Instrument?.SerialNumber,
             Condition = item.Instrument?.Condition,
-            FromWarehouseId = item.FromWarehouseId,
             FromLocationId = item.FromLocationId,
             InventoryTransactionId = item.InventoryTransactionId,
             Status = item.Status,
