@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Wrench,
   Clock3,
@@ -8,24 +8,47 @@ import {
   Package,
   Plus,
   Trash2,
-  FileText
+  FileText,
+  RefreshCw,
+  X,
+  User,
+  Calendar,
+  Layers,
+  ArrowRight
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar.jsx";
 import { Header } from "../../components/header/Header.jsx";
 import repairService from "../../api/repairService";
 import sparePartService from "../../api/sparePartService";
+import repairOutboundService from "../../api/repairOutboundService";
+import { warehouseLocationService } from "../../api/masterDataService";
 import { getCurrentUser } from "../../api/authService";
+import { parsePickingSlip, autoAllocateContainers } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
 import "./RepairTaskStaff.css";
+
+const STATUS_FILTERS = [
+  { value: "ALL", label: "Tất cả" },
+  { value: "PENDING", label: "Chờ kiểm định" },
+  { value: "INSPECTING", label: "Đang kiểm định" },
+  { value: "PENDING_REVIEW", label: "Chờ xem xét" },
+  { value: "APPROVED", label: "Chờ lấy linh kiện" },
+  { value: "IN_PROGRESS", label: "Đang sửa chữa" },
+  { value: "PENDING_QA", label: "Chờ QC" },
+  { value: "COMPLETED", label: "Hoàn thành" },
+];
 
 export default function RepairTaskStaff() {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [taskDetails, setTaskDetails] = useState({});
+  const [taskParts, setTaskParts] = useState({});
+  const [warehouseLocations, setWarehouseLocations] = useState([]);
 
   // Report Modal states
   const [showReportModal, setShowReportModal] = useState(false);
@@ -42,7 +65,7 @@ export default function RepairTaskStaff() {
     try {
       const params = {};
       if (!isAdmin) {
-        params.technicianId = currentUser.userId;
+        params.technicianId = currentUser?.userId;
       }
       const data = await repairService.getOrders(params);
       setTasks(data);
@@ -59,13 +82,18 @@ export default function RepairTaskStaff() {
   useEffect(() => {
     loadTasks();
     sparePartService.getAll().then(setSparePartsDb).catch(console.error);
+    warehouseLocationService.getAll({ locationType: 'SPARE_PART' }).then(setWarehouseLocations).catch(console.error);
   }, []);
 
   const loadTaskDetails = async (id) => {
-    if (taskDetails[id]) return;
+    if (taskDetails[id] && taskParts[id]) return;
     try {
-      const detail = await repairService.getOrderById(id);
+      const [detail, parts] = await Promise.all([
+        repairService.getOrderById(id),
+        repairService.getParts({ repairOrderId: id }).catch(() => [])
+      ]);
       setTaskDetails(prev => ({ ...prev, [id]: detail }));
+      setTaskParts(prev => ({ ...prev, [id]: Array.isArray(parts) ? parts : [] }));
     } catch (err) {
       console.error(err);
     }
@@ -80,16 +108,50 @@ export default function RepairTaskStaff() {
   const selectedTask = tasks.find(t => t.repairOrderId === selectedTaskId);
   const details = taskDetails[selectedTaskId] || selectedTask;
 
+  const currentPickingSlip = useMemo(() => {
+    if (!details) return null;
+    const parsed = parsePickingSlip(details);
+    if (parsed) return parsed;
+    const parts = taskParts[details.repairOrderId] || [];
+    if (['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(details.status) && parts.length > 0) {
+      const alloc = autoAllocateContainers(parts, sparePartsDb, warehouseLocations);
+      return {
+        slipCode: `XK-LK-${details.repairOrderId}`,
+        items: alloc.flatMap(p => p.allocations)
+      };
+    }
+    return null;
+  }, [details, taskParts, sparePartsDb, warehouseLocations]);
+
+  // Check picking status in repairOutboundService
+  const outboundRecord = useMemo(() => {
+    if (!details?.repairOrderId) return null;
+    return repairOutboundService.getByRepairOrderId(details.repairOrderId);
+  }, [details?.repairOrderId, submitting]);
+
+  const isTechnicianPicked = outboundRecord?.status === 'TECHNICIAN_PICKED' || ['IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(details?.status);
+
+  const handleConfirmPickedParts = () => {
+    if (!selectedTaskId) return;
+    repairOutboundService.markTechnicianPicked(selectedTaskId);
+    alert('Đã xác nhận lấy linh kiện thành công!');
+    setTaskDetails(prev => ({ ...prev }));
+  };
+
   const handleUpdateStatus = async (newStatus) => {
     if (!selectedTaskId) return;
     setSubmitting(true);
     try {
+      if (newStatus === "IN_PROGRESS") {
+        repairOutboundService.markTechnicianPicked(selectedTaskId);
+      }
+
       if (newStatus === "COMPLETED") {
         await repairService.updateOrder(selectedTaskId, {
-        technicianId: details.technicianId,
-        status: "PENDING_REVIEW",
-        notes: details.notes
-      });
+          technicianId: details.technicianId,
+          status: "PENDING_REVIEW",
+          notes: details.notes
+        });
       } else {
         await repairService.updateOrder(selectedTaskId, {
           technicianId: details.technicianId,
@@ -174,233 +236,524 @@ export default function RepairTaskStaff() {
 
   const filteredTasks = tasks.filter(t => {
     const term = search.toLowerCase();
-    return (t.inventoryNumber?.toLowerCase().includes(term) || t.repairOrderId.toString().includes(term));
+    const matchSearch = (t.inventoryNumber?.toLowerCase().includes(term) || t.repairOrderId.toString().includes(term));
+    const matchStatus = statusFilter === "ALL" || t.status === statusFilter;
+    return matchSearch && matchStatus;
   });
 
   const getStatusBadge = (status) => {
     switch (status) {
-      case "PENDING": return <span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '12px', background: '#fef3c7', color: '#d97706' }}>Chờ kiểm định</span>;
-      case "INSPECTING": return <span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '12px', background: '#e0e7ff', color: '#4f46e5' }}>Đang kiểm định</span>;
-      case "PENDING_REVIEW": return <span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '12px', background: '#fef08a', color: '#854d0e' }}>Chờ xem xét</span>;
-      case "REJECTED": return <span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '12px', background: '#fecaca', color: '#b91c1c' }}>Từ chối</span>;
-      case "APPROVED": return <span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '12px', background: '#bbf7d0', color: '#166534' }}>Đã duyệt (Chờ LK)</span>;
-      case "IN_PROGRESS": return <span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '12px', background: '#dbeafe', color: '#2563eb' }}>Đang sửa</span>;
-      case "PENDING_QA": return <span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '12px', background: '#fef08a', color: '#a16207' }}>Chờ QC</span>;
-      case "COMPLETED": return <span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '12px', background: '#d1fae5', color: '#059669' }}>Hoàn thành</span>;
-      case "CANCELLED": return <span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '12px', background: '#fee2e2', color: '#dc2626' }}>Đã hủy</span>;
-      default: return <span>{status}</span>;
+      case "PENDING":
+        return <span className="repair-status-badge pending"><Clock3 size={12} /> Chờ kiểm định</span>;
+      case "INSPECTING":
+        return <span className="repair-status-badge inspecting"><Search size={12} /> Đang kiểm định</span>;
+      case "PENDING_REVIEW":
+        return <span className="repair-status-badge pending_review"><AlertTriangle size={12} /> Chờ xem xét</span>;
+      case "REJECTED":
+        return <span className="repair-status-badge rejected"><X size={12} /> Từ chối</span>;
+      case "APPROVED":
+        return <span className="repair-status-badge approved"><Package size={12} /> Đã duyệt (Chờ LK)</span>;
+      case "IN_PROGRESS":
+        return <span className="repair-status-badge in_progress"><Wrench size={12} /> Đang sửa chữa</span>;
+      case "PENDING_QA":
+        return <span className="repair-status-badge pending_qa"><CheckCircle2 size={12} /> Chờ QC</span>;
+      case "COMPLETED":
+        return <span className="repair-status-badge completed"><CheckCircle2 size={12} /> Hoàn thành</span>;
+      case "CANCELLED":
+        return <span className="repair-status-badge cancelled"><X size={12} /> Đã hủy</span>;
+      default:
+        return <span className="repair-status-badge">{status}</span>;
     }
   };
 
   return (
     <div className="personnel-layout">
       <Sidebar />
-      <main className="personnel-main" style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
+      <main className="personnel-main repair-task-page">
         <Header />
-        <div className="repair-task-staff-layout" style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+        <div className="repair-task-container">
           
-          <aside className="repair-task-staff-sidebar" style={{ width: '350px', borderRight: '1px solid #ddd', display: 'flex', flexDirection: 'column', background: '#fafafa' }}>
-            <div className="repair-task-sidebar-header" style={{ padding: '16px', borderBottom: '1px solid #ddd' }}>
-              <h2 style={{ fontSize: '18px', display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 16px 0' }}>
-                <Wrench size={20} color="#8f55d9" /> Nhiệm Vụ Sửa Chữa
-              </h2>
-              <div className="repair-task-search" style={{ display: 'flex', alignItems: 'center', background: '#fff', border: '1px solid #ccc', borderRadius: '4px', padding: '6px 10px' }}>
-                <Search size={16} color="#888" />
-                <input 
-                  type="text" 
-                  placeholder="Tìm mã đơn hoặc mã đàn..." 
-                  value={search} 
+          {/* Header */}
+          <div className="repair-task-header">
+            <div>
+              <span className="repair-task-eyebrow"><Wrench size={15} /> Công việc kỹ thuật</span>
+              <h1>Nhiệm Vụ Kiểm Định & Sửa Chữa</h1>
+              <p>Tiếp nhận kiểm định tình trạng đàn, lập đề xuất linh kiện và thực hiện sửa chữa.</p>
+            </div>
+            <div className="repair-task-header-actions">
+              <button
+                type="button"
+                className="repair-task-btn secondary"
+                onClick={loadTasks}
+                disabled={loading}
+              >
+                <RefreshCw size={15} className={loading ? "spin" : ""} /> Làm mới
+              </button>
+            </div>
+          </div>
+
+          {/* Stat Cards */}
+          <div className="repair-task-stats">
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon purple"><Wrench size={19} /></div>
+              <div className="repair-stat-info">
+                <span>Tổng nhiệm vụ</span>
+                <strong>{tasks.length}</strong>
+              </div>
+            </div>
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon amber"><Clock3 size={19} /></div>
+              <div className="repair-stat-info">
+                <span>Chờ kiểm định</span>
+                <strong>{tasks.filter(t => t.status === 'PENDING').length}</strong>
+              </div>
+            </div>
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon indigo"><Search size={19} /></div>
+              <div className="repair-stat-info">
+                <span>Đang kiểm định</span>
+                <strong>{tasks.filter(t => t.status === 'INSPECTING').length}</strong>
+              </div>
+            </div>
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon blue"><Package size={19} /></div>
+              <div className="repair-stat-info">
+                <span>Cần sửa / Đang sửa</span>
+                <strong>{tasks.filter(t => t.status === 'APPROVED' || t.status === 'IN_PROGRESS').length}</strong>
+              </div>
+            </div>
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon green"><CheckCircle2 size={19} /></div>
+              <div className="repair-stat-info">
+                <span>Đã hoàn thành</span>
+                <strong>{tasks.filter(t => t.status === 'COMPLETED').length}</strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Filter Pills */}
+          <div className="repair-task-filter-pills">
+            {STATUS_FILTERS.map(f => {
+              const count = f.value === "ALL" ? tasks.length : tasks.filter(t => t.status === f.value).length;
+              return (
+                <button
+                  type="button"
+                  key={f.value}
+                  className={`repair-pill-btn ${statusFilter === f.value ? 'active' : ''}`}
+                  onClick={() => setStatusFilter(f.value)}
+                >
+                  {f.label}
+                  <span className="repair-pill-badge">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Main 2-Column Split View */}
+          <div className="repair-task-split-view">
+            
+            {/* Left Column: Task List */}
+            <aside className="repair-task-sidebar-card">
+              <div className="repair-task-search-bar">
+                <Search size={16} color="#64748b" />
+                <input
+                  type="text"
+                  placeholder="Tìm mã đơn hoặc số serial đàn..."
+                  value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  style={{ border: 'none', outline: 'none', marginLeft: '8px', width: '100%' }}
                 />
               </div>
-            </div>
-            
-            <div className="repair-task-task-list" style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {loading && <div style={{ textAlign: 'center', color: '#666' }}>Đang tải...</div>}
-              {!loading && filteredTasks.length === 0 && <div style={{ textAlign: 'center', color: '#666' }}>Không có nhiệm vụ nào.</div>}
-              {filteredTasks.map(task => (
-                <div 
-                  key={task.repairOrderId}
-                  className={`repair-task-task-item ${selectedTaskId === task.repairOrderId ? 'active' : ''}`}
-                  onClick={() => setSelectedTaskId(task.repairOrderId)}
-                  style={{ padding: '12px', border: '1px solid #ddd', borderRadius: '6px', background: selectedTaskId === task.repairOrderId ? '#e0e7ff' : '#fff', cursor: 'pointer', transition: 'background 0.2s' }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <strong style={{ fontSize: '15px' }}>#{task.repairOrderId} - {task.inventoryNumber || `Đàn ${task.instrumentId}`}</strong>
-                    {getStatusBadge(task.status)}
-                  </div>
-                  <div style={{ fontSize: '13px', color: '#666', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Clock3 size={14} /> Ngày nhận: {new Date(task.createdAt).toLocaleDateString('vi-VN')}</span>
-                    {isAdmin && <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>Kỹ thuật viên: {task.technicianUsername || 'Chưa phân công'}</span>}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </aside>
 
-          <section className="repair-task-staff-main" style={{ flex: 1, overflowY: 'auto', padding: '24px', background: '#fff', position: 'relative' }}>
-            {selectedTask ? (
-              <div className="repair-task-workspace" style={{ maxWidth: '800px', margin: '0 auto' }}>
-                <div className="repair-task-main-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid #ddd', paddingBottom: '16px', marginBottom: '24px' }}>
-                  <div>
-                    <h1 style={{ fontSize: '24px', margin: '0 0 8px 0' }}>Chi tiết đơn sửa chữa #{details.repairOrderId}</h1>
-                    <div style={{ display: 'flex', gap: '16px', color: '#666', fontSize: '14px' }}>
-                      <span>Mã đàn: <strong>{details.inventoryNumber || details.instrumentId}</strong></span>
-                      <span>Trạng thái: <strong>{details.status}</strong></span>
-                      {details.completionDate && <span>Hoàn thành: {new Date(details.completionDate).toLocaleDateString('vi-VN')}</span>}
+              <div className="repair-task-list-container">
+                {loading && (
+                  <div style={{ textAlign: "center", padding: "30px", color: "#64748b", fontSize: "13px" }}>
+                    Đang tải danh sách nhiệm vụ...
+                  </div>
+                )}
+                {!loading && filteredTasks.length === 0 && (
+                  <div style={{ textAlign: "center", padding: "40px 20px", color: "#94a3b8", fontSize: "13px" }}>
+                    <Package size={32} style={{ margin: "0 auto 8px", opacity: 0.5 }} />
+                    Không có nhiệm vụ nào phù hợp.
+                  </div>
+                )}
+                {filteredTasks.map((task) => {
+                  const isSelected = selectedTaskId === task.repairOrderId;
+                  const hasSlip = ['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(task.status);
+                  return (
+                    <div
+                      key={task.repairOrderId}
+                      className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
+                      onClick={() => setSelectedTaskId(task.repairOrderId)}
+                    >
+                      <div className="repair-task-item-header">
+                        <span className="repair-task-item-code">#{task.repairOrderId}</span>
+                        {getStatusBadge(task.status)}
+                      </div>
+
+                      <div className="repair-task-item-sub">
+                        <strong style={{ color: '#0f172a' }}>{task.inventoryNumber || `Đàn #${task.instrumentId}`}</strong>
+                        {hasSlip && (
+                          <span style={{ fontSize: '10px', background: '#ecfdf5', color: '#047857', padding: '1px 6px', borderRadius: '4px', fontWeight: 'bold' }}>
+                            📦 Có phiếu LK
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="repair-task-item-meta">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <Clock3 size={13} /> {new Date(task.createdAt).toLocaleDateString('vi-VN')}
+                        </span>
+                        {isAdmin && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <User size={13} /> {task.technicianUsername || 'Chưa phân công'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+
+            {/* Right Column: Task Detail Workspace */}
+            <section className="repair-task-workspace-card">
+              {selectedTask ? (
+                <>
+                  <div className="repair-task-workspace-header">
+                    <div>
+                      <h2>Đơn sửa chữa #{details.repairOrderId}</h2>
+                      <div className="repair-task-header-meta">
+                        <span>Nhạc cụ: <strong style={{ color: '#0f172a' }}>{details.inventoryNumber || details.instrumentId}</strong></span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          Trạng thái: {getStatusBadge(details.status)}
+                        </span>
+                        <span>Ngày nhận: {new Date(details.createdAt).toLocaleDateString('vi-VN')}</span>
+                        {details.completionDate && (
+                          <span>Hoàn thành: {new Date(details.completionDate).toLocaleDateString('vi-VN')}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Action buttons */}
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      {details.status === "PENDING" && (
+                        <button
+                          type="button"
+                          className="repair-task-btn info"
+                          onClick={() => handleUpdateStatus("INSPECTING")}
+                          disabled={submitting}
+                        >
+                          <Search size={15} /> Bắt đầu kiểm định
+                        </button>
+                      )}
+                      {details.status === "INSPECTING" && (
+                        <button
+                          type="button"
+                          className="repair-task-btn primary"
+                          onClick={() => setShowReportModal(true)}
+                          disabled={submitting}
+                        >
+                          <FileText size={15} /> Tạo báo cáo kiểm định
+                        </button>
+                      )}
+                      {details.status === "APPROVED" && (
+                        <button
+                          type="button"
+                          className="repair-task-btn success"
+                          onClick={() => handleUpdateStatus("IN_PROGRESS")}
+                          disabled={submitting}
+                        >
+                          <CheckCircle2 size={15} /> Đã nhận linh kiện & Bắt đầu sửa
+                        </button>
+                      )}
+                      {details.status === "IN_PROGRESS" && (
+                        <button
+                          type="button"
+                          className="repair-task-btn warning"
+                          onClick={() => {
+                            if (window.confirm("Bạn có chắc chắn muốn gửi báo cáo chất lượng lên Manager?")) {
+                              handleUpdateStatus("PENDING_QA");
+                            }
+                          }}
+                          disabled={submitting}
+                        >
+                          <FileText size={15} /> Gửi báo cáo QC
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    {details.status === "PENDING" && (
-                      <button 
-                        onClick={() => handleUpdateStatus("INSPECTING")}
-                        disabled={submitting}
-                        style={{ padding: '8px 16px', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-                      >
-                        <Search size={16} /> Bắt đầu kiểm định
-                      </button>
-                    )}
-                    {details.status === "INSPECTING" && (
-                      <button 
-                        onClick={() => setShowReportModal(true)}
-                        disabled={submitting}
-                        style={{ padding: '8px 16px', background: '#8b5cf6', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-                      >
-                        <FileText size={16} /> Tạo báo cáo kiểm định
-                      </button>
-                    )}
-                    {details.status === "APPROVED" && (
-                      <button 
-                        onClick={() => handleUpdateStatus("IN_PROGRESS")}
-                        disabled={submitting}
-                        style={{ padding: '8px 16px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-                      >
-                        <CheckCircle2 size={16} /> Đã nhận linh kiện & Bắt đầu sửa
-                      </button>
-                    )}
-                    {details.status === "IN_PROGRESS" && (
-                      <button 
-                        onClick={() => {
-                          if (window.confirm('Bạn có chắc chắn muốn gửi báo cáo chất lượng lên Manager?')) {
-                            handleUpdateStatus("PENDING_QA");
-                          }
-                        }}
-                        disabled={submitting}
-                        style={{ padding: '8px 16px', background: '#f59e0b', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-                      >
-                        <FileText size={16} /> Gửi báo cáo QC
-                      </button>
-                    )}
-                  </div>
-                </div>
 
-                <div className="repair-task-main-content">
-                  <div style={{ background: '#f9fafb', padding: '16px', borderRadius: '6px', border: '1px solid #e5e7eb', marginBottom: '24px' }}>
-                    <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', display: 'flex', alignItems: 'center', gap: '6px' }}><AlertTriangle size={18} color="#eab308" /> Yêu cầu kiểm định / Sửa chữa</h3>
-                    <p style={{ margin: 0, color: '#4b5563', whiteSpace: 'pre-wrap' }}>{details.notes || 'Không có ghi chú'}</p>
-                  </div>
-
-                  
-                  {details.status === "APPROVED" && (
-                    <div style={{ background: '#ecfdf5', padding: '16px', borderRadius: '6px', border: '1px solid #10b981', marginBottom: '24px' }}>
-                      <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', color: '#047857' }}>Đơn báo cáo đã được duyệt</h3>
-                      <p style={{ margin: '0 0 12px 0', fontSize: '14px', color: '#065f46' }}>Vui lòng tới Kho chung để nhận các linh kiện sau trước khi bấm "Đã nhận linh kiện":</p>
-                      <ul style={{ margin: 0, paddingLeft: '20px', color: '#047857', fontSize: '14px' }}>
-                        {details.details?.map(d => d.repairType === 'Báo cáo kiểm định' ? null : null)}
-                        {/* We don't have parts list directly easily, wait, details.details hasn't parts directly. Let's just instruct them */}
-                        {details.details?.flatMap(d => d.repairParts || []).map((p, i) => (
-                           <li key={i}>{p.partName} - Số lượng: {p.quantity}</li>
-                        ))}
-                      </ul>
-                      {(details.details?.flatMap(d => d.repairParts || []).length === 0) && <p style={{fontStyle:'italic', fontSize:'13px', margin:0}}>Không có linh kiện nào.</p>}
+                  <div className="repair-task-workspace-body">
+                    
+                    {/* Yêu cầu tiếp nhận ban đầu */}
+                    <div className="repair-section-box">
+                      <h3 className="repair-section-title">
+                        <AlertTriangle size={17} color="#f59e0b" /> Yêu cầu kiểm định / Sửa chữa ban đầu
+                      </h3>
+                      <div style={{ color: "#334155", fontSize: "13px", lineHeight: "1.6", whiteSpace: "pre-wrap", background: "#f8fafc", padding: "12px 14px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                        {details.notes || "Không có ghi chú nào khi tiếp nhận đơn."}
+                      </div>
                     </div>
-                  )}
-                  <h3 style={{ fontSize: '18px', borderBottom: '1px solid #eee', paddingBottom: '8px', marginBottom: '16px' }}>Hạng mục công việc</h3>
 
-                  {details.details && details.details.length > 0 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                      {details.details.map((d, i) => (
-                        <div key={d.repairDetailId} style={{ padding: '12px', border: '1px solid #e5e7eb', borderRadius: '6px', background: '#fff' }}>
-                          <strong style={{ display: 'block', marginBottom: '4px' }}>{i + 1}. {d.repairType || 'Sửa chữa'}</strong>
-                          <div style={{ color: '#4b5563', fontSize: '14px' }}>{d.description}</div>
+                    {/* Phiếu xuất kho linh kiện chỉ dẫn vị trí thùng và kệ kho */}
+                    {['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(details.status) && (
+                      <div className="repair-picking-box">
+                        <div className="repair-picking-box-header">
+                          <h3 className="repair-picking-box-title">
+                            <Package size={20} color="#059669" />
+                            Phiếu Xuất Kho Linh Kiện #{currentPickingSlip?.slipCode || `XK-LK-${details.repairOrderId}`}
+                          </h3>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{
+                              fontSize: '12px',
+                              fontWeight: 'bold',
+                              background: isTechnicianPicked ? '#d1fae5' : '#fef3c7',
+                              color: isTechnicianPicked ? '#065f46' : '#92400e',
+                              padding: '4px 10px',
+                              borderRadius: '12px',
+                              border: isTechnicianPicked ? '1px solid #a7f3d0' : '1px solid #fde68a'
+                            }}>
+                              {isTechnicianPicked ? '🟢 KTV đã nhận linh kiện' : '🟡 Chờ lấy linh kiện'}
+                            </span>
+                            {!isTechnicianPicked && details.status === 'APPROVED' && (
+                              <button
+                                type="button"
+                                className="repair-task-btn success"
+                                style={{ height: '30px', padding: '0 10px', fontSize: '11px' }}
+                                onClick={handleConfirmPickedParts}
+                              >
+                                <CheckCircle2 size={13} /> Xác nhận đã lấy hàng
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div style={{ color: '#6b7280', fontStyle: 'italic', padding: '16px', background: '#f9fafb', borderRadius: '6px', border: '1px dashed #ccc' }}>Chưa có hạng mục công việc cụ thể.</div>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#9ca3af' }}>
-                <Package size={48} style={{ marginBottom: '16px', opacity: 0.5 }} />
-                <p>Chọn một nhiệm vụ ở danh sách bên trái để xem chi tiết.</p>
-              </div>
-            )}
 
-            {showReportModal && (
-              <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
-                <div style={{ background: '#fff', width: '600px', borderRadius: '8px', padding: '24px', boxShadow: '0 10px 25px rgba(0,0,0,0.2)' }}>
-                  <h2 style={{ margin: '0 0 16px 0', fontSize: '20px' }}>Tạo Báo Cáo Kiểm Định</h2>
-                  
-                  <div style={{ marginBottom: '16px' }}>
-                    <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '8px' }}>Nội dung báo cáo <span style={{color:'red'}}>*</span></label>
-                    <textarea 
-                      style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }}
-                      rows="3"
+                        <p className="repair-picking-box-sub">
+                          {isTechnicianPicked
+                            ? 'Linh kiện sửa chữa đã được cấp và kỹ thuật viên đã tiếp nhận theo chỉ dẫn vị trí kho dưới đây:'
+                            : 'Đơn đã được duyệt xuất kho. Kỹ thuật viên vui lòng đến đúng các thùng và kệ kho bên dưới để lấy linh kiện:'}
+                        </p>
+
+                        {currentPickingSlip && currentPickingSlip.items && currentPickingSlip.items.length > 0 ? (
+                          <div style={{ overflowX: 'auto' }}>
+                            <table className="repair-picking-table">
+                              <thead>
+                                <tr>
+                                  <th style={{ width: '40px' }}>STT</th>
+                                  <th>Tên Linh Kiện</th>
+                                  <th>Số Lượng Lấy</th>
+                                  <th>Mã Thùng (Container)</th>
+                                  <th>Vị Trí Kệ Kho</th>
+                                  <th>Chỉ Dẫn Nhặt Hàng</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {currentPickingSlip.items.map((item, idx) => (
+                                  <tr key={idx}>
+                                    <td><strong>{idx + 1}</strong></td>
+                                    <td><strong style={{ color: '#0f172a' }}>{item.partName}</strong></td>
+                                    <td><strong style={{ color: '#047857' }}>{item.pickedQty} cái</strong></td>
+                                    <td>
+                                      <span className="repair-box-badge">
+                                        📦 {item.containerName || 'Kệ chung'}
+                                      </span>
+                                    </td>
+                                    <td>
+                                      <div className="repair-location-tag">
+                                        <strong>{item.locationCode || 'Chưa gán kệ'}</strong>
+                                        {item.locationFull && <small>{item.locationFull}</small>}
+                                      </div>
+                                    </td>
+                                    <td>
+                                      {item.isDepleted ? (
+                                        <span style={{ background: '#ecfdf5', color: '#065f46', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #a7f3d0' }}>
+                                          ✓ Dùng hết trọn thùng (100%)
+                                        </span>
+                                      ) : item.containerName && item.containerName !== 'Kệ lưu trữ chung' ? (
+                                        <span style={{ background: '#eff6ff', color: '#1e40af', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #bfdbfe' }}>
+                                          {item.note || `Lấy ${item.pickedQty}/${item.boxTotalQty || item.pickedQty}`}
+                                        </span>
+                                      ) : (
+                                        <span style={{ background: '#f8fafc', color: '#475569', padding: '3px 8px', borderRadius: '4px', fontSize: '11px' }}>
+                                          {item.note || 'Lấy từ kệ lưu trữ'}
+                                        </span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '13px', color: '#047857', fontStyle: 'italic' }}>
+                            Không yêu cầu phụ tùng thay thế.
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Hạng mục công việc & Lịch sử kiểm định */}
+                    <div className="repair-section-box">
+                      <h3 className="repair-section-title">
+                        <Layers size={17} color="#7c3aed" /> Hạng mục công việc & Báo cáo kỹ thuật
+                      </h3>
+
+                      {details.details && details.details.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          {details.details.map((d, i) => (
+                            <div
+                              key={d.repairDetailId}
+                              style={{
+                                padding: '14px 16px',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: '8px',
+                                background: '#f8fafc'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                                <strong style={{ color: '#0f172a', fontSize: '14px' }}>
+                                  {i + 1}. {d.repairType || 'Báo cáo kiểm định'}
+                                </strong>
+                              </div>
+                              <div style={{ color: '#475569', fontSize: '13px', lineHeight: '1.5', whiteSpace: 'pre-wrap' }}>
+                                {d.description}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ color: '#94a3b8', fontStyle: 'italic', padding: '20px', background: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1', textAlign: 'center', fontSize: '13px' }}>
+                          Chưa có hạng mục công việc hoặc báo cáo nào được ghi nhận.
+                        </div>
+                      )}
+                    </div>
+
+                  </div>
+                </>
+              ) : (
+                <div className="repair-task-empty-state">
+                  <Package size={52} />
+                  <h3 style={{ margin: '0 0 6px', color: '#475569' }}>Chưa chọn nhiệm vụ</h3>
+                  <p style={{ margin: 0, fontSize: '13px' }}>Chọn một nhiệm vụ ở danh sách bên trái để bắt đầu kiểm định hoặc xem chi tiết.</p>
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Modal Tạo Báo Cáo Kiểm Định */}
+          {showReportModal && (
+            <div className="repair-task-modal-backdrop" onMouseDown={() => setShowReportModal(false)}>
+              <div className="repair-task-modal" onMouseDown={(e) => e.stopPropagation()}>
+                <div className="repair-task-modal-header">
+                  <h3>Tạo Báo Cáo Kiểm Định Nhạc Cụ #{selectedTaskId}</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowReportModal(false)}
+                    style={{ border: 0, background: 'transparent', cursor: 'pointer', color: '#64748b' }}
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <div className="repair-task-modal-body">
+                  <div className="repair-task-form-group">
+                    <label>
+                      Nội dung báo cáo chi tiết <span style={{ color: 'red' }}>*</span>
+                    </label>
+                    <textarea
+                      rows="4"
                       value={reportNote}
-                      onChange={e => setReportNote(e.target.value)}
-                      placeholder="Ghi rõ tình trạng đàn, lỗi phát hiện..."
+                      onChange={(e) => setReportNote(e.target.value)}
+                      placeholder="Mô tả cụ thể tình trạng phím đàn, âm thanh, búa đàn, vết trầy xước và các lỗi phát hiện..."
                     />
                   </div>
 
-                  <div style={{ marginBottom: '16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                      <label style={{ fontWeight: 'bold' }}>Linh kiện cần thiết</label>
-                      <button type="button" onClick={handleAddReportPart} style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', fontWeight: 'bold' }}><Plus size={16}/> Thêm linh kiện</button>
+                  <div className="repair-task-form-group">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <label>Linh kiện cần thay thế (nếu có)</label>
+                      <button
+                        type="button"
+                        onClick={handleAddReportPart}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          border: 0,
+                          background: 'transparent',
+                          color: '#7c3aed',
+                          fontWeight: '700',
+                          fontSize: '12px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <Plus size={15} /> Thêm linh kiện
+                      </button>
                     </div>
+
                     {reportParts.length === 0 ? (
-                      <div style={{ fontSize: '13px', color: '#666', fontStyle: 'italic' }}>Không cần linh kiện thay thế.</div>
+                      <div style={{ fontSize: '12px', color: '#94a3b8', fontStyle: 'italic', padding: '10px 0' }}>
+                        Không yêu cầu linh kiện thay thế (chỉ cần căn chỉnh hoặc xử lý kỹ thuật).
+                      </div>
                     ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
                         {reportParts.map((p, idx) => (
                           <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                            <select 
-                              style={{ flex: 1, padding: '8px', borderRadius: '4px', border: '1px solid #ccc' }}
+                            <select
+                              style={{ flex: 1 }}
                               value={p.sparePartId}
                               onChange={(e) => handleReportPartChange(idx, "sparePartId", e.target.value)}
                             >
-                              <option value="">-- Chọn linh kiện --</option>
+                              <option value="">-- Chọn linh kiện thay thế --</option>
                               {sparePartsDb.map(sp => (
                                 <option key={sp.sparePartId} value={sp.sparePartId}>
                                   {sp.partName} (Tồn kho: {sp.stockQuantity})
                                 </option>
                               ))}
                             </select>
-                            <input 
-                              type="number" 
+                            <input
+                              type="number"
                               min="1"
                               value={p.quantity}
                               onChange={(e) => handleReportPartChange(idx, "quantity", e.target.value)}
-                              style={{ width: '80px', padding: '8px', borderRadius: '4px', border: '1px solid #ccc' }}
-                              title="Số lượng"
+                              style={{ width: '80px' }}
+                              placeholder="Số lượng"
                             />
-                            <button onClick={() => setReportParts(reportParts.filter((_, i) => i !== idx))} style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }}><Trash2 size={18}/></button>
+                            <button
+                              type="button"
+                              onClick={() => setReportParts(reportParts.filter((_, i) => i !== idx))}
+                              style={{ border: 0, background: 'transparent', color: '#ef4444', cursor: 'pointer', padding: '6px' }}
+                              title="Xóa"
+                            >
+                              <Trash2 size={16} />
+                            </button>
                           </div>
                         ))}
                       </div>
                     )}
                   </div>
+                </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px' }}>
-                    <button onClick={() => setShowReportModal(false)} style={{ padding: '8px 16px', border: '1px solid #ccc', background: '#fff', borderRadius: '4px', cursor: 'pointer' }}>Hủy</button>
-                    <button onClick={submitReport} disabled={submitting} style={{ padding: '8px 16px', border: 'none', background: '#8b5cf6', color: '#fff', borderRadius: '4px', cursor: 'pointer' }}>{submitting ? 'Đang gửi...' : 'Gửi Báo Cáo'}</button>
-                  </div>
+                <div className="repair-task-modal-footer">
+                  <button
+                    type="button"
+                    className="repair-task-btn secondary"
+                    onClick={() => setShowReportModal(false)}
+                  >
+                    Hủy bỏ
+                  </button>
+                  <button
+                    type="button"
+                    className="repair-task-btn primary"
+                    onClick={submitReport}
+                    disabled={submitting}
+                  >
+                    {submitting ? 'Đang gửi báo cáo...' : 'Gửi Báo Cáo Kiểm Định'}
+                  </button>
                 </div>
               </div>
-            )}
-          </section>
+            </div>
+          )}
+
         </div>
       </main>
     </div>

@@ -80,6 +80,7 @@ public sealed class PurchaseProposalRepository : IPurchaseProposalRepository
                 .ThenInclude(item => item.InstrumentType)
             .Include(item => item.Items)
                 .ThenInclude(item => item.Model)
+                    .ThenInclude(model => model.Brand)
             .Include(item => item.SparePartItems)
                 .ThenInclude(item => item.SparePart);
 }

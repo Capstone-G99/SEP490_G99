@@ -15,6 +15,8 @@ public class InstrumentDto
     public decimal CurrentCostPrice { get; set; }
     public string Status { get; set; } = null!;
     public long? LocationId { get; set; }
+    public string? LocationCode { get; set; }
+    public string? LocationName { get; set; }
     public string? Notes { get; set; }
     public DateTime? ReceivedDate { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -58,4 +60,5 @@ public class LocationSummaryDto
 {
     public long LocationId { get; set; }
     public string LocationCode { get; set; } = null!;
+    public string? LocationName { get; set; }
 }

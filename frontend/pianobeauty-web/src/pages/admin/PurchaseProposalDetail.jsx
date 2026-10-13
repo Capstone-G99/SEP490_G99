@@ -319,24 +319,43 @@ export default function PurchaseProposalDetail() {
                 <div className="sbm-detail-table-wrapper">
                   <table className="sbm-table">
                     <thead>
-                      <tr><th>STT</th><th>Loại đàn</th><th>Model</th><th>Tên đàn</th><th>Tình trạng</th><th>Số lượng</th><th>Giá nhập</th><th>Ghi chú</th></tr>
+                      <tr>
+                        <th>STT</th>
+                        <th>Loại đàn</th>
+                        <th>Brand</th>
+                        <th>Model</th>
+                        <th>Tình trạng</th>
+                        <th>Số lượng</th>
+                        <th>Giá nhập</th>
+                        <th>Ghi chú</th>
+                      </tr>
                     </thead>
                     <tbody>
                       {items.length === 0 ? (
                         <tr><td colSpan="8" className="sbm-empty-cell">Không có dòng đàn nào.</td></tr>
                       ) : (
-                        items.map((item, index) => (
-                          <tr key={item.purchaseProposalItemId || index}>
-                            <td>{index + 1}</td>
-                            <td>{item.instrumentTypeName || "—"}</td>
-                            <td>{item.modelName || "—"}</td>
-                            <td className="sbm-text-bold">{item.instrumentName}</td>
-                            <td>{item.condition === "Used" ? "Đàn cũ" : "Đàn mới"}</td>
-                            <td className="sbm-text-bold">{item.recommendedQuantity} cây</td>
-                            <td>{new Intl.NumberFormat("vi-VN").format(item.purchasePrice || 0)} đ</td>
-                            <td>{item.note || "—"}</td>
-                          </tr>
-                        ))
+                        items.map((item, index) => {
+                          const brandDisplay =
+                            item.brandName ||
+                            (item.instrumentName && item.modelName && item.instrumentName.includes(item.modelName)
+                              ? item.instrumentName.replace(item.modelName, "").trim()
+                              : item.brand || "—");
+                          const typeDisplay = item.instrumentTypeName || item.typeName || "—";
+                          const modelDisplay = item.modelName || "—";
+
+                          return (
+                            <tr key={item.purchaseProposalItemId || index}>
+                              <td>{index + 1}</td>
+                              <td>{typeDisplay}</td>
+                              <td className="sbm-text-bold">{brandDisplay || "—"}</td>
+                              <td className="sbm-text-bold">{modelDisplay}</td>
+                              <td>{item.condition === "Used" ? "Đàn cũ" : "Đàn mới"}</td>
+                              <td className="sbm-text-bold">{item.recommendedQuantity} cây</td>
+                              <td>{new Intl.NumberFormat("vi-VN").format(item.purchasePrice || 0)} đ</td>
+                              <td>{item.note || "—"}</td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

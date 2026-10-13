@@ -17,6 +17,7 @@ public sealed class SparePartDto
     public long? LocationId { get; set; }
     public string? LocationCode { get; set; }
     public string? LocationName { get; set; }
+    public int TotalBoxes { get; set; }
     public bool IsBelowThreshold => StockQuantity < MinStockThreshold;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

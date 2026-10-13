@@ -39,6 +39,8 @@ public class GetInstrumentByIdQueryHandler : IRequestHandler<GetInstrumentByIdQu
             CurrentCostPrice = instrument.CurrentCostPrice,
             Status = instrument.Status,
             LocationId = instrument.LocationId,
+            LocationCode = instrument.Location?.LocationCode,
+            LocationName = instrument.Location?.LocationName,
             Notes = instrument.Notes,
             CreatedAt = instrument.CreatedAt,
             UpdatedAt = instrument.UpdatedAt,
@@ -65,7 +67,8 @@ public class GetInstrumentByIdQueryHandler : IRequestHandler<GetInstrumentByIdQu
             Location = instrument.Location != null ? new LocationSummaryDto
             {
                 LocationId = instrument.Location.LocationId,
-                LocationCode = instrument.Location.LocationCode
+                LocationCode = instrument.Location.LocationCode,
+                LocationName = instrument.Location.LocationName
             } : null
         };
 

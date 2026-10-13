@@ -36,7 +36,13 @@ const warehouseManagementChildren = [
 
 const outboundOrderChildren = [
   { label: "Danh sách đơn xuất kho", path: "/outbound-orders?tab=orders" },
+  { label: "Xuất linh kiện sửa chữa", path: "/outbound-orders?tab=parts" },
   { label: "Danh sách nhiệm vụ", path: "/outbound-orders?tab=tasks" },
+];
+
+const repairChildren = [
+  { label: "Quản lý đơn sửa chữa", path: "/repair" },
+  { label: "Nhiệm vụ sửa chữa", path: "/staff/repair-tasks" },
 ];
 
 // Menu dành cho từng role
@@ -72,8 +78,13 @@ const menuByRole = {
     { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
     { label: "Phân công kiểm kho", path: "/manager/inventory-task-assignment", icon: ClipboardList },
     { label: "Thực hiện kiểm kho", path: "/staff/inventory-stocktake", icon: ClipboardList },
-    { label: "Sửa chữa", path: "/repair", icon: Wrench },
-    { label: "Nhiệm vụ sửa chữa", path: "/staff/repair-tasks", icon: Wrench },
+    {
+      label: "Quản lý sửa chữa",
+      path: "/repair",
+      defaultPath: "/repair",
+      icon: Wrench,
+      children: repairChildren,
+    },
     { label: "Báo cáo", path: "/report", icon: ChartNoAxesColumn },
   ],
 
@@ -90,6 +101,13 @@ const menuByRole = {
       path: "/outbound-orders",
       icon: Truck,
       children: outboundOrderChildren,
+    },
+    {
+      label: "Quản lý sửa chữa",
+      path: "/repair",
+      defaultPath: "/repair",
+      icon: Wrench,
+      children: repairChildren,
     },
     { label: "Thống kê", path: "/manager-dashboard", icon: LayoutDashboard },
     {
@@ -134,6 +152,7 @@ export default function Sidebar() {
     "/supplier-batch-management": location.pathname.startsWith("/supplier-batch-management"),
     "/warehouse-management": location.pathname.startsWith("/warehouse-management"),
     "/outbound-orders": location.pathname.startsWith("/outbound-orders"),
+    "/repair": location.pathname.startsWith("/repair") || location.pathname.startsWith("/staff/repair-tasks"),
   }));
 
   useEffect(() => {
@@ -145,6 +164,9 @@ export default function Sidebar() {
     }
     if (location.pathname.startsWith("/outbound-orders")) {
       setExpandedSubmenus((prev) => ({ ...prev, "/outbound-orders": true }));
+    }
+    if (location.pathname.startsWith("/repair") || location.pathname.startsWith("/staff/repair-tasks")) {
+      setExpandedSubmenus((prev) => ({ ...prev, "/repair": true }));
     }
   }, [location.pathname]);
 
@@ -198,7 +220,7 @@ export default function Sidebar() {
             {menuItems.map((item) => {
               const Icon = item.icon;
               const hasChildren = Boolean(item.children?.length);
-              const isParentActive = location.pathname.startsWith(item.path);
+              const isParentActive = location.pathname.startsWith(item.path) || Boolean(item.children?.some(c => location.pathname.startsWith(c.path.split('?')[0])));
               const isOpen = Boolean(expandedSubmenus[item.path] ?? isParentActive);
 
               if (hasChildren) {
@@ -248,6 +270,8 @@ export default function Sidebar() {
                             } else if (location.pathname.startsWith("/outbound-orders/")) {
                               isChildActive = targetTab === "orders";
                             }
+                          } else if (child.path.startsWith("/repair") || child.path.startsWith("/staff/repair-tasks")) {
+                            isChildActive = location.pathname.startsWith(child.path);
                           } else if (child.path.startsWith("/warehouse-management")) {
                             isChildActive = location.pathname === child.path;
                           } else {

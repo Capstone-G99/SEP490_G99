@@ -62,9 +62,8 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
             PurchasePrice = request.Dto.PurchasePrice,
             CurrentCostPrice = request.Dto.CurrentCostPrice,
             Status = (!string.IsNullOrWhiteSpace(request.Dto.Condition) &&
-                (string.Equals(request.Dto.Condition, "Used", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(request.Dto.Condition, "Cũ", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(request.Dto.Condition, "Đã qua sử dụng", StringComparison.OrdinalIgnoreCase)))
+                !string.Equals(request.Dto.Condition.Trim(), "New", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(request.Dto.Condition.Trim(), "Mới", StringComparison.OrdinalIgnoreCase))
                 ? "Out-for-repair"
                 : "Available",
             LocationId = request.Dto.LocationId,

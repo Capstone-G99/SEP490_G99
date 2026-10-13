@@ -30,6 +30,8 @@ public sealed class PurchaseProposalItemDto
     public string? InstrumentTypeName { get; set; }
     public long ModelId { get; set; }
     public string? ModelName { get; set; }
+    public long? BrandId { get; set; }
+    public string? BrandName { get; set; }
     public string InstrumentName { get; set; } = null!;
     public string Condition { get; set; } = null!;
     public int RecommendedQuantity { get; set; }
@@ -118,9 +120,11 @@ public static class PurchaseProposalMapper
             {
                 PurchaseProposalItemId = proposalItem.PurchaseProposalItemId,
                 InstrumentTypeId = proposalItem.InstrumentTypeId,
-                InstrumentTypeName = proposalItem.InstrumentType?.TypeName,
+                InstrumentTypeName = proposalItem.InstrumentType?.TypeName ?? proposalItem.Model?.InstrumentType?.TypeName,
                 ModelId = proposalItem.ModelId,
                 ModelName = proposalItem.Model?.ModelName,
+                BrandId = proposalItem.Model?.BrandId,
+                BrandName = proposalItem.Model?.Brand?.BrandName,
                 InstrumentName = proposalItem.InstrumentName,
                 Condition = proposalItem.Condition,
                 RecommendedQuantity = proposalItem.RecommendedQuantity,

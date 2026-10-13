@@ -17,6 +17,8 @@ export function toInstrumentView(item, catalogs) {
   const model = catalogs.models.find((entry) => entry.modelId === item.modelId);
   const brand = catalogs.brands.find((entry) => entry.brandId === model?.brandId);
   const location = catalogs.locations.find((entry) => entry.locationId === item.locationId);
+  const isUnrepairedUsed = (item.condition?.toLowerCase() === 'used' || item.condition === 'Cũ' || item.condition === 'Đã qua sử dụng') && (item.status === 'Available' || item.status === 'Có sẵn' || !item.status);
+  const displayStatus = isUnrepairedUsed ? 'CHỜ SỬA CHỮA' : (statusLabels[item.status] || item.status);
   return {
     id: item.inventoryNumber,
     instrumentId: item.instrumentId,
@@ -27,7 +29,7 @@ export function toInstrumentView(item, catalogs) {
     instrumentTypeId: item.instrumentTypeId,
     serial: item.serialNumber || '',
     condition: item.condition === 'New' ? 'Tốt' : item.condition === 'Used' ? 'Trung bình' : item.condition,
-    status: statusLabels[item.status] || item.status,
+    status: displayStatus,
     location: location?.locationCode || '',
     locationId: item.locationId,
     warehouseId: item.warehouseId,

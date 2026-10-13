@@ -90,7 +90,7 @@ export const receivingStatusLabels = {
   PendingSupplementalPO: "Chờ PO bổ sung",
   SupplementRequired: "Đã duyệt (Tạo PO bổ sung)",
   RequestSupplement: "Đã duyệt (Tạo PO bổ sung)",
-  AcceptedActual: "Không duyệt (Chấp nhận thực tế)",
+  AcceptedActual: "Chấp nhận thực tế",
   AcceptActual: "Không duyệt (Chấp nhận thực tế)",
 };
 

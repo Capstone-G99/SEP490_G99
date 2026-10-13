@@ -42,7 +42,15 @@ public sealed class GetSparePartsQueryHandler
         CancellationToken cancellationToken)
     {
         var items = await _repository.GetAllAsync(request.Search, request.Category, request.BelowThreshold, cancellationToken);
-        var dtos = items.Select(MapToDto).ToList();
+        var boxCounts = await _repository.GetBoxCountsAsync(items.Select(i => i.SparePartId), cancellationToken);
+
+        var dtos = items.Select(sp =>
+        {
+            var dto = MapToDto(sp);
+            dto.TotalBoxes = boxCounts.TryGetValue(sp.SparePartId, out var count) ? count : 0;
+            return dto;
+        }).ToList();
+
         return Result<IReadOnlyList<SparePartDto>>.Success(dtos);
     }
 
@@ -85,7 +93,12 @@ public sealed class GetSparePartByIdQueryHandler
         var sp = await _repository.GetByIdAsync(request.Id, cancellationToken);
         if (sp is null)
             return Result<SparePartDto>.Failure("Không tìm thấy linh kiện", 404);
-        return Result<SparePartDto>.Success(MapToDto(sp));
+
+        var boxCounts = await _repository.GetBoxCountsAsync(new[] { sp.SparePartId }, cancellationToken);
+        var dto = MapToDto(sp);
+        dto.TotalBoxes = boxCounts.TryGetValue(sp.SparePartId, out var count) ? count : 0;
+
+        return Result<SparePartDto>.Success(dto);
     }
 
     private static SparePartDto MapToDto(Domain.Entities.SparePart sp) => new()

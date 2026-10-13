@@ -58,8 +58,13 @@ export default function RepairManagement() {
 
   const formatDate = (value) => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
   const statusLabel = (status) => ({
-    PENDING: 'Chờ sửa chữa',
+    PENDING: 'Chờ kiểm định',
+    INSPECTING: 'Đang kiểm định',
+    PENDING_REVIEW: 'Chờ xem xét',
+    REJECTED: 'Từ chối',
+    APPROVED: 'Đã duyệt (Chờ LK)',
     IN_PROGRESS: 'Đang sửa chữa',
+    PENDING_QA: 'Chờ QC',
     COMPLETED: 'Hoàn thành',
     CANCELLED: 'Đã hủy',
   }[status] || status);
@@ -96,7 +101,7 @@ export default function RepairManagement() {
                   <div className="repair-linked-grid">
                     <div><span>Mã đàn</span><strong>{linkedOrder.inventoryNumber || `#${linkedOrder.instrumentId}`}</strong></div>
                     <div><span>Kỹ thuật viên</span><strong>{linkedOrder.technicianUsername || 'Chưa phân công'}</strong></div>
-                    <div><span>Trạng thái</span><strong>{linkedOrder.status}</strong></div>
+                    <div><span>Trạng thái</span><strong>{statusLabel(linkedOrder.status)}</strong></div>
                     <div><span>Ngày bắt đầu</span><strong>{formatDate(linkedOrder.startDate)}</strong></div>
                     <div><span>Ngày hoàn thành</span><strong>{formatDate(linkedOrder.completionDate)}</strong></div>
                     <div><span>Số hạng mục</span><strong>{linkedOrder.details?.length || 0}</strong></div>

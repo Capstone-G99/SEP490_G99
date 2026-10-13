@@ -185,9 +185,8 @@ public class InspectReceivingRecordCommandHandler
                 var inventoryNumber = $"INS-{now:yyyyMMdd}-{nextSeq:D4}";
 
                 var isUsed = (!string.IsNullOrWhiteSpace(line.Condition) &&
-                    (string.Equals(line.Condition, "Used", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(line.Condition, "Cũ", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(line.Condition, "Đã qua sử dụng", StringComparison.OrdinalIgnoreCase))) ||
+                    !string.Equals(line.Condition.Trim(), "New", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(line.Condition.Trim(), "Mới", StringComparison.OrdinalIgnoreCase)) ||
                     line.IsRepairable.HasValue;
 
                 var instrument = new Instrument

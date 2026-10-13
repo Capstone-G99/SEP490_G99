@@ -702,3 +702,926 @@
   }
 }
 
+/* ==========================================================
+   REPAIR ORDER CREATE PAGE STYLES (Synchronized UI)
+   ========================================================== */
+
+.repair-create-container {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px 32px 60px;
+  min-height: calc(100vh - 72px);
+  background: #f8fafc;
+  color: #1e293b;
+  font-family: 'Inter', sans-serif;
+}
+
+.repair-create-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 14px;
+  margin-bottom: 24px;
+}
+
+.repair-create-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+  color: #7c3aed;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.repair-create-header h1 {
+  margin: 0;
+  color: #0f172a;
+  font-size: clamp(24px, 2.2vw, 30px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.repair-create-header p {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.repair-create-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.repair-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 18px;
+  border: 1px solid #d0d5dd;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #344054;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.repair-btn-secondary:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #98a2b3;
+  color: #1e293b;
+}
+
+.repair-btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.repair-alert-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 14px 18px;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.repair-create-layout {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 24px;
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .repair-create-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.repair-form-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+  margin-bottom: 24px;
+}
+
+.repair-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 24px;
+  border-bottom: 1px solid #f1f5f9;
+  background: #fcfdff;
+}
+
+.repair-card-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.repair-card-icon-wrap {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #f5f3ff;
+  color: #7c3aed;
+}
+
+.repair-card-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.repair-card-header p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.repair-card-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: #ede9fe;
+  color: #6d28d9;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.repair-card-body {
+  padding: 24px;
+}
+
+/* Selected Instrument Card */
+.repair-selected-instrument-card {
+  border: 1.5px solid #a78bfa;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fdfcff 0%, #f5f3ff 100%);
+  padding: 20px;
+  margin-bottom: 20px;
+  position: relative;
+  box-shadow: 0 4px 12px rgba(124, 58, 237, 0.08);
+}
+
+.repair-selected-instrument-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.repair-selected-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: #7c3aed;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.repair-selected-title {
+  margin: 10px 0 4px;
+  font-size: 18px;
+  font-weight: 750;
+  color: #1e1b4b;
+}
+
+.repair-selected-subtitle {
+  color: #6d28d9;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.repair-selected-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px dashed #ddd6fe;
+}
+
+@media (max-width: 640px) {
+  .repair-selected-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.repair-selected-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.repair-selected-item span {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.repair-selected-item strong {
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.repair-btn-change-instrument {
+  padding: 6px 14px;
+  border: 1px solid #c4b5fd;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #6d28d9;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.repair-btn-change-instrument:hover {
+  background: #ede9fe;
+  border-color: #8b5cf6;
+}
+
+/* Instrument Picker List */
+.repair-search-wrap {
+  position: relative;
+  margin-bottom: 16px;
+}
+
+.repair-search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.repair-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px 12px 42px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 11px;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 14px;
+  outline: none;
+  transition: all 0.2s;
+}
+
+.repair-search-input:focus {
+  border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.1);
+}
+
+.repair-instruments-list {
+  display: grid;
+  gap: 10px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.repair-instrument-card-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.repair-instrument-card-item:hover {
+  border-color: #8b5cf6;
+  background: #faf5ff;
+  transform: translateY(-1px);
+}
+
+.repair-instrument-card-item.selected {
+  border-color: #7c3aed;
+  background: #f5f3ff;
+  box-shadow: 0 2px 8px rgba(124, 58, 237, 0.12);
+}
+
+.repair-instrument-card-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.repair-instrument-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.repair-instrument-card-item.selected .repair-instrument-avatar {
+  background: #ede9fe;
+  color: #7c3aed;
+}
+
+.repair-instrument-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.repair-instrument-title-row strong {
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.repair-instrument-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+  flex-wrap: wrap;
+}
+
+.repair-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 750;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.repair-tag-serial {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.repair-instrument-select-radio {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 50%;
+  color: #ffffff;
+  transition: all 0.2s;
+}
+
+.repair-instrument-card-item.selected .repair-instrument-select-radio {
+  border-color: #7c3aed;
+  background: #7c3aed;
+}
+
+.repair-empty-list {
+  padding: 40px 20px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 14px;
+  border: 1.5px dashed #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+/* Form Controls */
+.repair-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.repair-form-group:last-child {
+  margin-bottom: 0;
+}
+
+.repair-form-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.repair-form-label span.required {
+  color: #ef4444;
+  margin-left: 4px;
+}
+
+.repair-form-input,
+.repair-form-select,
+.repair-form-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 14px;
+  outline: none;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.repair-form-input:focus,
+.repair-form-select:focus,
+.repair-form-textarea:focus {
+  border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.1);
+}
+
+.repair-form-textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
+.repair-form-hint {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+/* Sidebar Info Card */
+.repair-summary-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.repair-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+}
+
+.repair-summary-row span {
+  color: #64748b;
+  font-weight: 500;
+}
+
+.repair-summary-row strong {
+  color: #0f172a;
+  font-weight: 700;
+  text-align: right;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repair-workflow-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.repair-step-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.repair-step-number {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.repair-step-item.active .repair-step-number {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+.repair-step-content strong {
+  display: block;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.repair-step-content span {
+  display: block;
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+/* Repair Modal & Dialogs */
+.repair-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.repair-modal-card {
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  width: 100%;
+  max-width: 540px;
+  overflow: hidden;
+  animation: repairModalPop 0.2s ease-out;
+}
+
+@keyframes repairModalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.repair-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 24px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.repair-modal-header h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 750;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.repair-modal-close-btn {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  transition: all 0.15s;
+}
+
+.repair-modal-close-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.repair-modal-body {
+  padding: 24px;
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.repair-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 16px 24px;
+  border-top: 1px solid #f1f5f9;
+  background: #f8fafc;
+}
+
+/* Stock Warning Banner & Table Badges */
+.repair-stock-warning-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 18px 20px;
+  margin-bottom: 20px;
+  border: 1.5px solid #fecaca;
+  border-radius: 14px;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.repair-stock-warning-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 10px;
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.repair-stock-warning-content h4 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 750;
+  color: #991b1b;
+}
+
+.repair-stock-warning-content p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #b91c1c;
+}
+
+.repair-stock-warning-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.repair-stock-shortage-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+  font-size: 12px;
+}
+
+.repair-stock-shortage-badge strong {
+  color: #7f1d1d;
+}
+
+.repair-shortage-table-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.repair-shortage-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fee2e2;
+  font-size: 13px;
+}
+
+.repair-shortage-item strong {
+  color: #991b1b;
+}
+
+.repair-shortage-item span {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+/* ================= PHIẾU XUẤT KHO LINH KIỆN & MODAL CHỈ ĐỊNH VỊ TRÍ ================= */
+.repair-picking-slip-card {
+  margin-top: 24px;
+  background: #ffffff;
+  border: 1px solid #a7f3d0;
+  border-radius: 12px;
+  padding: 20px 24px;
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.08);
+}
+
+.repair-picking-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.repair-picking-title-area {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.repair-picking-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  color: #059669;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.repair-picking-title-area h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #065f46;
+}
+
+.repair-picking-title-area p {
+  margin: 2px 0 0 0;
+  font-size: 13px;
+  color: #047857;
+}
+
+.repair-picking-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.repair-picking-badge-pending {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.repair-picking-badge-completed {
+  background: #d1fae5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.repair-picking-meta-row {
+  display: flex;
+  gap: 20px;
+  font-size: 13px;
+  color: #4b5563;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed #e5e7eb;
+  flex-wrap: wrap;
+}
+
+.repair-picking-meta-row strong {
+  color: #1f2937;
+}
+
+.repair-box-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #3730a3;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 12px;
+  font-family: monospace;
+}
+
+.repair-deplete-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.repair-deplete-badge-full {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.repair-deplete-badge-partial {
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+}
+
+.repair-deplete-badge-rack {
+  background: #f3f4f6;
+  color: #374151;
+  border: 1px solid #e5e7eb;
+}
+
+.repair-modal-wide {
+  max-width: 780px !important;
+  width: 90vw !important;
+}
+
+.repair-alloc-part-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.repair-alloc-part-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.repair-alloc-part-header h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.repair-alloc-sub-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  background: #ffffff;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+}
+
+.repair-alloc-sub-table th {
+  background: #f1f5f9;
+  padding: 8px 10px;
+  font-weight: 600;
+  color: #475569;
+  text-align: left;
+}
+
+.repair-alloc-sub-table td {
+  padding: 8px 10px;
+  border-top: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+

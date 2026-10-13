@@ -116,4 +116,84 @@ public sealed class SparePartRepository : ISparePartRepository
         await _context.SaveChangesAsync(cancellationToken);
         return true;
     }
+
+    public async Task<Dictionary<long, int>> GetBoxCountsAsync(IEnumerable<long> sparePartIds, CancellationToken cancellationToken = default)
+    {
+        var ids = sparePartIds.Distinct().ToList();
+        if (ids.Count == 0) return new Dictionary<long, int>();
+
+        var result = ids.ToDictionary(id => id, _ => 0);
+
+        var entries = await _context.ReceivingQuantityEntries
+            .AsNoTracking()
+            .Where(e => e.ReceivingRecord.Status != "Cancelled" &&
+                        e.BatchItem != null &&
+                        e.BatchItem.SparePartId != null &&
+                        ids.Contains(e.BatchItem.SparePartId.Value))
+            .Select(e => new
+            {
+                SparePartId = e.BatchItem!.SparePartId!.Value,
+                Notes = e.Notes
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var entry in entries)
+        {
+            var count = ParseBoxCount(entry.Notes);
+            result[entry.SparePartId] += count;
+        }
+
+        var parts = await _context.SpareParts
+            .AsNoTracking()
+            .Where(sp => ids.Contains(sp.SparePartId))
+            .Select(sp => new { sp.SparePartId, sp.PartName, sp.StockQuantity })
+            .ToListAsync(cancellationToken);
+
+        var partNames = parts.ToDictionary(p => p.PartName.Trim().ToLower(), p => p.SparePartId);
+
+        var unexpectedEntries = await _context.ReceivingQuantityEntries
+            .AsNoTracking()
+            .Where(e => e.ReceivingRecord.Status != "Cancelled" &&
+                        e.BatchItemId == null &&
+                        e.InstrumentName != null)
+            .Select(e => new
+            {
+                InstrumentName = e.InstrumentName.Trim().ToLower(),
+                Notes = e.Notes
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var unexp in unexpectedEntries)
+        {
+            if (partNames.TryGetValue(unexp.InstrumentName, out var spId))
+            {
+                var count = ParseBoxCount(unexp.Notes);
+                result[spId] += count;
+            }
+        }
+
+        foreach (var part in parts)
+        {
+            if (part.StockQuantity <= 0)
+            {
+                result[part.SparePartId] = 0;
+            }
+        }
+
+        return result;
+    }
+
+    private static int ParseBoxCount(string? notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes)) return 1;
+        var match = System.Text.RegularExpressions.Regex.Match(
+            notes,
+            @"(?:Quy cách:\s*)?(\d+)\s*thùng",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (match.Success && int.TryParse(match.Groups[1].Value, out var count) && count > 0)
+        {
+            return count;
+        }
+        return 1;
+    }
 }

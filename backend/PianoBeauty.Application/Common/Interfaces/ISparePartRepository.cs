@@ -36,4 +36,9 @@ Task<IReadOnlyList<SparePart>> GetAllAsync(
     /// Tăng/giảm tồn kho (atomic). Trả về false nếu không đủ tồn kho để trừ.
     /// </summary>
     Task<bool> AdjustStockAsync(long id, int delta, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy tổng số thùng hàng trong kho cho danh sách linh kiện.
+    /// </summary>
+    Task<Dictionary<long, int>> GetBoxCountsAsync(IEnumerable<long> sparePartIds, CancellationToken cancellationToken = default);
 }

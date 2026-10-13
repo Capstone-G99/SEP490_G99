@@ -65,6 +65,16 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
                 instruments = instruments.Where(i => string.Equals(i.Status, "Lost", StringComparison.OrdinalIgnoreCase) ||
                                                      string.Equals(i.Status, "Bị mất", StringComparison.OrdinalIgnoreCase)).ToList();
             }
+            else if (string.Equals(reqStatus, "Out-for-repair", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "Chờ sửa chữa", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "CHO SUA CHUA", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "Chưa sửa chữa", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "CHUA SUA CHUA", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i => string.Equals(i.Status, "Out-for-repair", StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(i.Status, "Chờ sửa chữa", StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(i.Status, "Chưa sửa chữa", StringComparison.OrdinalIgnoreCase)).ToList();
+            }
             else
             {
                 instruments = instruments.Where(i => string.Equals(i.Status, reqStatus, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -141,6 +151,8 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             CurrentCostPrice = i.CurrentCostPrice,
             Status = i.Status,
             LocationId = i.LocationId,
+            LocationCode = i.Location?.LocationCode,
+            LocationName = i.Location?.LocationName,
             Notes = i.Notes,
             ReceivedDate = i.Batch?.ReceivedDate ?? i.CreatedAt,
             CreatedAt = i.CreatedAt,

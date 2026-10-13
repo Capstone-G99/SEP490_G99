@@ -188,3 +188,66 @@
   color: #344054;
 }
 
+/* Part Outbound Order Statuses */
+.outbound-status.waiting_technician_pickup {
+  color: #b54708;
+  background: #fff4e5;
+  border: 1px solid #fedf89;
+}
+.outbound-status.technician_picked {
+  color: #067647;
+  background: #ecfdf3;
+  border: 1px solid #abefc6;
+}
+.outbound-status.cancelled_part_wasted {
+  color: #b42318;
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+}
+.outbound-status.cancelled_part_returned {
+  color: #5925dc;
+  background: #f4f3ff;
+  border: 1px solid #d9d6fe;
+}
+
+.outbound-container-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  background: #eef2ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+  border-radius: 6px;
+  font-family: monospace;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.outbound-part-alert {
+  margin: 0 24px 20px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.outbound-part-alert.wasted {
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  color: #b42318;
+}
+.outbound-part-alert.returned {
+  background: #f4f3ff;
+  border: 1px solid #d9d6fe;
+  color: #5925dc;
+}
+.outbound-part-alert.waiting {
+  background: #fff4e5;
+  border: 1px solid #fedf89;
+  color: #b54708;
+}
+.outbound-part-alert.picked {
+  background: #ecfdf3;
+  border: 1px solid #abefc6;
+  color: #067647;
+}

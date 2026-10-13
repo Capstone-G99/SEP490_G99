@@ -88,6 +88,6 @@ public sealed class CreateRepairOrderCommandValidator
             .GreaterThan(0).WithMessage("Technician không hợp lệ");
 
         RuleFor(request => request.Dto.Notes)
-            .MaximumLength(1000).WithMessage("Ghi chú không được vượt quá 1000 ký tự");
+            .MaximumLength(65535).WithMessage("Ghi chú không được vượt quá 65535 ký tự");
     }
 }

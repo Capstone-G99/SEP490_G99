@@ -31,6 +31,18 @@ import {
 import "./PersonnelManagement.css";
 import "./InstrumentManagement.css";
 
+const REPAIR_ORDER_STATUS_MAP = {
+  PENDING: "Chờ kiểm định",
+  INSPECTING: "Đang kiểm định",
+  PENDING_REVIEW: "Chờ xem xét",
+  REJECTED: "Từ chối",
+  APPROVED: "Đã duyệt (Chờ LK)",
+  IN_PROGRESS: "Đang sửa chữa",
+  PENDING_QA: "Chờ QC",
+  COMPLETED: "Hoàn thành",
+  CANCELLED: "Đã hủy"
+};
+
 export default function InstrumentManagement() {
   const [data, setData] = useState([]);
   const [catalogs, setCatalogs] = useState({ brands: [], models: [], locations: [] });
@@ -176,15 +188,16 @@ export default function InstrumentManagement() {
 
   const handleSave = async () => {
     const model = catalogs.models.find((item) => item.modelId === Number(formData.modelId));
-    if (!model || (!editingItem && !formData.id?.trim())) {
-      setError("Vui lòng chọn model và nhập mã đàn.");
+    if (!model || (!editingItem && !formData.serial?.trim())) {
+      setError("Vui lòng chọn model và nhập số serial.");
       return;
     }
+    const serialVal = formData.serial?.trim() || "";
     const payload = {
       instrumentTypeId: model.instrumentTypeId,
       modelId: model.modelId,
-      serialNumber: formData.serial || null,
-      condition: formData.condition === "Tốt" ? "New" : formData.condition === "Trung bình" ? "Used" : formData.condition,
+      serialNumber: serialVal || null,
+      condition: editingItem ? (formData.raw?.condition || "New") : "New",
       purchasePrice: Number(formData.purchasePrice) || 0,
       currentCostPrice: Number(formData.currentCostPrice) || 0,
       warehouseId: catalogs.locations.find((item) => item.locationId === Number(formData.locationId))?.warehouseId || formData.raw?.warehouseId || null,
@@ -200,7 +213,7 @@ export default function InstrumentManagement() {
           size: formData.raw?.size || null,
         });
       } else {
-        await instrumentService.create({ ...payload, inventoryNumber: formData.id.trim() });
+        await instrumentService.create({ ...payload, inventoryNumber: serialVal || `INST-${Date.now()}` });
       }
       setIsFormModalOpen(false);
       await loadData(page);
@@ -577,38 +590,18 @@ export default function InstrumentManagement() {
               </button>
             </div>
             <div className="im-modal-body">
-              <div className="im-form-img-row">
-                <div className="im-form-img-preview">
-                  {formData.image ? (
-                    <>
-                      <img src={formData.image} alt="Preview" />
-                      <div className="im-form-img-overlay">
-                        <Pencil size={20} />
-                        <input type="file" accept="image/*" onChange={handleImageChange} />
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <Camera size={24} color="#94a3b8" />
-                      <input type="file" accept="image/*" onChange={handleImageChange} />
-                    </>
-                  )}
-                </div>
-                <div className="im-form-img-text">
-                  <h4>Ảnh đại diện nhạc cụ</h4>
-                  <p>Hỗ trợ JPG, PNG, WEBP. Tối đa 5MB.</p>
-                  {formData.image && (
-                    <button onClick={() => setFormData({...formData, image: undefined})} className="im-btn-link text-danger">
-                      Gỡ ảnh
-                    </button>
-                  )}
-                </div>
-              </div>
+              
 
               <div className="im-form-grid">
                 <div className="im-form-group">
-                  <label>Mã đàn</label>
-                  <input className="im-input" value={formData.id || ""} disabled={Boolean(editingItem)} onChange={(event) => setFormData({ ...formData, id: event.target.value })} />
+                  <label>Serial</label>
+                  <input
+                    className="im-input"
+                    value={formData.serial || ""}
+                    disabled={Boolean(editingItem)}
+                    onChange={(event) => setFormData({ ...formData, serial: event.target.value })}
+                    placeholder="VD: YU123456"
+                  />
                 </div>
                 <div className="im-form-group">
                   <label>Thương hiệu</label>
@@ -616,10 +609,6 @@ export default function InstrumentManagement() {
                     <option value="">Chọn thương hiệu</option>
                     {catalogs.brands.map((brand) => <option key={brand.brandId} value={brand.brandName}>{brand.brandName}</option>)}
                   </select>
-                </div>
-                <div className="im-form-group">
-                  <label>Tên Đàn</label>
-                  <input type="text" value={formData.name || ""} className="im-input" readOnly placeholder="Chọn model để hiển thị tên đàn" />
                 </div>
                 <div className="im-form-group">
                   <label>Model</label>
@@ -632,26 +621,11 @@ export default function InstrumentManagement() {
                   </select>
                 </div>
                 <div className="im-form-group">
-                  <label>Số Serial</label>
-                  <input type="text" value={formData.serial || ""} onChange={(e) => setFormData({ ...formData, serial: e.target.value })} className="im-input" placeholder="VD: YU123456" />
-                </div>
-                <div className="im-form-group full-width">
                   <label>Vị trí</label>
                   <select className="im-select" value={formData.locationId || ""} onChange={(event) => setFormData({ ...formData, locationId: event.target.value })}>
                     <option value="">Chọn vị trí</option>
                     {catalogs.locations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}</option>)}
                   </select>
-                </div>
-                <div className="im-form-group">
-                  <label>Tình trạng</label>
-                  <div className="im-select-wrapper">
-                    <select value={formData.condition || "Tốt"} onChange={(e) => setFormData({ ...formData, condition: e.target.value })} className="im-select">
-                      <option value="Tốt">Tốt</option>
-                      <option value="Trung bình">Trung bình</option>
-                      <option value="Hư hỏng">Hư hỏng</option>
-                    </select>
-                    <ChevronDown className="im-select-icon" size={14} />
-                  </div>
                 </div>
                 <div className="im-form-group">
                   <label>Trạng thái</label>
@@ -692,7 +666,7 @@ export default function InstrumentManagement() {
               <h2 className="im-detail-name">{viewingItem.name}</h2>
               <p className="im-detail-brand">{viewingItem.brand} • {viewingItem.model}</p>
               <div className="im-detail-header-badges">
-                <span className="im-detail-id">{viewingItem.id}</span>
+                <span className="im-detail-id">{viewingItem.serial || viewingItem.id}</span>
                 {renderInstrumentType(viewingItem)}
               </div>
             </div>
@@ -700,11 +674,7 @@ export default function InstrumentManagement() {
             <div className="im-detail-list">
               <div className="im-detail-row">
                 <span>Số Serial</span>
-                <strong>{viewingItem.serial}</strong>
-              </div>
-              <div className="im-detail-row">
-                <span>Tình trạng</span>
-                {renderCondition(viewingItem.condition)}
+                <strong>{viewingItem.serial || "—"}</strong>
               </div>
               <div className="im-detail-row">
                 <span>Trạng thái</span>
@@ -735,7 +705,7 @@ export default function InstrumentManagement() {
                       <strong>#{repairContext.activeOrder.repairOrderId}</strong>
                     </div>
                     <span className="im-repair-status-badge">
-                      {repairContext.activeOrder.status === "IN_PROGRESS" ? "Đang sửa chữa" : "Chờ sửa chữa"}
+                      {REPAIR_ORDER_STATUS_MAP[repairContext.activeOrder.status] || repairContext.activeOrder.status}
                     </span>
                   </div>
                   <div className="im-repair-meta-grid">

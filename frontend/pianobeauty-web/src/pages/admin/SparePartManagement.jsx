@@ -498,7 +498,7 @@ export default function SparePartManagement() {
                       <th className="text-center">MÃ LK</th>
                       <th>TÊN LINH KIỆN</th>
                       <th>DANH MỤC</th>
-                      <th className="text-center">VỊ TRÍ LƯU KHO</th>
+                      <th className="text-center">TỔNG SỐ THÙNG</th>
                       <th className="text-center">ĐV</th>
                       <th className="text-center">TỒN / NGƯỠNG</th>
                       <th className="text-center">GIÁ</th>
@@ -550,14 +550,10 @@ export default function SparePartManagement() {
                               )}
                             </td>
                             <td className="text-center">
-                              {item.locationCode || item.locationName ? (
-                                <span className="spm-category-tag">
-                                  <MapPin size={10} style={{ marginRight: 4 }} />
-                                  {item.locationCode}{item.locationName ? ` - ${item.locationName}` : ""}
-                                </span>
-                              ) : (
-                                <span style={{ color: "var(--spm-text-muted)", fontSize: 13 }}>—</span>
-                              )}
+                              <span className="spm-category-tag" style={{ fontWeight: 600 }}>
+                                <Package size={12} style={{ marginRight: 4, color: "#0e7c66" }} />
+                                {item.totalBoxes != null ? `${item.totalBoxes} thùng` : "0 thùng"}
+                              </span>
                             </td>
                             <td className="text-center">{item.unit}</td>
                             <td className="text-center">
@@ -842,11 +838,10 @@ export default function SparePartManagement() {
             </div>
             <div className="spm-detail-list">
               <div className="spm-detail-row">
-                <span>Vị trí lưu kho</span>
+                <span>Tổng số thùng</span>
                 <strong>
-                  {viewingItem.locationCode
-                    ? `${viewingItem.locationCode}${viewingItem.locationName ? ` - ${viewingItem.locationName}` : ""}`
-                    : "Chưa gắn vị trí"}
+                  <Package size={14} style={{ marginRight: 6, verticalAlign: "-2px", color: "#0e7c66" }} />
+                  {viewingItem.totalBoxes != null ? `${viewingItem.totalBoxes} thùng` : "0 thùng"}
                 </strong>
               </div>
               <div className="spm-detail-row">

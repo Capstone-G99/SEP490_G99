@@ -137,6 +137,6 @@ public sealed class UpdateRepairOrderCommandValidator
             .WithMessage("Status khA'ng hp l");
 
         RuleFor(request => request.Dto.Notes)
-            .MaximumLength(1000).WithMessage("Ghi chA khA'ng c vt quA 1000 kA t");
+            .MaximumLength(65535).WithMessage("Ghi chú không được vượt quá 65535 ký tự");
     }
 }
