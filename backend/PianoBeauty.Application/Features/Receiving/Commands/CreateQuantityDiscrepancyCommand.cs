@@ -38,6 +38,9 @@ public sealed class CreateQuantityDiscrepancyCommandHandler
             return Result<DiscrepancyReportDto>.Failure("Không tìm thấy phiếu nhập kho", 404);
         if (!record.BatchId.HasValue)
             return Result<DiscrepancyReportDto>.Failure("Phiếu nhập không liên kết với PO", 409);
+        var repairValidation = UsedRepairAssessmentGuard.Validate(record, reportingDiscrepancy: true);
+        if (repairValidation is not null)
+            return Result<DiscrepancyReportDto>.Failure(repairValidation, 409);
         if (!string.Equals(record.Status, "Inspecting", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(record.Status, "Draft", StringComparison.OrdinalIgnoreCase))
             return Result<DiscrepancyReportDto>.Failure("Phiếu nhập không còn ở trạng thái kiểm hàng", 409);
@@ -45,7 +48,9 @@ public sealed class CreateQuantityDiscrepancyCommandHandler
             return Result<DiscrepancyReportDto>.Failure("Phiếu nhập đã có báo cáo sai lệch đang chờ duyệt", 409);
 
         var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record);
-        if (comparisons.Count == 0 || comparisons.All(item => item.Difference == 0))
+        var hasUnrepairableUsedInstrument = record.Instruments.Any(item =>
+            UsedRepairAssessmentGuard.IsUsed(item) && item.RepairAssessmentStatus == "Unrepairable");
+        if (comparisons.Count == 0 || (comparisons.All(item => item.Difference == 0) && !hasUnrepairableUsedInstrument))
             return Result<DiscrepancyReportDto>.Failure("Số lượng thực tế đang khớp với PO", 409);
 
         var now = DateTime.UtcNow;
@@ -55,11 +60,11 @@ public sealed class CreateQuantityDiscrepancyCommandHandler
             ReceivingRecordId = record.ReceivingRecordId,
             CreatedBy = _currentUser.UserId.Value,
             Notes = request.Notes.Trim(),
-            Status = "PendingManager",
+            Status = "PendingBusinessOwner",
             CreatedAt = now,
             UpdatedAt = now
         }, cancellationToken);
-        record.Status = "AwaitingManager";
+        record.Status = "AwaitingBusinessOwner";
         await _records.UpdateAsync(record, cancellationToken);
 
         return Result<DiscrepancyReportDto>.Success(DiscrepancyReportMapper.ToDto(report, record, comparisons), 201);

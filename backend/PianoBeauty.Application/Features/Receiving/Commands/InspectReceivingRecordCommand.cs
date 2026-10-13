@@ -23,7 +23,8 @@ namespace PianoBeauty.Application.Features.Receiving.Commands;
 /// </summary>
 public record InspectReceivingRecordCommand(
     long ReceivingRecordId,
-    InspectReceivingRecordDto Dto) : IRequest<Result<ReceivingRecordDto>>;
+    InspectReceivingRecordDto Dto,
+    bool AllowUnrepairable = false) : IRequest<Result<ReceivingRecordDto>>;
 
 public class InspectReceivingRecordCommandHandler
     : IRequestHandler<InspectReceivingRecordCommand, Result<ReceivingRecordDto>>
@@ -85,6 +86,12 @@ public class InspectReceivingRecordCommandHandler
         {
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
         }
+
+        var repairValidation = request.AllowUnrepairable
+            ? UsedRepairAssessmentGuard.Validate(record, reportingDiscrepancy: true)
+            : UsedRepairAssessmentGuard.Validate(record, reportingDiscrepancy: false);
+        if (repairValidation is not null)
+            return Result<ReceivingRecordDto>.Failure(repairValidation, 409);
 
         if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal) &&
             !string.Equals(record.Status, "Inspecting", StringComparison.Ordinal) &&

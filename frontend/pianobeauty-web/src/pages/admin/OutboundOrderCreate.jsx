@@ -10,6 +10,40 @@ import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
 import './OutboundOrderManagement.css';
 
+const EXPORTABLE_CONDITIONS = new Set([
+  'new', 'mới', 'đàn mới',
+  'used', 'old', 'cũ', 'đàn cũ',
+  'repaired', 'đã sửa chữa', 'refurbished', 'phục hồi',
+]);
+
+const warehouseReceivedTime = (instrument) => {
+  const value = instrument.receivedAt || instrument.receivedDate || instrument.createdAt;
+  if (!value) return Number.MAX_SAFE_INTEGER;
+
+  const timestamp = new Date(value).getTime();
+  return Number.isNaN(timestamp) ? Number.MAX_SAFE_INTEGER : timestamp;
+};
+
+const compareByWarehouseReceivedTime = (left, right) => {
+  const difference = warehouseReceivedTime(left) - warehouseReceivedTime(right);
+  return difference || Number(left.instrumentId) - Number(right.instrumentId);
+};
+
+const formatWarehouseReceivedAt = (instrument) => {
+  const value = instrument.receivedAt || instrument.receivedDate || instrument.createdAt;
+  if (!value || Number.isNaN(new Date(value).getTime())) return '—';
+
+  return new Intl.DateTimeFormat('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour12: false,
+  }).format(new Date(value));
+};
+
 export default function OutboundOrderCreate() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -31,15 +65,14 @@ export default function OutboundOrderCreate() {
   useEffect(() => {
     const loadInstruments = async () => {
       try {
-        const [data, userData, modelData] = await Promise.all([
-          instrumentService.getAll({ status: 'Available', page: 1, pageSize: 100 }),
+        const [availableItems, userData, modelData] = await Promise.all([
+          instrumentService.getEveryItem({ status: 'Available' }),
           userService.getEveryUser(),
           instrumentModelService.getAll(),
         ]);
-        const validConditions = ['new', 'mới', 'đàn mới', 'repaired', 'đã sửa chữa'];
-        let exportableInstruments = (data.items || []).filter(item => {
+        let exportableInstruments = (availableItems || []).filter(item => {
           const cond = String(item.condition || '').trim().toLowerCase();
-          return validConditions.includes(cond);
+          return EXPORTABLE_CONDITIONS.has(cond);
         });
 
         if (isEditMode && editOrder?.items?.length > 0) {
@@ -50,6 +83,9 @@ export default function OutboundOrderCreate() {
             const validCurrentInstruments = currentInstruments.filter(i => i !== null);
             exportableInstruments = [...exportableInstruments, ...validCurrentInstruments];
         }
+
+        // Sắp xếp theo thứ tự thời gian nhập kho từ lâu nhất -> mới nhất (FIFO)
+        exportableInstruments.sort(compareByWarehouseReceivedTime);
 
         setInstruments(exportableInstruments);
         setModels(Array.isArray(modelData) ? modelData : (modelData?.items || []));
@@ -75,10 +111,26 @@ export default function OutboundOrderCreate() {
     visibleInstruments.forEach((instrument) => {
       const model = models.find((item) => Number(item.modelId) === Number(instrument.modelId));
       const key = String(instrument.modelId || 'unknown');
-      if (!groups.has(key)) groups.set(key, { modelId: key, modelName: model?.modelName || `Model #${instrument.modelId || 'chưa xác định'}`, instruments: [] });
+      if (!groups.has(key)) {
+        groups.set(key, {
+          modelId: key,
+          modelName: model?.modelName || `Model #${instrument.modelId || 'chưa xác định'}`,
+          instruments: []
+        });
+      }
       groups.get(key).instruments.push(instrument);
     });
-    return [...groups.values()].sort((a, b) => a.modelName.localeCompare(b.modelName, 'vi'));
+
+    return [...groups.values()]
+      .map((group) => ({
+        ...group,
+        // Sắp xếp các đàn trong từng model theo thời gian nhập kho từ lâu nhất -> mới nhất (FIFO)
+        instruments: [...group.instruments].sort(compareByWarehouseReceivedTime),
+      }))
+      .sort((a, b) => {
+        const fifoOrder = compareByWarehouseReceivedTime(a.instruments[0], b.instruments[0]);
+        return fifoOrder || a.modelName.localeCompare(b.modelName, 'vi');
+      });
   }, [visibleInstruments, models]);
 
   const toggleInstrument = (instrumentId) => {
@@ -89,7 +141,7 @@ export default function OutboundOrderCreate() {
 
   const conditionTag = (condition) => {
     const normalized = String(condition || '').trim().toLowerCase();
-    if (['repaired', 'đã sửa chữa'].includes(normalized)) {
+    if (['repaired', 'đã sửa chữa', 'refurbished', 'phục hồi'].includes(normalized)) {
       return { label: 'Đã sửa chữa', className: 'repaired' };
     }
     const isUsed = ['used', 'old', 'đàn cũ', 'cũ'].includes(normalized);
@@ -131,7 +183,7 @@ export default function OutboundOrderCreate() {
         <form className="outbound-content" onSubmit={submit}>
           <button type="button" className="outbound-back" onClick={() => navigate('/outbound-orders')}><ArrowLeft size={17} /> Quay lại danh sách</button>
           <header className="outbound-heading">
-            <div><span className="outbound-eyebrow"><PackageOpen size={16} /> {isEditMode ? 'Chỉnh sửa phiếu xuất' : 'Phiếu xuất mới'}</span><h1>{isEditMode ? 'Chỉnh sửa phiếu xuất hàng' : 'Tạo phiếu xuất hàng'}</h1><p>Chọn các nhạc cụ đang có sẵn trong kho.</p></div>
+            <div><span className="outbound-eyebrow"><PackageOpen size={16} /> {isEditMode ? 'Chỉnh sửa phiếu xuất' : 'Phiếu xuất mới'}</span><h1>{isEditMode ? 'Chỉnh sửa phiếu xuất hàng' : 'Tạo phiếu xuất hàng'}</h1><p>Hiển thị tất cả đàn mới, đàn cũ và đàn đã sửa chữa đang có sẵn (sắp xếp theo thời gian nhập kho từ lâu nhất đến mới nhất - FIFO).</p></div>
             <button type="submit" className="outbound-button primary" disabled={submitting || loading}><Send size={17} /> {submitting ? 'Đang gửi yêu cầu...' : (isEditMode ? 'Lưu thay đổi' : 'Gửi yêu cầu đến nhân viên')}</button>
           </header>
           {error && <div className="outbound-alert" role="alert">{error}</div>}
@@ -152,7 +204,7 @@ export default function OutboundOrderCreate() {
                   <div className="outbound-instrument-grid">{group.instruments.map((item) => {
                     const selected = selectedIds.includes(item.instrumentId);
                     const tag = conditionTag(item.condition);
-                    return <button type="button" key={item.instrumentId} className={`outbound-instrument ${selected ? 'selected' : ''}`} onClick={() => toggleInstrument(item.instrumentId)}><span className="outbound-check">{selected && <Check size={15} />}</span><div><span className="outbound-instrument-name"><strong>{item.inventoryNumber}</strong><b className={`outbound-condition-tag ${tag.className}`}>{tag.label}</b></span><span>Serial: {item.serialNumber || '—'}</span><small>Kho #{item.warehouseId} / Vị trí #{item.locationId}</small></div></button>;
+                    return <button type="button" key={item.instrumentId} className={`outbound-instrument ${selected ? 'selected' : ''}`} onClick={() => toggleInstrument(item.instrumentId)}><span className="outbound-check">{selected && <Check size={15} />}</span><div><span className="outbound-instrument-name"><strong>{item.inventoryNumber}</strong><b className={`outbound-condition-tag ${tag.className}`}>{tag.label}</b></span><span>Serial: {item.serialNumber || '—'}</span><small>Kho #{item.warehouseId} / Vị trí #{item.locationId}</small><small style={{ color: '#475467', marginTop: '2px', fontWeight: '500' }}>Nhập kho: {formatWarehouseReceivedAt(item)}</small></div></button>;
                   })}</div>
                 </details>;
               })}

@@ -18,6 +18,13 @@ import "./PurchaseProposalManagement.css";
 import "./SupplierBatchManagement.css";
 
 const normalize = (value) => String(value || "").trim().toLocaleLowerCase("vi");
+const formatVndInput = (value) => {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  return digits ? Number(digits).toLocaleString("vi-VN") : "";
+};
+
+const parseVndInput = (value) => String(value ?? "").replace(/\D/g, "");
+
 const emptyLine = () => ({
   localId: `${Date.now()}-${Math.random()}`,
   itemType: "instrument", // "instrument" | "sparePart"
@@ -898,16 +905,15 @@ export default function PurchaseProposalCreate() {
                             Giá nhập (VNĐ) *
                           </label>
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="numeric"
                             className="sbm-input"
-                            min="0"
-                            step="1000"
                             placeholder="Nhập giá nhập"
                             style={{ height: "36px" }}
-                            value={item.purchasePrice}
+                            value={formatVndInput(item.purchasePrice)}
                             onChange={(event) =>
                               patchLine(item.localId, {
-                                purchasePrice: event.target.value,
+                                purchasePrice: parseVndInput(event.target.value),
                               })
                             }
                             required

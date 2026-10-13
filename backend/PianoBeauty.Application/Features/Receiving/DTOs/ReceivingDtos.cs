@@ -82,6 +82,8 @@ public class ReceivingRecordDto
     public string Status { get; set; } = null!;
     public long CreatedBy { get; set; }
     public string? CreatedByUsername { get; set; }
+    public long? RepairTechnicianId { get; set; }
+    public string? RepairTechnicianUsername { get; set; }
     public DateTime ReceivedDate { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -168,8 +170,12 @@ public class ReceivingRecordSummaryDto
     public string? Notes { get; set; }
     public string Status { get; set; } = null!;
     public long CreatedBy { get; set; }
+    public long? RepairTechnicianId { get; set; }
     public DateTime ReceivedDate { get; set; }
     public DateTime CreatedAt { get; set; }
+    public int TotalUsedInstruments { get; set; }
+    public int AssessedUsedInstruments { get; set; }
+    public string? RepairAssessmentOverallStatus { get; set; }
 }
 
 /// <summary>Outbound view of a single instrument line within a receiving record.</summary>
@@ -193,11 +199,27 @@ public class ReceivingInstrumentDto
     public decimal PurchasePrice { get; set; }
     public decimal CurrentCostPrice { get; set; }
     public string InspectionResult { get; set; } = null!;
+    public string? RepairAssessmentStatus { get; set; }
+    public string? RepairAssessmentNotes { get; set; }
+    public long? RepairAssessedBy { get; set; }
+    public string? RepairAssessedByUsername { get; set; }
+    public DateTime? RepairAssessedAt { get; set; }
     public string? DiscrepancyReason { get; set; }
     public string? Notes { get; set; }
     public long? MaterialisedInstrumentId { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+}
+
+public class AssignRepairTechnicianDto
+{
+    public long TechnicianId { get; set; }
+}
+
+public class AssessReceivingInstrumentDto
+{
+    public bool IsRepairable { get; set; }
+    public string? Notes { get; set; }
 }
 
 /// <summary>Outbound view of the final receiving inspection result.</summary>

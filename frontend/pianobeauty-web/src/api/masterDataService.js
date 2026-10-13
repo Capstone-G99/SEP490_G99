@@ -30,10 +30,10 @@ export const warehouseService = collection(API_ENDPOINTS.warehouses);
 export const warehouseLocationService = {
   ...collection(API_ENDPOINTS.warehouseLocations),
   /** Lấy options kèm số lượng Instrument, sort tăng dần theo count. */
-  async getOptions(warehouseId) {
+    async getOptions(warehouseId, product = {}) {
     const { data } = await axiosClient.get(
       `${API_ENDPOINTS.warehouseLocations}/options`,
-      { params: { warehouseId } }
+        { params: { warehouseId, modelId: product.modelId || undefined, sparePartId: product.sparePartId || undefined } }
     );
     return data;
   },

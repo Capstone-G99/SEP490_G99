@@ -29,6 +29,10 @@ public sealed class ConfirmReceivingQuantityCommandHandler
         if (record is null)
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
 
+        var repairValidation = UsedRepairAssessmentGuard.Validate(record, reportingDiscrepancy: false);
+        if (repairValidation is not null)
+            return Result<ReceivingRecordDto>.Failure(repairValidation, 409);
+
         var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record);
         if (comparisons.Count == 0 || comparisons.Any(item => item.Difference != 0))
             return Result<ReceivingRecordDto>.Failure(

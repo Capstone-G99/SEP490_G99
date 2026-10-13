@@ -101,8 +101,7 @@ export default function PurchaseOrderDetail() {
     Boolean(item.partCode) ||
     Boolean(item.sparePartCode) ||
     Boolean(item.partCategory) ||
-    Boolean(item.sparePartCategory) ||
-    (Number(item.instrumentTypeId) === 1 && Number(item.modelId) === 1);
+    Boolean(item.sparePartCategory);
   const instrumentItems = items.filter((item) => !isSparePartItem(item));
   const sparePartItems = items.filter(isSparePartItem);
   const normalizePartName = (value) => String(value || "").trim().toLocaleLowerCase("vi-VN");

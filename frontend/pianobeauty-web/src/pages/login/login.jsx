@@ -68,8 +68,11 @@ export default function Login() {
 
   case "STAFF":
   case "WAREHOUSE_STAFF":
-  case "REPAIR_TECHNICIAN":
     navigate("/staff/inventory-stocktake");
+    break;
+
+  case "REPAIR_TECHNICIAN":
+    navigate("/staff/used-piano-assessment");
     break;
 
   default:

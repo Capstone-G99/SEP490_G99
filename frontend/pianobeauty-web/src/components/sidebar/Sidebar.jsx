@@ -17,6 +17,7 @@ import {
   ChartNoAxesColumn,
   Warehouse,
   Truck,
+  ClipboardCheck,
 } from "lucide-react";
 
 import "./Sidebar.css";
@@ -73,6 +74,7 @@ const menuByRole = {
     { label: "Thực hiện kiểm kho", path: "/staff/inventory-stocktake", icon: ClipboardList },
     { label: "Sửa chữa", path: "/repair", icon: Wrench },
     { label: "Nhiệm vụ sửa chữa", path: "/staff/repair-tasks", icon: Wrench },
+    { label: "Đánh giá đàn cũ", path: "/staff/used-piano-assessment", icon: ClipboardCheck },
     { label: "Báo cáo", path: "/report", icon: ChartNoAxesColumn },
   ],
 
@@ -96,6 +98,7 @@ const menuByRole = {
       path: "/manager/inventory-task-assignment",
       icon: ClipboardList,
     },
+    { label: "Đánh giá đàn cũ", path: "/staff/used-piano-assessment", icon: ClipboardCheck },
   ],
 
   STAFF: [
@@ -111,11 +114,14 @@ const menuByRole = {
 
   REPAIR_TECHNICIAN: [
     { label: "Nhiệm vụ sửa chữa", path: "/staff/repair-tasks", icon: Wrench },
+    { label: "Đánh giá đàn cũ", path: "/staff/used-piano-assessment", icon: ClipboardCheck },
+    { label: "Danh sách phiếu nhập", path: "/supplier-batch-management?tab=receiving", icon: ClipboardList },
   ],
 };
 
 menuByRole.BUSINESS_OWNER = [
   { label: "Thống kê", path: "/owner/dashboard", icon: LayoutDashboard },
+  { label: "Duyệt sai lệch nhập kho", path: "/supplier-batch-management?tab=discrepancies", icon: ClipboardList },
 ];
 menuByRole.WAREHOUSE_MANAGER = menuByRole.MANAGER;
 menuByRole.WAREHOUSE_STAFF = menuByRole.STAFF;

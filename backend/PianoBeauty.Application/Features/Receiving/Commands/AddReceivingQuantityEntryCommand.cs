@@ -144,6 +144,10 @@ public sealed class AddReceivingQuantityEntryCommandHandler
         var receivedAt = request.Dto.ReceivedAt?.ToUniversalTime() ?? DateTime.UtcNow;
 
         var isSparePart = (request.Dto.IsSparePart ?? false) || (batchItem?.IsSparePart ?? false) || batchItem?.SparePartId != null;
+        if (location is not null && isSparePart && location.StorageType == "Instrument" && string.IsNullOrWhiteSpace(location.AisleCode))
+            return Result<ReceivingRecordDto>.Failure("Linh kiện không thể lưu trong Zone dành riêng cho đàn", 400);
+        if (location is not null && !isSparePart && location.StorageType != "Instrument")
+            return Result<ReceivingRecordDto>.Failure("Đàn chỉ được lưu ở vị trí Zone - Dãy", 400);
         var entryNotes = request.Dto.Notes?.Trim();
         if (isSparePart && !(entryNotes?.Contains("linh kiện", StringComparison.OrdinalIgnoreCase) ?? false))
         {

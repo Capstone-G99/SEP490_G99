@@ -32,6 +32,12 @@ namespace PianoBeauty.Domain.Entities
         /// <summary>Inspection result for this line: <c>Pending</c> · <c>Passed</c> · <c>Failed</c>.</summary>
         public string InspectionResult { get; set; } = null!;
 
+        /// <summary>Pending, Repairable or Unrepairable for used instruments; null for new instruments.</summary>
+        public string? RepairAssessmentStatus { get; set; }
+        public string? RepairAssessmentNotes { get; set; }
+        public long? RepairAssessedBy { get; set; }
+        public DateTime? RepairAssessedAt { get; set; }
+
         public string? DiscrepancyReason { get; set; }
         public string? Notes { get; set; }
 
@@ -46,5 +52,6 @@ namespace PianoBeauty.Domain.Entities
         public InstrumentModel Model { get; set; } = null!;
         public Instrument? MaterialisedInstrument { get; set; }
         public WarehouseLocation? Location { get; set; }
+        public User? RepairAssessedByUser { get; set; }
     }
 }

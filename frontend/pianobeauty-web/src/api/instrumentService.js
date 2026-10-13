@@ -8,13 +8,13 @@ const instrumentService = {
     const { data } = await axiosClient.get(url, { params });
     return data;
   },
-  async getEveryItem() {
+  async getEveryItem(params = {}) {
     const items = [];
     let page = 1;
     while (true) {
-      const result = await this.getAll({ page, pageSize: 100 });
-      items.push(...result.items);
-      if (!result.hasNextPage) return items;
+      const result = await this.getAll({ ...params, page, pageSize: 100 });
+      items.push(...(result.items || []));
+      if (!result.hasNextPage || !result.items?.length) return items;
       page += 1;
     }
   },

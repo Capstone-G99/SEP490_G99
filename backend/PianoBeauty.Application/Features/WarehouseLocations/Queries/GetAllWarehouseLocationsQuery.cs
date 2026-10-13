@@ -41,6 +41,11 @@ public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWareho
             LocationId = l.LocationId,
             WarehouseId = l.WarehouseId,
             LocationCode = l.LocationCode,
+            StorageType = l.StorageType,
+            ZoneCode = l.ZoneCode,
+            AisleCode = l.AisleCode,
+            RackCode = l.RackCode,
+            BinCode = l.BinCode,
             LocationName = l.LocationName,
             Description = l.Description,
             IsActive = l.IsActive

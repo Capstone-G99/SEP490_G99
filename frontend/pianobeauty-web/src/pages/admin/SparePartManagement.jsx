@@ -792,7 +792,7 @@ export default function SparePartManagement() {
                       onChange={(e) => setFormData({ ...formData, locationId: e.target.value })}
                     >
                       <option value="">-- Chưa chọn vị trí --</option>
-                      {locations.map((loc) => (
+                      {locations.filter((loc) => loc.storageType === "SparePart").map((loc) => (
                         <option key={loc.locationId} value={loc.locationId}>
                           {loc.locationCode}{loc.locationName ? ` (${loc.locationName})` : ""}
                         </option>

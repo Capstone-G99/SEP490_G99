@@ -25,6 +25,7 @@ import OutboundOrderDetail from "./pages/admin/OutboundOrderDetail";
 import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
 import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
 import RepairTaskStaff from "./pages/staff/RepairTaskStaff";
+import UsedPianoAssessmentStaff from "./pages/staff/UsedPianoAssessmentStaff";
 import ManagerDashboard from "./pages/manager/ManagerDashboard";
 import { hasSession } from "./api/authService";
 
@@ -68,6 +69,8 @@ export default function App() {
           <Route path="/manager/inventory-task-assignment" element={<InventoryTaskAssignment />} />
           <Route path="/staff/inventory-stocktake" element={<InventoryTaskStaff />} />
           <Route path="/staff/repair-tasks" element={<RepairTaskStaff />} />
+          <Route path="/staff/used-piano-assessment" element={<UsedPianoAssessmentStaff />} />
+          <Route path="/staff/piano-assessment" element={<UsedPianoAssessmentStaff />} />
           <Route path="/dashboard" element={<InventoryTaskStaff />} />
         </Route>
         <Route path="/" element={<Navigate to="/login" replace />} />

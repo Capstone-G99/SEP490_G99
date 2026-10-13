@@ -64,21 +64,47 @@ public class GetReceivingRecordsPagedQueryHandler
             pageSize,
             cancellationToken);
 
-        var dtos = records.Select(r => new ReceivingRecordSummaryDto
+        var dtos = records.Select(r =>
         {
-            ReceivingRecordId = r.ReceivingRecordId,
-            ReceivingCode = r.ReceivingCode,
-            SupplierId = r.SupplierId,
-            BatchId = r.BatchId,
-            BatchCode = r.Batch?.BatchCode,
-            ParentBatchId = r.Batch?.ParentBatchId,
-            ParentBatchCode = r.Batch?.ParentBatch?.BatchCode,
-            WarehouseId = r.WarehouseId,
-            Status = r.Status,
-            Notes = r.Notes,
-            CreatedBy = r.CreatedBy,
-            ReceivedDate = r.ReceivedDate,
-            CreatedAt = r.CreatedAt
+            var used = r.Instruments?
+                .Where(i => string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(i.Condition, "Old", StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(i.Condition, "Cũ", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var totalUsed = used?.Count ?? 0;
+            var assessedUsed = used?.Count(i => i.RepairAssessmentStatus is "Repairable" or "Unrepairable") ?? 0;
+            string? overallStatus = null;
+            if (totalUsed > 0)
+            {
+                if (assessedUsed == totalUsed)
+                    overallStatus = "Completed";
+                else if (assessedUsed > 0)
+                    overallStatus = "InProgress";
+                else
+                    overallStatus = "Pending";
+            }
+
+            return new ReceivingRecordSummaryDto
+            {
+                ReceivingRecordId = r.ReceivingRecordId,
+                ReceivingCode = r.ReceivingCode,
+                SupplierId = r.SupplierId,
+                BatchId = r.BatchId,
+                BatchCode = r.Batch?.BatchCode,
+                ParentBatchId = r.Batch?.ParentBatchId,
+                ParentBatchCode = r.Batch?.ParentBatch?.BatchCode,
+                WarehouseId = r.WarehouseId,
+                Status = r.Status,
+                Notes = r.Notes,
+                CreatedBy = r.CreatedBy,
+                RepairTechnicianId = r.RepairTechnicianId,
+                ReceivedDate = r.ReceivedDate,
+                CreatedAt = r.CreatedAt,
+                TotalUsedInstruments = totalUsed,
+                AssessedUsedInstruments = assessedUsed,
+                RepairAssessmentOverallStatus = overallStatus
+            };
         }).ToList();
 
         return Result<PagedResult<ReceivingRecordSummaryDto>>.Success(

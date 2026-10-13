@@ -37,6 +37,11 @@ public class UpdateWarehouseLocationCommandHandler : IRequestHandler<UpdateWareh
             LocationId = location.LocationId,
             WarehouseId = location.WarehouseId,
             LocationCode = location.LocationCode,
+            StorageType = location.StorageType,
+            ZoneCode = location.ZoneCode,
+            AisleCode = location.AisleCode,
+            RackCode = location.RackCode,
+            BinCode = location.BinCode,
             LocationName = location.LocationName,
             Description = location.Description,
             IsActive = location.IsActive

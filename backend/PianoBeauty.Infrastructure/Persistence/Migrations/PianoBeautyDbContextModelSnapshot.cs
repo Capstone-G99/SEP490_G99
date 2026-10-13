@@ -380,6 +380,20 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("PurchasePrice")
                         .HasColumnType("DECIMAL(18,2)");
 
+                    b.Property<DateTime?>("RepairAssessedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long?>("RepairAssessedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RepairAssessmentNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("RepairAssessmentStatus")
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
                     b.Property<string>("SerialNumber")
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
@@ -912,6 +926,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ReceivingRecordId");
 
+                    b.HasIndex("RepairAssessedBy");
+
                     b.ToTable("ReceivingInspections");
                 });
 
@@ -1110,6 +1126,9 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("ReceivedDate")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<long?>("RepairTechnicianId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("ReceivingCode")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1139,6 +1158,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ReceivingCode")
                         .IsUnique();
+
+                    b.HasIndex("RepairTechnicianId");
 
                     b.HasIndex("Status");
 
@@ -1726,6 +1747,15 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("LocationId"));
 
+                    b.Property<string>("AisleCode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)");
+
+                    b.Property<string>("BinCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)");
+
                     b.Property<string>("Description")
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
@@ -1742,12 +1772,29 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("varchar(150)");
 
+                    b.Property<string>("RackCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)");
+
+                    b.Property<string>("StorageType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
                     b.Property<long>("WarehouseId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("ZoneCode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)");
 
                     b.HasKey("LocationId");
 
                     b.HasIndex("WarehouseId", "LocationCode")
+                        .IsUnique();
+
+                    b.HasIndex("WarehouseId", "StorageType", "ZoneCode", "AisleCode", "RackCode", "BinCode")
                         .IsUnique();
 
                     b.ToTable("WarehouseLocations");
@@ -1838,6 +1885,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PianoBeauty.Domain.Entities.User", "RepairAssessedByUser")
+                        .WithMany()
+                        .HasForeignKey("RepairAssessedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PianoBeauty.Domain.Entities.User", "ReviewedByUser")
                         .WithMany()
                         .HasForeignKey("ReviewedBy")
@@ -1853,6 +1905,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("ReceivingRecord");
+
+                    b.Navigation("RepairAssessedByUser");
 
                     b.Navigation("ReviewedByUser");
 
@@ -2238,6 +2292,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .HasForeignKey("SupplierId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("PianoBeauty.Domain.Entities.User", "RepairTechnician")
+                        .WithMany()
+                        .HasForeignKey("RepairTechnicianId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PianoBeauty.Domain.Entities.Warehouse", "Warehouse")
                         .WithMany()
                         .HasForeignKey("WarehouseId")
@@ -2247,6 +2306,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("Batch");
 
                     b.Navigation("CreatedByUser");
+
+                    b.Navigation("RepairTechnician");
 
                     b.Navigation("Supplier");
 

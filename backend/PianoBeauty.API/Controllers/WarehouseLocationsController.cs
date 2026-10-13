@@ -49,9 +49,9 @@ public class WarehouseLocationsController : ControllerBase
     /// </summary>
     [HttpGet("options")]
     [ProducesResponseType(typeof(IReadOnlyList<WarehouseLocationOptionDto>), 200)]
-    public async Task<IActionResult> GetOptions([FromQuery] long warehouseId)
+    public async Task<IActionResult> GetOptions([FromQuery] long warehouseId, [FromQuery] long? modelId = null, [FromQuery] long? sparePartId = null)
     {
-        var result = await _mediator.Send(new GetWarehouseLocationOptionsQuery(warehouseId));
+        var result = await _mediator.Send(new GetWarehouseLocationOptionsQuery(warehouseId, modelId, sparePartId));
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });

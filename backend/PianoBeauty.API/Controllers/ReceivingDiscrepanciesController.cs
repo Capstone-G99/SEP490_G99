@@ -26,7 +26,6 @@ public sealed class ReceivingDiscrepanciesController : ControllerBase
     }
 
     [HttpPost("{id:long}/decision")]
-    [PermissionAuthorize(PermissionCodes.InventoryAdjustApprove)]
     public async Task<IActionResult> Decide(long id, [FromBody] DecideQuantityDiscrepancyDto dto)
     {
         var result = await _mediator.Send(new DecideQuantityDiscrepancyCommand(id, dto));

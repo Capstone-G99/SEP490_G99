@@ -194,15 +194,28 @@ public static class DevelopmentDataSeeder
             roleId: roleEntities["WAREHOUSE_MANAGER"].RoleId,
             cancellationToken);
 
-        await CreateUserIfMissingAsync(
-            dbContext,
-            passwordHasher,
-            username: "technician",
-            email: TechnicianEmail,
-            password: TechnicianPassword,
-            fullName: "Local Repair Technician",
-            roleId: roleEntities["REPAIR_TECHNICIAN"].RoleId,
-            cancellationToken);
+        var repairTechnicians = new (string Username, string Email, string FullName, string Phone)[]
+        {
+            ("technician", TechnicianEmail, "Nguyễn Văn Sửa (KTV Trưởng)", "0901234561"),
+            ("tech.nam", "tech.nam@pianobeauty.local", "Trần Văn Nam (KTV Phím & Máy Cơ)", "0901234562"),
+            ("tech.hung", "tech.hung@pianobeauty.local", "Lê Quang Hùng (KTV Lên Dây & Âm Thanh)", "0901234563"),
+            ("tech.minh", "tech.minh@pianobeauty.local", "Phạm Hoàng Minh (KTV Vỏ Gỗ & Sơn Bóng)", "0901234564"),
+            ("tech.duc", "tech.duc@pianobeauty.local", "Vũ Anh Đức (KTV Búa Đàn & Dây Kim Loại)", "0901234565")
+        };
+
+        foreach (var tech in repairTechnicians)
+        {
+            await CreateUserIfMissingAsync(
+                dbContext,
+                passwordHasher,
+                username: tech.Username,
+                email: tech.Email,
+                password: TechnicianPassword,
+                fullName: tech.FullName,
+                roleId: roleEntities["REPAIR_TECHNICIAN"].RoleId,
+                phone: tech.Phone,
+                cancellationToken: cancellationToken);
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -1090,13 +1103,39 @@ public static class DevelopmentDataSeeder
         string password,
         string fullName,
         long roleId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default,
+        string? phone = null)
     {
-        var exists = await dbContext.Users
-            .AnyAsync(item => item.Email == email || item.Username == username, cancellationToken);
+        var existing = await dbContext.Users
+            .FirstOrDefaultAsync(item => item.Email == email || item.Username == username, cancellationToken);
 
-        if (exists)
+        if (existing is not null)
         {
+            var modified = false;
+            if (existing.RoleId != roleId)
+            {
+                existing.RoleId = roleId;
+                modified = true;
+            }
+            if (!string.IsNullOrWhiteSpace(fullName) && existing.FullName != fullName)
+            {
+                existing.FullName = fullName;
+                modified = true;
+            }
+            if (!string.IsNullOrWhiteSpace(phone) && existing.Phone != phone)
+            {
+                existing.Phone = phone;
+                modified = true;
+            }
+            if (!existing.IsActive)
+            {
+                existing.IsActive = true;
+                modified = true;
+            }
+            if (modified)
+            {
+                existing.UpdatedAt = DateTime.UtcNow;
+            }
             return;
         }
 
@@ -1107,6 +1146,7 @@ public static class DevelopmentDataSeeder
             Email = email,
             PasswordHash = passwordHasher.Hash(password),
             FullName = fullName,
+            Phone = phone,
             RoleId = roleId,
             IsActive = true,
             FailedLoginAttempts = 0,

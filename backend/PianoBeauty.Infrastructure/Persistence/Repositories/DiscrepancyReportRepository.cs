@@ -17,7 +17,8 @@ public sealed class DiscrepancyReportRepository : IDiscrepancyReportRepository
         HydratedQuery().SingleOrDefaultAsync(item => item.DiscrepancyReportId == id, cancellationToken);
 
     public Task<DiscrepancyReport?> GetPendingByReceivingRecordIdAsync(long receivingRecordId, CancellationToken cancellationToken = default) =>
-        HydratedQuery().SingleOrDefaultAsync(item => item.ReceivingRecordId == receivingRecordId && item.Status == "PendingManager", cancellationToken);
+        HydratedQuery().SingleOrDefaultAsync(item => item.ReceivingRecordId == receivingRecordId &&
+            (item.Status == "PendingBusinessOwner" || item.Status == "ApprovedForSupplement" || item.Status == "RejectedSupplement"), cancellationToken);
 
     public async Task<DiscrepancyReport> AddAsync(DiscrepancyReport report, CancellationToken cancellationToken = default)
     {

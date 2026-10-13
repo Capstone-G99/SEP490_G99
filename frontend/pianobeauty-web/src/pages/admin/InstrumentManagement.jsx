@@ -381,7 +381,7 @@ export default function InstrumentManagement() {
                   <div className="im-select-wrapper">
                     <select className="im-select" value={filterLocation} onChange={(e) => setFilterLocation(e.target.value)}>
                       <option value="">Tất cả Vị trí</option>
-                      {catalogs.locations.map(l => <option key={l.locationId} value={l.locationId}>{l.locationCode}</option>)}
+                      {catalogs.locations.filter((l) => l.storageType === "Instrument" && !l.aisleCode).map(l => <option key={l.locationId} value={l.locationId}>{l.locationCode}</option>)}
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -556,7 +556,7 @@ export default function InstrumentManagement() {
                   <label>Vị trí</label>
                   <select className="im-select" value={formData.locationId || ""} onChange={(event) => setFormData({ ...formData, locationId: event.target.value })}>
                     <option value="">Chọn vị trí</option>
-                    {catalogs.locations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}</option>)}
+                    {catalogs.locations.filter((location) => location.storageType === "Instrument" && !location.aisleCode).map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}</option>)}
                   </select>
                 </div>
                 <div className="im-form-group">

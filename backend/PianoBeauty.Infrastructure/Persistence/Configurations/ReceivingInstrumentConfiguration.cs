@@ -16,6 +16,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.Property(e => e.InspectionResult).HasMaxLength(20).IsRequired();
             builder.Property(e => e.DiscrepancyReason).HasMaxLength(500);
             builder.Property(e => e.Notes).HasMaxLength(1000);
+            builder.Property(e => e.RepairAssessmentStatus).HasMaxLength(30);
+            builder.Property(e => e.RepairAssessmentNotes).HasMaxLength(1000);
 
             builder.Property(e => e.PurchasePrice).HasColumnType("DECIMAL(18,2)");
             builder.Property(e => e.CurrentCostPrice).HasColumnType("DECIMAL(18,2)");
@@ -23,6 +25,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => e.ReceivingRecordId);
             builder.HasIndex(e => new { e.ReceivingRecordId, e.SerialNumber });
             builder.HasIndex(e => e.MaterialisedInstrumentId);
+            builder.HasIndex(e => e.RepairAssessedBy);
 
             builder.HasOne(e => e.ReceivingRecord)
                 .WithMany(r => r.Instruments)
@@ -47,6 +50,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasOne(e => e.Location)
                 .WithMany()
                 .HasForeignKey(e => e.LocationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasOne(e => e.RepairAssessedByUser)
+                .WithMany()
+                .HasForeignKey(e => e.RepairAssessedBy)
                 .OnDelete(DeleteBehavior.Restrict);
         }
     }

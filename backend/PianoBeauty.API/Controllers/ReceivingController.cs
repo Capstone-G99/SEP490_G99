@@ -60,6 +60,14 @@ public sealed class ReceivingController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
+    [HttpGet("repair-technicians")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    public async Task<IActionResult> GetRepairTechnicians()
+    {
+        var result = await _mediator.Send(new GetReceivingRepairTechniciansQuery());
+        return result.IsSuccess ? Ok(result.Data) : Failure(result.StatusCode, result.Error);
+    }
+
     /// <summary>UC-57 — creates a receiving record header; supports batch receiving.</summary>
     [HttpPost]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]
@@ -157,6 +165,22 @@ public sealed class ReceivingController : ControllerBase
         return result.IsSuccess
             ? Ok(result.Data)
             : Failure(result.StatusCode, result.Error);
+    }
+
+    [HttpPost("{id:long}/repair-technician")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    public async Task<IActionResult> AssignRepairTechnician(long id, [FromBody] AssignRepairTechnicianDto dto)
+    {
+        var result = await _mediator.Send(new AssignReceivingRepairTechnicianCommand(id, dto.TechnicianId));
+        return result.IsSuccess ? Ok(result.Data) : Failure(result.StatusCode, result.Error);
+    }
+
+    [HttpPost("{id:long}/instruments/{instrumentId:long}/repair-assessment")]
+    [PermissionAuthorize(PermissionCodes.RepairWrite)]
+    public async Task<IActionResult> AssessRepair(long id, long instrumentId, [FromBody] AssessReceivingInstrumentDto dto)
+    {
+        var result = await _mediator.Send(new AssessReceivingInstrumentRepairCommand(id, instrumentId, dto));
+        return result.IsSuccess ? Ok(result.Data) : Failure(result.StatusCode, result.Error);
     }
 
     /// <summary>

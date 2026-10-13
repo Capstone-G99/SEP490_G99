@@ -18,6 +18,7 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
     private readonly IBatchRepository _batches;
     private readonly IReceivingRecordRepository _records;
     private readonly ICurrentUserService _currentUser;
+    private readonly IUserRepository _users;
     private readonly IMediator _mediator;
     private readonly IUnitOfWork _uow;
 
@@ -26,6 +27,7 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
         IBatchRepository batches,
         IReceivingRecordRepository records,
         ICurrentUserService currentUser,
+        IUserRepository users,
         IMediator mediator,
         IUnitOfWork uow)
     {
@@ -33,6 +35,7 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
         _batches = batches;
         _records = records;
         _currentUser = currentUser;
+        _users = users;
         _mediator = mediator;
         _uow = uow;
     }
@@ -44,8 +47,39 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
         var report = await _reports.GetByIdAsync(request.ReportId, cancellationToken);
         if (report is null)
             return Result<DiscrepancyReportDto>.Failure("Không tìm thấy báo cáo sai lệch", 404);
-        if (!string.Equals(report.Status, "PendingManager", StringComparison.OrdinalIgnoreCase))
-            return Result<DiscrepancyReportDto>.Failure("Báo cáo sai lệch đã được xử lý", 409);
+
+        var actor = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
+        var role = actor?.Role?.RoleCode?.Trim().ToUpperInvariant();
+        var decision = request.Dto.Decision.Trim();
+        var isBusinessOwnerDecision = decision is "ApproveSupplement" or "RejectSupplement";
+
+        if (isBusinessOwnerDecision)
+        {
+            if (role is not ("BUSINESS_OWNER" or "ADMIN"))
+                return Result<DiscrepancyReportDto>.Failure("Chỉ Business Owner mới có thể duyệt báo cáo sai lệch", 403);
+            if (!string.Equals(report.Status, "PendingBusinessOwner", StringComparison.OrdinalIgnoreCase))
+                return Result<DiscrepancyReportDto>.Failure("Báo cáo không còn chờ Business Owner duyệt", 409);
+
+            var pendingRecord = await _records.GetByIdWithDetailsAsync(report.ReceivingRecordId, cancellationToken);
+            if (pendingRecord is null)
+                return Result<DiscrepancyReportDto>.Failure("Không tìm thấy phiếu nhập kho", 404);
+
+            report.Status = decision == "ApproveSupplement" ? "ApprovedForSupplement" : "RejectedSupplement";
+            report.DecisionNotes = string.IsNullOrWhiteSpace(request.Dto.Notes) ? null : request.Dto.Notes.Trim();
+            report.ReviewedBy = _currentUser.UserId.Value;
+            report.ReviewedAt = DateTime.UtcNow;
+            pendingRecord.Status = "AwaitingManager";
+            await _records.UpdateAsync(pendingRecord, cancellationToken);
+            await _reports.UpdateAsync(report, cancellationToken);
+            return Result<DiscrepancyReportDto>.Success(DiscrepancyReportMapper.ToDto(report, pendingRecord));
+        }
+
+        if (role is not ("MANAGER" or "WAREHOUSE_MANAGER" or "ADMIN"))
+            return Result<DiscrepancyReportDto>.Failure("Chỉ Manager mới có thể thực thi quyết định của Business Owner", 403);
+        if (decision == "RequestSupplement" && report.Status != "ApprovedForSupplement")
+            return Result<DiscrepancyReportDto>.Failure("Business Owner chưa duyệt tạo PO bổ sung", 409);
+        if (decision == "AcceptActual" && report.Status != "RejectedSupplement")
+            return Result<DiscrepancyReportDto>.Failure("Business Owner chưa từ chối yêu cầu bổ sung", 409);
 
         var record = await _records.GetByIdWithDetailsAsync(report.ReceivingRecordId, cancellationToken);
         if (record is null)
@@ -64,11 +98,44 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
         }
 
         var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record, parentBatch);
-        var decision = request.Dto.Decision.Trim();
         var requestSupplement = string.Equals(decision, "RequestSupplement", StringComparison.OrdinalIgnoreCase);
         if (!requestSupplement && !string.Equals(decision, "AcceptActual", StringComparison.OrdinalIgnoreCase))
             return Result<DiscrepancyReportDto>.Failure("Quyết định phải là AcceptActual hoặc RequestSupplement", 400);
         var shortages = comparisons.Where(item => item.Difference < 0).ToList();
+        if (requestSupplement)
+        {
+            var unrepairableGroups = record.Instruments
+                .Where(item => UsedRepairAssessmentGuard.IsUsed(item) && item.RepairAssessmentStatus == "Unrepairable")
+                .GroupBy(item => new { item.InstrumentTypeId, item.ModelId });
+            foreach (var group in unrepairableGroups)
+            {
+                var source = original.BatchItems.FirstOrDefault(item =>
+                    !item.IsSparePart && item.InstrumentTypeId == group.Key.InstrumentTypeId && item.ModelId == group.Key.ModelId);
+                if (source is null) continue;
+                var existing = shortages.FirstOrDefault(item => item.BatchItemId == source.BatchItemId);
+                if (existing is not null)
+                {
+                    existing.Difference -= group.Count();
+                    existing.OrderedQuantity += group.Count();
+                }
+                else
+                {
+                    shortages.Add(new ReceivingQuantityComparisonDto
+                    {
+                        BatchItemId = source.BatchItemId,
+                        InstrumentTypeId = source.InstrumentTypeId,
+                        InstrumentTypeName = source.InstrumentType?.TypeName,
+                        ModelId = source.ModelId,
+                        ModelName = source.InstrumentModel?.ModelName,
+                        InstrumentName = source.InstrumentName,
+                        OrderedQuantity = group.Count(),
+                        ActualQuantity = 0,
+                        Difference = -group.Count(),
+                        Status = "Short"
+                    });
+                }
+            }
+        }
         if (requestSupplement && shortages.Count == 0)
             return Result<DiscrepancyReportDto>.Failure("Không có số lượng thiếu để tạo PO bổ sung", 409);
 
@@ -86,9 +153,12 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                     LineResults = record.Instruments.Select(item => new ReceivingLineInspectionItemDto
                     {
                         ReceivingInstrumentId = item.ReceivingInstrumentId,
-                        Result = "Passed"
+                        Result = requestSupplement && item.RepairAssessmentStatus == "Unrepairable" ? "Failed" : "Passed",
+                        DiscrepancyReason = requestSupplement && item.RepairAssessmentStatus == "Unrepairable"
+                            ? "Đàn cũ không thể sửa chữa; không nhập kho và yêu cầu PO bổ sung."
+                            : null
                     }).ToList()
-                }), cancellationToken);
+                }, AllowUnrepairable: true), cancellationToken);
         }
 
         if (inspectionResult is not null && !inspectionResult.IsSuccess)

@@ -46,6 +46,14 @@ public sealed class CreateOutboundOrderCommandHandler
             if (instrument is null) return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
             if (instrument.Status != "Available" || instrument.WarehouseId is null || instrument.LocationId is null)
                 return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để giao nhặt hàng", 409);
+
+            var cond = instrument.Condition?.Trim().ToLowerInvariant() ?? "";
+            var isExportable = cond is "new" or "mới" or "đàn mới"
+                or "used" or "old" or "cũ" or "đàn cũ"
+                or "repaired" or "đã sửa chữa" or "refurbished" or "phục hồi";
+            if (!isExportable)
+                return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' có tình trạng '{instrument.Condition}' không hợp lệ để xuất kho", 400);
+
             instruments.Add(instrument);
         }
 

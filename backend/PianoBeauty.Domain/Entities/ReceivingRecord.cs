@@ -38,6 +38,7 @@ namespace PianoBeauty.Domain.Entities
         public string Status { get; set; } = null!;
 
         public long CreatedBy { get; set; }
+        public long? RepairTechnicianId { get; set; }
         public DateTime ReceivedDate { get; set; }
         
         public string? PortOfLoading { get; set; }
@@ -52,6 +53,7 @@ namespace PianoBeauty.Domain.Entities
         public Batch? Batch { get; set; }
         public Warehouse Warehouse { get; set; } = null!;
         public User CreatedByUser { get; set; } = null!;
+        public User? RepairTechnician { get; set; }
 
         public ICollection<ReceivingInstrument> Instruments { get; set; } = new List<ReceivingInstrument>();
         public ICollection<ReceivingQuantityEntry> QuantityEntries { get; set; } = new List<ReceivingQuantityEntry>();

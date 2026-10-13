@@ -19,6 +19,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => e.WarehouseId);
             builder.HasIndex(e => e.Status);
             builder.HasIndex(e => e.ReceivedDate);
+            builder.HasIndex(e => e.RepairTechnicianId);
 
             builder.HasOne(e => e.Supplier)
                 .WithMany()
@@ -38,6 +39,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasOne(e => e.CreatedByUser)
                 .WithMany()
                 .HasForeignKey(e => e.CreatedBy)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.HasOne(e => e.RepairTechnician)
+                .WithMany()
+                .HasForeignKey(e => e.RepairTechnicianId)
                 .OnDelete(DeleteBehavior.Restrict);
         }
     }

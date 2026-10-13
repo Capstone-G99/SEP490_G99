@@ -46,6 +46,10 @@ export const receivingService = {
     const { data } = await axiosClient.get(`${API_ENDPOINTS.receivingRecords}/${id}`);
     return data;
   },
+  async getRepairTechnicians() {
+    const { data } = await axiosClient.get(`${API_ENDPOINTS.receivingRecords}/repair-technicians`);
+    return data;
+  },
   async create(payload) {
     const { data } = await axiosClient.post(API_ENDPOINTS.receivingRecords, payload);
     return data;
@@ -72,6 +76,14 @@ export const receivingService = {
   },
   async confirmSpareParts(id) {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/confirm-spare-parts`);
+    return data;
+  },
+  async assignRepairTechnician(id, technicianId) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/repair-technician`, { technicianId });
+    return data;
+  },
+  async assessRepair(id, instrumentId, isRepairable, notes = null) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/instruments/${instrumentId}/repair-assessment`, { isRepairable, notes });
     return data;
   },
   async inspect(id, payload) {

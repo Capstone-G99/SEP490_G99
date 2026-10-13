@@ -1,17 +1,150 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, Edit2, Eye, Filter, Package, PlusCircle, RotateCcw, Save, Search, ShieldCheck, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, Edit2, Eye, Filter, MapPin, Package, PlusCircle, RotateCcw, Save, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import { receivingService } from "../../api/supplyService";
 import { instrumentModelService, instrumentTypeService, warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import sparePartService from "../../api/sparePartService";
+import { getCurrentUser } from "../../api/authStorage";
 import SparePartReceivingView from "../../components/admin/SparePartReceivingView";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
 
 const normalize = (value) => String(value || "").trim().toLocaleLowerCase("vi");
+const isInstrumentZone = (location) => !location.aisleCode
+  && !location.rackCode
+  && !location.binCode
+  && location.storageType !== "SparePart"
+  && !normalize(location.description).includes("linh kiện");
+const storageLocationLevel = (location) => location.binCode
+  ? "Ngăn"
+  : location.rackCode
+    ? "Kệ"
+    : location.aisleCode
+      ? "Dãy"
+      : "Zone";
+const isSparePartStorageLocation = (location) => (location.storageType !== "Instrument" || Boolean(location.aisleCode))
+  && !normalize(location.description).includes("nhạc cụ");
+
+function StorageLocationPicker({ locations, value, recommendedLocationId, recommendedQuantity = 0, type, onChange, onOpen }) {
+  const selected = locations.find((location) => Number(location.locationId) === Number(value));
+  const isInstrument = type === "Instrument";
+  const selectedIsRecommended = selected && Number(selected.locationId) === Number(recommendedLocationId);
+
+  return <div className={`sbm-location-picker ${selected ? "has-selection" : ""} ${selectedIsRecommended ? "is-recommended" : ""}`}>
+    <div className="sbm-location-picker-summary">
+      <span className="sbm-location-picker-icon"><MapPin size={15} /></span>
+      <span><small>{isInstrument ? "ZONE LƯU ĐÀN" : `${selected ? storageLocationLevel(selected).toUpperCase() : "VỊ TRÍ"} LƯU LINH KIỆN`}</small><strong>{selected?.locationCode || "Chưa chọn vị trí"}</strong></span>
+      {selectedIsRecommended && <b>Ưu tiên</b>}
+    </div>
+    {selected && <div className="sbm-location-picker-meta"><span>{selected.locationName || (isInstrument ? "Khu vực lưu nhạc cụ" : "Vị trí lưu linh kiện")}</span><span>{isInstrument ? `${selected.instrumentCount ?? 0} đàn` : selected.locationCode?.split("-").join(" › ")}</span></div>}
+    <div className="sbm-location-picker-control">
+      {onOpen ? <button type="button" className="sbm-location-picker-open" onClick={onOpen}><MapPin size={14} /> {selected ? `Đổi ${isInstrument ? "Zone" : "vị trí"} lưu kho` : `Chọn ${isInstrument ? "Zone" : "vị trí"} lưu kho`}</button> : <><select required value={value || ""} onChange={onChange} aria-label="Vị trí lưu kho linh kiện">
+        <option value="">{isInstrument ? "Chọn Zone" : "Chọn Zone → Dãy → Kệ → Ngăn"}</option>
+        {locations.map((location) => {
+          const recommended = Number(location.locationId) === Number(recommendedLocationId);
+          const level = storageLocationLevel(location);
+          return <option key={location.locationId} value={location.locationId}>{recommended ? `★ Ưu tiên · [${level}] ${location.locationCode} · đang có ${recommendedQuantity} ${isInstrument ? "đàn cùng model" : "linh kiện cùng mã"}` : `[${level}] ${location.locationCode}${location.locationName ? ` — ${location.locationName}` : ""}${isInstrument ? ` (${location.instrumentCount ?? 0} đàn)` : ""}`}</option>;
+        })}
+      </select><ChevronDown size={15} /></>}
+    </div>
+  </div>;
+}
+
+function InstrumentLocationModal({ picker, locations, onCancel, onConfirm }) {
+  const [selectedId, setSelectedId] = useState(String(picker.currentLocationId || picker.recommendedLocationId || ""));
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const zones = locations
+    .filter(isInstrumentZone)
+    .filter((location) => {
+      const matchesQuery = !normalize(query) || normalize(`${location.locationCode} ${location.locationName}`).includes(normalize(query));
+      const matchesFilter = filter === "all"
+        || (filter === "recommended" && Number(location.locationId) === Number(picker.recommendedLocationId))
+        || (filter === "empty" && Number(location.instrumentCount || 0) === 0);
+      return matchesQuery && matchesFilter;
+    })
+    .sort((a, b) => Number(b.locationId === picker.recommendedLocationId) - Number(a.locationId === picker.recommendedLocationId)
+      || String(a.locationCode).localeCompare(String(b.locationCode), "vi"));
+  const selected = locations.find((location) => Number(location.locationId) === Number(selectedId));
+
+  return <div className="sbm-modal-overlay"><section className="sbm-location-modal">
+    <div className="sbm-location-modal-header"><div><span><MapPin size={17} /> CHỌN VỊ TRÍ LƯU ĐÀN</span><h2>{picker.instrumentName}</h2><p>Model {picker.modelName || "—"} · Đàn được lưu theo Zone</p></div><button type="button" aria-label="Đóng" onClick={onCancel}><X size={20} /></button></div>
+    <div className="sbm-location-modal-toolbar">
+      <label><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm theo mã hoặc tên Zone..." /></label>
+      <select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Tất cả Zone</option><option value="recommended">Vị trí đề xuất</option><option value="empty">Zone đang trống</option></select>
+    </div>
+    <div className="sbm-location-modal-body">{zones.map((location) => {
+      const recommended = Number(location.locationId) === Number(picker.recommendedLocationId);
+      const isSelected = Number(location.locationId) === Number(selectedId);
+      return <button type="button" key={location.locationId} className={`sbm-location-option ${recommended ? "recommended" : ""} ${isSelected ? "selected" : ""}`} onClick={() => setSelectedId(String(location.locationId))}><span className="sbm-location-option-icon"><MapPin size={19} /></span><span><small>ZONE</small><strong>{location.locationCode}</strong><em>{location.locationName || "Khu vực lưu nhạc cụ"}</em></span><span className="sbm-location-option-stats"><b>{location.instrumentCount ?? 0} đàn</b>{recommended && <em>Ưu tiên · {picker.recommendedQuantity || 0} đàn cùng model</em>}{isSelected && <small><Check size={13} /> Đã chọn</small>}</span></button>;
+    })}{zones.length === 0 && <div className="sbm-location-modal-empty"><MapPin size={30} /><strong>Không tìm thấy Zone phù hợp</strong><span>Hãy đổi từ khóa/bộ lọc hoặc tạo Zone tại trang Vị trí lưu kho.</span></div>}</div>
+    <div className="sbm-modal-footer sbm-location-modal-footer"><div className="sbm-location-selection-summary"><small>VỊ TRÍ ĐÃ CHỌN</small><strong>{selected ? `${selected.locationCode}${selected.locationName ? ` · ${selected.locationName}` : ""}` : "Chưa chọn Zone"}</strong></div><button type="button" className="sbm-btn sbm-btn-outline" onClick={onCancel}>Hủy</button><button type="button" className="sbm-btn sbm-btn-primary" disabled={!selectedId} onClick={() => onConfirm(selectedId)}><Check size={15} /> Xác nhận vị trí</button></div>
+  </section></div>;
+}
+
+function SparePartLocationModal({ picker, locations, onCancel, onConfirm }) {
+  const [selectedId, setSelectedId] = useState(String(picker.currentLocationId || picker.recommendedLocationId || ""));
+  const [query, setQuery] = useState("");
+  const [levelFilter, setLevelFilter] = useState("all");
+  const [expanded, setExpanded] = useState(() => new Set());
+  const allLocations = locations.filter(isSparePartStorageLocation);
+  const selected = allLocations.find((location) => Number(location.locationId) === Number(selectedId));
+  const matches = (location) => (!normalize(query) || normalize(`${location.locationCode} ${location.locationName}`).includes(normalize(query)))
+    && (levelFilter === "all" || storageLocationLevel(location) === levelFilter);
+  const zoneCodes = [...new Set(allLocations.map((location) => location.zoneCode || String(location.locationCode || "").split("-")[0]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
+  const toggle = (key) => setExpanded((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const isOpen = (key) => Boolean(query) || levelFilter !== "all" || expanded.has(key);
+  const renderChoice = (location, level) => {
+    if (!location) return null;
+    const isSelected = Number(location.locationId) === Number(selectedId);
+    return <button
+      type="button"
+      className={`sbm-tree-choose ${isSelected ? "selected" : ""}`}
+      aria-pressed={isSelected}
+      title={isSelected ? "Bấm để bỏ chọn vị trí này" : `Chọn ${level}`}
+      onClick={() => setSelectedId(isSelected ? "" : String(location.locationId))}
+    >
+      {Number(location.locationId) === Number(picker.recommendedLocationId) && <span>Ưu tiên</span>}
+      {isSelected ? <><X size={13} /> Bỏ chọn</> : `Chọn ${level}`}
+    </button>;
+  };
+
+  return <div className="sbm-modal-overlay"><section className="sbm-location-modal sbm-location-modal-tree">
+    <div className="sbm-location-modal-header sbm-location-modal-header-part"><div><span><Package size={17} /> CHỌN VỊ TRÍ LƯU LINH KIỆN</span><h2>{picker.partName}</h2><p>Mã {picker.partCode} · Có thể lưu tại Zone, Dãy, Kệ hoặc Ngăn</p></div><button type="button" aria-label="Đóng" onClick={onCancel}><X size={20} /></button></div>
+    <div className="sbm-location-modal-toolbar"><label><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mã hoặc tên vị trí..." /></label><select value={levelFilter} onChange={(event) => setLevelFilter(event.target.value)}><option value="all">Tất cả cấp</option><option value="Zone">Zone</option><option value="Dãy">Dãy</option><option value="Kệ">Kệ</option><option value="Ngăn">Ngăn</option></select></div>
+    <div className="sbm-location-breadcrumb"><MapPin size={14} /><span>{selected ? selected.locationCode?.split("-").join(" › ") : "Chưa chọn vị trí"}</span></div>
+    <div className="sbm-location-modal-body sbm-storage-tree">{zoneCodes.map((zoneCode) => {
+      const zoneLocations = allLocations.filter((location) => (location.zoneCode || String(location.locationCode || "").split("-")[0]) === zoneCode);
+      if (!zoneLocations.some(matches)) return null;
+      const zoneLocation = zoneLocations.find((location) => !location.aisleCode && !location.rackCode && !location.binCode);
+      const zoneKey = `zone-${zoneCode}`;
+      const aisleCodes = [...new Set(zoneLocations.map((location) => location.aisleCode).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
+      return <section className="sbm-tree-group" key={zoneKey}><div className="sbm-tree-row sbm-tree-zone-row"><button type="button" className="sbm-tree-toggle" onClick={() => toggle(zoneKey)}>{isOpen(zoneKey) ? <ChevronUp size={16} /> : <ChevronDown size={16} />}<strong>Zone {zoneCode}</strong><small>{aisleCodes.length} dãy</small></button>{renderChoice(zoneLocation, "Zone")}</div>{isOpen(zoneKey) && <div className="sbm-tree-children">{aisleCodes.map((aisleCode) => {
+        const aisleLocations = zoneLocations.filter((location) => location.aisleCode === aisleCode);
+        if (!aisleLocations.some(matches)) return null;
+        const aisleLocation = aisleLocations.find((location) => !location.rackCode && !location.binCode);
+        const aisleKey = `${zoneKey}-aisle-${aisleCode}`;
+        const rackCodes = [...new Set(aisleLocations.map((location) => location.rackCode).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
+        return <div className="sbm-tree-branch" key={aisleKey}><div className="sbm-tree-row"><button type="button" className="sbm-tree-toggle" onClick={() => toggle(aisleKey)}>{rackCodes.length ? (isOpen(aisleKey) ? <ChevronUp size={15} /> : <ChevronDown size={15} />) : <span className="sbm-tree-spacer" />}<strong>Dãy {aisleCode}</strong><small>{rackCodes.length} kệ</small></button>{renderChoice(aisleLocation, "Dãy")}</div>{isOpen(aisleKey) && <div className="sbm-tree-children">{rackCodes.map((rackCode) => {
+          const rackLocations = aisleLocations.filter((location) => location.rackCode === rackCode);
+          if (!rackLocations.some(matches)) return null;
+          const rackLocation = rackLocations.find((location) => !location.binCode);
+          const rackKey = `${aisleKey}-rack-${rackCode}`;
+          const bins = rackLocations.filter((location) => location.binCode).sort((a, b) => String(a.binCode).localeCompare(String(b.binCode), "vi"));
+          return <div className="sbm-tree-branch" key={rackKey}><div className="sbm-tree-row"><button type="button" className="sbm-tree-toggle" onClick={() => toggle(rackKey)}>{bins.length ? (isOpen(rackKey) ? <ChevronUp size={14} /> : <ChevronDown size={14} />) : <span className="sbm-tree-spacer" />}<strong>Kệ {rackCode}</strong><small>{bins.length} ngăn</small></button>{renderChoice(rackLocation, "Kệ")}</div>{isOpen(rackKey) && <div className="sbm-tree-bins">{bins.filter(matches).map((bin) => <div className="sbm-tree-row" key={bin.locationId}><span className="sbm-tree-bin-label"><Package size={14} /> Ngăn {bin.binCode}<small>{bin.locationCode}</small></span>{renderChoice(bin, "Ngăn")}</div>)}</div>}</div>;
+        })}</div>}</div>;
+      })}</div>}</section>;
+    })}{allLocations.length === 0 && <div className="sbm-location-modal-empty"><Package size={30} /><strong>Chưa có vị trí lưu linh kiện</strong><span>Vui lòng thiết lập vị trí tại trang Vị trí lưu kho trước.</span></div>}</div>
+    <div className="sbm-modal-footer sbm-location-modal-footer"><div className="sbm-location-selection-summary"><small>VỊ TRÍ ĐÃ CHỌN</small><strong>{selected ? `${storageLocationLevel(selected)} · ${selected.locationCode}` : "Chưa chọn vị trí"}</strong></div><button type="button" className="sbm-btn sbm-btn-outline" onClick={onCancel}>Hủy</button><button type="button" className="sbm-btn sbm-btn-primary" disabled={!selectedId} onClick={() => onConfirm(selectedId)}><Check size={15} /> Xác nhận vị trí</button></div>
+  </section></div>;
+}
 
 export const receivingStatusLabels = {
   Draft: "Bản nháp",
@@ -28,6 +161,8 @@ export const receivingStatusLabels = {
   AwaitingDelivery: "Chờ giao hàng",
   WaitingSupplemental: "Chờ PO bổ sung",
   PendingSupplementalPO: "Chờ PO bổ sung",
+  AwaitingRepairAssessment: "Chờ kỹ thuật viên đánh giá",
+  AwaitingBusinessOwner: "Chờ Business Owner duyệt",
 };
 
 export const formatReceivingStatus = (status) => {
@@ -130,6 +265,11 @@ export default function ReceivingRecordDetail() {
   const [models, setModels] = useState([]);
   const [warehouseLocations, setWarehouseLocations] = useState([]);
   const [spareParts, setSpareParts] = useState([]);
+  const [repairTechnicians, setRepairTechnicians] = useState([]);
+  const [selectedRepairTechnicianId, setSelectedRepairTechnicianId] = useState("");
+  const [repairAssessmentNotes, setRepairAssessmentNotes] = useState({});
+  const [usedPage, setUsedPage] = useState(1);
+  const usedPageSize = 10;
   const [containerAddMode, setContainerAddMode] = useState("po");
   const [containerUnexpectedForm, setContainerUnexpectedForm] = useState({
     isSparePart: false,
@@ -165,6 +305,7 @@ export default function ReceivingRecordDetail() {
   const [showCreateContainer, setShowCreateContainer] = useState(false);
   const [showPoComparison, setShowPoComparison] = useState(false);
   const [selectedProductDetail, setSelectedProductDetail] = useState(null);
+  const [productDetailPage, setProductDetailPage] = useState(1);
   const [containerProductId, setContainerProductId] = useState("");
   const [containerProductSearch, setContainerProductSearch] = useState("");
   const [showContainerProductOptions, setShowContainerProductOptions] = useState(false);
@@ -178,6 +319,8 @@ export default function ReceivingRecordDetail() {
     items: [],
   });
   const [editingEntryModal, setEditingEntryModal] = useState(null);
+  const [instrumentLocationPicker, setInstrumentLocationPicker] = useState(null);
+  const [sparePartLocationPicker, setSparePartLocationPicker] = useState(null);
 
   const savedContainers = useMemo(() => {
     return [...new Set((detail?.quantityEntries || []).map((e) => e.containerName).filter(Boolean))];
@@ -630,10 +773,13 @@ export default function ReceivingRecordDetail() {
   const load = async () => {
     setLoading(true); setError("");
     try {
-      const [record, typeData, modelData, sparePartData] = await Promise.all([
+      const [record, typeData, modelData, sparePartData, userData] = await Promise.all([
         receivingService.getById(receivingRecordId), instrumentTypeService.getAll(), instrumentModelService.getAll(), sparePartService.getAll().catch(() => []),
+        receivingService.getRepairTechnicians().catch(() => []),
       ]);
       setDetail(record); setTypes(typeData); setModels(modelData); setSpareParts(sparePartData || []);
+      setSelectedRepairTechnicianId(record.repairTechnicianId ? String(record.repairTechnicianId) : "");
+      setRepairTechnicians(Array.isArray(userData) ? userData : []);
       // F-5 fix: Lấy locations kèm số lượng Instrument, sort tăng dần
       // (vị trí trống nhiều lên đầu). Dùng cho dropdown chọn vị trí nhập hàng.
       const locationOptions = await warehouseLocationService.getOptions(record.warehouseId);
@@ -674,7 +820,21 @@ export default function ReceivingRecordDetail() {
 
   const formatDate = (value) => value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
   const isEditable = ["Draft", "Inspecting"].includes(detail?.status);
+  const currentUser = getCurrentUser();
+  const currentUserId = Number(currentUser?.userId || currentUser?.id || 0);
+  const usedInstruments = (detail?.instruments || []).filter((item) => ["used", "old", "cũ"].includes(normalize(item.condition)));
+  const allUsedInstrumentsAssessed = usedInstruments.every((item) => ["Repairable", "Unrepairable"].includes(item.repairAssessmentStatus));
+  const hasUnrepairableInstrument = usedInstruments.some((item) => item.repairAssessmentStatus === "Unrepairable");
+  const isAssignedRepairTechnician = currentUserId > 0 && currentUserId === Number(detail?.repairTechnicianId);
   const allMatched = Boolean(detail?.quantityComparisons?.length) && detail.quantityComparisons.every((item) => item.status === "Matched");
+  const isAssessmentSent = Boolean(detail?.repairTechnicianId) || detail?.status === "AwaitingRepairAssessment";
+  const isAssessmentEvaluated = usedInstruments.some((item) => ["Repairable", "Unrepairable"].includes(item.repairAssessmentStatus));
+  const isAssessmentActionDisabled = isAssessmentSent || isAssessmentEvaluated || allUsedInstrumentsAssessed;
+  const totalUsedPages = Math.ceil(usedInstruments.length / usedPageSize) || 1;
+  const paginatedUsedInstruments = useMemo(() => {
+    const start = (usedPage - 1) * usedPageSize;
+    return usedInstruments.slice(start, start + usedPageSize);
+  }, [usedInstruments, usedPage, usedPageSize]);
 
   // F-5: Helper phân biệt đàn/lk với fallback batchItems (cho data cũ)
   const isSparePartItemFn = useMemo(() => {
@@ -686,8 +846,7 @@ export default function ReceivingRecordDetail() {
           || Boolean(bi.partCode)
           || Boolean(bi.sparePartCode)
           || Boolean(bi.partCategory)
-          || Boolean(bi.sparePartCategory)
-          || (Number(bi.instrumentTypeId) === 1 && Number(bi.modelId) === 1));
+          || Boolean(bi.sparePartCategory));
       }
     });
 
@@ -721,7 +880,7 @@ export default function ReceivingRecordDetail() {
         return true;
       }
 
-      return Number(item.instrumentTypeId) === 1 && Number(item.modelId) === 1;
+      return false;
     };
   }, [detail, spareParts]);
 
@@ -748,9 +907,11 @@ export default function ReceivingRecordDetail() {
   //  - SparePart-only: đủ LK → bấm 1 lần confirm-spare-parts
   //  - Instrument-only: đủ đàn → bấm 1 lần confirm-quantity
   //  - Mixed: nhóm nào đủ thì gọi confirm tương ứng
-  const canConfirm = isSparePartOnly
+  const quantitiesCanConfirm = isSparePartOnly
     ? allMatched
     : (hasSpareParts ? allSparePartsMatched : true) && (hasInstruments ? allInstrumentsMatched : true);
+  const canConfirm = quantitiesCanConfirm
+    && (usedInstruments.length === 0 || (allUsedInstrumentsAssessed && !hasUnrepairableInstrument));
   const knownNames = useMemo(() => [...new Set((detail?.quantityComparisons || []).map((item) => item.instrumentName).filter(Boolean))], [detail]);
 
   const comparisonKey = (item) => {
@@ -788,8 +949,7 @@ export default function ReceivingRecordDetail() {
             || Boolean(bi.partCode)
             || Boolean(bi.sparePartCode)
             || Boolean(bi.partCategory)
-            || Boolean(bi.sparePartCategory)
-            || (Number(bi.instrumentTypeId) === 1 && Number(bi.modelId) === 1),
+            || Boolean(bi.sparePartCategory),
           sparePartId: bi.sparePartId,
         });
       }
@@ -967,7 +1127,7 @@ export default function ReceivingRecordDetail() {
     setShowCreateContainer(true);
   };
 
-  const addContainerProduct = () => {
+  const addContainerProduct = async () => {
     if (!containerProductId || addQty < 1) return;
     const source = (detail?.quantityComparisons || []).find(
       (item) => Number(item.batchItemId) === Number(containerProductId)
@@ -975,6 +1135,14 @@ export default function ReceivingRecordDetail() {
     if (!source) return;
 
     const isSparePart = isSparePartItemFn(source);
+    const sourceSparePartId = source.sparePartId || sparePartMap.get(source.batchItemId)?.sparePartId || null;
+    const recommendedLocations = await warehouseLocationService.getOptions(detail.warehouseId, {
+      modelId: isSparePart ? null : source.modelId,
+      sparePartId: isSparePart ? sourceSparePartId : null,
+    }).catch(() => []);
+    const suggestedLocation = recommendedLocations.find((location) => location.isRecommended);
+    const suggestedLocationId = suggestedLocation?.locationId || "";
+    const suggestedLocationQuantity = Number(suggestedLocation?.matchingProductQuantity || 0);
 
     const draftedQty = containerDraft.items
       .filter((item) => !item.isUnexpected && Number(item.batchItemId) === Number(source.batchItemId))
@@ -1021,7 +1189,9 @@ export default function ReceivingRecordDetail() {
               serialNumber: '',
               year: '',
               origin: '',
-              locationId: '',
+              locationId: suggestedLocationId,
+              recommendedLocationId: suggestedLocationId,
+              recommendedLocationQuantity: suggestedLocationQuantity,
               isUnexpected: false,
             });
           }
@@ -1043,7 +1213,9 @@ export default function ReceivingRecordDetail() {
               serialNumber: '',
               year: '',
               origin: '',
-              locationId: '',
+              locationId: suggestedLocationId,
+              recommendedLocationId: suggestedLocationId,
+              recommendedLocationQuantity: suggestedLocationQuantity,
               isUnexpected: false,
             });
           }
@@ -1079,7 +1251,9 @@ export default function ReceivingRecordDetail() {
               serialNumber: '',
               year: '',
               origin: '',
-              locationId: '',
+              locationId: suggestedLocationId,
+              recommendedLocationId: suggestedLocationId,
+              recommendedLocationQuantity: suggestedLocationQuantity,
               isUnexpected: true,
               notes: 'Vượt quá số lượng PO',
             });
@@ -1103,7 +1277,9 @@ export default function ReceivingRecordDetail() {
               serialNumber: '',
               year: '',
               origin: '',
-              locationId: '',
+              locationId: suggestedLocationId,
+              recommendedLocationId: suggestedLocationId,
+              recommendedLocationQuantity: suggestedLocationQuantity,
               isUnexpected: true,
               notes: 'Vượt quá số lượng PO',
             });
@@ -1122,9 +1298,18 @@ export default function ReceivingRecordDetail() {
     setDraftPage(Math.ceil((containerDraft.items.length + addQty) / DRAFT_PAGE_SIZE) || 1);
   };
 
-  const handleAddUnexpectedToContainer = () => {
+  const handleAddUnexpectedToContainer = async () => {
     const isPart = Boolean(containerUnexpectedForm.isSparePart);
     const qty = Math.max(1, Number(containerUnexpectedForm.quantity) || 1);
+    const recommendationOptions = (containerUnexpectedForm.sparePartId || containerUnexpectedForm.modelId)
+      ? await warehouseLocationService.getOptions(detail.warehouseId, {
+          modelId: isPart ? null : containerUnexpectedForm.modelId,
+          sparePartId: isPart ? containerUnexpectedForm.sparePartId : null,
+        }).catch(() => [])
+      : [];
+    const suggestedLocation = recommendationOptions.find((location) => location.isRecommended);
+    const suggestedLocationId = suggestedLocation?.locationId || "";
+    const suggestedLocationQuantity = Number(suggestedLocation?.matchingProductQuantity || 0);
 
     if (isPart) {
       const partName = containerUnexpectedForm.partName?.trim();
@@ -1168,7 +1353,9 @@ export default function ReceivingRecordDetail() {
             serialNumber: "",
             year: "",
             origin: "",
-            locationId: "",
+            locationId: suggestedLocationId,
+            recommendedLocationId: suggestedLocationId,
+            recommendedLocationQuantity: suggestedLocationQuantity,
             isUnexpected: true,
             notes: "Sản phẩm ngoài PO",
           });
@@ -1217,7 +1404,9 @@ export default function ReceivingRecordDetail() {
             serialNumber: "",
             year: "",
             origin: "",
-            locationId: "",
+            locationId: suggestedLocationId,
+            recommendedLocationId: suggestedLocationId,
+            recommendedLocationQuantity: suggestedLocationQuantity,
             isUnexpected: true,
             notes: "Sản phẩm ngoài PO",
           });
@@ -1536,8 +1725,34 @@ export default function ReceivingRecordDetail() {
     event.preventDefault(); setLoading(true); setError("");
     try {
       await receivingService.reportQuantityDiscrepancy(receivingRecordId, discrepancyNotes);
-      setShowDiscrepancy(false); setDiscrepancyNotes(""); setSuccessMessage("Đã gửi báo cáo sai lệch đến Manager."); await load();
+      setShowDiscrepancy(false); setDiscrepancyNotes(""); setSuccessMessage("Đã gửi báo cáo sai lệch đến Business Owner."); await load();
     } catch (cause) { setError(apiErrorMessage(cause, "Không thể gửi báo cáo sai lệch.")); }
+    finally { setLoading(false); }
+  };
+
+  const assignRepairTechnician = async () => {
+    if (!selectedRepairTechnicianId) return setError("Vui lòng chọn Repair Technician.");
+    setLoading(true); setError("");
+    try {
+      const updated = await receivingService.assignRepairTechnician(receivingRecordId, Number(selectedRepairTechnicianId));
+      setDetail(updated);
+      setSuccessMessage("Đã gửi yêu cầu đánh giá đàn cũ đến Repair Technician.");
+    } catch (cause) { setError(apiErrorMessage(cause, "Không thể phân công Repair Technician.")); }
+    finally { setLoading(false); }
+  };
+
+  const assessUsedInstrument = async (instrumentId, isRepairable) => {
+    setLoading(true); setError("");
+    try {
+      const updated = await receivingService.assessRepair(
+        receivingRecordId,
+        instrumentId,
+        isRepairable,
+        repairAssessmentNotes[instrumentId]?.trim() || null,
+      );
+      setDetail(updated);
+      setSuccessMessage("Đã lưu kết quả đánh giá đàn cũ.");
+    } catch (cause) { setError(apiErrorMessage(cause, "Không thể lưu kết quả đánh giá.")); }
     finally { setLoading(false); }
   };
 
@@ -1666,6 +1881,119 @@ export default function ReceivingRecordDetail() {
           {loading && !detail ? <div className="sbm-page-loading">Đang tải phiếu nhập...</div> : detail && <>
       <section className="sbm-detail-section"><div className="sbm-detail-grid"><div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${getReceivingStatusBadgeClass(detail.status)}`}>{formatReceivingStatus(detail.status)}</span></strong></div><div className="sbm-detail-field"><span>Ngày nhận</span><strong>{formatDate(detail.receivedDate)}</strong></div><div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{detail.supplierName || "—"}</strong></div><div className="sbm-detail-field"><span>Kho nhập</span><strong>{detail.warehouseName && detail.warehouseName !== "Main Piano Warehouse" ? detail.warehouseName : "PianoBeauty"}</strong></div></div></section>
 
+      {usedInstruments.length > 0 && (
+        <section className="sbm-detail-section">
+          <div className="sbm-detail-section-heading">
+            <div>
+              <h2 className="sbm-section-title">Đánh giá khả năng sửa chữa đàn cũ</h2>
+              <p className="sbm-section-help">Tất cả đàn cũ phải được Repair Technician đánh giá trước khi nhập kho hoặc báo cáo sai lệch.</p>
+            </div>
+            <button
+              type="button"
+              className="sbm-btn sbm-btn-outline"
+              onClick={() => navigate(`/staff/used-piano-assessment?recordId=${receivingRecordId}`)}
+            >
+              Màn hình đánh giá KTV →
+            </button>
+          </div>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: "12px", marginBottom: "16px", flexWrap: "wrap" }}>
+            <label className="sbm-form-group" style={{ margin: 0, minWidth: "280px", maxWidth: "420px", flex: "1 1 auto" }}>
+              <span>Repair Technician</span>
+              <select
+                className="sbm-input"
+                value={selectedRepairTechnicianId}
+                disabled={loading || isAssessmentActionDisabled || !["Draft", "Inspecting", "AwaitingRepairAssessment"].includes(detail?.status)}
+                onChange={(event) => setSelectedRepairTechnicianId(event.target.value)}
+              >
+                <option value="">Chọn nhân viên sửa chữa</option>
+                {repairTechnicians.map((user) => <option key={user.userId} value={user.userId}>{user.fullName || user.username}</option>)}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="sbm-btn sbm-btn-primary"
+              disabled={!selectedRepairTechnicianId || loading || isAssessmentActionDisabled || !["Draft", "Inspecting"].includes(detail?.status)}
+              onClick={assignRepairTechnician}
+              style={{ minHeight: "42px", height: "42px", whiteSpace: "nowrap" }}
+            >
+              {allUsedInstrumentsAssessed && usedInstruments.length > 0
+                ? "Đã hoàn tất đánh giá"
+                : isAssessmentEvaluated
+                ? "Đang đánh giá"
+                : isAssessmentSent
+                ? "Đã gửi yêu cầu đánh giá"
+                : "Gửi yêu cầu đánh giá"}
+            </button>
+          </div>
+          {detail.repairTechnicianUsername && <p className="sbm-section-help">Đã phân công: <b>{detail.repairTechnicianUsername}</b></p>}
+          <div className="sbm-detail-table-wrapper">
+            <table className="sbm-table">
+              <thead>
+                <tr>
+                  <th style={{ width: "50px", textAlign: "center" }}>STT</th>
+                  <th>Đàn</th>
+                  <th>Serial</th>
+                  <th>Kết quả đánh giá</th>
+                  <th>Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedUsedInstruments.map((item, index) => (
+                  <tr key={item.receivingInstrumentId}>
+                    <td style={{ textAlign: "center", color: "#64748b", fontWeight: "600" }}>
+                      {((usedPage - 1) * usedPageSize) + index + 1}
+                    </td>
+                    <td><b>{item.modelName || item.instrumentTypeName}</b></td>
+                    <td>{item.serialNumber || "—"}</td>
+                    <td>
+                      <span className={`sbm-badge ${item.repairAssessmentStatus === "Repairable" ? "sbm-badge-green" : item.repairAssessmentStatus === "Unrepairable" ? "sbm-badge-red" : "sbm-badge-gray"}`}>
+                        {item.repairAssessmentStatus === "Repairable" ? "Có thể sửa" : item.repairAssessmentStatus === "Unrepairable" ? "Không thể sửa" : "Chờ đánh giá"}
+                      </span>
+                    </td>
+                    <td>{item.repairAssessmentNotes || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', background: '#faf5ff', borderTop: '1px solid #edf2f7', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ fontSize: '13px', color: '#64748b' }}>
+                Hiển thị {usedInstruments.length === 0 ? 0 : ((usedPage - 1) * usedPageSize) + 1} - {Math.min(usedPage * usedPageSize, usedInstruments.length)} trên tổng số {usedInstruments.length} đàn cũ
+              </div>
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-sm sbm-btn-outline"
+                  disabled={usedPage <= 1}
+                  onClick={() => setUsedPage((p) => Math.max(1, p - 1))}
+                >
+                  Trước
+                </button>
+                {Array.from({ length: totalUsedPages }, (_, i) => i + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    className={`sbm-btn sbm-btn-sm ${pageNum === usedPage ? 'sbm-btn-primary' : 'sbm-btn-outline'}`}
+                    onClick={() => setUsedPage(pageNum)}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-sm sbm-btn-outline"
+                  disabled={usedPage >= totalUsedPages}
+                  onClick={() => setUsedPage((p) => Math.min(totalUsedPages, p + 1))}
+                >
+                  Sau
+                </button>
+              </div>
+            </div>
+          </div>
+          {!allUsedInstrumentsAssessed && <p className="sbm-section-help" style={{ color: "#b45309" }}>Đang chờ đánh giá đầy đủ {usedInstruments.length} đàn cũ.</p>}
+          {allUsedInstrumentsAssessed && hasUnrepairableInstrument && <p className="sbm-section-help" style={{ color: "#b91c1c" }}>Có đàn không thể sửa chữa. Staff phải gửi báo cáo sai lệch đến Business Owner.</p>}
+        </section>
+      )}
+
 
 
 
@@ -1705,7 +2033,7 @@ export default function ReceivingRecordDetail() {
 
         {isEditable && (
           <div className="sbm-discrepancy-action-row">
-            <button type="button" className="sbm-btn sbm-btn-danger" disabled={allMatched || loading} onClick={() => setShowDiscrepancy(true)}>
+            <button type="button" className="sbm-btn sbm-btn-danger" disabled={(allMatched && !hasUnrepairableInstrument) || !allUsedInstrumentsAssessed || loading} onClick={() => setShowDiscrepancy(true)}>
               Báo cáo sai lệch
             </button>
           </div>
@@ -2154,7 +2482,7 @@ export default function ReceivingRecordDetail() {
 
                 {containerDraft.items.length === 0 && <div className="sbm-container-picker-empty">Chưa chọn sản phẩm nào cho container.</div>}
 
-                {draftInstrumentItems.length > 0 && <div className="sbm-container-item-editor" style={{ overflowX: "auto" }}>
+                {draftInstrumentItems.length > 0 && <div className="sbm-container-item-editor sbm-container-draft-editor" style={{ overflowX: "auto" }}>
                   <div className="sbm-detail-section-heading"><h3 className="sbm-section-title">Danh sách sản phẩm</h3><span className="sbm-badge sbm-badge-purple">{draftInstrumentItems.length} sản phẩm</span></div>
                   <div className="sbm-container-item-row sbm-container-item-head" style={{ gridTemplateColumns: 'minmax(180px, 1.5fr) minmax(130px, 1fr) minmax(80px, 0.7fr) minmax(100px, 1fr) minmax(150px, 1fr) 40px', minWidth: '850px' }}>
                     <span>Sản phẩm</span><span>Serial Number</span><span>Năm SX</span><span>Xuất xứ</span><span>Vị trí lưu kho</span><span></span>
@@ -2208,14 +2536,14 @@ export default function ReceivingRecordDetail() {
                         </div>
                         <input className="sbm-input" type="number" placeholder="Năm" value={item.year} onChange={(event) => patchContainerItem(item.localId, 'year', event.target.value)} />
                         <input className="sbm-input" type="text" placeholder="Xuất xứ" value={item.origin} onChange={(event) => patchContainerItem(item.localId, 'origin', event.target.value)} />
-                        <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho"><option value="">Chọn vị trí</option>{warehouseLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""} ({location.instrumentCount ?? 0} đàn)</option>)}</select>
+                        <StorageLocationPicker type="Instrument" value={item.locationId} recommendedLocationId={item.recommendedLocationId} recommendedQuantity={item.recommendedLocationQuantity} locations={warehouseLocations.filter(isInstrumentZone).sort((a, b) => Number(b.locationId === item.recommendedLocationId) - Number(a.locationId === item.recommendedLocationId))} onOpen={() => setInstrumentLocationPicker({ localId: item.localId, currentLocationId: item.locationId, recommendedLocationId: item.recommendedLocationId, recommendedQuantity: item.recommendedLocationQuantity, instrumentName: item.instrumentName, modelName: item.modelName })} />
                         <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ sản phẩm khỏi container"><X size={16} /></button>
                       </div>
                     );
                   })}
                 </div>}
 
-                {draftSparePartItems.length > 0 && <div className="sbm-container-item-editor" style={{ overflowX: "auto" }}>
+                {draftSparePartItems.length > 0 && <div className="sbm-container-item-editor sbm-container-draft-editor" style={{ overflowX: "auto" }}>
                   <div className="sbm-detail-section-heading"><h3 className="sbm-section-title" style={{ color: "#0e7c66" }}>Danh sách linh kiện</h3><span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>{draftSparePartItems.length} dòng · {draftSparePartItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} linh kiện</span></div>
                   <div className="sbm-container-item-row sbm-container-item-head" style={{ gridTemplateColumns: 'minmax(130px, .7fr) minmax(140px, .9fr) minmax(200px, 1.2fr) minmax(90px, .4fr) minmax(180px, 1fr) 40px', minWidth: '850px' }}><span>Mã linh kiện</span><span>Loại / Danh mục</span><span>Tên linh kiện</span><span>Số lượng</span><span>Vị trí lưu kho</span><span></span></div>
                   {draftSparePartItems.map((item) => {
@@ -2236,7 +2564,7 @@ export default function ReceivingRecordDetail() {
                         </div>
                       </div>
                       <strong>{Number(item.quantity || 0)}</strong>
-                      <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho linh kiện"><option value="">Chọn vị trí</option>{warehouseLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""}</option>)}</select>
+                      <StorageLocationPicker type="SparePart" value={item.locationId} recommendedLocationId={item.recommendedLocationId} recommendedQuantity={item.recommendedLocationQuantity} locations={warehouseLocations.filter(isSparePartStorageLocation).sort((a, b) => Number(b.locationId === item.recommendedLocationId) - Number(a.locationId === item.recommendedLocationId) || a.locationCode.localeCompare(b.locationCode, "vi"))} onOpen={() => setSparePartLocationPicker({ localId: item.localId, currentLocationId: item.locationId, recommendedLocationId: item.recommendedLocationId, recommendedQuantity: item.recommendedLocationQuantity, partName: sparePart?.partName || item.instrumentName, partCode: batchItem?.sparePartCode || sparePart?.partCode || "—" })} />
                       <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ linh kiện khỏi container"><X size={16} /></button>
                     </div>;
                   })}
@@ -2469,7 +2797,7 @@ export default function ReceivingRecordDetail() {
                                 <span>{formatDate(entry.receivedAt)}</span>
                                 <span className="sbm-entry-notes">{entry.notes || "—"}</span>
                                 <div className="sbm-container-product-actions">
-                                  <button type="button" className="sbm-icon-button" onClick={() => setSelectedProductDetail({ product, entry, containerName: group.containerName })} title="Xem chi tiết"><Eye size={15} /></button>
+                                  <button type="button" className="sbm-icon-button" onClick={() => { setProductDetailPage(1); setSelectedProductDetail({ product, entry, containerName: group.containerName }); }} title="Xem chi tiết"><Eye size={15} /></button>
                                   {isEditable && (
                                     <>
                                       <button type="button" className="sbm-icon-button" onClick={() => handleStartEditProduct({ product, entry, containerName: group.containerName })} title="Sửa sản phẩm"><Edit2 size={14} /></button>
@@ -3122,6 +3450,10 @@ export default function ReceivingRecordDetail() {
       || spareParts.find((item) => normalize(item.partName) === normalize(entry.instrumentName))
       || spareParts.find((item) => item.partCode === (product.sparePartCode || batchItem?.sparePartCode));
     const receivedInstruments = getEntryInstruments(entry, product, containerName);
+    const productDetailPageSize = 10;
+    const productDetailItemCount = receivedInstruments.length || Number(entry.quantity || 1);
+    const productDetailTotalPages = Math.max(1, Math.ceil(productDetailItemCount / productDetailPageSize));
+    const productDetailOffset = (productDetailPage - 1) * productDetailPageSize;
 
     return (
       <div className="sbm-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedProductDetail(null); }}>
@@ -3244,9 +3576,9 @@ export default function ReceivingRecordDetail() {
                     </thead>
                     <tbody>
                       {receivedInstruments.length > 0 ? (
-                        receivedInstruments.map((item, index) => (
+                        receivedInstruments.slice(productDetailOffset, productDetailOffset + productDetailPageSize).map((item, index) => (
                           <tr key={item.receivingInstrumentId || index} style={{ background: isEntryUnexpected ? "#fff5f5" : undefined }}>
-                            <td style={{ textAlign: "center" }}>{index + 1}</td>
+                            <td style={{ textAlign: "center" }}>{productDetailOffset + index + 1}</td>
                             <td className="sbm-text-bold">{item.modelName || product.modelName || "—"}</td>
                             <td><strong>{item.serialNumber || "—"}</strong></td>
                             <td>{item.year || "—"}</td>
@@ -3262,9 +3594,9 @@ export default function ReceivingRecordDetail() {
                           </tr>
                         ))
                       ) : (
-                        Array.from({ length: entry.quantity || 1 }).map((_, index) => (
-                          <tr key={index} style={{ background: isEntryUnexpected ? "#fff5f5" : undefined }}>
-                            <td style={{ textAlign: "center" }}>{index + 1}</td>
+                        Array.from({ length: entry.quantity || 1 }).slice(productDetailOffset, productDetailOffset + productDetailPageSize).map((_, index) => (
+                          <tr key={productDetailOffset + index} style={{ background: isEntryUnexpected ? "#fff5f5" : undefined }}>
+                            <td style={{ textAlign: "center" }}>{productDetailOffset + index + 1}</td>
                             <td className="sbm-text-bold">{product.modelName || "—"}</td>
                             <td>—</td>
                             <td>—</td>
@@ -3282,6 +3614,14 @@ export default function ReceivingRecordDetail() {
                       )}
                     </tbody>
                   </table>
+                  {productDetailTotalPages > 1 && <div className="sbm-pagination-bar" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", borderTop: "1px solid #e2e8f0", flexWrap: "wrap", gap: "8px" }}>
+                    <span style={{ fontSize: "13px", color: "#64748b" }}>Hiển thị {productDetailOffset + 1}–{Math.min(productDetailOffset + productDetailPageSize, productDetailItemCount)} trên {productDetailItemCount} đàn</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <button type="button" className="sbm-btn sbm-btn-sm sbm-btn-outline" disabled={productDetailPage <= 1} onClick={() => setProductDetailPage((page) => Math.max(1, page - 1))}>Trước</button>
+                      {Array.from({ length: productDetailTotalPages }, (_, index) => index + 1).map((page) => <button key={page} type="button" className={`sbm-btn sbm-btn-sm ${page === productDetailPage ? "sbm-btn-primary" : "sbm-btn-outline"}`} onClick={() => setProductDetailPage(page)}>{page}</button>)}
+                      <button type="button" className="sbm-btn sbm-btn-sm sbm-btn-outline" disabled={productDetailPage >= productDetailTotalPages} onClick={() => setProductDetailPage((page) => Math.min(productDetailTotalPages, page + 1))}>Sau</button>
+                    </div>
+                  </div>}
                 </div>
               </section>
             )}
@@ -3293,7 +3633,9 @@ export default function ReceivingRecordDetail() {
       </div>
     );
   })()}
-  {showDiscrepancy && <div className="sbm-modal-overlay"><form className="sbm-modal-container sbm-small-dialog" onSubmit={reportDiscrepancy}><div className="sbm-modal-header-dark"><div><h2 className="sbm-modal-title-light">Báo cáo sai lệch</h2><p className="sbm-modal-subtitle">{detail?.receivingCode}</p></div><button type="button" className="sbm-modal-close-light" onClick={() => setShowDiscrepancy(false)}><X size={22} /></button></div><div className="sbm-modal-body"><label className="sbm-form-group"><span>Ghi chú sai lệch</span><textarea className="sbm-input sbm-discrepancy-textarea" rows="8" required value={discrepancyNotes} onChange={(event) => setDiscrepancyNotes(event.target.value)} /></label></div><div className="sbm-modal-footer"><button type="button" className="sbm-btn sbm-btn-outline" onClick={() => setShowDiscrepancy(false)}>Hủy</button><button className="sbm-btn sbm-btn-danger" disabled={loading}>Gửi Manager</button></div></form></div>}
+  {showDiscrepancy && <div className="sbm-modal-overlay"><form className="sbm-modal-container sbm-small-dialog" onSubmit={reportDiscrepancy}><div className="sbm-modal-header-dark"><div><h2 className="sbm-modal-title-light">Báo cáo sai lệch</h2><p className="sbm-modal-subtitle">{detail?.receivingCode}</p></div><button type="button" className="sbm-modal-close-light" onClick={() => setShowDiscrepancy(false)}><X size={22} /></button></div><div className="sbm-modal-body"><label className="sbm-form-group"><span>Ghi chú sai lệch</span><textarea className="sbm-input sbm-discrepancy-textarea" rows="8" required value={discrepancyNotes} onChange={(event) => setDiscrepancyNotes(event.target.value)} /></label></div><div className="sbm-modal-footer"><button type="button" className="sbm-btn sbm-btn-outline" onClick={() => setShowDiscrepancy(false)}>Hủy</button><button className="sbm-btn sbm-btn-danger" disabled={loading}>Gửi Business Owner</button></div></form></div>}
+  {sparePartLocationPicker && <SparePartLocationModal picker={sparePartLocationPicker} locations={warehouseLocations} onCancel={() => setSparePartLocationPicker(null)} onConfirm={(locationId) => { patchContainerItem(sparePartLocationPicker.localId, "locationId", locationId); setSparePartLocationPicker(null); }} />}
+  {instrumentLocationPicker && <InstrumentLocationModal picker={instrumentLocationPicker} locations={warehouseLocations} onCancel={() => setInstrumentLocationPicker(null)} onConfirm={(locationId) => { patchContainerItem(instrumentLocationPicker.localId, "locationId", locationId); setInstrumentLocationPicker(null); }} />}
   </div>
   );
 }
