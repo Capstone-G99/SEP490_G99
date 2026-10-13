@@ -59,8 +59,13 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
         var total = instruments.Count;
 
         var available = instruments.Count(i =>
-            string.Equals(i.Status, "Available", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(i.Status, "CÓ SẴN", StringComparison.OrdinalIgnoreCase));
+            (string.Equals(i.Status, "Available", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(i.Status, "CÓ SẴN", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(i.Status, "Repaired", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(i.Status, "Đã sửa chữa", StringComparison.OrdinalIgnoreCase)) &&
+            !(string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase) && 
+              (string.Equals(i.Status, "Available", StringComparison.OrdinalIgnoreCase) || 
+               string.Equals(i.Status, "CÓ SẴN", StringComparison.OrdinalIgnoreCase))));
 
         var outForRepair = instruments.Count(i =>
             string.Equals(i.Status, "Out-for-repair", StringComparison.OrdinalIgnoreCase) ||
@@ -68,7 +73,11 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
             string.Equals(i.Status, "Chờ sửa chữa", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(i.Status, "CHƯA SỬA CHỮA", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(i.Status, "Đang sửa chữa", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(i.Status, "Under-repair", StringComparison.OrdinalIgnoreCase));
+            string.Equals(i.Status, "Under-repair", StringComparison.OrdinalIgnoreCase) ||
+            (string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase) &&
+             (string.Equals(i.Status, "Available", StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(i.Status, "CÓ SẴN", StringComparison.OrdinalIgnoreCase) ||
+              string.IsNullOrEmpty(i.Status))));
 
         var reserved = instruments.Count(i =>
             string.Equals(i.Status, "Reserved", StringComparison.OrdinalIgnoreCase) ||

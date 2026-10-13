@@ -68,22 +68,23 @@ export default function OutboundOrderCreate() {
             'sold', 'đã bán',
             'scrapped', 'đã thanh lý',
             'lost', 'bị mất',
-            'out-for-repair', 'chờ sửa chữa', 'chưa sửa chữa'
+            'out-for-repair', 'chờ sửa chữa', 'chưa sửa chữa',
+            'under-repair', 'in-repair', 'đang sửa chữa'
           ];
           if (excludedStatuses.includes(status)) {
             return false;
           }
 
-          // 2. Loại trừ đàn cũ chưa sửa chữa (bản chất là chờ sửa chữa)
-          const isUsedUnrepaired = ['used', 'old', 'cũ', 'đã qua sử dụng', 'đàn cũ'].includes(cond);
-          if (isUsedUnrepaired) {
-            return false;
-          }
-
-          // 3. Đã sửa chữa (theo condition hoặc status)
+          // 2. Đã sửa chữa (theo condition hoặc status) -> Cho phép xuất
           const isRepaired = ['repaired', 'đã sửa chữa'].includes(cond) || ['repaired', 'đã sửa chữa'].includes(status);
           if (isRepaired) {
             return true;
+          }
+
+          // 3. Loại trừ đàn cũ chưa sửa chữa (bản chất là chờ sửa chữa)
+          const isUsedUnrepaired = ['used', 'old', 'cũ', 'đã qua sử dụng', 'đàn cũ'].includes(cond);
+          if (isUsedUnrepaired) {
+            return false;
           }
 
           // 4. Có sẵn (đàn mới có status Available hoặc chưa gán status)

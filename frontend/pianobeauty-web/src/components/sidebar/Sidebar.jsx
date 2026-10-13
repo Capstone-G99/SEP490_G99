@@ -45,6 +45,11 @@ const repairChildren = [
   { label: "Nhiệm vụ sửa chữa", path: "/staff/repair-tasks" },
 ];
 
+const inventoryAuditChildren = [
+  { label: "Phân công kiểm kho", path: "/manager/inventory-task-assignment" },
+  { label: "Thực hiện kiểm kho", path: "/staff/inventory-stocktake" },
+];
+
 // Menu dành cho từng role
 const menuByRole = {
   ADMIN: [
@@ -76,8 +81,13 @@ const menuByRole = {
     },
     { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
     { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
-    { label: "Phân công kiểm kho", path: "/manager/inventory-task-assignment", icon: ClipboardList },
-    { label: "Thực hiện kiểm kho", path: "/staff/inventory-stocktake", icon: ClipboardList },
+    {
+      label: "Kiểm kê kho hàng",
+      path: "/manager/inventory-task-assignment",
+      defaultPath: "/manager/inventory-task-assignment",
+      icon: ClipboardList,
+      children: inventoryAuditChildren,
+    },
     {
       label: "Quản lý sửa chữa",
       path: "/repair",
@@ -111,9 +121,11 @@ const menuByRole = {
     },
     { label: "Thống kê", path: "/manager-dashboard", icon: LayoutDashboard },
     {
-      label: "Phân công kiểm kho",
+      label: "Kiểm kê kho hàng",
       path: "/manager/inventory-task-assignment",
+      defaultPath: "/manager/inventory-task-assignment",
       icon: ClipboardList,
+      children: inventoryAuditChildren,
     },
   ],
 
@@ -125,7 +137,13 @@ const menuByRole = {
       icon: Truck,
       children: outboundOrderChildren,
     },
-    { label: "Công việc được giao", path: "/staff/inventory-stocktake", icon: ClipboardList },
+    {
+      label: "Kiểm kê kho hàng",
+      path: "/staff/inventory-stocktake",
+      defaultPath: "/staff/inventory-stocktake",
+      icon: ClipboardList,
+      children: inventoryAuditChildren,
+    },
   ],
 
   REPAIR_TECHNICIAN: [
@@ -153,6 +171,8 @@ export default function Sidebar() {
     "/warehouse-management": location.pathname.startsWith("/warehouse-management"),
     "/outbound-orders": location.pathname.startsWith("/outbound-orders"),
     "/repair": location.pathname.startsWith("/repair") || location.pathname.startsWith("/staff/repair-tasks"),
+    "/manager/inventory-task-assignment": location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit"),
+    "/staff/inventory-stocktake": location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit"),
   }));
 
   useEffect(() => {
@@ -167,6 +187,13 @@ export default function Sidebar() {
     }
     if (location.pathname.startsWith("/repair") || location.pathname.startsWith("/staff/repair-tasks")) {
       setExpandedSubmenus((prev) => ({ ...prev, "/repair": true }));
+    }
+    if (location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit")) {
+      setExpandedSubmenus((prev) => ({ 
+        ...prev, 
+        "/manager/inventory-task-assignment": true,
+        "/staff/inventory-stocktake": true,
+      }));
     }
   }, [location.pathname]);
 

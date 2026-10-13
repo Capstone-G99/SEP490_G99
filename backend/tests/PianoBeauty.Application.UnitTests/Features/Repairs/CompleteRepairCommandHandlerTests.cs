@@ -154,4 +154,37 @@ public sealed class CompleteRepairCommandHandlerTests
 
         order.Notes.Should().Be("Original notes");
     }
+
+    [Fact]
+    public async Task Handle_SetsInstrumentStatusRepairedAndPreservesUsedCondition()
+    {
+        var instrumentRepo = new Mock<IInstrumentRepository>();
+        var sut = new CompleteRepairCommandHandler(_repairOrderRepository.Object, instrumentRepo.Object);
+
+        var instrument = new Instrument { InstrumentId = 10, Condition = "Used", Status = "Under-repair" };
+        var order = BuildOrder("PENDING_QA", DateTime.UtcNow.AddHours(-2));
+
+        _repairOrderRepository
+            .SetupSequence(r => r.GetByIdAsync(1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(order)
+            .ReturnsAsync(order);
+
+        _repairOrderRepository
+            .Setup(r => r.UpdateAndRecalculateCostAsync(order, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        instrumentRepo
+            .Setup(r => r.GetByIdAsync(10))
+            .ReturnsAsync(instrument);
+
+        instrumentRepo
+            .Setup(r => r.UpdateAsync(instrument, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var result = await sut.Handle(Command(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        instrument.Condition.Should().Be("Used");
+        instrument.Status.Should().Be("Repaired");
+    }
 }

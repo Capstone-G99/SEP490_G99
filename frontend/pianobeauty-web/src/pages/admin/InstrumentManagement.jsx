@@ -149,7 +149,9 @@ export default function InstrumentManagement() {
     setIsDetailModalOpen(true);
     setRepairContext({ loading: false, error: "", activeOrder: null, completedOrder: null, cost: null });
 
-    if (item.raw?.condition?.toLowerCase() !== "used") return;
+    const cond = item.raw?.condition?.toLowerCase();
+    const isUsed = ['used', 'cũ', 'đã qua sử dụng', 'đàn cũ', 'repaired'].includes(cond);
+    if (!isUsed) return;
 
     setRepairContext({ loading: true, error: "", activeOrder: null, completedOrder: null, cost: null });
     try {
@@ -208,7 +210,15 @@ export default function InstrumentManagement() {
       if (editingItem) {
         await instrumentService.update(editingItem.instrumentId, {
           ...payload,
-          status: { "CÓ SẴN": "Available", "ĐANG LƯU KHO": "Reserved", "CHỜ XUẤT": "Reserved", "CHỜ SỬA CHỮA": "Out-for-repair", "CHƯA SỬA CHỮA": "Out-for-repair" }[formData.status] || formData.raw?.status || "Available",
+          status: { 
+            "CÓ SẴN": "Available", 
+            "ĐANG LƯU KHO": "Reserved", 
+            "CHỜ XUẤT": "Reserved", 
+            "CHỜ SỬA CHỮA": "Out-for-repair", 
+            "CHƯA SỬA CHỮA": "Out-for-repair",
+            "ĐANG SỬA CHỮA": "Under-repair",
+            "ĐÃ SỬA CHỮA": "Repaired"
+          }[formData.status] || formData.raw?.status || "Available",
           color: formData.raw?.color || null,
           size: formData.raw?.size || null,
         });
@@ -268,6 +278,10 @@ export default function InstrumentManagement() {
   function renderStatus(status) {
     if (status === "CÓ SẴN") {
       return <span className="im-status im-status-ready">CÓ SẴN</span>;
+    } else if (status === "ĐÃ SỬA CHỮA") {
+      return <span className="im-status im-status-repaired">ĐÃ SỬA CHỮA</span>;
+    } else if (status === "ĐANG SỬA CHỮA") {
+      return <span className="im-status im-status-in-repair">ĐANG SỬA CHỮA</span>;
     } else if (status === "CHỜ SỬA CHỮA" || status === "CHƯA SỬA CHỮA") {
       return <span className="im-status im-status-repair">CHỜ SỬA CHỮA</span>;
     } else if (status === "CHỜ XUẤT") {
@@ -279,7 +293,8 @@ export default function InstrumentManagement() {
   }
 
   function renderInstrumentType(item) {
-    const isUsed = item.raw?.condition?.toLowerCase() === "used";
+    const cond = item?.raw?.condition?.toLowerCase();
+    const isUsed = ['used', 'cũ', 'đã qua sử dụng', 'đàn cũ', 'repaired'].includes(cond);
     return (
       <span className={`im-type-badge ${isUsed ? "im-type-used" : "im-type-new"}`}>
         {isUsed ? "Đàn cũ" : "Đàn mới"}
@@ -288,7 +303,7 @@ export default function InstrumentManagement() {
   }
 
   const formatCurrency = (value) => `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
-  const viewingIsUsed = viewingItem?.raw?.condition?.toLowerCase() === "used";
+  const viewingIsUsed = ['used', 'cũ', 'đã qua sử dụng', 'đàn cũ', 'repaired'].includes(viewingItem?.raw?.condition?.toLowerCase());
   const viewingPurchasePrice = Number(viewingItem?.raw?.purchasePrice) || 0;
   const activeRepairPartsCost = Number(repairContext.cost?.repairOrderPartsCost) || 0;
   const completedRepairPartsCost = Number(repairContext.cost?.repairOrderPartsCost)
@@ -440,6 +455,8 @@ export default function InstrumentManagement() {
                       <option value="">Tất cả Trạng thái</option>
                       <option value="Available">Có sẵn</option>
                       <option value="Out-for-repair">Chờ sửa chữa</option>
+                      <option value="Under-repair">Đang sửa chữa</option>
+                      <option value="Repaired">Đã sửa chữa</option>
                       <option value="Reserved">Chờ xuất</option>
                       <option value="Lost">Bị mất</option>
                     </select>
@@ -633,6 +650,9 @@ export default function InstrumentManagement() {
                     <select value={formData.status || "CÓ SẴN"} onChange={(e) => setFormData({ ...formData, status: e.target.value })} className="im-select">
                       <option value="CÓ SẴN">CÓ SẴN</option>
                       <option value="CHỜ SỬA CHỮA">CHỜ SỬA CHỮA</option>
+                      <option value="ĐANG SỬA CHỮA">ĐANG SỬA CHỮA</option>
+                      <option value="ĐÃ SỬA CHỮA">ĐÃ SỬA CHỮA</option>
+                      <option value="CHỜ XUẤT">CHỜ XUẤT</option>
                       <option value="ĐANG LƯU KHO">ĐANG LƯU KHO</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />

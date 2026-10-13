@@ -66,6 +66,11 @@ public sealed class CreateRepairOrderCommandHandler
             Notes = request.Dto.Notes?.Trim()
         }, cancellationToken);
 
+        // Khi đơn sửa chữa được tạo (chưa kết thúc), trạng thái của nhạc cụ chuyển sang Đang sửa chữa (Under-repair)
+        instrument.Status = "Under-repair";
+        instrument.UpdatedAt = DateTime.UtcNow;
+        await _instrumentRepository.UpdateAsync(instrument, cancellationToken);
+
         var created = await _repairOrderRepository.GetByIdAsync(
             repairOrder.RepairOrderId,
             cancellationToken);

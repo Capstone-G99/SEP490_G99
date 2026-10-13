@@ -27,7 +27,10 @@ public class UpdateInstrumentStatusCommandHandler : IRequestHandler<UpdateInstru
 
         // Business rule: lifecycle status is one-way (except Quality Inspection -> In Progress)
         // Check if transitioning to a terminal state is allowed
-        var validStatuses = new[] { "Available", "Reserved", "Out-for-repair", "Sold", "Scrapped" };
+        var validStatuses = new[] { 
+            "Available", "Reserved", "Out-for-repair", "Sold", "Scrapped",
+            "Lost", "Bị mất", "Chưa sửa chữa", "CHƯA SỬA CHỮA", "Chờ sửa chữa", "CHỜ SỬA CHỮA", "Repaired", "Đã sửa chữa", "Under-repair", "Đang sửa chữa" 
+        };
         if (!validStatuses.Contains(request.Dto.Status))
         {
             return Result<InstrumentDto>.Failure($"Trạng thái '{request.Dto.Status}' không hợp lệ", 400);
@@ -69,7 +72,10 @@ public class UpdateInstrumentStatusCommandValidator : AbstractValidator<UpdateIn
 
         RuleFor(x => x.Dto.Status)
             .NotEmpty().WithMessage("Trạng thái không được để trống")
-            .Must(s => new[] { "Available", "Reserved", "Out-for-repair", "Sold", "Scrapped" }.Contains(s))
+            .Must(s => new[] { 
+                "Available", "Reserved", "Out-for-repair", "Sold", "Scrapped",
+                "Lost", "Bị mất", "Chưa sửa chữa", "CHƯA SỬA CHỮA", "Chờ sửa chữa", "CHỜ SỬA CHỮA", "Repaired", "Đã sửa chữa", "Under-repair", "Đang sửa chữa" 
+            }.Contains(s))
             .WithMessage("Trạng thái không hợp lệ");
     }
 }

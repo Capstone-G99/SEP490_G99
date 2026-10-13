@@ -1,38 +1,92 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
-import { Wrench, PlusCircle, Eye, X } from 'lucide-react';
+import {
+  Wrench,
+  Plus,
+  Eye,
+  X,
+  Search,
+  RefreshCw,
+  FilterX,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  AlertTriangle,
+  CheckCircle2,
+  PackageCheck,
+  PackageOpen,
+  User,
+  Calendar,
+  ExternalLink,
+} from 'lucide-react';
 import repairService from '../../api/repairService';
 import { apiErrorMessage } from '../../api/apiError';
 import './RepairManagement.css';
+
+const PAGE_SIZE = 12;
+
+const STATUS_CONFIG = {
+  PENDING: { label: 'Chờ kiểm định', class: 'pending', icon: Clock },
+  INSPECTING: { label: 'Đang kiểm định', class: 'inspecting', icon: Search },
+  PENDING_REVIEW: { label: 'Chờ xem xét', class: 'pending_review', icon: AlertTriangle },
+  REJECTED: { label: 'Từ chối', class: 'rejected', icon: X },
+  APPROVED: { label: 'Đã duyệt (Chờ LK)', class: 'approved', icon: PackageCheck },
+  IN_PROGRESS: { label: 'Đang sửa chữa', class: 'in_progress', icon: Wrench },
+  PENDING_QA: { label: 'Chờ QC', class: 'pending_qa', icon: AlertTriangle },
+  COMPLETED: { label: 'Hoàn thành', class: 'completed', icon: CheckCircle2 },
+  CANCELLED: { label: 'Đã hủy', class: 'cancelled', icon: X },
+};
+
+const STATUS_PILLS = [
+  { value: 'ALL', label: 'Tất cả' },
+  { value: 'PENDING', label: 'Chờ kiểm định' },
+  { value: 'INSPECTING', label: 'Đang kiểm định' },
+  { value: 'PENDING_REVIEW', label: 'Chờ xem xét' },
+  { value: 'APPROVED', label: 'Đã duyệt (Chờ LK)' },
+  { value: 'IN_PROGRESS', label: 'Đang sửa chữa' },
+  { value: 'PENDING_QA', label: 'Chờ QC' },
+  { value: 'COMPLETED', label: 'Hoàn thành' },
+  { value: 'CANCELLED', label: 'Đã hủy' },
+];
 
 export default function RepairManagement() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const linkedRepairOrderId = searchParams.get('repairOrderId');
-  const [linkedOrder, setLinkedOrder] = useState(null);
-  const [linkedOrderLoading, setLinkedOrderLoading] = useState(false);
-  const [linkedOrderError, setLinkedOrderError] = useState('');
+
   const [repairs, setRepairs] = useState([]);
   const [repairsLoading, setRepairsLoading] = useState(true);
   const [repairsError, setRepairsError] = useState('');
 
-  useEffect(() => {
-    const loadRepairs = async () => {
-      setRepairsLoading(true);
-      setRepairsError('');
-      try {
-        setRepairs(await repairService.getOrders());
-      } catch (cause) {
-        setRepairsError(apiErrorMessage(cause, 'Không thể tải danh sách đơn sửa chữa.'));
-      } finally {
-        setRepairsLoading(false);
-      }
-    };
+  const [linkedOrder, setLinkedOrder] = useState(null);
+  const [linkedOrderLoading, setLinkedOrderLoading] = useState(false);
+  const [linkedOrderError, setLinkedOrderError] = useState('');
 
-    loadRepairs();
+  // Filters & Pagination
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
+
+  const loadRepairs = useCallback(async () => {
+    setRepairsLoading(true);
+    setRepairsError('');
+    try {
+      const data = await repairService.getOrders();
+      setRepairs(Array.isArray(data) ? data : []);
+    } catch (cause) {
+      setRepairsError(apiErrorMessage(cause, 'Không thể tải danh sách đơn sửa chữa.'));
+    } finally {
+      setRepairsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadRepairs();
+  }, [loadRepairs]);
 
   useEffect(() => {
     if (!linkedRepairOrderId) {
@@ -56,120 +110,495 @@ export default function RepairManagement() {
     loadLinkedOrder();
   }, [linkedRepairOrderId]);
 
-  const formatDate = (value) => value ? new Date(value).toLocaleDateString('vi-VN') : '—';
-  const statusLabel = (status) => ({
-    PENDING: 'Chờ kiểm định',
-    INSPECTING: 'Đang kiểm định',
-    PENDING_REVIEW: 'Chờ xem xét',
-    REJECTED: 'Từ chối',
-    APPROVED: 'Đã duyệt (Chờ LK)',
-    IN_PROGRESS: 'Đang sửa chữa',
-    PENDING_QA: 'Chờ QC',
-    COMPLETED: 'Hoàn thành',
-    CANCELLED: 'Đã hủy',
-  }[status] || status);
+  const formatDate = (value) =>
+    value ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short' }).format(new Date(value)) : '—';
+
+  const formatStatusPill = (status) => {
+    const config = STATUS_CONFIG[status] || { label: status, class: 'pending', icon: Clock };
+    const IconComponent = config.icon;
+    return (
+      <span className={`repair-status-pill ${config.class}`}>
+        <IconComponent size={12} />
+        {config.label}
+      </span>
+    );
+  };
+
+  // Filter logic
+  const keyword = search.trim().toLowerCase();
+  const filteredRepairs = useMemo(() => {
+    return repairs.filter((r) => {
+      const matchKeyword =
+        !keyword ||
+        String(r.repairOrderId).includes(keyword) ||
+        String(r.inventoryNumber || '').toLowerCase().includes(keyword) ||
+        String(r.instrumentId || '').includes(keyword) ||
+        String(r.technicianUsername || '').toLowerCase().includes(keyword) ||
+        String(r.notes || '').toLowerCase().includes(keyword);
+
+      const matchStatus = statusFilter === 'ALL' || r.status === statusFilter;
+
+      const createdTime = r.createdAt ? new Date(r.createdAt).getTime() : 0;
+      const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
+      const toTime = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
+      const matchDate =
+        (fromTime === null || createdTime >= fromTime) &&
+        (toTime === null || createdTime <= toTime);
+
+      return matchKeyword && matchStatus && matchDate;
+    });
+  }, [repairs, keyword, statusFilter, dateFrom, dateTo]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRepairs.length / PAGE_SIZE));
+  const pagedRepairs = useMemo(() => {
+    return filteredRepairs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  }, [filteredRepairs, page]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, dateFrom, dateTo]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const hasFilters = Boolean(search || statusFilter !== 'ALL' || dateFrom || dateTo);
+  const clearFilters = () => {
+    setSearch('');
+    setStatusFilter('ALL');
+    setDateFrom('');
+    setDateTo('');
+  };
+
+  // Stats computation
+  const stats = useMemo(() => {
+    return {
+      total: repairs.length,
+      pending: repairs.filter((r) => r.status === 'PENDING').length,
+      reviewing: repairs.filter((r) => ['INSPECTING', 'PENDING_REVIEW'].includes(r.status)).length,
+      inProgress: repairs.filter((r) => ['APPROVED', 'IN_PROGRESS', 'PENDING_QA'].includes(r.status)).length,
+      completed: repairs.filter((r) => r.status === 'COMPLETED').length,
+    };
+  }, [repairs]);
 
   return (
     <div className="personnel-layout">
       <Sidebar />
-      <main className="personnel-main">
+      <main className="personnel-main repair-page">
         <Header />
-        <div className="repair-container">
-          <div className="repair-header">
-            <h1 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Wrench size={28} color="#8f55d9" /> Quản Lý Sửa Chữa (Repairs)
-            </h1>
-            <button className="repair-btn-primary" onClick={() => navigate('/repair/create')}>
-              <PlusCircle size={18} /> Tạo Đơn Kiểm Định/Sửa Chữa
-            </button>
+        <div className="repair-content">
+
+          {/* Heading */}
+          <header className="repair-heading">
+            <div>
+              <span className="repair-eyebrow">
+                <Wrench size={15} /> Quản lý sửa chữa
+              </span>
+              <h1>Quản Lý Đơn Kiểm Định & Sửa Chữa</h1>
+              <p>Theo dõi quá trình kiểm định, duyệt vật tư và tiến độ sửa chữa nhạc cụ.</p>
+            </div>
+            <div className="repair-heading-actions">
+              <button
+                type="button"
+                className="repair-btn secondary"
+                onClick={loadRepairs}
+                disabled={repairsLoading}
+              >
+                <RefreshCw size={16} className={repairsLoading ? 'spin' : ''} /> Làm mới
+              </button>
+              <button
+                type="button"
+                className="repair-btn primary"
+                onClick={() => navigate('/repair/create')}
+              >
+                <Plus size={18} /> Tạo Đơn Kiểm Định / Sửa Chữa
+              </button>
+            </div>
+          </header>
+
+          {/* Stats Grid */}
+          <div className="repair-stats-grid">
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon purple">
+                <Wrench size={22} />
+              </div>
+              <div className="repair-stat-info">
+                <span className="repair-stat-label">Tổng đơn sửa chữa</span>
+                <strong className="repair-stat-value">{stats.total}</strong>
+              </div>
+            </div>
+
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon amber">
+                <Clock size={22} />
+              </div>
+              <div className="repair-stat-info">
+                <span className="repair-stat-label">Chờ kiểm định</span>
+                <strong className="repair-stat-value">{stats.pending}</strong>
+              </div>
+            </div>
+
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon blue">
+                <AlertTriangle size={22} />
+              </div>
+              <div className="repair-stat-info">
+                <span className="repair-stat-label">Đang xem xét / Duyệt</span>
+                <strong className="repair-stat-value">{stats.reviewing}</strong>
+              </div>
+            </div>
+
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon indigo">
+                <PackageCheck size={22} />
+              </div>
+              <div className="repair-stat-info">
+                <span className="repair-stat-label">Đang sửa / Chờ QC</span>
+                <strong className="repair-stat-value">{stats.inProgress}</strong>
+              </div>
+            </div>
+
+            <div className="repair-stat-card">
+              <div className="repair-stat-icon green">
+                <CheckCircle2 size={22} />
+              </div>
+              <div className="repair-stat-info">
+                <span className="repair-stat-label">Đã hoàn thành</span>
+                <strong className="repair-stat-value">{stats.completed}</strong>
+              </div>
+            </div>
           </div>
 
+          {/* Filter Pills */}
+          <div className="repair-filter-pills">
+            {STATUS_PILLS.map((pill) => {
+              const count =
+                pill.value === 'ALL'
+                  ? repairs.length
+                  : repairs.filter((r) => r.status === pill.value).length;
+              return (
+                <button
+                  type="button"
+                  key={pill.value}
+                  className={`repair-pill-btn ${statusFilter === pill.value ? 'active' : ''}`}
+                  onClick={() => setStatusFilter(pill.value)}
+                >
+                  {pill.label}
+                  <span className="repair-pill-badge">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Linked Order Preview Card (if deep-linked via URL) */}
           {linkedRepairOrderId && (
             <section className="repair-linked-card">
               <div className="repair-linked-header">
                 <div>
-                  <span>Đơn sửa chữa được chọn</span>
-                  <h2>#{linkedRepairOrderId}</h2>
+                  <span>Đơn sửa chữa được chọn xem</span>
+                  <h2>Đơn #{linkedRepairOrderId}</h2>
                 </div>
-                <button type="button" aria-label="Đóng chi tiết" onClick={() => navigate('/repair', { replace: true })}><X size={18} /></button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="repair-btn secondary"
+                    style={{ height: '32px', padding: '0 12px', fontSize: '12px' }}
+                    onClick={() => navigate(`/repair/${linkedRepairOrderId}`)}
+                  >
+                    <ExternalLink size={14} /> Xem trang chi tiết đầy đủ
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Đóng chi tiết"
+                    onClick={() => navigate('/repair', { replace: true })}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
               </div>
 
-              {linkedOrderLoading && <p className="repair-linked-message">Đang tải chi tiết đơn sửa chữa...</p>}
-              {linkedOrderError && <p className="repair-linked-error" role="alert">{linkedOrderError}</p>}
+              {linkedOrderLoading && (
+                <p className="repair-linked-message">Đang tải chi tiết đơn sửa chữa...</p>
+              )}
+              {linkedOrderError && (
+                <p className="repair-linked-error" role="alert">
+                  {linkedOrderError}
+                </p>
+              )}
               {linkedOrder && !linkedOrderLoading && (
                 <>
                   <div className="repair-linked-grid">
-                    <div><span>Mã đàn</span><strong>{linkedOrder.inventoryNumber || `#${linkedOrder.instrumentId}`}</strong></div>
-                    <div><span>Kỹ thuật viên</span><strong>{linkedOrder.technicianUsername || 'Chưa phân công'}</strong></div>
-                    <div><span>Trạng thái</span><strong>{statusLabel(linkedOrder.status)}</strong></div>
-                    <div><span>Ngày bắt đầu</span><strong>{formatDate(linkedOrder.startDate)}</strong></div>
-                    <div><span>Ngày hoàn thành</span><strong>{formatDate(linkedOrder.completionDate)}</strong></div>
-                    <div><span>Số hạng mục</span><strong>{linkedOrder.details?.length || 0}</strong></div>
+                    <div>
+                      <span>Mã đàn / Serial</span>
+                      <strong>{linkedOrder.inventoryNumber || `#${linkedOrder.instrumentId}`}</strong>
+                    </div>
+                    <div>
+                      <span>Kỹ thuật viên phụ trách</span>
+                      <strong>{linkedOrder.technicianUsername || 'Chưa phân công'}</strong>
+                    </div>
+                    <div>
+                      <span>Trạng thái đơn</span>
+                      <div>{formatStatusPill(linkedOrder.status)}</div>
+                    </div>
+                    <div>
+                      <span>Ngày tiếp nhận</span>
+                      <strong>{formatDate(linkedOrder.createdAt)}</strong>
+                    </div>
+                    <div>
+                      <span>Ngày hoàn thành</span>
+                      <strong>{formatDate(linkedOrder.completionDate)}</strong>
+                    </div>
+                    <div>
+                      <span>Số hạng mục công việc</span>
+                      <strong>{linkedOrder.details?.length || 0} mục</strong>
+                    </div>
                   </div>
-                  {linkedOrder.notes && <p className="repair-linked-notes"><strong>Ghi chú:</strong> {linkedOrder.notes}</p>}
-                  {!!linkedOrder.details?.length && (
-                    <div className="repair-linked-details">
-                      {linkedOrder.details.map((detail) => (
-                        <div key={detail.repairDetailId}>
-                          <strong>{detail.repairType || 'Hạng mục sửa chữa'}</strong>
-                          <span>{detail.description}</span>
-                          <em>{detail.status}</em>
-                        </div>
-                      ))}
+                  {linkedOrder.notes && (
+                    <div className="repair-linked-notes">
+                      <strong>Ghi chú:</strong> {linkedOrder.notes}
                     </div>
                   )}
                 </>
               )}
             </section>
           )}
-          
-          <div className="repair-table-wrapper">
-            <table className="repair-table">
-              <thead>
-                <tr>
-                  <th>Mã Đơn</th>
-                  <th>Nhạc Cụ</th>
-                  <th>Ghi Chú</th>
-                  <th>Ngày Nhận</th>
-                  <th>Kỹ Thuật Viên</th>
-                  <th>Trạng Thái</th>
-                  <th>Thao Tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {repairsLoading && <tr><td colSpan="7" className="repair-table-message">Đang tải danh sách sửa chữa...</td></tr>}
-                {repairsError && <tr><td colSpan="7" className="repair-table-message repair-table-error">{repairsError}</td></tr>}
-                {!repairsLoading && !repairsError && repairs.length === 0 && <tr><td colSpan="7" className="repair-table-message">Chưa có đơn sửa chữa.</td></tr>}
-                {repairs.map(r => (
-                  <tr key={r.repairOrderId}>
-                    <td style={{ fontWeight: 'bold' }}>#{r.repairOrderId}</td>
-                    <td>{r.inventoryNumber || `Đàn #${r.instrumentId}`}</td>
-                    <td>{r.notes || '—'}</td>
-                    <td>{formatDate(r.createdAt)}</td>
-                    <td>{r.technicianUsername || 'Chưa phân công'}</td>
-                    <td>
-                      <span className={`repair-badge ${r.status === 'COMPLETED' ? 'repair-badge-green' : 'repair-badge-orange'}`}>
-                        {statusLabel(r.status)}
-                      </span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="repair-icon-btn"
-                        aria-label={`Xem chi tiết đơn sửa chữa ${r.repairOrderId}`}
-                        onClick={() => navigate(`/repair/${r.repairOrderId}`)}
-                      >
-                        <Eye size={18} />
-                      </button>
-                    </td>
+
+          {repairsError && (
+            <div
+              style={{
+                marginBottom: '20px',
+                padding: '14px 18px',
+                borderRadius: '10px',
+                background: '#fee2e2',
+                color: '#b91c1c',
+                border: '1px solid #fecaca',
+                fontWeight: '600',
+                fontSize: '13px',
+              }}
+              role="alert"
+            >
+              {repairsError}
+            </div>
+          )}
+
+          {/* Main Card with Toolbar & Table */}
+          <section className="repair-card">
+            
+            {/* Toolbar */}
+            <div className="repair-toolbar">
+              <div className="repair-filters">
+                <label className="repair-search">
+                  <Search size={17} />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Tìm mã đơn, số serial, KTV, ghi chú..."
+                  />
+                </label>
+
+                <div className="repair-filter-field">
+                  <span>Trạng thái</span>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                  >
+                    {STATUS_PILLS.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="repair-filter-field">
+                  <span>Từ ngày nhận</span>
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    max={dateTo || undefined}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                  />
+                </div>
+
+                <div className="repair-filter-field">
+                  <span>Đến ngày nhận</span>
+                  <input
+                    type="date"
+                    value={dateTo}
+                    min={dateFrom || undefined}
+                    onChange={(e) => setDateTo(e.target.value)}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  className="repair-clear-filter"
+                  onClick={clearFilters}
+                  disabled={!hasFilters}
+                >
+                  <FilterX size={15} /> Xóa lọc
+                </button>
+              </div>
+
+              <span className="repair-toolbar-counter">
+                Hiển thị <strong>{filteredRepairs.length}</strong> / {repairs.length} đơn
+              </span>
+            </div>
+
+            {/* Table */}
+            <div className="repair-table-wrap">
+              <table className="repair-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '50px' }}>STT</th>
+                    <th>Mã Đơn</th>
+                    <th>Nhạc Cụ (Serial)</th>
+                    <th>Kỹ Thuật Viên</th>
+                    <th>Ngày Tiếp Nhận</th>
+                    <th>Ghi Chú Yêu Cầu</th>
+                    <th>Trạng Thái</th>
+                    <th style={{ textAlign: 'center', width: '90px' }}>Thao Tác</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {repairsLoading && (
+                    <tr>
+                      <td colSpan="8" className="repair-empty">
+                        <RefreshCw size={28} className="spin" />
+                        <p>Đang tải danh sách đơn sửa chữa...</p>
+                      </td>
+                    </tr>
+                  )}
+
+                  {!repairsLoading && pagedRepairs.length === 0 && (
+                    <tr>
+                      <td colSpan="8" className="repair-empty">
+                        <PackageOpen size={36} />
+                        <p>Không tìm thấy đơn sửa chữa nào phù hợp.</p>
+                      </td>
+                    </tr>
+                  )}
+
+                  {!repairsLoading &&
+                    pagedRepairs.map((r, index) => {
+                      const itemIndex = (page - 1) * PAGE_SIZE + index + 1;
+                      return (
+                        <tr key={r.repairOrderId}>
+                          <td style={{ color: '#64748b', fontWeight: '600' }}>{itemIndex}</td>
+                          <td>
+                            <span className="repair-order-code">#{r.repairOrderId}</span>
+                          </td>
+                          <td>
+                            <div className="repair-instrument-cell">
+                              <strong>{r.inventoryNumber || `Đàn #${r.instrumentId}`}</strong>
+                              {r.inventoryNumber && (
+                                <span style={{ fontSize: '11px', color: '#64748b' }}>
+                                  Mã ID: #{r.instrumentId}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <span className="repair-staff-badge">
+                              <User size={13} color="#64748b" />
+                              {r.technicianUsername || 'Chưa phân công'}
+                            </span>
+                          </td>
+                          <td>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                              <Calendar size={13} color="#94a3b8" />
+                              {formatDate(r.createdAt)}
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              title={r.notes || ''}
+                              style={{
+                                display: 'block',
+                                maxWidth: '280px',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                color: r.notes ? '#334155' : '#94a3b8',
+                              }}
+                            >
+                              {r.notes || '—'}
+                            </span>
+                          </td>
+                          <td>{formatStatusPill(r.status)}</td>
+                          <td style={{ textAlign: 'center' }}>
+                            <div className="repair-row-actions" style={{ justifyContent: 'center' }}>
+                              <button
+                                type="button"
+                                className="repair-action-btn"
+                                title={`Xem chi tiết đơn sửa chữa #${r.repairOrderId}`}
+                                onClick={() => navigate(`/repair/${r.repairOrderId}`)}
+                              >
+                                <Eye size={17} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination */}
+            {!repairsLoading && filteredRepairs.length > 0 && (
+              <footer className="repair-pagination">
+                <span>
+                  Trang <strong>{page}</strong> / {totalPages} · Tổng cộng {filteredRepairs.length} đơn
+                </span>
+
+                <div className="repair-pagination-controls">
+                  <button
+                    type="button"
+                    className="repair-pagination-btn"
+                    disabled={page === 1}
+                    onClick={() => setPage((p) => p - 1)}
+                    aria-label="Trang trước"
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+
+                  {Array.from({ length: totalPages }, (_, i) => i + 1)
+                    .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
+                    .map((p, idx, arr) => {
+                      const prev = arr[idx - 1];
+                      const showEllipsis = prev && p - prev > 1;
+                      return (
+                        <React.Fragment key={p}>
+                          {showEllipsis && <span style={{ padding: '0 4px', color: '#94a3b8' }}>...</span>}
+                          <button
+                            type="button"
+                            className={`repair-pagination-btn ${page === p ? 'active' : ''}`}
+                            onClick={() => setPage(p)}
+                          >
+                            {p}
+                          </button>
+                        </React.Fragment>
+                      );
+                    })}
+
+                  <button
+                    type="button"
+                    className="repair-pagination-btn"
+                    disabled={page === totalPages}
+                    onClick={() => setPage((p) => p + 1)}
+                    aria-label="Trang sau"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </footer>
+            )}
+
+          </section>
+
         </div>
       </main>
     </div>
   );
 }
-

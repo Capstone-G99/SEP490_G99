@@ -68,6 +68,9 @@ export default function App() {
           <Route path="/outbound-orders/create" element={<OutboundOrderCreate />} />
           <Route path="/outbound-orders/:orderId" element={<OutboundOrderDetail />} />
           <Route path="/manager-dashboard" element={<ManagerDashboard />} />
+          <Route path="/inventory-audit" element={<Navigate to="/manager/inventory-task-assignment" replace />} />
+          <Route path="/inventory-audit/assignment" element={<InventoryTaskAssignment />} />
+          <Route path="/inventory-audit/stocktake" element={<InventoryTaskStaff />} />
           <Route path="/manager/inventory-task-assignment" element={<InventoryTaskAssignment />} />
           <Route path="/staff/inventory-stocktake" element={<InventoryTaskStaff />} />
           <Route path="/staff/repair-tasks" element={<RepairTaskStaff />} />

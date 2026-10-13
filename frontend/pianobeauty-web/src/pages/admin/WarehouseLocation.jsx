@@ -3,13 +3,16 @@ import Sidebar from "../../components/sidebar/Sidebar.jsx";
 import { Header } from "../../components/header/Header.jsx";
 import instrumentService from "../../api/instrumentService";
 import sparePartService from "../../api/sparePartService";
+import repairService from "../../api/repairService";
 import { warehouseLocationService } from "../../api/masterDataService";
+import { parsePickingSlip } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
 import { 
   Music, Boxes, Package, Plus, Trash2, Edit3,
   Layers, Search, CheckCircle2,
   AlertCircle, X, ChevronRight, RefreshCw,
-  FolderTree, Grid, Calendar, FileText
+  FolderTree, Grid, Calendar, FileText,
+  History, Archive
 } from "lucide-react";
 import "./WarehouseLocation.css";
 
@@ -18,6 +21,7 @@ export default function WarehouseLocation() {
   const [locations, setLocations] = useState([]);
   const [instruments, setInstruments] = useState([]);
   const [spareParts, setSpareParts] = useState([]);
+  const [repairOrders, setRepairOrders] = useState([]);
   const [selectedLocationId, setSelectedLocationId] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -25,6 +29,19 @@ export default function WarehouseLocation() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+
+  // Rack Container Lifecycle & History Modal State
+  const [historyModalRack, setHistoryModalRack] = useState(null);
+  const [historyFilterTab, setHistoryFilterTab] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'DEPLETED'
+  const [historySearchTerm, setHistorySearchTerm] = useState('');
+  const [manualDepletedMap, setManualDepletedMap] = useState(() => {
+    try {
+      const stored = localStorage.getItem('warehouse_depleted_containers');
+      return stored ? JSON.parse(stored) : {};
+    } catch (e) {
+      return {};
+    }
+  });
 
   // Search & Filter
   const [searchTerm, setSearchTerm] = useState("");
@@ -62,14 +79,16 @@ export default function WarehouseLocation() {
     setLoading(true);
     setError("");
     try {
-      const [locResult, instResult, spResult] = await Promise.all([
+      const [locResult, instResult, spResult, repResult] = await Promise.all([
         warehouseLocationService.getAll({ isActive: true }),
         instrumentService.getEveryItem().catch(() => []),
         sparePartService.getAll().catch(() => []),
+        repairService.getOrders().catch(() => []),
       ]);
       setLocations(Array.isArray(locResult) ? locResult : []);
       setInstruments(Array.isArray(instResult) ? instResult : []);
       setSpareParts(Array.isArray(spResult) ? spResult : []);
+      setRepairOrders(Array.isArray(repResult) ? repResult : []);
     } catch (cause) {
       setError(apiErrorMessage(cause, "Không thể tải dữ liệu vị trí kho."));
     } finally {
@@ -80,6 +99,141 @@ export default function WarehouseLocation() {
   useEffect(() => {
     loadData();
   }, []);
+
+  // Map of container consumptions extracted from picking slips and repair orders
+  const containerConsumptionMap = useMemo(() => {
+    const map = {};
+
+    (repairOrders || []).forEach(order => {
+      const slip = parsePickingSlip(order);
+      if (slip && Array.isArray(slip.items)) {
+        slip.items.forEach(item => {
+          if (!item.containerName || item.containerName === 'Kệ lưu trữ chung') return;
+          const cName = item.containerName.trim().toUpperCase();
+          if (!map[cName]) map[cName] = [];
+          map[cName].push({
+            repairOrderId: order.repairOrderId,
+            slipCode: slip.slipCode || order.repairOrderId,
+            technician: order.technicianUsername || 'KTV Sửa chữa',
+            partName: item.partName,
+            pickedQty: Number(item.pickedQty) || 0,
+            date: order.completionDate || order.startDate || order.createdAt || slip.date || new Date().toISOString(),
+            isDepleted: !!item.isDepleted,
+            status: order.status
+          });
+        });
+      }
+    });
+
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('repair_picking_slip_')) {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.items)) {
+              const rId = parsed.repairOrderId || key.replace('repair_picking_slip_', '');
+              parsed.items.forEach(item => {
+                if (!item.containerName || item.containerName === 'Kệ lưu trữ chung') return;
+                const cName = item.containerName.trim().toUpperCase();
+                if (!map[cName]) map[cName] = [];
+                const exists = map[cName].some(u => String(u.repairOrderId) === String(rId) && u.partName === item.partName);
+                if (!exists) {
+                  map[cName].push({
+                    repairOrderId: rId,
+                    slipCode: parsed.slipCode || rId,
+                    technician: parsed.technicianUsername || 'KTV Sửa chữa',
+                    partName: item.partName,
+                    pickedQty: Number(item.pickedQty) || 0,
+                    date: parsed.date || new Date().toISOString(),
+                    isDepleted: !!item.isDepleted,
+                    status: 'APPROVED'
+                  });
+                }
+              });
+            }
+          }
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+
+    return map;
+  }, [repairOrders]);
+
+  // Toggle manual depleted status (with localStorage persistence)
+  const toggleContainerDepleted = (containerName, locationId) => {
+    const key = `${locationId}_${containerName}`.toUpperCase();
+    const updated = { ...manualDepletedMap };
+    if (updated[key]?.isDepleted) {
+      delete updated[key];
+    } else {
+      updated[key] = {
+        isDepleted: true,
+        depletedAt: new Date().toISOString()
+      };
+    }
+    setManualDepletedMap(updated);
+    try {
+      localStorage.setItem('warehouse_depleted_containers', JSON.stringify(updated));
+    } catch (e) {}
+  };
+
+  // Helper calculating full container lifecycle, remaining quantity and depletion status
+  const getContainerDetail = (locId, c) => {
+    const cName = (c.containerName || '').trim().toUpperCase();
+    const manualKey = `${locId}_${c.containerName}`.toUpperCase();
+    const isManuallyDepleted = !!manualDepletedMap[manualKey]?.isDepleted;
+    const manualDepletedAt = manualDepletedMap[manualKey]?.depletedAt;
+
+    const initialQty = Number(c.quantity) || 0;
+    const consumptions = containerConsumptionMap[cName] || [];
+    const totalConsumed = consumptions.reduce((sum, u) => sum + (Number(u.pickedQty) || 0), 0);
+
+    const matchingPart = spareParts.find(sp => 
+      sp.locationId === locId && 
+      (c.itemName && (sp.partName?.toLowerCase().includes(c.itemName.toLowerCase()) || c.itemName.toLowerCase().includes(sp.partName?.toLowerCase())))
+    );
+    const isSparePartZeroStock = matchingPart && matchingPart.stockQuantity === 0;
+
+    let remainingQty = initialQty - totalConsumed;
+    if (isSparePartZeroStock) {
+      remainingQty = 0;
+    }
+    if (isManuallyDepleted) {
+      remainingQty = 0;
+    }
+    remainingQty = Math.max(0, remainingQty);
+
+    const hasDepletedFlag = consumptions.some(u => u.isDepleted);
+    const isDepleted = remainingQty <= 0 || isManuallyDepleted || (hasDepletedFlag && remainingQty <= 0);
+
+    let depletedAt = manualDepletedAt;
+    if (!depletedAt && isDepleted) {
+      if (consumptions.length > 0) {
+        depletedAt = consumptions[consumptions.length - 1].date;
+      } else {
+        depletedAt = c.receivedAt;
+      }
+    }
+
+    return {
+      containerName: c.containerName,
+      receivingRecordId: c.receivingRecordId,
+      receivingCode: c.receivingCode || (c.receivingRecordId ? `#${c.receivingRecordId}` : '—'),
+      itemName: c.itemName || (matchingPart?.partName || 'Linh kiện'),
+      receivedAt: c.receivedAt,
+      initialQty,
+      consumedQty: isDepleted ? Math.max(initialQty, totalConsumed) : totalConsumed,
+      remainingQty,
+      isDepleted,
+      depletedAt,
+      consumptions,
+      isManuallyDepleted
+    };
+  };
 
   // Split locations by type (only active locations)
   const instrumentLocations = useMemo(() => {
@@ -147,11 +301,22 @@ export default function WarehouseLocation() {
     return getSparePartsAtLocation(selectedLocation.locationId);
   }, [selectedLocation, spareParts]);
 
-  // Containers (thùng hàng) placed on the selected location from receiving records
-  const selectedLocationContainers = useMemo(() => {
+  // Containers (thùng hàng) placed on the selected location: all, active (chưa hết) and depleted (đã hết)
+  const selectedLocationAllContainers = useMemo(() => {
     if (!selectedLocation || !Array.isArray(selectedLocation.containers)) return [];
-    return selectedLocation.containers;
-  }, [selectedLocation]);
+    return selectedLocation.containers.map(c => getContainerDetail(selectedLocation.locationId, c));
+  }, [selectedLocation, containerConsumptionMap, manualDepletedMap, spareParts]);
+
+  const selectedLocationActiveContainers = useMemo(() => {
+    return selectedLocationAllContainers.filter(c => !c.isDepleted);
+  }, [selectedLocationAllContainers]);
+
+  const selectedLocationDepletedContainers = useMemo(() => {
+    return selectedLocationAllContainers.filter(c => c.isDepleted);
+  }, [selectedLocationAllContainers]);
+
+  // Backward compatibility alias for selectedLocationContainers
+  const selectedLocationContainers = selectedLocationActiveContainers;
 
   // Handle slot/rack click
   const handleSelectLocation = (locId) => {
@@ -173,19 +338,21 @@ export default function WarehouseLocation() {
     const totalRacks = sparePartLocations.length;
     const occupiedRacks = sparePartLocations.filter(l => {
       const parts = getSparePartsAtLocation(l.locationId);
-      const containers = Array.isArray(l.containers) ? l.containers : [];
-      return parts.length > 0 || containers.length > 0;
+      const allContainers = Array.isArray(l.containers) ? l.containers : [];
+      const activeContainers = allContainers.filter(c => !getContainerDetail(l.locationId, c).isDepleted);
+      return parts.length > 0 || activeContainers.length > 0;
     }).length;
     const emptyRacks = totalRacks - occupiedRacks;
-    const totalContainers = sparePartLocations.reduce((sum, l) => {
-      return sum + (Array.isArray(l.containers) ? l.containers.length : 0);
+    const totalActiveContainers = sparePartLocations.reduce((sum, l) => {
+      const allContainers = Array.isArray(l.containers) ? l.containers : [];
+      return sum + allContainers.filter(c => !getContainerDetail(l.locationId, c).isDepleted).length;
     }, 0);
     const storedPartsCount = spareParts.filter(sp => sp.locationId != null).length;
     const totalUnits = spareParts.reduce((sum, sp) => sp.locationId ? sum + (sp.stockQuantity || 0) : sum, 0);
     const zonesCount = new Set(sparePartLocations.map(l => l.zone || "Chưa phân khu")).size;
     const aislesCount = new Set(sparePartLocations.map(l => `${l.zone}_${l.aisle}`)).size;
-    return { totalRacks, occupiedRacks, emptyRacks, totalContainers, storedPartsCount, totalUnits, zonesCount, aislesCount };
-  }, [sparePartLocations, spareParts]);
+    return { totalRacks, occupiedRacks, emptyRacks, totalContainers: totalActiveContainers, storedPartsCount, totalUnits, zonesCount, aislesCount };
+  }, [sparePartLocations, spareParts, containerConsumptionMap, manualDepletedMap]);
 
   // Grouping for Instrument view: purely by Zone
   const instrumentGroupedByZone = useMemo(() => {
@@ -212,6 +379,50 @@ export default function WarehouseLocation() {
     });
     return tree;
   }, [filteredLocations]);
+
+  // Container history list & metrics for historyModalRack
+  const modalContainerList = useMemo(() => {
+    if (!historyModalRack || !Array.isArray(historyModalRack.containers)) return [];
+    return historyModalRack.containers.map(c => getContainerDetail(historyModalRack.locationId, c));
+  }, [historyModalRack, containerConsumptionMap, manualDepletedMap, spareParts]);
+
+  const modalActiveList = useMemo(() => {
+    return modalContainerList.filter(c => !c.isDepleted);
+  }, [modalContainerList]);
+
+  const modalDepletedList = useMemo(() => {
+    return modalContainerList.filter(c => c.isDepleted);
+  }, [modalContainerList]);
+
+  const modalTotalInitial = useMemo(() => {
+    return modalContainerList.reduce((sum, c) => sum + (c.initialQty || 0), 0);
+  }, [modalContainerList]);
+
+  const modalTotalRemaining = useMemo(() => {
+    return modalContainerList.reduce((sum, c) => sum + (c.remainingQty || 0), 0);
+  }, [modalContainerList]);
+
+  const modalTotalConsumed = useMemo(() => {
+    return modalContainerList.reduce((sum, c) => sum + (c.consumedQty || 0), 0);
+  }, [modalContainerList]);
+
+  const modalFilteredList = useMemo(() => {
+    let list = modalContainerList;
+    if (historyFilterTab === 'ACTIVE') {
+      list = modalActiveList;
+    } else if (historyFilterTab === 'DEPLETED') {
+      list = modalDepletedList;
+    }
+    if (historySearchTerm.trim()) {
+      const q = historySearchTerm.trim().toLowerCase();
+      list = list.filter(c => 
+        (c.containerName && c.containerName.toLowerCase().includes(q)) ||
+        (c.itemName && c.itemName.toLowerCase().includes(q)) ||
+        (c.receivingCode && c.receivingCode.toLowerCase().includes(q))
+      );
+    }
+    return list;
+  }, [modalContainerList, modalActiveList, modalDepletedList, historyFilterTab, historySearchTerm]);
 
   // Open modal with specific type
   const openCreateModal = (type = activeTab) => {
@@ -593,8 +804,11 @@ export default function WarehouseLocation() {
                               <div className="wl-sp-racks-grid">
                                 {rackLocs.map(rackLoc => {
                                   const parts = getSparePartsAtLocation(rackLoc.locationId);
-                                  const containers = Array.isArray(rackLoc.containers) ? rackLoc.containers : [];
-                                  const isOccupied = parts.length > 0 || containers.length > 0;
+                                  const rawContainers = Array.isArray(rackLoc.containers) ? rackLoc.containers : [];
+                                  const containerDetails = rawContainers.map(c => getContainerDetail(rackLoc.locationId, c));
+                                  const activeContainers = containerDetails.filter(c => !c.isDepleted);
+                                  const depletedContainers = containerDetails.filter(c => c.isDepleted);
+                                  const isOccupied = parts.length > 0 || activeContainers.length > 0;
                                   const isSelected = selectedLocationId === rackLoc.locationId;
                                   const totalQty = parts.reduce((s, p) => s + (p.stockQuantity || 0), 0);
 
@@ -610,9 +824,26 @@ export default function WarehouseLocation() {
                                           <Layers size={16} />
                                           <span>Kệ: <strong>{rackLoc.rack || rackLoc.locationCode}</strong></span>
                                         </div>
-                                        <span className={`wl-rack-status-tag ${isOccupied ? 'occupied' : 'empty'}`}>
-                                          {isOccupied ? 'Đang có hàng' : 'Kệ trống'}
-                                        </span>
+                                        <div className="wl-rack-header-actions">
+                                          <button
+                                            type="button"
+                                            className="wl-rack-history-btn"
+                                            title="Xem lịch sử vào và hết của các thùng hàng trên kệ này"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setHistoryModalRack(rackLoc);
+                                              setHistoryFilterTab('ALL');
+                                              setHistorySearchTerm('');
+                                            }}
+                                          >
+                                            <History size={13} />
+                                            <span>Lịch sử thùng</span>
+                                            {rawContainers.length > 0 && <span className="wl-rh-counter">{rawContainers.length}</span>}
+                                          </button>
+                                          <span className={`wl-rack-status-tag ${isOccupied ? 'occupied' : 'empty'}`}>
+                                            {isOccupied ? 'Đang có hàng' : 'Kệ trống'}
+                                          </span>
+                                        </div>
                                       </div>
 
                                       {/* Rack Body: Shows metadata and containers placed from receiving records */}
@@ -626,19 +857,27 @@ export default function WarehouseLocation() {
 
                                         {/* Physical Shelves Visualization with Boxes from Receiving */}
                                         <div className="wl-rack-shelves-visual">
-                                          {containers.length > 0 ? (
+                                          {activeContainers.length > 0 ? (
                                             <div className="wl-rack-containers-list">
-                                              {containers.map((c, idx) => (
-                                                <div key={idx} className="wl-rack-box-chip" title={`Thùng ${c.containerName} từ phiếu ${c.receivingCode || c.receivingRecordId}`}>
+                                              {activeContainers.map((c, idx) => (
+                                                <div 
+                                                  key={idx} 
+                                                  className="wl-rack-box-chip" 
+                                                  title={`Thùng ${c.containerName} (Còn ${c.remainingQty} cái) - Từ phiếu ${c.receivingCode}`}
+                                                >
                                                   <Package size={13} />
                                                   <span className="wl-box-chip-name">{c.containerName}</span>
-                                                  {c.quantity > 0 && <span className="wl-box-chip-qty">{c.quantity}</span>}
+                                                  <span className="wl-box-chip-qty">{c.remainingQty}</span>
                                                 </div>
                                               ))}
                                             </div>
                                           ) : (
                                             <div className="wl-rack-empty-shelf">
-                                              <span>Kệ đang trống (sẵn sàng xếp thùng)</span>
+                                              <span>
+                                                {depletedContainers.length > 0
+                                                  ? `Tất cả ${depletedContainers.length} thùng đã xuất hết (Kệ trống)`
+                                                  : 'Kệ đang trống (sẵn sàng xếp thùng)'}
+                                              </span>
                                             </div>
                                           )}
                                           <div className="wl-rack-shelf-rail" />
@@ -649,16 +888,28 @@ export default function WarehouseLocation() {
                                           {isOccupied ? (
                                             <div className="wl-rack-footer-stats">
                                               <span className="wl-rf-badge containers">
-                                                📦 {containers.length}{rackLoc.quantityBox ? ` / ${rackLoc.quantityBox}` : ''} thùng
+                                                📦 {activeContainers.length}{rackLoc.quantityBox ? ` / ${rackLoc.quantityBox}` : ''} thùng
                                               </span>
+                                              {depletedContainers.length > 0 && (
+                                                <span className="wl-rf-badge depleted-hint" title={`${depletedContainers.length} thùng đã xuất hết`}>
+                                                  ({depletedContainers.length} thùng đã hết)
+                                                </span>
+                                              )}
                                               <span className="wl-rf-badge parts">
                                                 🔩 {parts.length} loại ({totalQty} cái)
                                               </span>
                                             </div>
                                           ) : (
-                                            <span className="wl-rf-empty-label">
-                                              Kệ trống {rackLoc.quantityBox ? `(Sức chứa ${rackLoc.quantityBox} thùng)` : '(Chưa xếp thùng)'}
-                                            </span>
+                                            <div className="wl-rack-footer-empty-wrap">
+                                              <span className="wl-rf-empty-label">
+                                                Kệ trống {rackLoc.quantityBox ? `(Sức chứa ${rackLoc.quantityBox} thùng)` : '(Chưa xếp thùng)'}
+                                              </span>
+                                              {depletedContainers.length > 0 && (
+                                                <span className="wl-rf-badge depleted-hint" title={`${depletedContainers.length} thùng đã xuất hết`}>
+                                                  ({depletedContainers.length} thùng đã hết)
+                                                </span>
+                                              )}
+                                            </div>
                                           )}
                                         </div>
                                       </div>
@@ -762,13 +1013,44 @@ export default function WarehouseLocation() {
                           <>
                             {/* Containers / Thùng hàng từ phiếu nhập kho xếp lên kệ */}
                             <div className="wl-inspector-items-section">
-                              <h4 className="wl-items-section-title">
-                                📦 Thùng hàng từ phiếu nhập kho ({selectedLocationContainers.length})
-                              </h4>
-                              {selectedLocationContainers.length === 0 ? (
-                                <p className="wl-empty-items-text">
-                                  Chưa có thùng hàng nào được xếp vào kệ này. Thùng sẽ tự động xuất hiện khi hoàn tất xếp hàng từ phiếu nhập kho.
-                                </p>
+                              <div className="wl-section-header-row">
+                                <h4 className="wl-items-section-title">
+                                  📦 Thùng hàng đang chứa ({selectedLocationActiveContainers.length})
+                                </h4>
+                                <button
+                                  type="button"
+                                  className="wl-btn-history-inspector"
+                                  title="Xem lịch sử vào và hết của các thùng hàng trên kệ này"
+                                  onClick={() => {
+                                    setHistoryModalRack(selectedLocation);
+                                    setHistoryFilterTab('ALL');
+                                    setHistorySearchTerm('');
+                                  }}
+                                >
+                                  <History size={13} /> Lịch sử vào - hết ({selectedLocationAllContainers.length})
+                                </button>
+                              </div>
+                              {selectedLocationActiveContainers.length === 0 ? (
+                                <div className="wl-empty-containers-box">
+                                  <p className="wl-empty-items-text">
+                                    {selectedLocationDepletedContainers.length > 0
+                                      ? `Tất cả ${selectedLocationDepletedContainers.length} thùng từng xếp vào kệ này đã xuất hết linh kiện.`
+                                      : 'Chưa có thùng hàng nào được xếp vào kệ này.'}
+                                  </p>
+                                  {selectedLocationDepletedContainers.length > 0 && (
+                                    <button
+                                      type="button"
+                                      className="wl-btn-view-depleted"
+                                      onClick={() => {
+                                        setHistoryModalRack(selectedLocation);
+                                        setHistoryFilterTab('DEPLETED');
+                                        setHistorySearchTerm('');
+                                      }}
+                                    >
+                                      <History size={13} /> Xem {selectedLocationDepletedContainers.length} thùng đã hết
+                                    </button>
+                                  )}
+                                </div>
                               ) : (
                                 <div className="wl-containers-table-wrapper">
                                   <table className="wl-items-mini-table">
@@ -776,18 +1058,21 @@ export default function WarehouseLocation() {
                                       <tr>
                                         <th>Mã thùng</th>
                                         <th>Phiếu nhập</th>
-                                        <th>Số lượng</th>
+                                        <th>Còn tồn</th>
                                         <th>Mặt hàng</th>
                                       </tr>
                                     </thead>
                                     <tbody>
-                                      {selectedLocationContainers.map((c, i) => (
+                                      {selectedLocationActiveContainers.map((c, i) => (
                                         <tr key={i}>
                                           <td className="wl-code-col">{c.containerName}</td>
                                           <td>
-                                            <span className="wl-rec-code-tag">{c.receivingCode || `#${c.receivingRecordId}`}</span>
+                                            <span className="wl-rec-code-tag">{c.receivingCode}</span>
                                           </td>
-                                          <td className="wl-qty-col">{c.quantity}</td>
+                                          <td className="wl-qty-col">
+                                            <strong style={{ color: '#047857' }}>{c.remainingQty}</strong>
+                                            <small style={{ color: '#64748b', marginLeft: '4px' }}>/ {c.initialQty}</small>
+                                          </td>
                                           <td className="wl-item-col" title={c.itemName}>{c.itemName || '—'}</td>
                                         </tr>
                                       ))}
@@ -1311,6 +1596,229 @@ export default function WarehouseLocation() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Modal Lịch Sử Vào & Hết Của Thùng Hàng Trong Kệ */}
+      {historyModalRack && (
+        <div className="im-modal-overlay">
+          <div className="im-modal wl-history-modal">
+            <div className="im-modal-header wl-history-modal-header">
+              <div className="wl-history-title-wrap">
+                <div className="wl-history-icon-box">
+                  <History size={20} />
+                </div>
+                <div>
+                  <h3 className="im-modal-title">
+                    Lịch Sử Vào & Hết Của Thùng Hàng
+                  </h3>
+                  <span className="wl-history-subtitle">
+                    Kệ: <strong>{historyModalRack.rack || historyModalRack.locationCode}</strong> • Dãy: <strong>{historyModalRack.aisle || '—'}</strong> • Zone: <strong>{historyModalRack.zone || '—'}</strong> • Mã: <code>{historyModalRack.locationCode}</code>
+                  </span>
+                </div>
+              </div>
+              <button className="im-close-btn" onClick={() => setHistoryModalRack(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="im-modal-body wl-history-modal-body">
+              {/* KPI Cards in Modal */}
+              <div className="wl-history-kpi-grid">
+                <div className="wl-history-kpi-card total">
+                  <span className="wl-hk-label">TỔNG THÙNG ĐÃ VÀO</span>
+                  <div className="wl-hk-value">{modalContainerList.length}</div>
+                  <span className="wl-hk-sub">Tất cả thùng từng nhập vào kệ</span>
+                </div>
+                <div className="wl-history-kpi-card active">
+                  <span className="wl-hk-label">ĐANG CÒN LINH KIỆN</span>
+                  <div className="wl-hk-value" style={{ color: '#059669' }}>{modalActiveList.length}</div>
+                  <span className="wl-hk-sub" style={{ color: '#059669' }}>Hiển thị trên kệ</span>
+                </div>
+                <div className="wl-history-kpi-card depleted">
+                  <span className="wl-hk-label">ĐÃ HẾT LINH KIỆN</span>
+                  <div className="wl-hk-value" style={{ color: '#dc2626' }}>{modalDepletedList.length}</div>
+                  <span className="wl-hk-sub">Đã ẩn khỏi giao diện</span>
+                </div>
+                <div className="wl-history-kpi-card parts">
+                  <span className="wl-hk-label">TỔNG SL TỒN / NHẬP</span>
+                  <div className="wl-hk-value" style={{ color: '#2563eb' }}>
+                    {modalTotalRemaining} / {modalTotalInitial}
+                  </div>
+                  <span className="wl-hk-sub">Đã dùng {modalTotalConsumed} linh kiện</span>
+                </div>
+              </div>
+
+              {/* Filter and Search Bar */}
+              <div className="wl-history-toolbar">
+                <div className="wl-history-tabs">
+                  <button 
+                    type="button" 
+                    className={`wl-ht-btn ${historyFilterTab === 'ALL' ? 'active' : ''}`}
+                    onClick={() => setHistoryFilterTab('ALL')}
+                  >
+                    Tất Cả ({modalContainerList.length})
+                  </button>
+                  <button 
+                    type="button" 
+                    className={`wl-ht-btn success ${historyFilterTab === 'ACTIVE' ? 'active' : ''}`}
+                    onClick={() => setHistoryFilterTab('ACTIVE')}
+                  >
+                    🟢 Đang Còn Hàng ({modalActiveList.length})
+                  </button>
+                  <button 
+                    type="button" 
+                    className={`wl-ht-btn muted ${historyFilterTab === 'DEPLETED' ? 'active' : ''}`}
+                    onClick={() => setHistoryFilterTab('DEPLETED')}
+                  >
+                    ⚪ Đã Hết Linh Kiện ({modalDepletedList.length})
+                  </button>
+                </div>
+
+                <div className="wl-history-search">
+                  <Search size={14} />
+                  <input 
+                    type="text" 
+                    placeholder="Tìm theo mã thùng, linh kiện..." 
+                    value={historySearchTerm} 
+                    onChange={(e) => setHistorySearchTerm(e.target.value)} 
+                  />
+                </div>
+              </div>
+
+              {/* Container Items List */}
+              {modalFilteredList.length === 0 ? (
+                <div className="wl-history-empty">
+                  <Package size={36} />
+                  <p>Không tìm thấy thùng hàng nào phù hợp với bộ lọc.</p>
+                </div>
+              ) : (
+                <div className="wl-history-cards-list">
+                  {modalFilteredList.map((c, idx) => (
+                    <div key={idx} className={`wl-history-item-card ${c.isDepleted ? 'depleted' : 'active'}`}>
+                      {/* Header of container card */}
+                      <div className="wl-hic-header">
+                        <div className="wl-hic-title-wrap">
+                          <span className="wl-hic-box-tag">
+                            <Package size={14} /> {c.containerName}
+                          </span>
+                          <strong className="wl-hic-item-name">{c.itemName}</strong>
+                        </div>
+                        <div className="wl-hic-badge-wrap">
+                          {c.isDepleted ? (
+                            <span className="wl-hic-status-badge depleted">
+                              ⚪ ĐÃ HẾT LINH KIỆN
+                            </span>
+                          ) : (
+                            <span className="wl-hic-status-badge active">
+                              🟢 ĐANG CHỨA ({c.remainingQty} cái)
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className="wl-hic-action-btn"
+                            title={c.isDepleted ? "Khôi phục thùng hàng về trạng thái còn hàng" : "Đánh dấu thùng này đã hết linh kiện"}
+                            onClick={() => toggleContainerDepleted(c.containerName, historyModalRack.locationId)}
+                          >
+                            {c.isDepleted ? 'Khôi phục' : 'Đánh dấu đã hết'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Meta details */}
+                      <div className="wl-hic-meta-grid">
+                        <div>
+                          <span>Phiếu nhập ("Vào"):</span>
+                          <strong>{c.receivingCode}</strong>
+                        </div>
+                        <div>
+                          <span>SL ban đầu:</span>
+                          <strong>{c.initialQty} cái</strong>
+                        </div>
+                        <div>
+                          <span>Đã xuất / dùng:</span>
+                          <strong style={{ color: '#dc2626' }}>{c.consumedQty} cái</strong>
+                        </div>
+                        <div>
+                          <span>Tồn hiện tại:</span>
+                          <strong style={{ color: c.remainingQty > 0 ? '#059669' : '#64748b' }}>
+                            {c.remainingQty} cái
+                          </strong>
+                        </div>
+                      </div>
+
+                      {/* Progress bar */}
+                      <div className="wl-hic-progress-wrap">
+                        <div className="wl-hic-progress-bar">
+                          <div 
+                            className={`wl-hic-progress-fill ${c.isDepleted ? 'full' : ''}`}
+                            style={{ 
+                              width: c.initialQty > 0 
+                                ? `${Math.min(100, Math.round((c.consumedQty / c.initialQty) * 100))}%` 
+                                : '100%' 
+                            }} 
+                          />
+                        </div>
+                        <span className="wl-hic-progress-text">
+                          Đã dùng {c.initialQty > 0 ? Math.round((c.consumedQty / c.initialQty) * 100) : 100}%
+                        </span>
+                      </div>
+
+                      {/* Timeline: Vào & Hết */}
+                      <div className="wl-hic-timeline">
+                        <div className="wl-hic-timeline-item in">
+                          <div className="wl-ht-dot in" />
+                          <div className="wl-ht-content">
+                            <div className="wl-ht-time">
+                              📥 <strong>VÀO KỆ:</strong> {c.receivedAt ? new Date(c.receivedAt).toLocaleString('vi-VN') : 'Khi nhập kho'}
+                            </div>
+                            <div className="wl-ht-desc">
+                              Nhập <strong>{c.initialQty} cái</strong> {c.itemName} từ phiếu nhập <code>{c.receivingCode}</code>.
+                            </div>
+                          </div>
+                        </div>
+
+                        {c.consumptions && c.consumptions.map((u, uIdx) => (
+                          <div key={uIdx} className="wl-hic-timeline-item out">
+                            <div className="wl-ht-dot out" />
+                            <div className="wl-ht-content">
+                              <div className="wl-ht-time">
+                                📤 <strong>XUẤT / LẤY:</strong> {u.date ? new Date(u.date).toLocaleString('vi-VN') : '—'}
+                              </div>
+                              <div className="wl-ht-desc">
+                                Lấy <strong>{u.pickedQty} cái</strong> cho Đơn sửa chữa <strong>#{u.repairOrderId}</strong> ({u.technician}).
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        {c.isDepleted && (
+                          <div className="wl-hic-timeline-item depleted">
+                            <div className="wl-ht-dot depleted" />
+                            <div className="wl-ht-content">
+                              <div className="wl-ht-time" style={{ color: '#dc2626' }}>
+                                🏁 <strong>HẾT LINH KIỆN:</strong> {c.depletedAt ? new Date(c.depletedAt).toLocaleString('vi-VN') : 'Đã xuất hết'}
+                              </div>
+                              <div className="wl-ht-desc text-muted">
+                                Thùng đã hết sạch linh kiện (0 cái). Đã tự động xóa/ẩn khỏi sơ đồ kệ hiển thị.
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="im-modal-footer">
+              <button type="button" className="im-btn im-btn-outline" onClick={() => setHistoryModalRack(null)}>
+                Đóng
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

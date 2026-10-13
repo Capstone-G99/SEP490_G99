@@ -73,7 +73,35 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             {
                 instruments = instruments.Where(i => string.Equals(i.Status, "Out-for-repair", StringComparison.OrdinalIgnoreCase) ||
                                                      string.Equals(i.Status, "Chờ sửa chữa", StringComparison.OrdinalIgnoreCase) ||
-                                                     string.Equals(i.Status, "Chưa sửa chữa", StringComparison.OrdinalIgnoreCase)).ToList();
+                                                     string.Equals(i.Status, "Chưa sửa chữa", StringComparison.OrdinalIgnoreCase) ||
+                                                     (string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase) && 
+                                                      (string.Equals(i.Status, "Available", StringComparison.OrdinalIgnoreCase) || 
+                                                       string.Equals(i.Status, "Có sẵn", StringComparison.OrdinalIgnoreCase) || 
+                                                       string.IsNullOrEmpty(i.Status)))).ToList();
+            }
+            else if (string.Equals(reqStatus, "Under-repair", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "In-repair", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "Đang sửa chữa", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "DANG SUA CHUA", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i => string.Equals(i.Status, "Under-repair", StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(i.Status, "In-repair", StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(i.Status, "Đang sửa chữa", StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+            else if (string.Equals(reqStatus, "Repaired", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "Đã sửa chữa", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "DA SUA CHUA", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i => string.Equals(i.Status, "Repaired", StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(i.Status, "Đã sửa chữa", StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+            else if (string.Equals(reqStatus, "Available", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "Có sẵn", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "CO SAN", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i => (string.Equals(i.Status, "Available", StringComparison.OrdinalIgnoreCase) ||
+                                                      string.Equals(i.Status, "Có sẵn", StringComparison.OrdinalIgnoreCase)) &&
+                                                     !string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase)).ToList();
             }
             else
             {
@@ -93,6 +121,17 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
                     string.Equals(i.Condition, "Hư hỏng", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(i.Status, "Damaged", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(i.Status, "Hư hỏng", StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+            else if (string.Equals(reqCond, "Used", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqCond, "Cũ", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqCond, "Đàn cũ", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqCond, "Đã qua sử dụng", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i =>
+                    string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(i.Condition, "Repaired", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(i.Condition, "Cũ", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(i.Condition, "Đã qua sử dụng", StringComparison.OrdinalIgnoreCase)).ToList();
             }
             else
             {

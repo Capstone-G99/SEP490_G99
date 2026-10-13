@@ -125,6 +125,10 @@ public sealed class CreateRepairOrderCommandHandlerTests
             })
             .ReturnsAsync((RepairOrder o, CancellationToken _) => o);
 
+        _instrumentRepository
+            .Setup(r => r.UpdateAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
         var hydrated = new RepairOrder
         {
             RepairOrderId = 42,
@@ -150,5 +154,6 @@ public sealed class CreateRepairOrderCommandHandlerTests
         persisted.Should().NotBeNull();
         persisted!.Status.Should().Be("PENDING");
         persisted.Notes.Should().Be("Hammer felt worn");
+        instrument.Status.Should().Be("Under-repair");
     }
 }

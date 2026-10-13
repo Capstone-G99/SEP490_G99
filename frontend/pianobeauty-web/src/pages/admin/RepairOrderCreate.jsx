@@ -92,6 +92,9 @@ export default function RepairOrderCreate() {
         // Chỉ lọc các nhạc cụ có trạng thái là Chờ sửa chữa (Out-for-repair)
         const isWaitingForRepair = (inst) => {
           const status = String(inst.status || '').trim().toLowerCase();
+          if (['repaired', 'đã sửa chữa', 'under-repair', 'in-repair', 'đang sửa chữa', 'reserved', 'lost', 'bị mất'].includes(status)) {
+            return false;
+          }
           const waitingStatuses = [
             'out-for-repair',
             'chờ sửa chữa',

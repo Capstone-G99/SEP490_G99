@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ClipboardList,
   Plus,
@@ -12,290 +13,437 @@ import {
   AlertTriangle,
   PackageCheck,
   MapPin,
+  Building2,
+  Box,
+  Layers,
+  Send,
+  Check,
+  AlertCircle,
+  FileText,
+  Filter,
+  CheckSquare,
+  Square,
+  ShieldCheck,
+  RotateCcw,
+  ArrowRight,
+  TrendingUp,
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar.jsx";
 import { Header } from "../../components/header/Header.jsx";
+import inventoryAuditService from "../../api/inventoryAuditService.js";
+import { warehouseLocationService } from "../../api/masterDataService.js";
+import instrumentService from "../../api/instrumentService.js";
+import sparePartService from "../../api/sparePartService.js";
+import userService from "../../api/userService.js";
+import { getCurrentUser } from "../../api/authStorage.js";
 import "./InventoryTaskAssignment.css";
 
-const TASK_KEY = "stocktakeTasks";
-const REPORT_KEY = "stocktakeReports";
-
-const STAFF_LIST = [
-  { id: "staff-01", name: "Nguyễn Văn A" },
-  { id: "staff-02", name: "Trần Văn B" },
-  { id: "staff-03", name: "Lê Văn C" },
-];
-
-const INVENTORY = [
-  { id: "PIA-001", name: "Yamaha U1", location: "Kệ A-01", expectedQuantity: 3 },
-  { id: "PIA-002", name: "Kawai K-300", location: "Kệ A-01", expectedQuantity: 2 },
-  { id: "PIA-003", name: "Yamaha P-125", location: "Kệ A-02", expectedQuantity: 4 },
-  { id: "PIA-004", name: "Roland RP30", location: "Kệ A-02", expectedQuantity: 1 },
-  { id: "PIA-005", name: "Casio PX-770", location: "Kệ B-01", expectedQuantity: 2 },
-  { id: "PIA-006", name: "Kawai K-200", location: "Kệ B-01", expectedQuantity: 3 },
-];
-
-const LOCATIONS = [
-  { warehouse: "Kho A", shelf: "Kệ A-01" },
-  { warehouse: "Kho A", shelf: "Kệ A-02" },
-  { warehouse: "Kho B", shelf: "Kệ B-01" },
-];
-
-function readStorage(key, fallback = []) {
-  try {
-    const value = JSON.parse(localStorage.getItem(key));
-    return Array.isArray(value) ? value : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function initializeDemoCompletedTask() {
-  const demoTaskId = "ST-DEMO-COMPLETED";
-  const tasks = readStorage(TASK_KEY);
-  const reports = readStorage(REPORT_KEY);
-
-  if (!tasks.some((task) => task.id === demoTaskId)) {
-    const items = INVENTORY.filter((item) => item.location === "Kệ A-01");
-    const task = {
-      id: demoTaskId,
-      title: "Kiểm kê Kho A - Kệ A-01 (Demo)",
-      staffId: STAFF_LIST[0].id,
-      staffName: STAFF_LIST[0].name,
-      location: "Kho A",
-      shelf: "Kệ A-01",
-      deadline: "2026-10-05",
-      note: "Nhiệm vụ mẫu để xem báo cáo kiểm kê.",
-      status: "completed",
-      createdAt: new Date().toISOString(),
-      completedAt: new Date().toISOString(),
-      items,
-      itemCount: items.length,
-    };
-
-    tasks.unshift(task);
-    localStorage.setItem(TASK_KEY, JSON.stringify(tasks));
-  }
-
-  if (!reports.some((report) => report.taskId === demoTaskId)) {
-    const items = INVENTORY
-      .filter((item) => item.location === "Kệ A-01")
-      .map((item, index) => {
-        const actualQuantity = index === 0
-          ? item.expectedQuantity - 1
-          : item.expectedQuantity;
-
-        return {
-          id: item.id,
-          name: item.name,
-          location: item.location,
-          expectedQuantity: item.expectedQuantity,
-          actualQuantity,
-          difference: actualQuantity - item.expectedQuantity,
-          condition: "good",
-          note: "",
-        };
-      });
-
-    reports.unshift({
-      id: "RP-DEMO-COMPLETED",
-      taskId: demoTaskId,
-      taskTitle: "Kiểm kê Kho A - Kệ A-01 (Demo)",
-      staffName: STAFF_LIST[0].name,
-      location: "Kho A",
-      shelf: "Kệ A-01",
-      submittedAt: new Date().toISOString(),
-      checkedCount: items.length,
-      itemCount: items.length,
-      note: "Báo cáo mẫu có một mặt hàng thiếu để minh họa phần chênh lệch.",
-      items,
-    });
-    localStorage.setItem(REPORT_KEY, JSON.stringify(reports));
-  }
-}
-
-function makeId(prefix = "ST") {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-}
-
-function formatDate(value) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(date);
-}
-
-function resultClass(result = "") {
-  const value = result.toLowerCase();
-  if (value.includes("thiếu")) return "shortage";
-  if (value.includes("thừa")) return "surplus";
-  if (value.includes("hư")) return "damaged";
-  if (value.includes("mất")) return "lost";
-  return "matched";
-}
-
-function getReportResult(report) {
-  if (!report?.items?.length) return "Số lượng khớp";
-  const shortage = report.items.some((item) => Number(item.difference) < 0);
-  const surplus = report.items.some((item) => Number(item.difference) > 0);
-  const damaged = report.items.some((item) => item.condition === "damaged");
-  const lost = report.items.some((item) => item.condition === "lost");
-
-  if (lost) return "Có đàn bị mất";
-  if (damaged) return "Có đàn bị hư hỏng";
-  if (shortage && surplus) return "Có thiếu và thừa";
-  if (shortage) return "Có đàn bị thiếu";
-  if (surplus) return "Có đàn bị thừa";
-  return "Số lượng khớp";
-}
-
 export default function InventoryTaskAssignment() {
-  const [tasks, setTasks] = useState(() => readStorage(TASK_KEY));
-  const [reports, setReports] = useState(() => readStorage(REPORT_KEY));
+  const navigate = useNavigate();
+  const currentUser = getCurrentUser();
+
+  // Core data states
+  const [tasks, setTasks] = useState([]);
+  const [reports, setReports] = useState([]);
+  const [locations, setLocations] = useState([]);
+  const [instruments, setInstruments] = useState([]);
+  const [spareParts, setSpareParts] = useState([]);
+  const [staffUsers, setStaffUsers] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  // Filters
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [resultFilter, setResultFilter] = useState("all");
-  const [showForm, setShowForm] = useState(false);
-  const [selectedReport, setSelectedReport] = useState(null);
 
-  const [form, setForm] = useState({
-    staffId: "",
-    warehouse: "Kho A",
-    shelf: "Kệ A-01",
-    deadline: "",
-    note: "",
-  });
+  // Modals
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [reviewTask, setReviewTask] = useState(null); // Task being viewed or reviewed
+  const [managerNotes, setManagerNotes] = useState("");
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [showRejectInput, setShowRejectInput] = useState(false);
 
-  const refresh = () => {
-    setTasks(readStorage(TASK_KEY));
-    setReports(readStorage(REPORT_KEY));
+  // Create Task Form State
+  const [formTitle, setFormTitle] = useState("");
+  const [formStaffId, setFormStaffId] = useState("");
+  const [formDeadline, setFormDeadline] = useState("");
+  const [formNote, setFormNote] = useState("");
+  const [selectedLocationIds, setSelectedLocationIds] = useState(new Set());
+  const [locationTypeFilter, setLocationTypeFilter] = useState("ALL"); // 'ALL' | 'INSTRUMENT' | 'SPARE_PART'
+  const [locationZoneFilter, setLocationZoneFilter] = useState("ALL");
+  const [locationSearch, setLocationSearch] = useState("");
+
+  // Load all system data
+  const loadSystemData = async () => {
+    setLoading(true);
+    try {
+      const [locList, instList, spList, userRes] = await Promise.all([
+        warehouseLocationService.getAll({ isActive: true }).catch(() => []),
+        instrumentService.getEveryItem().catch(() => []),
+        sparePartService.getAll().catch(() => []),
+        userService.getEveryUser().catch(() => ({ items: [] })),
+      ]);
+
+      setLocations(Array.isArray(locList) ? locList : []);
+      setInstruments(Array.isArray(instList) ? instList : []);
+      setSpareParts(Array.isArray(spList) ? spList : []);
+
+      const allUsers = Array.isArray(userRes) ? userRes : (userRes?.items || []);
+      setStaffUsers(allUsers);
+    } catch (err) {
+      console.error("Lỗi khi tải dữ liệu kiểm kho:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const refreshTasks = () => {
+    setTasks(inventoryAuditService.getTasks());
+    setReports(inventoryAuditService.getReports());
   };
 
   useEffect(() => {
-    initializeDemoCompletedTask();
-    refresh();
+    loadSystemData();
+    refreshTasks();
 
-    const handleUpdate = () => refresh();
+    const handleUpdate = () => refreshTasks();
     window.addEventListener("storage", handleUpdate);
     window.addEventListener("stocktake-updated", handleUpdate);
+    window.addEventListener("inventory-audit-changed", handleUpdate);
+
     return () => {
       window.removeEventListener("storage", handleUpdate);
       window.removeEventListener("stocktake-updated", handleUpdate);
+      window.removeEventListener("inventory-audit-changed", handleUpdate);
     };
   }, []);
 
-  const saveTasks = (next) => {
-    setTasks(next);
-    localStorage.setItem(TASK_KEY, JSON.stringify(next));
-    window.dispatchEvent(new Event("stocktake-updated"));
-  };
+  // Map locations with their item counts
+  const enrichedLocations = useMemo(() => {
+    return locations.map((loc) => {
+      const isInst = loc.locationType === "INSTRUMENT";
+      const locInstruments = isInst
+        ? instruments.filter((inst) => inst.locationId === loc.locationId)
+        : [];
+      const newInstCount = locInstruments.filter(
+        (i) => String(i.condition || "").toLowerCase() === "new" || String(i.condition || "").toLowerCase().includes("mới")
+      ).length;
+      const usedInstCount = locInstruments.length - newInstCount;
 
-  const stats = useMemo(() => ({
-    total: tasks.length,
-    pending: tasks.filter((t) => t.status === "pending").length,
-    inProgress: tasks.filter((t) => t.status === "in_progress").length,
-    completed: tasks.filter((t) => t.status === "completed").length,
-  }), [tasks]);
+      // Spare part containers
+      const containers = loc.containers || [];
+      const containerCount = containers.length;
 
-  const resultStats = useMemo(() => {
-    return {
-      matched: reports.filter((r) => getReportResult(r) === "Số lượng khớp").length,
-      discrepancy: reports.filter((r) => getReportResult(r) !== "Số lượng khớp").length,
-    };
-  }, [reports]);
-
-  const visibleTasks = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-
-    return tasks.filter((task) => {
-      const report = reports.find((item) => item.taskId === task.id);
-      const result = report ? getReportResult(report) : "";
-
-      const matchesSearch = [
-        task.id,
-        task.staffName,
-        task.location,
-        task.shelf,
-      ].some((value) => String(value || "").toLowerCase().includes(keyword));
-
-      const matchesStatus =
-        statusFilter === "all" || task.status === statusFilter;
-
-      const matchesResult =
-        resultFilter === "all" ||
-        (resultFilter === "matched" && result === "Số lượng khớp") ||
-        (resultFilter === "discrepancy" && result && result !== "Số lượng khớp");
-
-      return matchesSearch && matchesStatus && matchesResult;
+      return {
+        ...loc,
+        instruments: locInstruments,
+        instrumentCount: locInstruments.length,
+        newInstCount,
+        usedInstCount,
+        containers,
+        containerCount,
+      };
     });
-  }, [tasks, reports, search, statusFilter, resultFilter]);
+  }, [locations, instruments]);
 
-  const selectedItems = useMemo(
-    () => INVENTORY.filter((item) => item.location === form.shelf),
-    [form.shelf]
-  );
+  // Unique Zones
+  const zones = useMemo(() => {
+    const set = new Set();
+    locations.forEach((loc) => {
+      if (loc.zone) set.add(loc.zone);
+    });
+    return Array.from(set).sort();
+  }, [locations]);
 
-  const handleLocationChange = (shelf) => {
-    const location = LOCATIONS.find((item) => item.shelf === shelf);
-    setForm((current) => ({
-      ...current,
-      shelf,
-      warehouse: location?.warehouse || current.warehouse,
-    }));
+  // Filtered locations in creation modal
+  const modalFilteredLocations = useMemo(() => {
+    const q = locationSearch.trim().toLowerCase();
+    return enrichedLocations.filter((loc) => {
+      if (locationTypeFilter !== "ALL" && loc.locationType !== locationTypeFilter) return false;
+      if (locationZoneFilter !== "ALL" && loc.zone !== locationZoneFilter) return false;
+      if (q) {
+        const matchCode = (loc.locationCode || "").toLowerCase().includes(q);
+        const matchName = (loc.locationName || "").toLowerCase().includes(q);
+        const matchZone = (loc.zone || "").toLowerCase().includes(q);
+        if (!matchCode && !matchName && !matchZone) return false;
+      }
+      return true;
+    });
+  }, [enrichedLocations, locationTypeFilter, locationZoneFilter, locationSearch]);
+
+  // Toggle location selection
+  const toggleLocation = (locId) => {
+    setSelectedLocationIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(locId)) {
+        next.delete(locId);
+      } else {
+        next.add(locId);
+      }
+      return next;
+    });
   };
 
-  const handleCreateTask = (event) => {
-    event.preventDefault();
+  const handleSelectAllVisibleLocations = () => {
+    setSelectedLocationIds((prev) => {
+      const next = new Set(prev);
+      modalFilteredLocations.forEach((loc) => next.add(loc.locationId));
+      return next;
+    });
+  };
 
-    if (!form.staffId || !form.deadline || !form.shelf) {
-      alert("Vui lòng chọn nhân viên, vị trí và hạn hoàn thành.");
+  const handleClearLocationSelection = () => {
+    setSelectedLocationIds(new Set());
+  };
+
+  // Stats calculation for modal summary
+  const modalSelectedSummary = useMemo(() => {
+    let instCount = 0;
+    let boxCount = 0;
+    let newInst = 0;
+    let usedInst = 0;
+
+    enrichedLocations.forEach((loc) => {
+      if (selectedLocationIds.has(loc.locationId)) {
+        if (loc.locationType === "INSTRUMENT") {
+          instCount += loc.instrumentCount;
+          newInst += loc.newInstCount;
+          usedInst += loc.usedInstCount;
+        } else {
+          boxCount += loc.containerCount;
+        }
+      }
+    });
+
+    return {
+      locationCount: selectedLocationIds.size,
+      instCount,
+      newInst,
+      usedInst,
+      boxCount,
+    };
+  }, [enrichedLocations, selectedLocationIds]);
+
+  // Handle Create Task
+  const handleCreateTask = (e) => {
+    e.preventDefault();
+
+    if (!formStaffId) {
+      alert("Vui lòng chọn nhân viên kho phụ trách.");
       return;
     }
 
-    const staff = STAFF_LIST.find((item) => item.id === form.staffId);
-    const items = selectedItems.map((item) => ({
-      ...item,
-      expectedQuantity: Number(item.expectedQuantity),
-    }));
+    if (selectedLocationIds.size === 0) {
+      alert("Vui lòng chọn ít nhất 1 vị trí để kiểm kê.");
+      return;
+    }
 
-    const task = {
-      id: makeId(),
-      title: `Kiểm kê ${form.warehouse} - ${form.shelf}`,
-      staffId: staff.id,
-      staffName: staff.name,
-      location: form.warehouse,
-      shelf: form.shelf,
-      deadline: form.deadline,
-      note: form.note.trim(),
-      status: "pending",
-      createdAt: new Date().toISOString(),
-      items,
-      itemCount: items.length,
-    };
+    const assignedStaff = staffUsers.find((u) => String(u.userId || u.id) === String(formStaffId));
+    const staffName = assignedStaff?.fullName || assignedStaff?.username || "Nhân viên kho";
 
-    saveTasks([task, ...tasks]);
-    setShowForm(false);
-    setForm({
-      staffId: "",
-      warehouse: "Kho A",
-      shelf: "Kệ A-01",
-      deadline: "",
-      note: "",
+    // Gather selected locations and snapshots of items
+    const selectedLocs = enrichedLocations.filter((loc) => selectedLocationIds.has(loc.locationId));
+    const snapshotItems = [];
+
+    selectedLocs.forEach((loc) => {
+      if (loc.locationType === "INSTRUMENT") {
+        loc.instruments.forEach((inst) => {
+          snapshotItems.push({
+            type: "INSTRUMENT",
+            locationId: loc.locationId,
+            locationCode: loc.locationCode,
+            locationName: loc.locationName,
+            zone: loc.zone,
+            instrumentId: inst.instrumentId,
+            id: inst.inventoryNumber || inst.instrumentId,
+            inventoryNumber: inst.inventoryNumber,
+            serialNumber: inst.serialNumber || "",
+            name: inst.name || inst.model?.modelName || inst.inventoryNumber,
+            condition: inst.condition || "New",
+            status: inst.status || "Available",
+            expectedQuantity: 1,
+            rawItem: inst,
+          });
+        });
+      } else {
+        // Spare part containers
+        (loc.containers || []).forEach((c, idx) => {
+          snapshotItems.push({
+            type: "SPARE_PART_CONTAINER",
+            locationId: loc.locationId,
+            locationCode: loc.locationCode,
+            locationName: loc.locationName,
+            zone: loc.zone,
+            containerId: c.containerId || `BOX-${loc.locationId}-${idx + 1}`,
+            containerCode: c.containerCode || c.receiptNumber || `THUNG-${idx + 1}`,
+            sparePartId: c.sparePartId,
+            sparePartName: c.sparePartName || "Linh kiện",
+            expectedQuantity: Number(c.remainingQuantity ?? c.quantity ?? 1),
+            boxIndex: idx + 1,
+          });
+        });
+      }
     });
+
+    const defaultTitle = `Kiểm kê ${selectedLocs.length} vị trí (${selectedLocs.map((l) => l.locationCode).slice(0, 3).join(", ")}${selectedLocs.length > 3 ? "..." : ""})`;
+
+    inventoryAuditService.createTask({
+      title: formTitle.trim() || defaultTitle,
+      staffId: formStaffId,
+      staffName,
+      deadline: formDeadline || new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10),
+      note: formNote,
+      selectedLocations: selectedLocs.map((l) => ({
+        locationId: l.locationId,
+        locationCode: l.locationCode,
+        locationName: l.locationName,
+        locationType: l.locationType,
+        zone: l.zone,
+        expectedCount: l.locationType === "INSTRUMENT" ? l.instrumentCount : l.containerCount,
+      })),
+      items: snapshotItems,
+    });
+
+    // Reset and close
+    setShowCreateModal(false);
+    setFormTitle("");
+    setFormStaffId("");
+    setFormDeadline("");
+    setFormNote("");
+    setSelectedLocationIds(new Set());
+    refreshTasks();
+    alert("Đã phân công nhiệm vụ kiểm kê thành công!");
   };
 
-  const reportByTask = (taskId) =>
-    reports.find((report) => report.taskId === taskId);
+  // KPIs
+  const stats = useMemo(() => {
+    return {
+      total: tasks.length,
+      pending: tasks.filter((t) => t.status === "pending").length,
+      inProgress: tasks.filter((t) => t.status === "in_progress").length,
+      submitted: tasks.filter((t) => t.status === "submitted").length,
+      approved: tasks.filter((t) => t.status === "approved" || t.status === "completed").length,
+      rejected: tasks.filter((t) => t.status === "rejected").length,
+    };
+  }, [tasks]);
 
-  const statusLabel = {
-    pending: "Chờ thực hiện",
-    in_progress: "Đang kiểm kê",
-    completed: "Đã hoàn thành",
+  // Filter tasks in table
+  const visibleTasks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tasks.filter((task) => {
+      if (statusFilter !== "all" && task.status !== statusFilter) return false;
+
+      const report = reports.find((r) => r.taskId === task.id);
+      const hasDamaged = (report?.findings?.damagedCount || task.findingsSummary?.damagedCount || 0) > 0;
+      const hasLost = (report?.findings?.lostCount || task.findingsSummary?.lostCount || 0) > 0;
+
+      if (resultFilter === "has_issues" && !hasDamaged && !hasLost) return false;
+      if (resultFilter === "matched" && (hasDamaged || hasLost)) return false;
+
+      if (q) {
+        const matchId = (task.id || "").toLowerCase().includes(q);
+        const matchTitle = (task.title || "").toLowerCase().includes(q);
+        const matchStaff = (task.staffName || "").toLowerCase().includes(q);
+        const matchLoc = (task.locations || []).some((l) =>
+          (l.locationCode || "").toLowerCase().includes(q) || (l.locationName || "").toLowerCase().includes(q)
+        );
+        if (!matchId && !matchTitle && !matchStaff && !matchLoc) return false;
+      }
+      return true;
+    });
+  }, [tasks, reports, search, statusFilter, resultFilter]);
+
+  // Open review modal
+  const handleOpenReview = (task) => {
+    setReviewTask(task);
+    setManagerNotes(task.managerNotes || "");
+    setRejectionReason("");
+    setShowRejectInput(false);
   };
+
+  // Approve Report
+  const handleApproveReport = async () => {
+    if (!reviewTask) return;
+    const confirmMsg =
+      "Xác nhận phê duyệt kết quả kiểm kê?\n\n" +
+      "Hệ thống sẽ tự động cập nhật:\n" +
+      "- Các cây đàn mới bị hỏng -> Phân loại 'Đàn cũ' & Trạng thái 'Chưa sửa chữa'\n" +
+      "- Các cây đàn bị mất -> Trạng thái 'Bị mất'";
+
+    if (!window.confirm(confirmMsg)) return;
+
+    setActionLoading(true);
+    try {
+      const res = await inventoryAuditService.approveReport(reviewTask.id, managerNotes);
+      refreshTasks();
+      loadSystemData();
+
+      const damagedCount = res.updatedPianos.filter((p) => p.type === "damaged").length;
+      const lostCount = res.updatedPianos.filter((p) => p.type === "lost").length;
+
+      alert(
+        `Phê duyệt thành công!\n\n` +
+        `Đã tự động cập nhật:\n` +
+        `• ${damagedCount} đàn mới bị hỏng -> Chuyển thành Đàn cũ (Chưa sửa chữa)\n` +
+        `• ${lostCount} đàn bị mất -> Chuyển trạng thái Bị mất`
+      );
+      setReviewTask(null);
+    } catch (err) {
+      alert("Lỗi khi duyệt kết quả: " + (err.message || "Vui lòng thử lại"));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Reject Report
+  const handleRejectReport = () => {
+    if (!reviewTask) return;
+    if (!rejectionReason.trim()) {
+      alert("Vui lòng nhập lý do yêu cầu kiểm tra lại.");
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      inventoryAuditService.rejectReport(reviewTask.id, rejectionReason);
+      refreshTasks();
+      alert("Đã gửi yêu cầu kiểm tra lại cho nhân viên kho.");
+      setReviewTask(null);
+    } catch (err) {
+      alert("Lỗi: " + err.message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Delete task
+  const handleDeleteTask = (taskId) => {
+    if (window.confirm("Bạn có chắc muốn xóa nhiệm vụ kiểm kê này?")) {
+      inventoryAuditService.deleteTask(taskId);
+      refreshTasks();
+    }
+  };
+
+  const getStatusBadge = (status) => {
+    switch (status) {
+      case "pending":
+        return <span className="audit-badge badge-pending">Chờ thực hiện</span>;
+      case "in_progress":
+        return <span className="audit-badge badge-progress">Đang kiểm kê</span>;
+      case "submitted":
+        return <span className="audit-badge badge-submitted">Chờ Quản lý duyệt</span>;
+      case "approved":
+      case "completed":
+        return <span className="audit-badge badge-approved">Đã duyệt & Cập nhật</span>;
+      case "rejected":
+        return <span className="audit-badge badge-rejected">Yêu cầu kiểm lại</span>;
+      default:
+        return <span className="audit-badge">{status}</span>;
+    }
+  };
+
+  const activeReport = reviewTask ? reports.find((r) => r.taskId === reviewTask.id) : null;
 
   return (
     <div className="personnel-layout">
@@ -305,433 +453,840 @@ export default function InventoryTaskAssignment() {
         <Header />
 
         <div className="personnel-content stocktake-manager">
-          <div className="stocktake-heading">
-            <div>
-              <p className="stocktake-eyebrow">QUẢN LÝ KHO</p>
-              <h1>Kiểm kê kho</h1>
-              <p className="stocktake-subtitle">
-                Giao nhiệm vụ kiểm kê và theo dõi kết quả từ nhân viên.
-              </p>
-            </div>
-
+          {/* Unified Branch Navigation Tabs */}
+          <div className="stocktake-nav-tabs">
             <button
               type="button"
-              className="stocktake-primary-btn"
-              onClick={() => setShowForm((value) => !value)}
+              className="stocktake-nav-tab active"
+              onClick={() => navigate("/manager/inventory-task-assignment")}
             >
-              <Plus size={18} />
-              Giao nhiệm vụ
+              <ClipboardList size={16} />
+              <span>Phân công kiểm kho</span>
+            </button>
+            <button
+              type="button"
+              className="stocktake-nav-tab"
+              onClick={() => navigate("/staff/inventory-stocktake")}
+            >
+              <PackageCheck size={16} />
+              <span>Thực hiện kiểm kho</span>
             </button>
           </div>
 
+          {/* Heading */}
+          <div className="stocktake-heading">
+            <div>
+              <p className="stocktake-eyebrow">QUẢN LÝ KHO HÀNG</p>
+              <h1>Phân công & Quản lý kiểm kê</h1>
+              <p className="stocktake-subtitle">
+                Giao nhiệm vụ kiểm kê nhiều vị trí cùng lúc, duyệt kết quả và tự động đồng bộ trạng thái nhạc cụ hư hỏng hoặc bị mất.
+              </p>
+            </div>
+
+            <div className="stocktake-heading-actions">
+              <button
+                type="button"
+                className="stocktake-secondary-btn"
+                onClick={() => {
+                  loadSystemData();
+                  refreshTasks();
+                }}
+                disabled={loading}
+              >
+                <RefreshCw size={15} className={loading ? "spin-icon" : ""} />
+                Làm mới
+              </button>
+              <button
+                type="button"
+                className="stocktake-primary-btn"
+                onClick={() => setShowCreateModal(true)}
+              >
+                <Plus size={18} />
+                Giao nhiệm vụ kiểm kê
+              </button>
+            </div>
+          </div>
+
+          {/* KPI Cards */}
           <div className="stocktake-stat-grid">
-            <div className="stocktake-stat-card">
-              <span className="stocktake-stat-icon"><ClipboardList /></span>
+            <div
+              className={`stocktake-stat-card ${statusFilter === "all" ? "card-active" : ""}`}
+              onClick={() => setStatusFilter("all")}
+            >
+              <span className="stocktake-stat-icon icon-total"><ClipboardList /></span>
               <div>
-                <p>Tổng nhiệm vụ</p>
+                <p>Tổng đợt kiểm kê</p>
                 <strong>{stats.total}</strong>
               </div>
             </div>
 
-            <div className="stocktake-stat-card">
-              <span className="stocktake-stat-icon"><Clock /></span>
+            <div
+              className={`stocktake-stat-card ${statusFilter === "pending" ? "card-active" : ""}`}
+              onClick={() => setStatusFilter("pending")}
+            >
+              <span className="stocktake-stat-icon icon-pending"><Clock /></span>
               <div>
                 <p>Chờ thực hiện</p>
                 <strong>{stats.pending}</strong>
               </div>
             </div>
 
-            <div className="stocktake-stat-card">
-              <span className="stocktake-stat-icon"><Users /></span>
+            <div
+              className={`stocktake-stat-card ${statusFilter === "in_progress" ? "card-active" : ""}`}
+              onClick={() => setStatusFilter("in_progress")}
+            >
+              <span className="stocktake-stat-icon icon-progress"><Users /></span>
               <div>
                 <p>Đang kiểm kê</p>
                 <strong>{stats.inProgress}</strong>
               </div>
             </div>
 
-            <div className="stocktake-stat-card">
-              <span className="stocktake-stat-icon"><CheckCircle2 /></span>
+            <div
+              className={`stocktake-stat-card card-alert ${statusFilter === "submitted" ? "card-active" : ""}`}
+              onClick={() => setStatusFilter("submitted")}
+            >
+              <span className="stocktake-stat-icon icon-submitted"><AlertCircle /></span>
               <div>
-                <p>Hoàn thành</p>
-                <strong>{stats.completed}</strong>
+                <p>Chờ duyệt</p>
+                <strong>{stats.submitted}</strong>
+              </div>
+              {stats.submitted > 0 && <span className="stat-pulse-dot" />}
+            </div>
+
+            <div
+              className={`stocktake-stat-card ${statusFilter === "approved" ? "card-active" : ""}`}
+              onClick={() => setStatusFilter("approved")}
+            >
+              <span className="stocktake-stat-icon icon-approved"><CheckCircle2 /></span>
+              <div>
+                <p>Đã duyệt hoàn thành</p>
+                <strong>{stats.approved}</strong>
               </div>
             </div>
           </div>
 
-          {showForm && (
-            <section className="stocktake-panel">
-              <div className="stocktake-panel-heading">
-                <div>
-                  <h2>Giao nhiệm vụ kiểm kê</h2>
-                  <p>Chọn nhân viên và vị trí. Danh sách đàn sẽ được lưu cùng nhiệm vụ.</p>
-                </div>
-                <button
-                  type="button"
-                  className="stocktake-icon-btn"
-                  onClick={() => setShowForm(false)}
-                  aria-label="Đóng"
-                >
-                  <X size={18} />
+          {/* Filters Bar */}
+          <div className="stocktake-filter-bar">
+            <div className="filter-search-box">
+              <Search size={16} />
+              <input
+                type="text"
+                placeholder="Tìm mã đợt, tên nhiệm vụ, nhân viên, vị trí..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search && (
+                <button type="button" className="clear-search-btn" onClick={() => setSearch("")}>
+                  <X size={14} />
                 </button>
-              </div>
-
-              <form onSubmit={handleCreateTask}>
-                <div className="stocktake-form-grid">
-                  <label className="stocktake-field">
-                    <span>Nhân viên phụ trách *</span>
-                    <select
-                      required
-                      value={form.staffId}
-                      onChange={(e) =>
-                        setForm({ ...form, staffId: e.target.value })
-                      }
-                    >
-                      <option value="">Chọn nhân viên</option>
-                      {STAFF_LIST.map((staff) => (
-                        <option key={staff.id} value={staff.id}>
-                          {staff.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="stocktake-field">
-                    <span>Kho *</span>
-                    <select
-                      value={form.warehouse}
-                      onChange={(e) => {
-                        const warehouse = e.target.value;
-                        const firstLocation = LOCATIONS.find(
-                          (item) => item.warehouse === warehouse
-                        );
-                        setForm({
-                          ...form,
-                          warehouse,
-                          shelf: firstLocation?.shelf || "",
-                        });
-                      }}
-                    >
-                      <option>Kho A</option>
-                      <option>Kho B</option>
-                    </select>
-                  </label>
-
-                  <label className="stocktake-field">
-                    <span>Vị trí / kệ *</span>
-                    <select
-                      required
-                      value={form.shelf}
-                      onChange={(e) => handleLocationChange(e.target.value)}
-                    >
-                      {LOCATIONS.filter(
-                        (item) => item.warehouse === form.warehouse
-                      ).map((item) => (
-                        <option key={item.shelf} value={item.shelf}>
-                          {item.shelf}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="stocktake-field">
-                    <span>Hạn hoàn thành *</span>
-                    <input
-                      required
-                      type="date"
-                      value={form.deadline}
-                      onChange={(e) =>
-                        setForm({ ...form, deadline: e.target.value })
-                      }
-                    />
-                  </label>
-
-                  <div className="stocktake-field stocktake-field-full">
-                    <span>Danh sách cần kiểm kê</span>
-                    <div className="stocktake-preview">
-                      <div className="stocktake-preview-header">
-                        <span><MapPin size={15} /> {form.warehouse} · {form.shelf}</span>
-                        <strong>{selectedItems.length} mặt hàng</strong>
-                      </div>
-
-                      {selectedItems.length === 0 ? (
-                        <div className="stocktake-empty-inline">
-                          Không có mặt hàng tại vị trí này.
-                        </div>
-                      ) : (
-                        <div className="stocktake-preview-list">
-                          {selectedItems.map((item) => (
-                            <div key={item.id} className="stocktake-preview-row">
-                              <strong>{item.id}</strong>
-                              <span>{item.name}</span>
-                              <span>SL hệ thống: <b>{item.expectedQuantity}</b></span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <label className="stocktake-field stocktake-field-full">
-                    <span>Ghi chú</span>
-                    <textarea
-                      rows={3}
-                      value={form.note}
-                      onChange={(e) =>
-                        setForm({ ...form, note: e.target.value })
-                      }
-                      placeholder="Hướng dẫn hoặc lưu ý khi kiểm kê..."
-                    />
-                  </label>
-                </div>
-
-                <div className="stocktake-form-actions">
-                  <button
-                    type="button"
-                    className="stocktake-secondary-btn"
-                    onClick={() => setShowForm(false)}
-                  >
-                    Hủy
-                  </button>
-                  <button type="submit" className="stocktake-primary-btn">
-                    <Plus size={17} />
-                    Xác nhận giao việc
-                  </button>
-                </div>
-              </form>
-            </section>
-          )}
-
-          <section className="stocktake-panel">
-            <div className="stocktake-panel-heading stocktake-list-heading">
-              <div>
-                <h2>Danh sách nhiệm vụ</h2>
-                <p>Theo dõi tiến độ và xem báo cáo kiểm kê.</p>
-              </div>
-              <button
-                type="button"
-                className="stocktake-icon-btn"
-                title="Tải lại dữ liệu"
-                onClick={refresh}
-              >
-                <RefreshCw size={17} />
-              </button>
+              )}
             </div>
 
-            <div className="stocktake-toolbar">
-              <div className="stocktake-search">
-                <Search size={18} />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm nhân viên, kho, vị trí..."
-                />
-              </div>
-
-              <select
-                className="stocktake-filter"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                aria-label="Lọc theo trạng thái"
-              >
+            <div className="filter-selects">
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
                 <option value="all">Tất cả trạng thái</option>
                 <option value="pending">Chờ thực hiện</option>
                 <option value="in_progress">Đang kiểm kê</option>
-                <option value="completed">Đã hoàn thành</option>
+                <option value="submitted">Chờ Manager duyệt</option>
+                <option value="approved">Đã duyệt</option>
+                <option value="rejected">Yêu cầu kiểm lại</option>
               </select>
 
-              <select
-                className="stocktake-filter"
-                value={resultFilter}
-                onChange={(e) => setResultFilter(e.target.value)}
-                aria-label="Lọc theo kết quả"
-              >
+              <select value={resultFilter} onChange={(e) => setResultFilter(e.target.value)}>
                 <option value="all">Tất cả kết quả</option>
-                <option value="matched">Số lượng khớp</option>
-                <option value="discrepancy">Có chênh lệch</option>
+                <option value="has_issues">Có sự cố (Hỏng / Mất đàn)</option>
+                <option value="matched">Số lượng khớp 100%</option>
               </select>
             </div>
+          </div>
 
-            <div className="stocktake-result-strip">
-              <span><PackageCheck size={16} /> Đã có báo cáo: <b>{reports.length}</b></span>
-              <span><AlertTriangle size={16} /> Có chênh lệch: <b>{resultStats.discrepancy}</b></span>
-              <span><CheckCircle2 size={16} /> Khớp: <b>{resultStats.matched}</b></span>
-            </div>
+          {/* Tasks Table */}
+          <div className="stocktake-table-card">
+            <table className="stocktake-table">
+              <thead>
+                <tr>
+                  <th>Mã nhiệm vụ</th>
+                  <th>Nhiệm vụ & Vị trí kiểm kê</th>
+                  <th>Nhân viên phụ trách</th>
+                  <th>Hạn hoàn thành</th>
+                  <th>Trạng thái</th>
+                  <th>Kết quả phát hiện</th>
+                  <th style={{ textAlign: "right" }}>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleTasks.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="stocktake-empty">
+                      <div className="empty-state-wrap">
+                        <ClipboardList size={40} />
+                        <p>Không có nhiệm vụ kiểm kê nào phù hợp bộ lọc.</p>
+                        <button
+                          type="button"
+                          className="stocktake-primary-btn"
+                          onClick={() => setShowCreateModal(true)}
+                        >
+                          <Plus size={16} /> Tạo nhiệm vụ mới
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  visibleTasks.map((task) => {
+                    const taskReport = reports.find((r) => r.taskId === task.id);
+                    const damagedCount = taskReport?.findings?.damagedCount || task.findingsSummary?.damagedCount || 0;
+                    const newDamagedCount = taskReport?.findings?.newDamagedCount || task.findingsSummary?.newDamagedCount || 0;
+                    const lostCount = taskReport?.findings?.lostCount || task.findingsSummary?.lostCount || 0;
+                    const isSubmitted = task.status === "submitted";
 
-            {visibleTasks.length === 0 ? (
-              <div className="stocktake-empty">
-                <ClipboardList size={36} />
-                <strong>Chưa có nhiệm vụ phù hợp</strong>
-                <span>Hãy giao nhiệm vụ mới hoặc thay đổi bộ lọc.</span>
-              </div>
-            ) : (
-              <div className="stocktake-table-wrap">
-                <table className="stocktake-table">
-                  <thead>
-                    <tr>
-                      <th>Nhiệm vụ</th>
-                      <th>Nhân viên</th>
-                      <th>Vị trí kho</th>
-                      <th>Mặt hàng</th>
-                      <th>Hạn hoàn thành</th>
-                      <th>Trạng thái</th>
-                      <th>Kết quả</th>
-                      <th>Thao tác</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {visibleTasks.map((task) => {
-                      const report = reportByTask(task.id);
-                      const result = report ? getReportResult(report) : "";
-
-                      return (
-                        <tr key={task.id}>
-                          <td data-label="Nhiệm vụ">
+                    return (
+                      <tr key={task.id} className={isSubmitted ? "row-submitted" : ""}>
+                        <td>
+                          <span className="task-id-code">{task.id}</span>
+                          <div className="task-created-time">
+                            {new Date(task.createdAt).toLocaleDateString("vi-VN")}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="task-title-cell">
                             <strong>{task.title}</strong>
-                            <small>{task.id}</small>
-                          </td>
-
-                          <td data-label="Nhân viên">{task.staffName}</td>
-
-                          <td data-label="Vị trí kho">
-                            <span>{task.location}</span>
-                            <small>{task.shelf}</small>
-                          </td>
-
-                          <td data-label="Mặt hàng">
-                            {task.itemCount || task.items?.length || 0}
-                          </td>
-
-                          <td data-label="Hạn hoàn thành">
-                            {formatDate(task.deadline)}
-                          </td>
-
-                          <td data-label="Trạng thái">
-                            <span className={`stocktake-badge ${task.status}`}>
-                              {statusLabel[task.status] || "Chờ thực hiện"}
+                            <div className="task-loc-chips">
+                              {(task.locations || []).slice(0, 3).map((loc, i) => (
+                                <span key={i} className={`loc-chip chip-${loc.locationType || "INST"}`}>
+                                  <MapPin size={11} /> {loc.locationCode || loc.locationName}
+                                </span>
+                              ))}
+                              {(task.locations || []).length > 3 && (
+                                <span className="loc-chip chip-more">
+                                  +{(task.locations || []).length - 3} vị trí
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="staff-cell">
+                            <Users size={14} />
+                            <span>{task.staffName || "Chưa phân công"}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="deadline-cell">
+                            <Clock size={13} />
+                            <span>{task.deadline ? new Date(task.deadline).toLocaleDateString("vi-VN") : "—"}</span>
+                          </div>
+                        </td>
+                        <td>{getStatusBadge(task.status)}</td>
+                        <td>
+                          {task.status === "pending" || task.status === "in_progress" ? (
+                            <span className="findings-hint text-muted">Đang chờ thực hiện...</span>
+                          ) : damagedCount > 0 || lostCount > 0 ? (
+                            <div className="findings-badges">
+                              {newDamagedCount > 0 && (
+                                <span className="finding-badge badge-damaged" title="Đàn mới bị hỏng">
+                                  ⚠️ {newDamagedCount} đàn mới hỏng
+                                </span>
+                              )}
+                              {lostCount > 0 && (
+                                <span className="finding-badge badge-lost" title="Đàn bị mất">
+                                  ❌ {lostCount} đàn mất
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="finding-badge badge-matched">
+                              <Check size={12} /> Khớp hoàn toàn
                             </span>
-                          </td>
-
-                          <td data-label="Kết quả">
-                            {report ? (
-                              <span className={`stocktake-result-badge ${resultClass(result)}`}>
-                                {result}
-                              </span>
+                          )}
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          <div className="row-actions">
+                            {isSubmitted ? (
+                              <button
+                                type="button"
+                                className="action-btn-highlight"
+                                onClick={() => handleOpenReview(task)}
+                              >
+                                <AlertCircle size={15} />
+                                <span>Duyệt kết quả</span>
+                              </button>
                             ) : (
-                              <span className="stocktake-muted">Chưa có</span>
-                            )}
-                          </td>
-
-                          <td data-label="Thao tác">
-                            {report ? (
                               <button
                                 type="button"
                                 className="stocktake-view-btn"
-                                onClick={() => setSelectedReport(report)}
+                                onClick={() => handleOpenReview(task)}
+                                title="Xem chi tiết"
                               >
                                 <Eye size={15} />
-                                Xem report
+                                <span>Chi tiết</span>
                               </button>
-                            ) : (
-                              <span className="stocktake-muted">—</span>
                             )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </div>
 
+                            {(task.status === "pending" || task.status === "rejected") && (
+                              <button
+                                type="button"
+                                className="delete-task-btn"
+                                onClick={() => handleDeleteTask(task.id)}
+                                title="Xóa nhiệm vụ"
+                              >
+                                <X size={15} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </main>
 
-      {selectedReport && (
-        <div
-          className="stocktake-modal-overlay"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setSelectedReport(null);
-          }}
-        >
-          <section className="stocktake-report-modal">
-            <div className="stocktake-report-modal-header">
+      {/* MODAL 1: GIAO NHIỆM VỤ KIỂM KÊ (MULTI-LOCATION ASSIGNMENT) */}
+      {showCreateModal && (
+        <div className="stocktake-modal-overlay">
+          <div className="stocktake-modal-card modal-large">
+            <div className="modal-header">
               <div>
-                <p className="stocktake-eyebrow">INSPECTION REPORT</p>
-                <h2>Chi tiết báo cáo kiểm kê</h2>
+                <h2>Giao nhiệm vụ kiểm kê kho</h2>
+                <p>Chọn nhân viên kho và chọn <strong>nhiều vị trí lưu trữ cùng lúc</strong> để phân công kiểm đếm.</p>
+              </div>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setShowCreateModal(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateTask} className="modal-body-form">
+              {/* Row 1: General Info */}
+              <div className="form-meta-grid">
+                <div className="form-field">
+                  <label>Tiêu đề / Tên nhiệm vụ</label>
+                  <input
+                    type="text"
+                    placeholder="VD: Kiểm kê định kỳ Khu A & B..."
+                    value={formTitle}
+                    onChange={(e) => setFormTitle(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label>Nhân viên kho phụ trách *</label>
+                  <select
+                    required
+                    value={formStaffId}
+                    onChange={(e) => setFormStaffId(e.target.value)}
+                  >
+                    <option value="">-- Chọn nhân viên kho --</option>
+                    {staffUsers.map((u) => (
+                      <option key={u.userId || u.id} value={u.userId || u.id}>
+                        {u.fullName || u.username} ({u.roleName || u.role || "Nhân viên"})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label>Hạn hoàn thành *</label>
+                  <input
+                    required
+                    type="date"
+                    value={formDeadline}
+                    onChange={(e) => setFormDeadline(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="form-field full-width">
+                <label>Ghi chú / Chỉ đạo từ Quản lý</label>
+                <input
+                  type="text"
+                  placeholder="Ghi chú nhắc nhở nhân viên lưu ý khi kiểm đếm..."
+                  value={formNote}
+                  onChange={(e) => setFormNote(e.target.value)}
+                />
+              </div>
+
+              {/* Multi-Location Picker Section */}
+              <div className="location-picker-section">
+                <div className="location-picker-header">
+                  <div>
+                    <h3>Chọn các vị trí lưu kho cần kiểm kê ({selectedLocationIds.size} đã chọn)</h3>
+                    <p>Có thể chọn đồng thời nhiều vị trí lưu trữ đàn piano và kệ linh kiện.</p>
+                  </div>
+                  <div className="picker-quick-actions">
+                    <button
+                      type="button"
+                      className="picker-btn-link"
+                      onClick={handleSelectAllVisibleLocations}
+                    >
+                      <CheckSquare size={14} /> Chọn tất cả đang lọc
+                    </button>
+                    {selectedLocationIds.size > 0 && (
+                      <button
+                        type="button"
+                        className="picker-btn-link text-danger"
+                        onClick={handleClearLocationSelection}
+                      >
+                        <Square size={14} /> Bỏ chọn hết
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Sub-filters for locations */}
+                <div className="location-sub-filters">
+                  <div className="type-toggle-group">
+                    <button
+                      type="button"
+                      className={`type-toggle-btn ${locationTypeFilter === "ALL" ? "active" : ""}`}
+                      onClick={() => setLocationTypeFilter("ALL")}
+                    >
+                      Tất cả loại ({enrichedLocations.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`type-toggle-btn ${locationTypeFilter === "INSTRUMENT" ? "active" : ""}`}
+                      onClick={() => setLocationTypeFilter("INSTRUMENT")}
+                    >
+                      🎹 Vị trí đàn ({enrichedLocations.filter((l) => l.locationType === "INSTRUMENT").length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`type-toggle-btn ${locationTypeFilter === "SPARE_PART" ? "active" : ""}`}
+                      onClick={() => setLocationTypeFilter("SPARE_PART")}
+                    >
+                      📦 Kệ linh kiện ({enrichedLocations.filter((l) => l.locationType === "SPARE_PART").length})
+                    </button>
+                  </div>
+
+                  <div className="loc-search-row">
+                    <select
+                      value={locationZoneFilter}
+                      onChange={(e) => setLocationZoneFilter(e.target.value)}
+                      className="zone-select"
+                    >
+                      <option value="ALL">Tất cả khu vực (Zone)</option>
+                      {zones.map((z) => (
+                        <option key={z} value={z}>{z}</option>
+                      ))}
+                    </select>
+
+                    <div className="loc-quick-search">
+                      <Search size={14} />
+                      <input
+                        type="text"
+                        placeholder="Tìm mã vị trí, kệ, dãy..."
+                        value={locationSearch}
+                        onChange={(e) => setLocationSearch(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Location Grid */}
+                <div className="location-cards-grid">
+                  {modalFilteredLocations.length === 0 ? (
+                    <div className="location-empty-hint">Không tìm thấy vị trí nào phù hợp.</div>
+                  ) : (
+                    modalFilteredLocations.map((loc) => {
+                      const isSelected = selectedLocationIds.has(loc.locationId);
+                      const isInst = loc.locationType === "INSTRUMENT";
+
+                      return (
+                        <div
+                          key={loc.locationId}
+                          className={`loc-card-item ${isSelected ? "selected" : ""} type-${loc.locationType}`}
+                          onClick={() => toggleLocation(loc.locationId)}
+                        >
+                          <div className="loc-card-top">
+                            <span className="loc-checkbox">
+                              {isSelected ? <CheckSquare size={18} className="text-primary" /> : <Square size={18} />}
+                            </span>
+                            <span className={`loc-type-tag tag-${loc.locationType}`}>
+                              {isInst ? "🎹 Đàn" : "📦 Kệ"}
+                            </span>
+                            <span className="loc-code-label">{loc.locationCode}</span>
+                          </div>
+
+                          <div className="loc-card-title">{loc.locationName || `Vị trí ${loc.locationCode}`}</div>
+
+                          <div className="loc-card-meta">
+                            <span>Khu: <strong>{loc.zone || "—"}</strong></span>
+                            {loc.aisle && <span>Dãy: <strong>{loc.aisle}</strong></span>}
+                          </div>
+
+                          <div className="loc-card-contents">
+                            {isInst ? (
+                              <div className="loc-inst-info">
+                                <strong>{loc.instrumentCount}</strong> cây đàn
+                                <span className="inst-breakdown">
+                                  ({loc.newInstCount} mới, {loc.usedInstCount} cũ)
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="loc-box-info">
+                                <strong>{loc.containerCount}</strong> thùng linh kiện
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Selection Summary Bar */}
+                <div className="modal-selection-summary">
+                  <div className="summary-left">
+                    <span>Đã chọn: <strong>{modalSelectedSummary.locationCount}</strong> vị trí</span>
+                    <span className="divider">•</span>
+                    <span><strong>{modalSelectedSummary.instCount}</strong> cây đàn ({modalSelectedSummary.newInst} mới, {modalSelectedSummary.usedInst} cũ)</span>
+                    <span className="divider">•</span>
+                    <span><strong>{modalSelectedSummary.boxCount}</strong> thùng linh kiện</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="stocktake-secondary-btn"
+                  onClick={() => setShowCreateModal(false)}
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="submit"
+                  className="stocktake-primary-btn"
+                  disabled={selectedLocationIds.size === 0}
+                >
+                  <Plus size={16} /> Phân công nhiệm vụ ({selectedLocationIds.size} vị trí)
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: XEM & DUYỆT BÁO CÁO KIỂM KÊ (MANAGER REVIEW & APPROVAL) */}
+      {reviewTask && (
+        <div className="stocktake-modal-overlay">
+          <div className="stocktake-modal-card modal-large">
+            <div className="modal-header">
+              <div>
+                <div className="modal-eyebrow-row">
+                  <span className="code-pill">{reviewTask.id}</span>
+                  {getStatusBadge(reviewTask.status)}
+                </div>
+                <h2>{reviewTask.title}</h2>
                 <p>
-                  {selectedReport.id} · {formatDate(selectedReport.submittedAt)}
+                  Nhân viên: <strong>{reviewTask.staffName}</strong> • Giao lúc:{" "}
+                  {new Date(reviewTask.createdAt).toLocaleDateString("vi-VN")} • Hạn:{" "}
+                  {reviewTask.deadline ? new Date(reviewTask.deadline).toLocaleDateString("vi-VN") : "—"}
                 </p>
               </div>
               <button
                 type="button"
-                className="stocktake-icon-btn"
-                onClick={() => setSelectedReport(null)}
+                className="modal-close-btn"
+                onClick={() => setReviewTask(null)}
               >
-                <X size={18} />
+                <X size={20} />
               </button>
             </div>
 
-            <div className="stocktake-report-info-grid">
-              <div><span>Nhân viên</span><strong>{selectedReport.staffName}</strong></div>
-              <div><span>Vị trí</span><strong>{selectedReport.location} · {selectedReport.shelf}</strong></div>
-              <div><span>Kết quả</span><strong>{getReportResult(selectedReport)}</strong></div>
-              <div><span>Đã kiểm</span><strong>{selectedReport.checkedCount}/{selectedReport.itemCount}</strong></div>
-            </div>
+            <div className="modal-body-review">
+              {/* Alert Callouts if there are Damaged New Pianos or Lost Pianos */}
+              {activeReport && (
+                <>
+                  {/* Alert 1: New Pianos Damaged */}
+                  {(activeReport.findings?.damagedInstruments || []).length > 0 && (
+                    <div className="audit-critical-callout callout-warning">
+                      <div className="callout-header">
+                        <AlertTriangle size={20} />
+                        <h4>Phát hiện {(activeReport.findings.damagedInstruments || []).length} đàn bị hư hỏng</h4>
+                      </div>
+                      <p className="callout-action-desc">
+                        ⚡ <strong>Quy định nghiệp vụ khi Quản lý duyệt:</strong> Đối với các cây <em>đàn mới</em> bị hỏng trong danh sách, hệ thống sẽ tự động chuyển phân loại sang <strong>Đàn cũ</strong> và trạng thái là <strong>Chưa sửa chữa</strong>.
+                      </p>
+                      <div className="callout-table-wrap">
+                        <table className="mini-audit-table">
+                          <thead>
+                            <tr>
+                              <th>Mã đàn / Serial</th>
+                              <th>Tên đàn</th>
+                              <th>Phân loại ban đầu</th>
+                              <th>Mô tả hư hỏng</th>
+                              <th>Chuyển đổi sau duyệt</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activeReport.findings.damagedInstruments.map((item, idx) => (
+                              <tr key={idx}>
+                                <td>
+                                  <strong>{item.inventoryNumber || item.instrumentId}</strong>
+                                  <div className="mono-sub">{item.serialNumber || "—"}</div>
+                                </td>
+                                <td>{item.name}</td>
+                                <td>
+                                  <span className={`pill-cond ${item.isNewDamaged ? "cond-new" : "cond-used"}`}>
+                                    {item.isNewDamaged ? "Đàn mới (New)" : "Đàn cũ (Used)"}
+                                  </span>
+                                </td>
+                                <td className="text-danger font-medium">{item.note || "Hư hại vật lý"}</td>
+                                <td>
+                                  {item.isNewDamaged ? (
+                                    <span className="auto-change-badge">
+                                      ➡️ Đàn cũ • Chưa sửa chữa
+                                    </span>
+                                  ) : (
+                                    <span className="auto-change-badge">
+                                      ➡️ Giữ Đàn cũ • Chưa sửa chữa
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
-            <div className="stocktake-table-wrap stocktake-report-table-wrap">
-              <table className="stocktake-table stocktake-report-table">
-                <thead>
-                  <tr>
-                    <th>Mã đàn</th>
-                    <th>Tên đàn</th>
-                    <th>Hệ thống</th>
-                    <th>Thực tế</th>
-                    <th>Chênh lệch</th>
-                    <th>Tình trạng</th>
-                    <th>Ghi chú</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(selectedReport.items || []).map((item) => (
-                    <tr key={item.id}>
-                      <td data-label="Mã đàn"><strong>{item.id}</strong></td>
-                      <td data-label="Tên đàn">{item.name}</td>
-                      <td data-label="Hệ thống">{item.expectedQuantity}</td>
-                      <td data-label="Thực tế">{item.actualQuantity}</td>
-                      <td data-label="Chênh lệch">
-                        <span className={Number(item.difference) === 0 ? "difference-zero" : Number(item.difference) < 0 ? "difference-negative" : "difference-positive"}>
-                          {Number(item.difference) > 0 ? `+${item.difference}` : item.difference}
-                        </span>
-                      </td>
-                      <td data-label="Tình trạng">
-                        {item.condition === "damaged" ? "Hư hỏng" : item.condition === "lost" ? "Mất" : "Tốt"}
-                      </td>
-                      <td data-label="Ghi chú">{item.note || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  {/* Alert 2: Lost Pianos */}
+                  {(activeReport.findings?.lostInstruments || []).length > 0 && (
+                    <div className="audit-critical-callout callout-danger">
+                      <div className="callout-header">
+                        <AlertCircle size={20} />
+                        <h4>Phát hiện {(activeReport.findings.lostInstruments || []).length} đàn bị mất / thất lạc</h4>
+                      </div>
+                      <p className="callout-action-desc">
+                        ⚡ <strong>Quy định nghiệp vụ khi Quản lý duyệt:</strong> Hệ thống sẽ tự động chuyển trạng thái của các cây đàn này sang <strong>Bị mất</strong>.
+                      </p>
+                      <div className="callout-table-wrap">
+                        <table className="mini-audit-table">
+                          <thead>
+                            <tr>
+                              <th>Mã đàn / Serial</th>
+                              <th>Tên đàn</th>
+                              <th>Vị trí</th>
+                              <th>Ghi chú báo mất</th>
+                              <th>Chuyển đổi sau duyệt</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activeReport.findings.lostInstruments.map((item, idx) => (
+                              <tr key={idx}>
+                                <td>
+                                  <strong>{item.inventoryNumber || item.instrumentId}</strong>
+                                  <div className="mono-sub">{item.serialNumber || "—"}</div>
+                                </td>
+                                <td>{item.name}</td>
+                                <td>{item.locationCode || "—"}</td>
+                                <td className="text-danger font-medium">{item.note || "Không tìm thấy đàn tại vị trí"}</td>
+                                <td>
+                                  <span className="auto-change-badge badge-lost-change">
+                                    ➡️ Trạng thái: Bị mất
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
-            {selectedReport.note && (
-              <div className="stocktake-report-note">
-                <strong>Ghi chú của nhân viên:</strong>
-                <p>{selectedReport.note}</p>
+                  {/* Staff Notes */}
+                  {activeReport.generalNote && (
+                    <div className="staff-note-box">
+                      <FileText size={16} />
+                      <div>
+                        <strong>Ghi chú tổng kết của nhân viên ({activeReport.submittedBy}):</strong>
+                        <p>{activeReport.generalNote}</p>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Full Details of Items in Task */}
+              <div className="review-items-container">
+                <h3>Danh sách toàn bộ các vị trí & vật phẩm trong đợt kiểm kê</h3>
+                <div className="review-items-table-wrap">
+                  <table className="review-items-table">
+                    <thead>
+                      <tr>
+                        <th>Loại</th>
+                        <th>Vị trí</th>
+                        <th>Vật phẩm / Mã thùng</th>
+                        <th>SL kỳ vọng</th>
+                        <th>Kết quả kiểm kê</th>
+                        <th>Ghi chú</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(reviewTask.items || []).map((it, idx) => {
+                        const isInst = it.type === "INSTRUMENT";
+                        const instRes = activeReport?.instrumentResults?.[it.instrumentId || it.id];
+                        const condStatus = instRes?.conditionStatus || "normal";
+
+                        return (
+                          <tr key={idx} className={`row-item-${condStatus}`}>
+                            <td>
+                              <span className={`pill-type ${isInst ? "type-inst" : "type-part"}`}>
+                                {isInst ? "Đàn piano" : "Thùng linh kiện"}
+                              </span>
+                            </td>
+                            <td>
+                              <strong>{it.locationCode}</strong>
+                              <span className="zone-sub">{it.zone}</span>
+                            </td>
+                            <td>
+                              <strong>{it.name || it.sparePartName}</strong>
+                              <div className="mono-sub">
+                                {isInst ? `Serial: ${it.serialNumber || "—"}` : `Thùng: ${it.containerCode}`}
+                              </div>
+                            </td>
+                            <td>{it.expectedQuantity || 1}</td>
+                            <td>
+                              {activeReport ? (
+                                isInst ? (
+                                  condStatus === "normal" ? (
+                                    <span className="res-badge res-ok">🟢 Bình thường</span>
+                                  ) : condStatus === "damaged" ? (
+                                    <span className="res-badge res-damaged">⚠️ Bị hỏng</span>
+                                  ) : (
+                                    <span className="res-badge res-lost">❌ Bị mất</span>
+                                  )
+                                ) : (
+                                  <span className="res-badge res-box">
+                                    📦 {activeReport.containerResults?.[it.containerId]?.status || "Đầy đủ"}
+                                  </span>
+                                )
+                              ) : (
+                                <span className="text-muted">Chưa kiểm tra</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className="item-note-text">
+                                {instRes?.note || activeReport?.containerResults?.[it.containerId]?.note || "—"}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            )}
 
-            <div className="stocktake-modal-footer">
+              {/* Approval History if already approved */}
+              {reviewTask.status === "approved" && (
+                <div className="approval-history-box">
+                  <ShieldCheck size={20} className="text-success" />
+                  <div>
+                    <strong>Đã phê duyệt bởi: {reviewTask.approvedBy || "Quản lý kho"}</strong>
+                    <p>Thời gian: {new Date(reviewTask.approvedAt).toLocaleString("vi-VN")}</p>
+                    {reviewTask.managerNotes && (
+                      <p className="mt-1">Ý kiến chỉ đạo: <em>{reviewTask.managerNotes}</em></p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Rejection History if rejected */}
+              {reviewTask.status === "rejected" && (
+                <div className="rejection-history-box">
+                  <RotateCcw size={20} className="text-danger" />
+                  <div>
+                    <strong>Yêu cầu kiểm tra lại bởi: {reviewTask.rejectedBy || "Quản lý kho"}</strong>
+                    <p>Lý do: <em>{reviewTask.rejectionReason}</em></p>
+                  </div>
+                </div>
+              )}
+
+              {/* Manager Feedback Input for Submitted Tasks */}
+              {reviewTask.status === "submitted" && (
+                <div className="manager-action-section">
+                  <label>Ý kiến chỉ đạo / Ghi chú phê duyệt của Quản lý</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Nhập ý kiến chỉ đạo, yêu cầu chuyển sửa chữa hoặc lưu ý nhập hàng bổ sung..."
+                    value={managerNotes}
+                    onChange={(e) => setManagerNotes(e.target.value)}
+                  />
+
+                  {showRejectInput && (
+                    <div className="reject-reason-box mt-3">
+                      <label className="text-danger">Lý do yêu cầu kiểm tra lại *</label>
+                      <input
+                        type="text"
+                        placeholder="VD: Số lượng tại Kệ A-01 chưa khớp với phiếu nhập sáng nay, vui lòng kiểm lại..."
+                        value={rejectionReason}
+                        onChange={(e) => setRejectionReason(e.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div className="modal-footer">
               <button
                 type="button"
                 className="stocktake-secondary-btn"
-                onClick={() => setSelectedReport(null)}
+                onClick={() => setReviewTask(null)}
               >
                 Đóng
               </button>
+
+              {reviewTask.status === "submitted" && (
+                <div className="footer-approval-actions">
+                  {!showRejectInput ? (
+                    <button
+                      type="button"
+                      className="reject-toggle-btn"
+                      onClick={() => setShowRejectInput(true)}
+                    >
+                      <RotateCcw size={15} /> Yêu cầu kiểm lại
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="reject-confirm-btn"
+                      onClick={handleRejectReport}
+                      disabled={actionLoading}
+                    >
+                      Xác nhận yêu cầu kiểm lại
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="stocktake-primary-btn approve-btn"
+                    onClick={handleApproveReport}
+                    disabled={actionLoading}
+                  >
+                    {actionLoading ? (
+                      <RefreshCw size={16} className="spin-icon" />
+                    ) : (
+                      <CheckCircle2 size={16} />
+                    )}
+                    <span>Phê duyệt & Cập nhật kho</span>
+                  </button>
+                </div>
+              )}
             </div>
-          </section>
+          </div>
         </div>
       )}
     </div>

@@ -16,17 +16,20 @@ public sealed class UpdateRepairOrderCommandHandler
     private readonly IUserRepository _userRepository;
     private readonly IRepairPartRepository _repairPartRepository;
     private readonly ISparePartRepository _sparePartRepository;
+    private readonly IInstrumentRepository _instrumentRepository;
 
     public UpdateRepairOrderCommandHandler(
         IRepairOrderRepository repairOrderRepository,
         IUserRepository userRepository,
         IRepairPartRepository repairPartRepository,
-        ISparePartRepository sparePartRepository)
+        ISparePartRepository sparePartRepository,
+        IInstrumentRepository instrumentRepository)
     {
         _repairOrderRepository = repairOrderRepository;
         _userRepository = userRepository;
         _repairPartRepository = repairPartRepository;
         _sparePartRepository = sparePartRepository;
+        _instrumentRepository = instrumentRepository;
     }
 
     public async Task<Result<RepairOrderDto>> Handle(
@@ -113,6 +116,32 @@ public sealed class UpdateRepairOrderCommandHandler
         repairOrder.Notes = request.Dto.Notes?.Trim();
 
         await _repairOrderRepository.UpdateAsync(repairOrder, cancellationToken);
+
+        // Cập nhật trạng thái nhạc cụ:
+        var instrument = await _instrumentRepository.GetByIdAsync(repairOrder.InstrumentId);
+        if (instrument != null)
+        {
+            if (nextStatus == "CANCELLED" || nextStatus == "REJECTED")
+            {
+                // Nếu đơn sửa chữa bị hủy hoặc từ chối, đàn cũ chuyển về Chờ sửa chữa
+                if (string.Equals(instrument.Condition, "Used", StringComparison.OrdinalIgnoreCase))
+                {
+                    instrument.Status = "Out-for-repair";
+                }
+                else
+                {
+                    instrument.Status = "Available";
+                }
+            }
+            else
+            {
+                // Đơn sửa chữa vẫn chưa kết thúc: trạng thái nhạc cụ là Đang sửa chữa (Under-repair)
+                instrument.Status = "Under-repair";
+            }
+            instrument.UpdatedAt = DateTime.UtcNow;
+            await _instrumentRepository.UpdateAsync(instrument, cancellationToken);
+        }
+
         var updated = await _repairOrderRepository.GetByIdAsync(
             request.Id,
             cancellationToken);
