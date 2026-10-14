@@ -41,7 +41,6 @@ public class AdminResetPasswordCommandHandler : IRequestHandler<AdminResetPasswo
         var newPassword = GenerateStrongPassword();
         
         user.PasswordHash = _passwordHasher.Hash(newPassword);
-        user.ResetPasswordRequested = false;
         user.UpdatedAt = DateTime.UtcNow;
 
         await _userRepository.UpdateAsync(user, cancellationToken);

@@ -6,6 +6,7 @@ using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Users.Commands;
 using PianoBeauty.Application.Features.Users.DTOs;
 using PianoBeauty.Application.Features.Users.Queries;
+using PianoBeauty.Application.Features.Authentication.Commands;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -99,6 +100,27 @@ public sealed class UsersController : ControllerBase
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, Error(result.Error, "USER_ERROR"));
+    }
+
+    [HttpGet("password-reset-requests")]
+    public async Task<IActionResult> GetPasswordResetRequests(CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new GetPasswordResetRequestsQuery(), cancellationToken);
+        return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error, "PASSWORD_RESET_ERROR"));
+    }
+
+    [HttpPost("password-reset-requests/{id:long}/approve")]
+    public async Task<IActionResult> ApprovePasswordReset(long id, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new ApprovePasswordResetRequestCommand(id), cancellationToken);
+        return result.IsSuccess ? Ok(new { message = "Đã phê duyệt và gửi liên kết đặt lại mật khẩu" }) : StatusCode(result.StatusCode, Error(result.Error, "PASSWORD_RESET_ERROR"));
+    }
+
+    [HttpPost("password-reset-requests/{id:long}/reject")]
+    public async Task<IActionResult> RejectPasswordReset(long id, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new RejectPasswordResetRequestCommand(id), cancellationToken);
+        return result.IsSuccess ? Ok(new { message = "Đã từ chối yêu cầu" }) : StatusCode(result.StatusCode, Error(result.Error, "PASSWORD_RESET_ERROR"));
     }
 
     private static object Error(string? message, string code)

@@ -16,8 +16,6 @@ namespace PianoBeauty.Domain.Entities
         public DateTime? LockedUntil { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
-        public bool ResetPasswordRequested { get; set; }
-
         public Role Role { get; set; } = null!;
     }
 }

@@ -15,7 +15,6 @@ public class UserDto
     public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
-    public bool ResetPasswordRequested { get; set; }
 }
 
 public class CreateUserDto
@@ -58,8 +57,7 @@ public static class UserMappings
             RoleName = user.Role?.RoleName ?? string.Empty,
             IsActive = user.IsActive,
             CreatedAt = user.CreatedAt,
-            UpdatedAt = user.UpdatedAt,
-            ResetPasswordRequested = user.ResetPasswordRequested
+            UpdatedAt = user.UpdatedAt
         };
     }
 }
