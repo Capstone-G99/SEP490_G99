@@ -17,16 +17,35 @@ using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Keep local API logging self-contained. The Windows Event Log provider can
+// throw when the development process is not elevated and mask the real error.
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.AddDebug();
+
 // ============================================================
 // Database Configuration - Entity Framework Core + MySQL
 // ============================================================
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 
+if (!string.IsNullOrWhiteSpace(connectionString))
+{
+    var localConnection = new MySqlConnector.MySqlConnectionStringBuilder(connectionString);
+    if (localConnection.Server.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+        || localConnection.Server.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase))
+    {
+        localConnection.SslMode = MySqlConnector.MySqlSslMode.None;
+        connectionString = localConnection.ConnectionString;
+    }
+}
+
 builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 {
     options.UseMySql(
         connectionString,
-        ServerVersion.AutoDetect(connectionString),
+        // Keep EF tooling independent from database availability and credentials.
+        // The project targets MySQL 8 in both development and deployment.
+        new MySqlServerVersion(new Version(8, 0, 0)),
         mysqlOptions =>
         {
             mysqlOptions.EnableRetryOnFailure(
