@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,17 +11,21 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import "./ResetPassword.css";
+import { resetPasswordWithToken } from "../../api/authService";
+import { apiErrorMessage } from "../../api/apiError";
 
 export default function ResetPassword() {
-  const location = useLocation();
-  const email = location.state?.email;
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get("token") || "";
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [success, setSuccess] = useState(false);
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
 
@@ -40,9 +44,11 @@ export default function ResetPassword() {
       return;
     }
 
-    setError(
-      "Chức năng đặt lại mật khẩu chưa được kết nối với backend. Vui lòng tích hợp API trước khi sử dụng.",
-    );
+    if (!token) { setError("Liên kết đặt lại mật khẩu không hợp lệ."); return; }
+    setLoading(true);
+    try { await resetPasswordWithToken(token, password); setSuccess(true); }
+    catch (cause) { setError(apiErrorMessage(cause, "Liên kết không hợp lệ, đã hết hạn hoặc đã được sử dụng.")); }
+    finally { setLoading(false); }
   };
 
   return (
@@ -68,20 +74,11 @@ export default function ResetPassword() {
           <div className="login-heading">
             <h2>ĐẶT LẠI MẬT KHẨU</h2>
             <p>
-              Tạo mật khẩu mới
-              {email ? (
-                <>
-                  {" "}
-                  cho tài khoản <strong>{email}</strong>
-                </>
-              ) : (
-                " cho tài khoản của bạn"
-              )}
-              .
+              Link chỉ dùng một lần và có hiệu lực trong 10 phút.
             </p>
           </div>
 
-          <form onSubmit={handleSubmit}>
+          {success ? <div className="login-success"><strong>Đặt lại mật khẩu thành công.</strong><p>Bạn có thể đăng nhập bằng mật khẩu mới.</p><Link to="/login" className="login-button">QUAY LẠI ĐĂNG NHẬP</Link></div> : <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label htmlFor="new-password">MẬT KHẨU MỚI</label>
               <div className="input-wrapper">
@@ -158,15 +155,15 @@ export default function ResetPassword() {
               </div>
             )}
 
-            <button type="submit" className="login-button">
-              <span>ĐẶT LẠI MẬT KHẨU</span>
+            <button type="submit" className="login-button" disabled={loading || !token}>
+              <span>{loading ? "ĐANG XỬ LÝ..." : "ĐẶT LẠI MẬT KHẨU"}</span>
               <ArrowRight size={20} />
             </button>
-          </form>
+          </form>}
 
-          <Link to="/verify-otp" state={{ email }} className="back-home reset-password-back">
+          <Link to="/login" className="back-home reset-password-back">
             <ArrowLeft size={17} />
-            <span>QUAY LẠI XÁC THỰC OTP</span>
+            <span>QUAY LẠI ĐĂNG NHẬP</span>
           </Link>
         </section>
       </section>

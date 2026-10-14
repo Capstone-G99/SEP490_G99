@@ -27,6 +27,8 @@ import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
 import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
 import RepairTaskStaff from "./pages/staff/RepairTaskStaff";
 import ManagerDashboard from "./pages/manager/ManagerDashboard";
+import ProfileManagement from "./pages/ProfileManagement";
+import PasswordResetRequests from "./pages/admin/PasswordResetRequests";
 import { hasSession } from "./api/authService";
 
 import SparePartManagement from "./pages/admin/SparePartManagement";
@@ -45,6 +47,8 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route element={<RequireAuth />}>
           <Route path="/personnel-management" element={<PersonnelManagement />} />
+          <Route path="/user-management" element={<Navigate to="/personnel-management" replace />} />
+          <Route path="/password-reset-requests" element={<PasswordResetRequests />} />
           <Route path="/admin-dashboard" element={<Dashboard />} />
           <Route path="/owner/dashboard" element={<Dashboard />} />
           <Route path="/warehouse-location" element={<WarehouseLocation />} />
@@ -75,6 +79,7 @@ export default function App() {
           <Route path="/staff/inventory-stocktake" element={<InventoryTaskStaff />} />
           <Route path="/staff/repair-tasks" element={<RepairTaskStaff />} />
           <Route path="/dashboard" element={<InventoryTaskStaff />} />
+          <Route path="/profile-management" element={<ProfileManagement />} />
         </Route>
         <Route path="/" element={<Navigate to="/login" replace />} />
       </Routes>

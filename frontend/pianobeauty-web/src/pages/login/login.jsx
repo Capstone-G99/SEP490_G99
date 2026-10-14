@@ -48,7 +48,7 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const user = await login(form.email, form.password);
+      const user = await login(form.email, form.password, form.remember);
       localStorage.removeItem("sidebar-collapsed");
 
       // Redirect according to role
@@ -160,6 +160,15 @@ export default function Login() {
                 Yêu cầu cấp lại mật khẩu
               </Link>
             </div>
+            <label className="remember-row">
+              <input
+                type="checkbox"
+                name="remember"
+                checked={form.remember}
+                onChange={handleChange}
+              />
+              <span>Ghi nhớ đăng nhập</span>
+            </label>
             {error && (
               <div className="login-error" role="alert">
                 {error}

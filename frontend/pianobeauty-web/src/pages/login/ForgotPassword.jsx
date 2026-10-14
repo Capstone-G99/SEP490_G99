@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { requestPasswordReset } from "../../api/authService";
 import {
   Music2,
@@ -11,11 +11,10 @@ import {
 import "./login.css";
 
 export default function ForgotPassword() {
-  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState("");
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -31,8 +30,8 @@ export default function ForgotPassword() {
     setLoading(true);
 
     try {
-      await requestPasswordReset(normalizedEmail);
-      setSuccess(true);
+      const result = await requestPasswordReset(normalizedEmail);
+      setSuccess(result?.message || "Yêu cầu đã được tiếp nhận.");
     } catch (err) {
       setError(err.message || "Không thể gửi yêu cầu. Vui lòng thử lại.");
     } finally {
@@ -62,7 +61,7 @@ export default function ForgotPassword() {
           <div className="login-heading">
             <h2>YÊU CẦU CẤP LẠI MẬT KHẨU</h2>
             <p>
-              Nhập email liên kết với tài khoản. Hệ thống sẽ gửi yêu cầu cấp lại mật khẩu đến Quản trị viên để cấp mới mật khẩu cho bạn.
+              Nhập email liên kết với tài khoản để nhận hướng dẫn khôi phục mật khẩu.
             </p>
           </div>
 
@@ -71,9 +70,7 @@ export default function ForgotPassword() {
               <CheckCircle size={64} color="#10b981" />
               <h3 style={{ fontSize: '20px', fontWeight: 'bold', color: '#0f172a', margin: 0 }}>Yêu cầu đã được gửi!</h3>
               <p style={{ textAlign: 'center', color: '#64748b', fontSize: '14px', lineHeight: '1.6' }}>
-                Quản trị viên đã nhận được yêu cầu cấp lại mật khẩu cho tài khoản <strong>{email}</strong>. 
-                <br/><br/>
-                Quản trị viên sẽ cung cấp mật khẩu mới cho bạn sau khi yêu cầu được phê duyệt.
+                {success} Link khôi phục sau khi được gửi chỉ có hiệu lực trong 10 phút và dùng được một lần.
               </p>
               <Link to="/login" className="login-button" style={{ marginTop: '16px', textDecoration: 'none', display: 'flex', justifyContent: 'center', width: '100%' }}>
                 <ArrowLeft size={20} style={{ marginRight: '8px' }} />

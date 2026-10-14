@@ -1,12 +1,15 @@
 import { useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authService";
+import { AUTH_USER_CHANGED_EVENT } from "../../api/authStorage";
 import "./Header.css";
 
 export function Header() {
+  const navigate = useNavigate();
   const [isScrolled, setIsScrolled] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const notificationRef = useRef(null);
-  const user = getCurrentUser();
+  const [user, setUser] = useState(() => getCurrentUser());
 
   const [notifications, setNotifications] = useState([
     { id: 1, title: 'Lô hàng mới', desc: 'Lô đàn Piano Yamaha U3H vừa về kho.', time: '5 phút trước', isRead: false },
@@ -18,6 +21,19 @@ export function Header() {
     const handleScroll = () => setIsScrolled(window.scrollY > 4);
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  useEffect(() => {
+    const syncCurrentUser = (event) => {
+      setUser(event.type === AUTH_USER_CHANGED_EVENT ? event.detail : getCurrentUser());
+    };
+
+    window.addEventListener(AUTH_USER_CHANGED_EVENT, syncCurrentUser);
+    window.addEventListener("storage", syncCurrentUser);
+    return () => {
+      window.removeEventListener(AUTH_USER_CHANGED_EVENT, syncCurrentUser);
+      window.removeEventListener("storage", syncCurrentUser);
+    };
   }, []);
 
   // Close dropdown when clicking outside
@@ -91,9 +107,15 @@ export function Header() {
 
           <div className="header-divider" />
 
-          <div className="header-user-profile">
+          <button
+            type="button"
+            className="header-user-profile"
+            onClick={() => navigate("/profile-management")}
+            aria-label="Mở trang quản lý hồ sơ"
+            title="Quản lý hồ sơ"
+          >
             <div className="header-user-info">
-              <div className="header-user-name">{user?.fullName || user?.username || "Người dùng"}</div>
+              <div className="header-user-name">{user?.username || "Người dùng"}</div>
               <div className="header-user-role">{user?.role || ""}</div>
             </div>
             <div className="header-user-avatar-wrapper">
@@ -104,7 +126,7 @@ export function Header() {
               </div>
               <span className="header-user-active-dot" title="Đang hoạt động" />
             </div>
-          </div>
+          </button>
         </div>
       </div>
     </header>
