@@ -4,8 +4,6 @@ import { apiErrorMessage } from "../../api/apiError.js";
 
 import {
   Users,
-  Wrench,
-  ShieldCheck,
   Check,
   Clock3,
   Search,
@@ -33,11 +31,19 @@ const roleLabels = {
   STAFF: "Nhân viên",
 };
 
+const formatUserDate = (value) => {
+  if (!value) return "-";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) || date.getFullYear() <= 1
+    ? "-"
+    : date.toLocaleDateString("vi-VN");
+};
+
 
 
 const statsConfig = [
   {
-    title: "Tổng nhân sự",
+    title: "Tổng người dùng",
 
     icon: Users,
 
@@ -47,34 +53,14 @@ const statsConfig = [
   },
 
   {
-    title: "Kỹ thuật viên",
-
-    icon: Wrench,
-
-    color: "blue",
-
-    getValue: (staff) => staff.filter((p) => p.role === "Kỹ thuật viên").length,
-  },
-
-  {
-    title: "Quản lý",
-
-    icon: ShieldCheck,
-
-    color: "green",
-
-    getValue: (staff) => staff.filter((p) => p.role.includes("Quản lý")).length,
-  },
-
-  {
-    title: "Đang làm việc",
+    title: "Đang hoạt động",
 
     icon: Check,
 
-    color: "orange",
+    color: "green",
 
     getValue: (staff) =>
-      staff.filter((p) => p.status === "Đang làm việc").length,
+      staff.filter((p) => p.status === "Đang hoạt động").length,
   },
 
   {
@@ -82,7 +68,7 @@ const statsConfig = [
 
     icon: Clock3,
 
-    color: "pink",
+    color: "orange",
 
     getValue: (staff) => staff.filter((p) => p.status === "Ngừng hoạt động").length,
   },
@@ -98,22 +84,18 @@ export default function PersonnelPage() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
 
-  const [pagination, setPagination] = useState({
-    total: 0,
-    page: 1,
-    pageSize: 10,
-    totalPages: 0,
-    hasPreviousPage: false,
-    hasNextPage: false,
-  });
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
   const [modalMode, setModalMode] = useState(null); // "add" | "view" | "edit"
   const [selectedStaff, setSelectedStaff] = useState(null);
   const [formData, setFormData] = useState({});
   const [formError, setFormError] = useState("");
   const [roles, setRoles] = useState([]);
+  const [statusActionUser, setStatusActionUser] = useState(null);
+  const [changingStatus, setChangingStatus] = useState(false);
 
-  const loadStaff = async () => {
-    setLoading(true);
+  const loadStaff = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setLoadError("");
     try {
       const [result, roleResult] = await Promise.all([
@@ -121,32 +103,26 @@ export default function PersonnelPage() {
         userService.getRoles(),
       ]);
       setRoles(roleResult.map((item) => ({ ...item, displayName: roleLabels[item.roleCode] || item.roleName })));
-      setPagination({
-        total: result.total,
-        page: result.page,
-        pageSize: result.pageSize,
-        totalPages: result.totalPages,
-        hasPreviousPage: result.hasPreviousPage,
-        hasNextPage: result.hasNextPage,
-      });
       setStaff(result.items.map((item) => ({
         id: item.userId,
         account: item.username,
         name: item.fullName,
         role: roleLabels[item.roleCode] || item.roleName,
+        roleCode: item.roleCode,
         roleId: item.roleId,
         skill: "",
-        status: item.isActive ? "Đang làm việc" : "Ngừng hoạt động",
+        status: item.isActive ? "Đang hoạt động" : "Ngừng hoạt động",
         jobs: 0,
         email: item.email || "",
         phone: item.phone || "",
         location: "",
-        date: new Date(item.createdAt).toLocaleDateString("vi-VN"),
+        date: formatUserDate(item.createdAt),
+        updatedDate: formatUserDate(item.updatedAt),
       })));
     } catch (error) {
       setLoadError(apiErrorMessage(error));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -182,49 +158,29 @@ export default function PersonnelPage() {
     });
   }, [staff, keyword, role, status]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredStaff.length / pageSize));
+  const pageStart = (currentPage - 1) * pageSize;
+  const pagedStaff = filteredStaff.slice(pageStart, pageStart + pageSize);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [keyword, role, status, pageSize]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
+
   const exportCSV = () => {
-    const headers = [
-      "Mã nhân viên",
+    const headers = ["STT", "Họ và tên", "Tên người dùng", "Vai trò", "Trạng thái", "Ngày tạo", "Ngày cập nhật"];
 
-      "Họ tên",
-
-      "Tài khoản",
-
-      "Vai trò",
-
-      "Kỹ năng",
-
-      "Trạng thái",
-
-      "Email",
-
-      "Số điện thoại",
-
-      "Địa điểm",
-
-      "Ngày gia nhập",
-    ];
-
-    const rows = filteredStaff.map((person) => [
-      person.id,
-
+    const rows = filteredStaff.map((person, index) => [
+      index + 1,
       person.name,
-
       person.account,
-
       person.role,
-
-      person.skill,
-
       person.status,
-
-      person.email,
-
-      person.phone,
-
-      person.location,
-
       person.date,
+      person.updatedDate,
     ]);
 
     const escapeCSV = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
@@ -254,9 +210,9 @@ export default function PersonnelPage() {
 
   const handleResetPassword = async (userId) => {
     try {
-      if (window.confirm("Bạn có chắc chắn muốn cấp lại mật khẩu cho nhân viên này?")) {
+      if (window.confirm("Bạn có chắc chắn muốn cấp lại mật khẩu cho người dùng này?")) {
         const result = await userService.resetPassword(userId);
-        alert(`Mật khẩu mới đã được tạo:\n\n${result.newPassword}\n\nVui lòng cung cấp mật khẩu này cho nhân viên.`);
+        alert(`Mật khẩu mới đã được tạo:\n\n${result.newPassword}\n\nVui lòng cung cấp mật khẩu này cho người dùng.`);
         loadStaff();
       }
     } catch (error) {
@@ -272,7 +228,7 @@ export default function PersonnelPage() {
       role: roles[0]?.displayName || "",
       roleId: roles[0]?.roleId || 0,
       skill: "",
-      status: "Đang làm việc",
+      status: "Đang hoạt động",
       jobs: 0,
       account: "",
       password: "",
@@ -356,16 +312,43 @@ export default function PersonnelPage() {
           email: formData.email.trim(),
           fullName: formData.name.trim(),
           phone: formData.phone.trim(),
-          isActive: formData.status === "Đang làm việc",
+          isActive: formData.status === "Đang hoạt động",
         });
         if (selectedStaff.roleId !== formData.roleId) {
           await userService.assignRole(selectedStaff.id, formData.roleId);
         }
       }
       closeModal();
-      await loadStaff();
+      await loadStaff({ silent: true });
     } catch (error) {
-      setFormError(apiErrorMessage(error, "Không thể lưu nhân sự."));
+      setFormError(apiErrorMessage(error, "Không thể lưu người dùng."));
+    }
+  };
+
+  const handleToggleAccountStatus = async (person) => {
+    const isActive = person.status === "Đang hoạt động";
+    const actionLabel = isActive ? "vô hiệu hóa" : "kích hoạt";
+
+    setLoadError("");
+    setChangingStatus(true);
+    try {
+      if (isActive) {
+        await userService.deactivate(person.id);
+      } else {
+        await userService.update(person.id, {
+          username: person.account,
+          email: person.email,
+          fullName: person.name,
+          phone: person.phone,
+          isActive: true,
+        });
+      }
+      await loadStaff({ silent: true });
+      setStatusActionUser(null);
+    } catch (error) {
+      setLoadError(apiErrorMessage(error, `Không thể ${actionLabel} tài khoản.`));
+    } finally {
+      setChangingStatus(false);
     }
   };
 
@@ -381,9 +364,9 @@ export default function PersonnelPage() {
               <span className="personnel-title-mark" />
 
               <div>
-                <h1>Quản lý nhân sự</h1>
+                <h1>Danh sách người dùng</h1>
 
-                <p>Hệ thống PianoBeauty / Module nhân sự / Quản trị viên</p>
+                <p>Hệ thống PianoBeauty / Quản lý người dùng / Danh sách người dùng</p>
               </div>
             </div>
 
@@ -394,7 +377,7 @@ export default function PersonnelPage() {
             >
               <Plus size={17} />
 
-              <span>Thêm nhân sự mới</span>
+              <span>Thêm người dùng mới</span>
             </button>
           </section>
 
@@ -423,12 +406,12 @@ export default function PersonnelPage() {
             })}
           </section>
           {loadError && <p className="personnel-form-error" role="alert">{loadError}</p>}
-          {loading && <p>Đang tải nhân sự...</p>}
+          {loading && <p>Đang tải người dùng...</p>}
 
           <section className="personnel-filters">
             <div className="personnel-filter-row personnel-filter-top">
               <label className="personnel-field">
-                <span>Tìm kiếm nhân sự</span>
+                <span>Tìm kiếm người dùng</span>
 
                 <div className="personnel-input-wrapper">
                   <Search size={17} />
@@ -436,7 +419,7 @@ export default function PersonnelPage() {
                   <input
                     value={keyword}
                     onChange={(e) => setKeyword(e.target.value)}
-                    placeholder="Tìm theo tên, mã nhân viên, số điện thoại..."
+                    placeholder="Tìm theo họ tên, tên người dùng, số điện thoại..."
                   />
                 </div>
               </label>
@@ -457,7 +440,7 @@ export default function PersonnelPage() {
 
             <div className="personnel-filter-row personnel-filter-bottom">
               <label className="personnel-field">
-                <span>Trạng thái làm việc</span>
+                <span>Trạng thái tài khoản</span>
 
                 <select
                   value={status}
@@ -465,11 +448,25 @@ export default function PersonnelPage() {
                 >
                   <option value="all">Tất cả trạng thái</option>
 
-                  <option value="Đang làm việc">Đang làm việc</option>
+                  <option value="Đang hoạt động">Đang hoạt động</option>
 
                   <option value="Ngừng hoạt động">Ngừng hoạt động</option>
                 </select>
               </label>
+              <button
+                type="button"
+                className="personnel-clear-filters"
+                onClick={() => {
+                  setKeyword("");
+                  setRole("all");
+                  setStatus("all");
+                  setCurrentPage(1);
+                }}
+                disabled={!keyword && role === "all" && status === "all"}
+              >
+                <X size={16} />
+                Xóa bộ lọc
+              </button>
             </div>
           </section>
 
@@ -481,9 +478,9 @@ export default function PersonnelPage() {
                 </div>
 
                 <div>
-                  <h2>Danh sách nhân sự</h2>
+                  <h2>Danh sách người dùng</h2>
 
-                  <p>Thông tin nhân viên và công việc đang phụ trách</p>
+                  <p>Thông tin tài khoản và quyền truy cập hệ thống</p>
                 </div>
               </div>
               <div className="personnel-table-bottom">
@@ -500,49 +497,49 @@ export default function PersonnelPage() {
 
             <div className="personnel-table-scroll">
               <table className="personnel-table">
+                <colgroup>
+                  <col className="personnel-col-index" />
+                  <col className="personnel-col-name" />
+                  <col className="personnel-col-role" />
+                  <col className="personnel-col-status" />
+                  <col className="personnel-col-date" />
+                  <col className="personnel-col-date" />
+                  <col className="personnel-col-action" />
+                </colgroup>
                 <thead>
                   <tr>
-                    <th>Ảnh</th>
+                    <th className="personnel-index-column">STT</th>
 
-                    <th>Họ tên & Mã số</th>
+                    <th>Họ và tên</th>
 
                     <th>Vai trò</th>
 
                     <th>Trạng thái</th>
 
-                    <th>Liên hệ & Địa điểm</th>
+                    <th>Ngày tạo</th>
+
+                    <th>Ngày cập nhật</th>
 
                     <th>Thao tác</th>
                   </tr>
                 </thead>
 
                 <tbody>
-                  {filteredStaff.map((person, index) => (
+                  {pagedStaff.map((person, index) => (
                     <tr key={person.id}>
-                      <td>
-                        <div className={`personnel-avatar avatar-${index % 5}`}>
-                          {person.name.split(" ").pop().charAt(0)}
-                        </div>
-                      </td>
+                      <td className="personnel-index-column">{pageStart + index + 1}</td>
 
                       <td>
                         <strong className="personnel-name">
                           {person.name}
                         </strong>
-
-                        <span className="personnel-id">{person.id}</span>
-
-                        <span className="personnel-date">
-                          Gia nhập: {person.date}
-                        </span>
+                        <span className="personnel-username">{person.account}</span>
                       </td>
 
                       <td>
                         <strong className="personnel-role">
                           {person.role}
                         </strong>
-
-                        <span className="personnel-muted">{person.skill}</span>
                       </td>
 
                       <td>
@@ -557,51 +554,38 @@ export default function PersonnelPage() {
 
                           {person.status}
                         </span>
-                        {person.resetPasswordRequested && (
-                          <span style={{ display: "inline-block", marginLeft: "8px", padding: "2px 6px", fontSize: "11px", backgroundColor: "#ffc107", color: "#000", borderRadius: "4px", fontWeight: "bold" }}>
-                            Yêu cầu cấp lại MK
-                          </span>
-                        )}
                       </td>
 
-                      <td>
-                        <div className="personnel-contact-list">
-                          <span className="personnel-contact">
-                            <Mail size={13} />
+                      <td className="personnel-date-cell">{person.date}</td>
 
-                            {person.email}
-                          </span>
-
-                          <span className="personnel-contact">
-                            <Phone size={13} />
-
-                            {person.phone}
-                          </span>
-
-                          <span className="personnel-contact">
-                            <MapPin size={13} />
-
-                            {person.location}
-                          </span>
-                        </div>
-                      </td>
+                      <td className="personnel-date-cell">{person.updatedDate}</td>
 
                       <td>
-                        <div style={{ display: "flex", gap: "8px" }}>
+                        <div className="personnel-row-actions">
                           <button
                             type="button"
-                            className="personnel-outline-button"
+                            className="personnel-action-button"
                             onClick={() => openStaffModal(person, "view")}
                           >
                             Hồ sơ
                           </button>
-                          {person.resetPasswordRequested && (
+                          <button
+                            type="button"
+                            className="personnel-action-button personnel-action-edit"
+                            onClick={() => openStaffModal(person, "edit")}
+                          >
+                            Sửa
+                          </button>
+                          {person.roleCode !== "ADMIN" && (
                             <button
                               type="button"
-                              className="personnel-primary-button"
-                              onClick={() => handleResetPassword(person.id)}
+                              className={`personnel-action-button ${person.status === "Đang hoạt động" ? "personnel-action-disable" : "personnel-action-enable"}`}
+                              onClick={() => {
+                                if (person.status === "Đang hoạt động") setStatusActionUser(person);
+                                else handleToggleAccountStatus(person);
+                              }}
                             >
-                              Cấp lại MK
+                              {person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"}
                             </button>
                           )}
                         </div>
@@ -612,13 +596,35 @@ export default function PersonnelPage() {
                   {filteredStaff.length === 0 && (
                     <tr className="personnel-empty-row">
                       <td colSpan={7} className="personnel-empty">
-                        Không tìm thấy nhân sự phù hợp.
+                        Không tìm thấy người dùng phù hợp.
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
+            {filteredStaff.length > 0 && (
+              <div className="personnel-pagination">
+                <div className="personnel-pagination-summary">
+                  Hiển thị {pageStart + 1}–{Math.min(pageStart + pageSize, filteredStaff.length)} trong {filteredStaff.length} người dùng
+                </div>
+                <div className="personnel-page-controls" aria-label="Phân trang danh sách người dùng">
+                  <button type="button" onClick={() => setCurrentPage((page) => page - 1)} disabled={currentPage === 1}>Trước</button>
+                  {Array.from({ length: totalPages }, (_, index) => index + 1).map((page) => (
+                    <button
+                      type="button"
+                      key={page}
+                      className={page === currentPage ? "active" : ""}
+                      aria-current={page === currentPage ? "page" : undefined}
+                      onClick={() => setCurrentPage(page)}
+                    >
+                      {page}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => setCurrentPage((page) => page + 1)} disabled={currentPage === totalPages}>Sau</button>
+                </div>
+              </div>
+            )}
           </section>
         </div>
 
@@ -639,18 +645,18 @@ export default function PersonnelPage() {
               <div className="personnel-modal-header">
                 <div>
                   <span className="personnel-modal-eyebrow">
-                    PIANOBEAUTY · NHÂN SỰ
+                    PIANOBEAUTY · NGƯỜI DÙNG
                   </span>
                   <h2 id="personnel-modal-title">
                     {modalMode === "add"
-                      ? "Thêm nhân sự mới"
+                      ? "Thêm người dùng mới"
                       : modalMode === "edit"
                         ? "Chỉnh sửa hồ sơ"
-                        : "Hồ sơ nhân sự"}
+                        : "Thông tin người dùng"}
                   </h2>
                   <p>
                     {modalMode === "view"
-                      ? "Thông tin chi tiết của nhân viên."
+                      ? "Thông tin chi tiết của người dùng."
                       : "Vui lòng điền đầy đủ thông tin bên dưới."}
                   </p>
                 </div>
@@ -671,7 +677,6 @@ export default function PersonnelPage() {
                     </div>
                     <div>
                       <h3>{formData.name}</h3>
-                      <span>{formData.id}</span>
                       <div className="personnel-profile-tags">
                         <span>{formData.role}</span>
                         <span>{formData.status}</span>
@@ -692,22 +697,6 @@ export default function PersonnelPage() {
                     <div>
                       <span>Số điện thoại</span>
                       <strong>{formData.phone || "Chưa cập nhật"}</strong>
-                    </div>
-                    <div>
-                      <span>Kỹ năng chuyên môn</span>
-                      <strong>{formData.skill || "Chưa cập nhật"}</strong>
-                    </div>
-                    <div>
-                      <span>Địa điểm làm việc</span>
-                      <strong>{formData.location || "Chưa cập nhật"}</strong>
-                    </div>
-                    <div>
-                      <span>Ngày gia nhập</span>
-                      <strong>{formData.date || "Chưa cập nhật"}</strong>
-                    </div>
-                    <div>
-                      <span>Công việc đang phụ trách</span>
-                      <strong>{formData.jobs ?? 0} công việc</strong>
                     </div>
                   </div>
                   <div className="personnel-modal-footer">
@@ -738,10 +727,6 @@ export default function PersonnelPage() {
                 <form onSubmit={handleSaveStaff}>
                   <div className="personnel-form-grid">
                     <label className="personnel-modal-field">
-                      <span>Mã nhân viên</span>
-                      <input name="id" value={formData.id || ""} readOnly />
-                    </label>
-                    <label className="personnel-modal-field">
                       <span>
                         Họ và tên <b>*</b>
                       </span>
@@ -766,34 +751,28 @@ export default function PersonnelPage() {
                         required
                       />
                     </label>
-                    <label className="personnel-modal-field">
-                      <span>
-                        {modalMode === "add"
-                          ? "Mật khẩu"
-                          : "Đổi mật khẩu (backend chưa hỗ trợ)"}{" "}
-                        {modalMode === "add" && <b>*</b>}
-                      </span>
-                      <input
-                        type="password"
-                        name="password"
-                        value={formData.password || ""}
-                        onChange={handleFormChange}
-                        placeholder={
-                          modalMode === "add"
-                            ? "Nhập mật khẩu"
-                            : "Để trống nếu không đổi"
-                        }
-                        autoComplete="new-password"
-                        required={modalMode === "add"}
-                        disabled={modalMode !== "add"}
-                      />
-                    </label>
+                    {modalMode === "add" && (
+                      <label className="personnel-modal-field">
+                        <span>Mật khẩu <b>*</b></span>
+                        <input
+                          type="password"
+                          name="password"
+                          value={formData.password || ""}
+                          onChange={handleFormChange}
+                          placeholder="Nhập mật khẩu"
+                          autoComplete="new-password"
+                          required
+                        />
+                      </label>
+                    )}
                     <label className="personnel-modal-field">
                       <span>Vai trò / Chức vụ</span>
                       <select
                         name="role"
                         value={formData.role || ""}
                         onChange={handleFormChange}
+                        disabled={modalMode === "edit" && formData.roleCode === "ADMIN"}
+                        title={modalMode === "edit" && formData.roleCode === "ADMIN" ? "Không thể thay đổi vai trò Quản trị viên" : undefined}
                       >
                         {roles.map((item) => <option key={item.roleId} value={item.displayName}>{item.displayName}</option>)}
                       </select>
@@ -802,10 +781,10 @@ export default function PersonnelPage() {
                       <span>Trạng thái</span>
                       <select
                         name="status"
-                        value={formData.status || "Đang làm việc"}
+                        value={formData.status || "Đang hoạt động"}
                         onChange={handleFormChange}
                       >
-                        <option>Đang làm việc</option>
+                        <option>Đang hoạt động</option>
                         <option>Ngừng hoạt động</option>
                       </select>
                     </label>
@@ -834,36 +813,6 @@ export default function PersonnelPage() {
                         required
                       />
                     </label>
-                    <label className="personnel-modal-field">
-                      <span>Kỹ năng chuyên môn</span>
-                      <input
-                        name="skill"
-                        disabled
-                        value={formData.skill || ""}
-                        onChange={handleFormChange}
-                        placeholder="Ví dụ: Chỉnh âm"
-                      />
-                    </label>
-                    <label className="personnel-modal-field">
-                      <span>Địa điểm làm việc</span>
-                      <input
-                        name="location"
-                        disabled
-                        value={formData.location || ""}
-                        onChange={handleFormChange}
-                        placeholder="Ví dụ: Xưởng sửa chữa"
-                      />
-                    </label>
-                    <label className="personnel-modal-field">
-                      <span>Ngày gia nhập</span>
-                      <input
-                        name="date"
-                        disabled
-                        value={formData.date || ""}
-                        onChange={handleFormChange}
-                        placeholder="dd/mm/yyyy"
-                      />
-                    </label>
                   </div>
                   {formError && (
                     <p className="personnel-form-error">{formError}</p>
@@ -878,11 +827,39 @@ export default function PersonnelPage() {
                     </button>
                     <button type="submit" className="personnel-primary-button">
                       <Save size={15} />{" "}
-                      {modalMode === "add" ? "Thêm nhân sự" : "Lưu thay đổi"}
+                      {modalMode === "add" ? "Thêm người dùng" : "Lưu thay đổi"}
                     </button>
                   </div>
                 </form>
               )}
+            </section>
+          </div>
+        )}
+
+        {statusActionUser && (
+          <div
+            className="personnel-confirm-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !changingStatus) setStatusActionUser(null);
+            }}
+          >
+            <section className="personnel-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="status-confirm-title">
+              <div className="personnel-confirm-icon danger">!</div>
+              <h2 id="status-confirm-title">Vô hiệu hóa tài khoản?</h2>
+              <p>
+                Bạn có chắc muốn vô hiệu hóa tài khoản của <strong>{statusActionUser.name}</strong>?
+              </p>
+              <div className="personnel-confirm-actions">
+                <button type="button" className="personnel-secondary-button" onClick={() => setStatusActionUser(null)} disabled={changingStatus}>Hủy</button>
+                <button
+                  type="button"
+                  className="personnel-confirm-danger"
+                  onClick={() => handleToggleAccountStatus(statusActionUser)}
+                  disabled={changingStatus}
+                >
+                  {changingStatus ? "Đang xử lý..." : "Xác nhận"}
+                </button>
+              </div>
             </section>
           </div>
         )}

@@ -46,6 +46,86 @@
 
 }
 
+/* Typography chuẩn cho module Quản lý người dùng */
+.personnel-content .personnel-heading h1 {
+  font-size: 24px;
+  line-height: 1.3;
+}
+
+.personnel-content .personnel-heading p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.personnel-content .personnel-primary-button,
+.personnel-content .personnel-export-button {
+  font-size: 13px;
+}
+
+.personnel-content .personnel-stat-card > div:first-child > span {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.personnel-content .personnel-stat-card > div:first-child > strong {
+  font-size: 28px;
+}
+
+.personnel-content .personnel-field > span {
+  font-size: 13px;
+}
+
+.personnel-content .personnel-input-wrapper input,
+.personnel-content .personnel-field select {
+  font-size: 14px;
+}
+
+.personnel-content .personnel-table-heading h2 {
+  font-size: 17px;
+}
+
+.personnel-content .personnel-table-heading p {
+  font-size: 13px;
+}
+
+.personnel-content .personnel-table th {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.personnel-content .personnel-table td {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.personnel-content .personnel-status,
+.personnel-content .personnel-action-button {
+  font-size: 12px;
+}
+
+.personnel-content .personnel-pagination-summary,
+.personnel-content .personnel-page-controls button {
+  font-size: 12px;
+}
+
+@media (max-width: 680px) {
+  .personnel-content .personnel-heading h1 {
+    font-size: 22px;
+  }
+
+  .personnel-content .personnel-stat-card > div:first-child > span {
+    font-size: 12px;
+  }
+
+  .personnel-content .personnel-table th {
+    font-size: 11px;
+  }
+
+  .personnel-content .personnel-table td {
+    font-size: 12px;
+  }
+}
+
 /* ========================================
 
    2. GLOBAL
@@ -434,7 +514,7 @@ button {
 
   display: grid;
 
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 
   gap: 14px;
 
@@ -546,29 +626,13 @@ button {
 
 .personnel-stat-card:nth-child(2) .personnel-stat-icon {
 
-  color: var(--blue);
+  color: var(--green);
 
-  background: var(--blue-light);
+  background: var(--green-light);
 
 }
 
 .personnel-stat-card:nth-child(3) .personnel-stat-icon {
-
-  color: var(--green);
-
-  background: var(--green-light);
-
-}
-
-.personnel-stat-card:nth-child(4) .personnel-stat-icon {
-
-  color: var(--green);
-
-  background: var(--green-light);
-
-}
-
-.personnel-stat-card:nth-child(5) .personnel-stat-icon {
 
   color: var(--orange);
 
@@ -582,7 +646,7 @@ button {
 
 .personnel-filters {
   display: grid;
-  grid-template-columns: minmax(280px, 1.6fr) minmax(190px, 1fr) minmax(190px, 1fr);
+  grid-template-columns: minmax(280px, 1.6fr) minmax(190px, 1fr) minmax(190px, 1fr) auto;
   align-items: end;
   gap: 18px;
 
@@ -593,6 +657,34 @@ button {
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: 0 3px 12px rgba(75, 55, 110, 0.035);
+}
+
+.personnel-clear-filters {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 125px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid #d9ccea;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.personnel-clear-filters:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.personnel-clear-filters:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 /* Existing JSX has two row wrappers. Make their labels direct grid items. */
@@ -749,8 +841,13 @@ button {
   }
 
   .personnel-input-wrapper,
-  .personnel-field select {
+  .personnel-field select,
+  .personnel-clear-filters {
     height: 43px;
+  }
+
+  .personnel-clear-filters {
+    width: 100%;
   }
 }
 
@@ -866,12 +963,38 @@ button {
 
   width: 100%;
 
-  /* removed min-width 1050px to avoid horizontal scrollbar */
+  min-width: 980px;
+
+  table-layout: fixed;
 
   border-collapse: collapse;
 
   text-align: left;
 
+}
+
+.personnel-col-index {
+  width: 5%;
+}
+
+.personnel-col-name {
+  width: 24%;
+}
+
+.personnel-col-role {
+  width: 14%;
+}
+
+.personnel-col-status {
+  width: 15%;
+}
+
+.personnel-col-date {
+  width: 11%;
+}
+
+.personnel-col-action {
+  width: 20%;
 }
 
 .personnel-table thead {
@@ -914,6 +1037,238 @@ button {
 
   font-size: 11px;
 
+}
+
+.personnel-table td:nth-child(2),
+.personnel-table td:nth-child(3) {
+  overflow-wrap: anywhere;
+}
+
+.personnel-table th:nth-child(5),
+.personnel-table th:nth-child(6),
+.personnel-table td:nth-child(5),
+.personnel-table td:nth-child(6) {
+  white-space: nowrap;
+}
+
+.personnel-username {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.personnel-table th:last-child,
+.personnel-table td:last-child {
+  text-align: center;
+}
+
+.personnel-date-cell {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.personnel-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.personnel-action-button {
+  padding: 7px 9px;
+  border: 1px solid #d9c4f5;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.personnel-action-button:hover {
+  background: var(--primary-light);
+}
+
+.personnel-action-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.personnel-action-edit {
+  border-color: #bfdbfe;
+  color: #2563eb;
+}
+
+.personnel-action-edit:hover {
+  background: #eff6ff;
+}
+
+.personnel-action-disable {
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.personnel-action-disable:hover {
+  background: #fef2f2;
+}
+
+.personnel-action-enable {
+  border-color: #bbf7d0;
+  color: #15803d;
+}
+
+.personnel-action-enable:hover {
+  background: #f0fdf4;
+}
+
+.personnel-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.46);
+  backdrop-filter: blur(2px);
+}
+
+.personnel-confirm-dialog {
+  width: min(420px, 100%);
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2);
+}
+
+.personnel-confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.personnel-confirm-icon.danger {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.personnel-confirm-icon.success {
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.personnel-confirm-dialog h2 {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 20px;
+}
+
+.personnel-confirm-dialog p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.personnel-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.personnel-confirm-danger,
+.personnel-confirm-success {
+  min-height: 36px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.personnel-confirm-danger {
+  background: #dc2626;
+}
+
+.personnel-confirm-success {
+  background: #15803d;
+}
+
+.personnel-confirm-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.personnel-table .personnel-index-column {
+  width: 64px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.personnel-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.personnel-pagination-summary {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.personnel-page-controls {
+  display: flex;
+  gap: 5px;
+}
+
+.personnel-page-controls button {
+  min-width: 34px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.personnel-page-controls button:hover:not(:disabled),
+.personnel-page-controls button.active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+.personnel-page-controls button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+@media (max-width: 680px) {
+  .personnel-page-controls {
+    width: 100%;
+    overflow-x: auto;
+  }
 }
 
 .personnel-table tbody tr {
@@ -1206,6 +1561,28 @@ button {
 
   text-align: center;
 
+}
+
+.password-reset-empty-state {
+  display: flex;
+  min-height: 240px;
+  padding: 32px;
+  border-top: 1px solid var(--border);
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.password-reset-empty-state svg {
+  color: var(--primary);
+}
+
+.password-reset-empty-state strong {
+  color: var(--text);
+  font-size: 15px;
 }
 
 /* ========================================

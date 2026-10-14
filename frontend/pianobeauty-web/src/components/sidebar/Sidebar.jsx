@@ -50,6 +50,11 @@ const inventoryAuditChildren = [
   { label: "Thực hiện kiểm kho", path: "/staff/inventory-stocktake" },
 ];
 
+const userManagementChildren = [
+  { label: "Danh sách người dùng", path: "/personnel-management" },
+  { label: "Yêu cầu đặt lại mật khẩu", path: "/password-reset-requests" },
+];
+
 // Menu dành cho từng role
 const menuByRole = {
   ADMIN: [
@@ -80,7 +85,13 @@ const menuByRole = {
       children: warehouseManagementChildren,
     },
     { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
-    { label: "Quản lý nhân sự", path: "/personnel-management", icon: Users },
+    {
+      label: "Quản lý người dùng",
+      path: "/user-management",
+      defaultPath: "/personnel-management",
+      icon: Users,
+      children: userManagementChildren,
+    },
     {
       label: "Kiểm kê kho hàng",
       path: "/manager/inventory-task-assignment",
@@ -173,6 +184,7 @@ export default function Sidebar() {
     "/repair": location.pathname.startsWith("/repair") || location.pathname.startsWith("/staff/repair-tasks"),
     "/manager/inventory-task-assignment": location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit"),
     "/staff/inventory-stocktake": location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit"),
+    "/user-management": location.pathname === "/personnel-management" || location.pathname.startsWith("/password-reset-requests"),
   }));
 
   useEffect(() => {
@@ -194,6 +206,9 @@ export default function Sidebar() {
         "/manager/inventory-task-assignment": true,
         "/staff/inventory-stocktake": true,
       }));
+    }
+    if (location.pathname === "/personnel-management" || location.pathname.startsWith("/password-reset-requests")) {
+      setExpandedSubmenus((prev) => ({ ...prev, "/user-management": true }));
     }
   }, [location.pathname]);
 

@@ -45,6 +45,18 @@ const userService = {
     const { data } = await axiosClient.post(`${url}/${id}/reset-password`);
     return data;
   },
+  async getPasswordResetRequests() {
+    const { data } = await axiosClient.get(`${url}/password-reset-requests`);
+    return data;
+  },
+  async approvePasswordResetRequest(id) {
+    const { data } = await axiosClient.post(`${url}/password-reset-requests/${id}/approve`);
+    return data;
+  },
+  async rejectPasswordResetRequest(id) {
+    const { data } = await axiosClient.post(`${url}/password-reset-requests/${id}/reject`);
+    return data;
+  },
 };
 
 export default userService;
