@@ -103,6 +103,13 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
                                                       string.Equals(i.Status, "Có sẵn", StringComparison.OrdinalIgnoreCase)) &&
                                                      !string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase)).ToList();
             }
+            else if (string.Equals(reqStatus, "PendingDisposal", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "Chờ thanh lý", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqStatus, "CHO THANH LY", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i => string.Equals(i.Status, "PendingDisposal", StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(i.Status, "Chờ thanh lý", StringComparison.OrdinalIgnoreCase)).ToList();
+            }
             else
             {
                 instruments = instruments.Where(i => string.Equals(i.Status, reqStatus, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -133,6 +140,14 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
                     string.Equals(i.Condition, "Cũ", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(i.Condition, "Đã qua sử dụng", StringComparison.OrdinalIgnoreCase)).ToList();
             }
+            else if (string.Equals(reqCond, "Unrepairable", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqCond, "Không thể sửa chữa", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(reqCond, "KHONG THE SUA CHUA", StringComparison.OrdinalIgnoreCase))
+            {
+                instruments = instruments.Where(i =>
+                    string.Equals(i.Condition, "Unrepairable", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(i.Condition, "Không thể sửa chữa", StringComparison.OrdinalIgnoreCase)).ToList();
+            }
             else
             {
                 instruments = instruments
@@ -159,7 +174,7 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
         var total = instruments.Count;
 
         var page = request.Page < 1 ? 1 : request.Page;
-        var pageSize = request.PageSize < 1 ? 20 : request.PageSize > 100 ? 100 : request.PageSize;
+        var pageSize = request.PageSize < 1 ? 50 : request.PageSize > 500 ? 500 : request.PageSize;
         var skip = (page - 1) * pageSize;
 
         bool sortAsc = string.Equals(request.SortOrder, "asc", StringComparison.OrdinalIgnoreCase) ||
@@ -167,7 +182,7 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
                        string.Equals(request.SortBy, "ReceivedDateAsc", StringComparison.OrdinalIgnoreCase);
 
         var sortedInstruments = sortAsc
-            ? instruments.OrderBy(i => i.Batch != null && i.Batch.ReceivedDate.HasValue ? i.Batch.ReceivedDate.Value : i.CreatedAt)
+            ? instruments.OrderBy(i => i.ReceivedAt ?? i.Batch?.ReceivedDate ?? i.CreatedAt)
             : instruments.OrderByDescending(i => i.CreatedAt);
 
         var pagedInstruments = sortedInstruments
@@ -188,12 +203,13 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             Condition = i.Condition,
             PurchasePrice = i.PurchasePrice,
             CurrentCostPrice = i.CurrentCostPrice,
+            SellingPrice = i.SellingPrice,
             Status = i.Status,
             LocationId = i.LocationId,
             LocationCode = i.Location?.LocationCode,
             LocationName = i.Location?.LocationName,
             Notes = i.Notes,
-            ReceivedDate = i.Batch?.ReceivedDate ?? i.CreatedAt,
+            ReceivedDate = i.ReceivedAt ?? i.Batch?.ReceivedDate ?? i.CreatedAt,
             CreatedAt = i.CreatedAt,
             UpdatedAt = i.UpdatedAt
         }).ToList();

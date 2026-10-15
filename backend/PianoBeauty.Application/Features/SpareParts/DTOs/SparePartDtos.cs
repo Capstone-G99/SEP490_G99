@@ -3,6 +3,13 @@ using System.Collections.Generic;
 
 namespace PianoBeauty.Application.Features.SpareParts.DTOs;
 
+public sealed class SparePartPriceBranchDto
+{
+    public decimal UnitCost { get; set; }
+    public int TotalBoxes { get; set; }
+    public int TotalQuantity { get; set; }
+}
+
 public sealed class SparePartDto
 {
     public long SparePartId { get; set; }
@@ -21,6 +28,7 @@ public sealed class SparePartDto
     public bool IsBelowThreshold => StockQuantity < MinStockThreshold;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+    public List<SparePartPriceBranchDto> PriceBranches { get; set; } = new();
 }
 
 public sealed class CreateSparePartDto

@@ -14,10 +14,14 @@ namespace PianoBeauty.API.Controllers;
 public sealed class RepairOrdersController : ControllerBase
 {
     private readonly IMediator _mediator;
+    private readonly PianoBeauty.Application.Common.Interfaces.IRepairOrderRepository _orders;
+    private readonly PianoBeauty.Application.Common.Interfaces.ICurrentUserService _actor;
 
-    public RepairOrdersController(IMediator mediator)
+    public RepairOrdersController(IMediator mediator, PianoBeauty.Application.Common.Interfaces.IRepairOrderRepository orders,
+        PianoBeauty.Application.Common.Interfaces.ICurrentUserService actor)
     {
         _mediator = mediator;
+        _orders = orders; _actor = actor;
     }
 
     [HttpGet]
@@ -76,6 +80,13 @@ public sealed class RepairOrdersController : ControllerBase
         [FromBody] UpdateRepairOrderDto dto,
         CancellationToken cancellationToken)
     {
+        if (dto.Status.Trim().ToUpperInvariant() is "APPROVED" or "REJECTED" or "CANCELLED"
+            && !User.IsInRole("BUSINESS_OWNER") && !User.IsInRole("ADMIN")) return Forbid();
+        if (User.IsInRole("REPAIR_TECHNICIAN"))
+        {
+            var order = await _orders.GetByIdAsync(id, cancellationToken);
+            if (order?.TechnicianId != _actor.UserId || dto.TechnicianId != _actor.UserId) return Forbid();
+        }
         var result = await _mediator.Send(
             new UpdateRepairOrderCommand(id, dto),
             cancellationToken);
@@ -93,6 +104,7 @@ public sealed class RepairOrdersController : ControllerBase
         [FromBody] CompleteRepairDto dto,
         CancellationToken cancellationToken)
     {
+        if (User.IsInRole("REPAIR_TECHNICIAN") && (await _orders.GetByIdAsync(id, cancellationToken))?.TechnicianId != _actor.UserId) return Forbid();
         var result = await _mediator.Send(
             new CompleteRepairCommand(id, dto),
             cancellationToken);

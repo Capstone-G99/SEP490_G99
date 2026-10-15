@@ -154,6 +154,6 @@ public sealed class CreateRepairOrderCommandHandlerTests
         persisted.Should().NotBeNull();
         persisted!.Status.Should().Be("PENDING");
         persisted.Notes.Should().Be("Hammer felt worn");
-        instrument.Status.Should().Be("Under-repair");
+        instrument.Status.Should().Be("Out-for-repair");
     }
 }

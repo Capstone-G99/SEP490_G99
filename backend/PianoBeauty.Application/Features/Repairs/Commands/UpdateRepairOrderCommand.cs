@@ -15,6 +15,7 @@ public sealed class UpdateRepairOrderCommandHandler
     private readonly IRepairOrderRepository _repairOrderRepository;
     private readonly IUserRepository _userRepository;
     private readonly IRepairPartRepository _repairPartRepository;
+    private readonly IRepairDetailRepository _repairDetailRepository;
     private readonly ISparePartRepository _sparePartRepository;
     private readonly IInstrumentRepository _instrumentRepository;
 
@@ -22,12 +23,14 @@ public sealed class UpdateRepairOrderCommandHandler
         IRepairOrderRepository repairOrderRepository,
         IUserRepository userRepository,
         IRepairPartRepository repairPartRepository,
+        IRepairDetailRepository repairDetailRepository,
         ISparePartRepository sparePartRepository,
         IInstrumentRepository instrumentRepository)
     {
         _repairOrderRepository = repairOrderRepository;
         _userRepository = userRepository;
         _repairPartRepository = repairPartRepository;
+        _repairDetailRepository = repairDetailRepository;
         _sparePartRepository = sparePartRepository;
         _instrumentRepository = instrumentRepository;
     }
@@ -41,7 +44,7 @@ public sealed class UpdateRepairOrderCommandHandler
             cancellationToken);
         if (repairOrder is null)
         {
-            return Result<RepairOrderDto>.Failure("KhA'ng tAm thy repair order", 404);
+            return Result<RepairOrderDto>.Failure("Không tìm thấy repair order", 404);
         }
 
         var technician = await _userRepository.GetByIdAsync(
@@ -50,7 +53,7 @@ public sealed class UpdateRepairOrderCommandHandler
         if (technician is null || !technician.IsActive)
         {
             return Result<RepairOrderDto>.Failure(
-                "KhA'ng tAm thy technician",
+                "Không tìm thấy technician",
                 404);
         }
 
@@ -58,45 +61,48 @@ public sealed class UpdateRepairOrderCommandHandler
         if (nextStatus == "COMPLETED")
         {
             return Result<RepairOrderDto>.Failure(
-                "HAy dA1ng POST /api/v1/repair-orders/{id}/complete  hoAn tt repair",
+                "Hãy dùng POST /api/v1/repair-orders/{id}/complete để hoàn tất repair",
                 409);
         }
 
         if (!RepairRules.CanTransition(repairOrder.Status, nextStatus))
         {
             return Result<RepairOrderDto>.Failure(
-                $"KhA'ng th chuyn repair order t {repairOrder.Status} sang {nextStatus}",
+                $"Không thể chuyển repair order từ {repairOrder.Status} sang {nextStatus}",
                 409);
         }
 
-        // Handle Stock deduction if transitioning to IN_PROGRESS
-        if (nextStatus == "IN_PROGRESS" && (repairOrder.Status == "APPROVED" || repairOrder.Status == "PENDING_REVIEW"))
+        if (nextStatus == "INSPECTING")
         {
-            var parts = await _repairPartRepository.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: cancellationToken);
-            foreach (var part in parts)
+            repairOrder.IsMaterialsIssued = false;
+        }
+
+        if (nextStatus == "APPROVED")
+        {
+            var details = (await _repairDetailRepository.GetAllAsync(repairOrderId: request.Id, cancellationToken: cancellationToken)).ToList();
+            var activeDetail = details.Where(d => d.Status is "PENDING" or "INSPECTING").OrderByDescending(d => d.RepairDetailId).FirstOrDefault()
+                               ?? details.OrderByDescending(d => d.RepairDetailId).FirstOrDefault();
+
+            if (activeDetail != null)
             {
-                if (part.SparePartId.HasValue)
+                var parts = await _repairPartRepository.GetAllAsync(repairDetailId: activeDetail.RepairDetailId, cancellationToken: cancellationToken);
+                foreach (var group in parts.Where(p => p.SparePartId.HasValue).GroupBy(p => p.SparePartId!.Value))
                 {
-                    int qtyToDeduct = (int)Math.Ceiling(part.Quantity);
-                    bool ok = await _sparePartRepository.AdjustStockAsync(part.SparePartId.Value, -qtyToDeduct, cancellationToken);
-                    if (!ok)
+                    var sp = await _sparePartRepository.GetByIdAsync(group.Key, cancellationToken);
+                    if (sp == null) return Result<RepairOrderDto>.Failure("Linh kiện trong báo cáo không còn tồn tại.", 400);
+                    var required = group.Sum(p => p.Quantity);
+                    if (sp.StockQuantity < required)
                     {
-                        return Result<RepairOrderDto>.Failure($"Không đủ tồn kho cho linh kiện {part.PartName} (Cần: {qtyToDeduct})", 400);
+                        return Result<RepairOrderDto>.Failure(
+                            $"Linh kiện '{sp.PartName}' không đủ tồn kho (cần {required}, hiện có {sp.StockQuantity}). Không thể duyệt đơn.",
+                            400);
                     }
                 }
-            }
-        }
-        
-        // Handle Stock return if transitioning from APPROVED/IN_PROGRESS to CANCELLED/REJECTED
-        if ((nextStatus == "CANCELLED" || nextStatus == "REJECTED") && (repairOrder.Status == "APPROVED" || repairOrder.Status == "IN_PROGRESS" || repairOrder.Status == "PENDING_QA"))
-        {
-            var parts = await _repairPartRepository.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: cancellationToken);
-            foreach (var part in parts)
-            {
-                if (part.SparePartId.HasValue)
+
+                if (activeDetail.Status != "APPROVED")
                 {
-                    int qtyToReturn = (int)Math.Ceiling(part.Quantity);
-                    await _sparePartRepository.AdjustStockAsync(part.SparePartId.Value, qtyToReturn, cancellationToken);
+                    activeDetail.Status = "APPROVED";
+                    await _repairDetailRepository.UpdateAsync(activeDetail, cancellationToken);
                 }
             }
         }
@@ -116,31 +122,6 @@ public sealed class UpdateRepairOrderCommandHandler
         repairOrder.Notes = request.Dto.Notes?.Trim();
 
         await _repairOrderRepository.UpdateAsync(repairOrder, cancellationToken);
-
-        // Cập nhật trạng thái nhạc cụ:
-        var instrument = await _instrumentRepository.GetByIdAsync(repairOrder.InstrumentId);
-        if (instrument != null)
-        {
-            if (nextStatus == "CANCELLED" || nextStatus == "REJECTED")
-            {
-                // Nếu đơn sửa chữa bị hủy hoặc từ chối, đàn cũ chuyển về Chờ sửa chữa
-                if (string.Equals(instrument.Condition, "Used", StringComparison.OrdinalIgnoreCase))
-                {
-                    instrument.Status = "Out-for-repair";
-                }
-                else
-                {
-                    instrument.Status = "Available";
-                }
-            }
-            else
-            {
-                // Đơn sửa chữa vẫn chưa kết thúc: trạng thái nhạc cụ là Đang sửa chữa (Under-repair)
-                instrument.Status = "Under-repair";
-            }
-            instrument.UpdatedAt = DateTime.UtcNow;
-            await _instrumentRepository.UpdateAsync(instrument, cancellationToken);
-        }
 
         var updated = await _repairOrderRepository.GetByIdAsync(
             request.Id,

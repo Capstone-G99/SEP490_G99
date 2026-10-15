@@ -53,6 +53,8 @@ public class UnitOfWork : IUnitOfWork
     {
         return await _context.SaveChangesAsync(cancellationToken);
     }
+    public Task RecordSparePartLotsAsync(PianoBeauty.Domain.Entities.ReceivingRecord record, CancellationToken cancellationToken = default)
+        => InventoryValuation.CreateReceivedLotsAsync(_context, record, cancellationToken);
 
     /// <summary>
     /// Runs <paramref name="operation"/> in a single committed transaction.
@@ -71,6 +73,11 @@ public class UnitOfWork : IUnitOfWork
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(operation);
+        if (_context.Database.CurrentTransaction != null)
+        {
+            await operation(cancellationToken);
+            return;
+        }
 
         var executionStrategy = _context.Database.CreateExecutionStrategy();
 

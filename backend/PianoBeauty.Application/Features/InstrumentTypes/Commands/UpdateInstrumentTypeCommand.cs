@@ -31,7 +31,6 @@ public class UpdateInstrumentTypeCommandHandler : IRequestHandler<UpdateInstrume
             return Result<InstrumentTypeDto>.Failure("Tên loại nhạc cụ đã tồn tại", 409);
         }
 
-        instrumentType.TypeCode = request.Dto.TypeCode;
         instrumentType.TypeName = request.Dto.TypeName;
         instrumentType.Description = request.Dto.Description;
         instrumentType.IsActive = request.Dto.IsActive;
@@ -41,7 +40,6 @@ public class UpdateInstrumentTypeCommandHandler : IRequestHandler<UpdateInstrume
         var dto = new InstrumentTypeDto
         {
             InstrumentTypeId = instrumentType.InstrumentTypeId,
-            TypeCode = instrumentType.TypeCode,
             TypeName = instrumentType.TypeName,
             Description = instrumentType.Description,
             IsActive = instrumentType.IsActive,
@@ -63,9 +61,6 @@ public class UpdateInstrumentTypeCommandValidator : AbstractValidator<UpdateInst
         RuleFor(x => x.Dto.TypeName)
             .NotEmpty().WithMessage("Tên loại nhạc cụ không được để trống")
             .MaximumLength(150).WithMessage("Tên loại nhạc cụ không được vượt quá 150 ký tự");
-
-        RuleFor(x => x.Dto.TypeCode)
-            .MaximumLength(50).WithMessage("Mã loại nhạc cụ không được vượt quá 50 ký tự");
 
         RuleFor(x => x.Dto.Description)
             .MaximumLength(500).WithMessage("Mô tả không được vượt quá 500 ký tự");

@@ -86,6 +86,7 @@ public sealed class PurchaseProposalsController : ControllerBase
     /// <param name="id">Purchase-proposal identifier to approve.</param>
     /// <returns>200 with the approved proposal, or 409 if the proposal is no longer pending.</returns>
     [HttpPost("{id:long}/approve")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     [ProducesResponseType(typeof(PurchaseProposalDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

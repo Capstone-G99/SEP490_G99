@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import React, { Fragment, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   PackageOpen,
   Search,
@@ -16,14 +17,14 @@ import {
   Tag,
   Filter,
   ChevronDown,
+  ChevronRight,
+  Layers,
   Boxes,
   ShoppingCart, FileText, MapPin,
 } from "lucide-react";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
 import sparePartService from "../../api/sparePartService";
-import purchaseProposalService from "../../api/purchaseProposalService";
-import { warehouseService, warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import "./PersonnelManagement.css";
 import "./InstrumentManagement.css";
@@ -41,7 +42,7 @@ const CATEGORY_OPTIONS = [
   "Khác",
 ];
 
-const UNIT_OPTIONS = ["Cái", "Bộ", "Sợi", "Mét", "Tấm", "Kg"];
+const UNIT_OPTIONS = ["Cái", "Bộ", "Sợi", "Mét", "Tấm", "Kg", "Quả", "Chiếc", "Hộp", "Cuộn"];
 
 const EMPTY_FORM = {
   partCode: "",
@@ -51,13 +52,10 @@ const EMPTY_FORM = {
   unit: "Cái",
   stockQuantity: 0,
   minStockThreshold: 5,
-  unitPrice: 0,
-  locationId: "",
 };
 
 export default function SparePartManagement() {
   const [items, setItems] = useState([]);
-  const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -66,8 +64,27 @@ export default function SparePartManagement() {
   const [filterCategory, setFilterCategory] = useState("");
   const [filterBelowThreshold, setFilterBelowThreshold] = useState(false);
 
-  // Pagination
+  // Pagination & tree expansion
   const [page, setPage] = useState(1);
+  const [expandedRows, setExpandedRows] = useState({});
+  const [allExpanded, setAllExpanded] = useState(true);
+
+  const toggleRow = (id) => {
+    setExpandedRows((prev) => ({
+      ...prev,
+      [id]: !(prev[id] ?? true),
+    }));
+  };
+
+  const toggleAllRows = () => {
+    const next = !allExpanded;
+    setAllExpanded(next);
+    const updated = {};
+    items.forEach((it) => {
+      updated[it.sparePartId] = next;
+    });
+    setExpandedRows(updated);
+  };
 
   // Form modal
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -83,15 +100,43 @@ export default function SparePartManagement() {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [deletingItem, setDeletingItem] = useState(null);
 
-  // F-5: Restock note modal
+  const navigate = useNavigate();
+
+  // Note cần mua (persisted in localStorage: 'spare_parts_purchase_note')
   const [isRestockOpen, setIsRestockOpen] = useState(false);
-  const [restockItems, setRestockItems] = useState([]); // {sparePartId, partName, partCode, currentStock, threshold, suggestedQty, purchasePrice, customQty, included}
-  const [restockTitle, setRestockTitle] = useState(`Đề xuất mua linh kiện ${new Date().toLocaleDateString("vi-VN")}`);
-  const [restockWarehouseId, setRestockWarehouseId] = useState("");
-  const [warehouses, setWarehouses] = useState([]);
-  const [restockSubmitting, setRestockSubmitting] = useState(false);
-  const [restockError, setRestockError] = useState("");
-  const [restockSuccess, setRestockSuccess] = useState("");
+  const [noteItems, setNoteItems] = useState(() => {
+    try {
+      const saved = localStorage.getItem("spare_parts_purchase_note");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Sync to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem("spare_parts_purchase_note", JSON.stringify(noteItems));
+    } catch (e) {
+      console.error("Lỗi lưu Note cần mua:", e);
+    }
+  }, [noteItems]);
+
+  // Sync on window storage/focus (e.g. after returning from PO creation)
+  useEffect(() => {
+    const syncNote = () => {
+      try {
+        const saved = localStorage.getItem("spare_parts_purchase_note");
+        setNoteItems(saved ? JSON.parse(saved) : []);
+      } catch {}
+    };
+    window.addEventListener("storage", syncNote);
+    window.addEventListener("focus", syncNote);
+    return () => {
+      window.removeEventListener("storage", syncNote);
+      window.removeEventListener("focus", syncNote);
+    };
+  }, []);
 
   const loadData = async () => {
     setLoading(true);
@@ -113,11 +158,8 @@ export default function SparePartManagement() {
 
   useEffect(() => {
     loadData();
-    warehouseLocationService.getAll().then((locs) => {
-      setLocations(Array.isArray(locs) ? locs : []);
-    }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterCategory, filterBelowThreshold]);
+  }, [filterCategory]);
 
   const handleSearchSubmit = (event) => {
     if (event.key === "Enter") {
@@ -142,8 +184,6 @@ export default function SparePartManagement() {
       unit: item.unit || "Cái",
       stockQuantity: item.stockQuantity ?? 0,
       minStockThreshold: item.minStockThreshold ?? 5,
-      unitPrice: item.unitPrice ?? 0,
-      locationId: item.locationId ? String(item.locationId) : "",
     });
     setFormError("");
     setIsFormOpen(true);
@@ -163,9 +203,7 @@ export default function SparePartManagement() {
     if (!formData.partCode.trim()) return "Vui lòng nhập mã linh kiện.";
     if (!formData.partName.trim()) return "Vui lòng nhập tên linh kiện.";
     if (!formData.unit.trim()) return "Vui lòng chọn đơn vị tính.";
-    if (Number(formData.stockQuantity) < 0) return "Số lượng tồn phải ≥ 0.";
     if (Number(formData.minStockThreshold) < 0) return "Ngưỡng tồn kho phải ≥ 0.";
-    if (Number(formData.unitPrice) < 0) return "Đơn giá phải ≥ 0.";
     return null;
   };
 
@@ -179,13 +217,12 @@ export default function SparePartManagement() {
     try {
       if (editingItem) {
         const payload = {
+          partCode: formData.partCode.trim(),
           partName: formData.partName.trim(),
           description: formData.description?.trim() || null,
           category: formData.category,
           unit: formData.unit,
-          minStockThreshold: Number(formData.minStockThreshold),
-          unitPrice: Number(formData.unitPrice),
-          locationId: formData.locationId ? Number(formData.locationId) : null,
+          minStockThreshold: Number(formData.minStockThreshold) || 0,
         };
         await sparePartService.update(editingItem.sparePartId, payload);
       } else {
@@ -195,10 +232,9 @@ export default function SparePartManagement() {
           description: formData.description?.trim() || null,
           category: formData.category,
           unit: formData.unit,
-          stockQuantity: Number(formData.stockQuantity),
-          minStockThreshold: Number(formData.minStockThreshold),
-          unitPrice: Number(formData.unitPrice),
-          locationId: formData.locationId ? Number(formData.locationId) : null,
+          stockQuantity: Number(formData.stockQuantity) || 0,
+          minStockThreshold: Number(formData.minStockThreshold) || 0,
+          unitPrice: 0,
         };
         await sparePartService.create(payload);
       }
@@ -235,119 +271,70 @@ export default function SparePartManagement() {
     [items]
   );
   const totalValue = useMemo(
-    () => items.reduce((sum, i) => sum + (Number(i.unitPrice) || 0) * (Number(i.stockQuantity) || 0), 0),
+    () =>
+      items.reduce((sum, i) => {
+        if (Array.isArray(i.priceBranches) && i.priceBranches.length > 0) {
+          return (
+            sum +
+            i.priceBranches.reduce(
+              (bSum, b) => bSum + (Number(b.unitCost) || 0) * (Number(b.totalQuantity) || 0),
+              0
+            )
+          );
+        }
+        return sum + (Number(i.unitPrice) || 0) * (Number(i.stockQuantity) || 0);
+      }, 0),
     [items]
   );
 
-  // F-5: Mở modal "Note cần mua" - auto-fill các LK dưới ngưỡng
-  const handleOpenRestock = async () => {
-    setRestockError("");
-    setRestockSuccess("");
-    try {
-      // Load warehouses nếu chưa có
-      let whs = warehouses;
-      if (whs.length === 0) {
-        whs = await warehouseService.getAll();
-        setWarehouses(whs || []);
-      }
-      // Mặc định chọn kho đầu tiên
-      if (!restockWarehouseId && whs.length > 0) {
-        setRestockWarehouseId(String(whs[0].warehouseId));
-      }
-
-      // Lấy các LK dưới ngưỡng
-      const lowStock = items.filter((i) => {
-        const threshold = i.minStockThreshold ?? 0;
-        const stock = i.stockQuantity ?? 0;
-        // Dưới ngưỡng HOẶC hết hàng (threshold > 0)
-        return (threshold > 0 && stock < threshold) || (threshold > 0 && stock === 0);
-      });
-
-      if (lowStock.length === 0) {
-        setRestockError("Không có linh kiện nào dưới ngưỡng tồn kho để thêm vào note.");
-        return;
-      }
-
-      // Auto-fill số lượng đề xuất = (threshold * 2 - stock) (gợi ý mua thêm để có dư)
-      setRestockItems(
-        lowStock.map((it) => {
-          const threshold = it.minStockThreshold ?? 0;
-          const stock = it.stockQuantity ?? 0;
-          const suggested = Math.max(1, threshold * 2 - stock);
-          return {
-            sparePartId: it.sparePartId,
-            partCode: it.partCode,
-            partName: it.partName,
-            unit: it.unit || "Cái",
-            currentStock: stock,
-            threshold,
-            suggestedQty: suggested,
-            customQty: suggested,
-            purchasePrice: Number(it.unitPrice) || 0,
-            included: true,
-          };
-        })
-      );
-      setIsRestockOpen(true);
-    } catch (cause) {
-      setRestockError(apiErrorMessage(cause, "Không thể tải danh sách kho."));
-    }
+  const handleAddToNote = (item) => {
+    setNoteItems((prev) => {
+      if (prev.some((n) => n.sparePartId === item.sparePartId)) return prev;
+      const threshold = item.minStockThreshold ?? 0;
+      const stock = item.stockQuantity ?? 0;
+      const suggested = Math.max(1, threshold * 2 - stock);
+      return [
+        ...prev,
+        {
+          sparePartId: item.sparePartId,
+          partCode: item.partCode || "",
+          partName: item.partName || "",
+          category: item.category || "",
+          unit: item.unit || "Cái",
+          stockQuantity: stock,
+          minStockThreshold: threshold,
+          suggestedQty: suggested,
+          customQty: suggested,
+          purchasePrice: Number(item.unitPrice) || 0,
+          addedAt: new Date().toISOString(),
+        },
+      ];
+    });
   };
 
-  const handleRestockQtyChange = (sparePartId, value) => {
-    setRestockItems((prev) =>
-      prev.map((it) => (it.sparePartId === sparePartId ? { ...it, customQty: Math.max(0, Number(value) || 0) } : it))
+  const handleRemoveFromNote = (sparePartId) => {
+    setNoteItems((prev) => prev.filter((it) => it.sparePartId !== sparePartId));
+  };
+
+  const handleUpdateNoteQty = (sparePartId, qty) => {
+    const val = Math.max(1, Number(qty) || 1);
+    setNoteItems((prev) =>
+      prev.map((it) => (it.sparePartId === sparePartId ? { ...it, customQty: val } : it))
     );
   };
 
-  const handleRestockToggleInclude = (sparePartId) => {
-    setRestockItems((prev) =>
-      prev.map((it) => (it.sparePartId === sparePartId ? { ...it, included: !it.included } : it))
-    );
+  const handleClearNote = () => {
+    if (window.confirm("Bạn có chắc chắn muốn xóa toàn bộ linh kiện trong Note cần mua?")) {
+      setNoteItems([]);
+    }
   };
 
-  const handleRestockRemove = (sparePartId) => {
-    setRestockItems((prev) => prev.filter((it) => it.sparePartId !== sparePartId));
-  };
-
-  const handleRestockSubmit = async () => {
-    setRestockError("");
-    setRestockSuccess("");
-    const included = restockItems.filter((it) => it.included && Number(it.customQty) > 0);
-    if (included.length === 0) {
-      setRestockError("Vui lòng giữ ít nhất 1 linh kiện với số lượng > 0.");
-      return;
-    }
-    if (!restockWarehouseId) {
-      setRestockError("Vui lòng chọn kho.");
-      return;
-    }
-    setRestockSubmitting(true);
-    try {
-      const payload = {
-        warehouseId: Number(restockWarehouseId),
-        title: restockTitle.trim() || `Đề xuất mua linh kiện ${new Date().toLocaleDateString("vi-VN")}`,
-        description: `Tự động tạo từ Note cần mua - ${included.length} linh kiện dưới ngưỡng tồn kho.`,
-        items: [],
-        sparePartItems: included.map((it) => ({
-          sparePartId: it.sparePartId,
-          recommendedQuantity: Number(it.customQty),
-          purchasePrice: Number(it.purchasePrice) || 0,
-          note: `Tồn hiện tại: ${it.currentStock}, ngưỡng: ${it.threshold}`,
-        })),
-      };
-      const created = await purchaseProposalService.create(payload);
-      setRestockSuccess(`Đã tạo đơn đề xuất ${created?.proposalCode || ""}. Bạn có thể duyệt để tạo PO.`);
-      // Reload data sau 1.5s
-      setTimeout(() => {
-        setIsRestockOpen(false);
-        loadData();
-      }, 1500);
-    } catch (cause) {
-      setRestockError(apiErrorMessage(cause, "Không thể tạo đơn đề xuất."));
-    } finally {
-      setRestockSubmitting(false);
-    }
+  const handleCreatePurchaseOrderFromNote = () => {
+    if (noteItems.length === 0) return;
+    setIsRestockOpen(false);
+    navigate("/supplier-batch-management/create", {
+      state: { noteSpareParts: noteItems },
+    });
   };
 
   // Pagination
@@ -361,7 +348,7 @@ export default function SparePartManagement() {
     `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
 
   return (
-    <div className="personnel-layout">
+    <div className="personnel-layout spm-page">
       <Sidebar />
       <main className="personnel-main">
         <Header />
@@ -378,16 +365,14 @@ export default function SparePartManagement() {
               </div>
               <div className="spm-header-actions">
                 <button
-                  className="spm-btn spm-btn-outline"
-                  onClick={handleOpenRestock}
-                  disabled={belowThresholdCount === 0}
-                  title={belowThresholdCount === 0 ? "Không có linh kiện dưới ngưỡng" : `Có ${belowThresholdCount} linh kiện dưới ngưỡng, tạo đơn đề xuất từ note`}
-                  style={belowThresholdCount > 0 ? { borderColor: "var(--spm-warning)", color: "var(--spm-warning)" } : {}}
+                  type="button"
+                  className={`spm-btn spm-btn-note ${noteItems.length > 0 ? "has-items" : ""}`}
+                  onClick={() => setIsRestockOpen(true)}
+                  title="Xem danh sách linh kiện trong Note cần mua"
                 >
-                  <ShoppingCart size={14} /> Note cần mua ({belowThresholdCount})
-                </button>
-                <button className="spm-btn spm-btn-outline" onClick={loadData}>
-                  <RefreshCw size={14} /> Làm mới
+                  <ShoppingCart size={15} />
+                  <span>Note cần mua</span>
+                  <span className="spm-note-count-pill">{noteItems.length}</span>
                 </button>
                 <button className="spm-btn spm-btn-primary" onClick={handleAddClick}>
                   <Plus size={16} /> Thêm Linh Kiện
@@ -440,50 +425,79 @@ export default function SparePartManagement() {
             </div>
 
             {/* Filters */}
-            <div className="spm-filter-section">
-              <div className="spm-search-row">
-                <div className="spm-search-box">
-                  <Search className="spm-search-icon" size={16} />
-                  <input
-                    type="text"
-                    className="spm-search-input"
-                    placeholder="Tìm theo mã hoặc tên linh kiện..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    onKeyDown={handleSearchSubmit}
-                  />
-                </div>
-                <button className="spm-btn spm-btn-outline" onClick={loadData}>
-                  <Filter size={14} /> LỌC
-                </button>
-                <button
-                  className={`spm-chip ${filterBelowThreshold ? "active danger" : ""}`}
-                  onClick={() => setFilterBelowThreshold(!filterBelowThreshold)}
-                  title="Chỉ hiện linh kiện có tồn kho dưới ngưỡng"
-                >
-                  <AlertTriangle size={12} /> Dưới ngưỡng
-                </button>
+            <div className="spm-filter-bar">
+              <div className="spm-search-box">
+                <Search className="spm-search-icon" size={16} />
+                <input
+                  type="text"
+                  className="spm-search-input"
+                  placeholder="Tìm theo mã hoặc tên linh kiện..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={handleSearchSubmit}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    className="spm-search-clear"
+                    onClick={() => {
+                      setSearch("");
+                      const params = {};
+                      if (filterCategory) params.category = filterCategory;
+                      sparePartService.getAll(params).then((data) => {
+                        setItems(Array.isArray(data) ? data : []);
+                        setPage(1);
+                      });
+                    }}
+                    title="Xóa tìm kiếm"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
               </div>
 
-              <div className="spm-filter-grid">
-                <div className="spm-filter-item">
-                  <label>DANH MỤC</label>
-                  <div className="spm-select-wrapper">
-                    <select
-                      className="spm-select"
-                      value={filterCategory}
-                      onChange={(e) => setFilterCategory(e.target.value)}
-                    >
-                      <option value="">Tất cả danh mục</option>
-                      {CATEGORY_OPTIONS.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="spm-select-icon" size={14} />
-                  </div>
+              <div className="spm-filter-controls">
+                <div className="spm-select-wrapper spm-category-filter">
+                  <select
+                    className="spm-select"
+                    value={filterCategory}
+                    onChange={(e) => setFilterCategory(e.target.value)}
+                  >
+                    <option value="">Tất cả danh mục</option>
+                    {CATEGORY_OPTIONS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="spm-select-icon" size={14} />
                 </div>
+
+                <button
+                  type="button"
+                  className="spm-btn spm-btn-primary"
+                  onClick={loadData}
+                >
+                  <Filter size={14} /> Lọc dữ liệu
+                </button>
+
+                {(search || filterCategory) && (
+                  <button
+                    type="button"
+                    className="spm-btn spm-btn-ghost"
+                    onClick={() => {
+                      setSearch("");
+                      setFilterCategory("");
+                      sparePartService.getAll({}).then((data) => {
+                        setItems(Array.isArray(data) ? data : []);
+                        setPage(1);
+                      });
+                    }}
+                    title="Đặt lại bộ lọc"
+                  >
+                    Đặt lại
+                  </button>
+                )}
               </div>
             </div>
 
@@ -495,13 +509,28 @@ export default function SparePartManagement() {
                 <table className="spm-table">
                   <thead>
                     <tr>
+                      <th style={{ width: 44, textAlign: "center" }}>
+                        <button
+                          type="button"
+                          className="spm-toggle-btn"
+                          onClick={toggleAllRows}
+                          title={allExpanded ? "Thu gọn tất cả nhánh giá" : "Mở rộng tất cả nhánh giá"}
+                        >
+                          <ChevronRight
+                            size={16}
+                            style={{
+                              transform: allExpanded ? "rotate(90deg)" : "none",
+                              transition: "transform 0.2s ease",
+                            }}
+                          />
+                        </button>
+                      </th>
                       <th className="text-center">MÃ LK</th>
                       <th>TÊN LINH KIỆN</th>
                       <th>DANH MỤC</th>
                       <th className="text-center">TỔNG SỐ THÙNG</th>
                       <th className="text-center">ĐV</th>
                       <th className="text-center">TỒN / NGƯỠNG</th>
-                      <th className="text-center">GIÁ</th>
                       <th className="text-center">TRẠNG THÁI</th>
                       <th className="text-center">THAO TÁC</th>
                     </tr>
@@ -528,100 +557,246 @@ export default function SparePartManagement() {
                         // (chỉ LK có threshold > 0 mà stock < threshold mới là dưới ngưỡng)
                         const threshold = item.minStockThreshold ?? 0;
                         const showBelow = isBelow && threshold > 0;
+                        const isExpanded = expandedRows[item.sparePartId] ?? true;
+                        const branches =
+                          Array.isArray(item.priceBranches) && item.priceBranches.length > 0
+                            ? item.priceBranches
+                            : (item.stockQuantity > 0 || (item.totalBoxes ?? 0) > 0)
+                            ? [
+                                {
+                                  unitCost: item.unitPrice ?? 0,
+                                  totalBoxes: item.totalBoxes ?? 1,
+                                  totalQuantity: item.stockQuantity ?? 0,
+                                },
+                              ]
+                            : [];
+
                         return (
-                          <tr key={item.sparePartId}>
-                            <td className="text-center">
-                              <span className="spm-id-badge">{item.partCode}</span>
-                            </td>
-                            <td>
-                              <div className="spm-part-name">{item.partName}</div>
-                              {item.description && (
-                                <div className="spm-part-desc">{item.description}</div>
-                              )}
-                            </td>
-                            <td>
-                              {item.category ? (
-                                <span className="spm-category-tag">
-                                  <Tag size={10} style={{ marginRight: 4 }} />
-                                  {item.category}
-                                </span>
-                              ) : (
-                                "—"
-                              )}
-                            </td>
-                            <td className="text-center">
-                              <span className="spm-category-tag" style={{ fontWeight: 600 }}>
-                                <Package size={12} style={{ marginRight: 4, color: "#0e7c66" }} />
-                                {item.totalBoxes != null ? `${item.totalBoxes} thùng` : "0 thùng"}
-                              </span>
-                            </td>
-                            <td className="text-center">{item.unit}</td>
-                            <td className="text-center">
-                              <div className="spm-stock-cell">
-                                <span
-                                  className={`spm-stock-value ${
-                                    isOut ? "danger" : showBelow ? "warning" : "success"
-                                  }`}
-                                >
-                                  {item.stockQuantity}
-                                </span>
-                                <span className="spm-stock-threshold">
-                                  {isOut && threshold === 0
-                                    ? "(chưa nhập kho)"
-                                    : `/ ngưỡng ${item.minStockThreshold}`}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="text-center">{formatCurrency(item.unitPrice)}</td>
-                            <td className="text-center">
-                              {isOut && threshold > 0 ? (
-                                <span className="spm-badge spm-badge-danger">
-                                  <span className="spm-badge-dot spm-bg-danger"></span>
-                                  Hết hàng
-                                </span>
-                              ) : isOut ? (
-                                <span className="spm-badge spm-badge-neutral">
-                                  <span className="spm-badge-dot spm-bg-success"></span>
-                                  Chưa setup
-                                </span>
-                              ) : showBelow ? (
-                                <span className="spm-badge spm-badge-danger">
-                                  <span className="spm-badge-dot spm-bg-danger"></span>
-                                  Dưới ngưỡng
-                                </span>
-                              ) : (
-                                <span className="spm-badge spm-badge-success">
-                                  <span className="spm-badge-dot spm-bg-success"></span>
-                                  Đủ hàng
-                                </span>
-                              )}
-                            </td>
-                            <td className="text-center">
-                              <div className="spm-actions">
+                          <Fragment key={item.sparePartId}>
+                            <tr className={`spm-parent-row ${isExpanded ? "expanded" : ""}`}>
+                              <td className="text-center">
                                 <button
-                                  className="spm-icon-btn"
-                                  onClick={() => handleViewClick(item)}
-                                  title="Xem chi tiết"
+                                  type="button"
+                                  className={`spm-toggle-btn ${isExpanded ? "expanded" : ""}`}
+                                  onClick={() => toggleRow(item.sparePartId)}
+                                  title={isExpanded ? "Thu gọn nhánh giá" : "Mở rộng nhánh giá"}
                                 >
-                                  <Eye size={15} />
+                                  <ChevronRight
+                                    size={16}
+                                    style={{
+                                      transform: isExpanded ? "rotate(90deg)" : "none",
+                                      transition: "transform 0.2s ease",
+                                    }}
+                                  />
                                 </button>
-                                <button
-                                  className="spm-icon-btn"
-                                  onClick={() => handleEditClick(item)}
-                                  title="Chỉnh sửa"
-                                >
-                                  <Pencil size={15} />
-                                </button>
-                                <button
-                                  className="spm-icon-btn danger"
-                                  onClick={() => handleDeleteClick(item)}
-                                  title="Xóa"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
+                              </td>
+                              <td className="text-center">
+                                <span className="spm-id-badge">{item.partCode}</span>
+                              </td>
+                              <td>
+                                <div className="spm-part-name">{item.partName}</div>
+                                {item.description && (
+                                  <div className="spm-part-desc">{item.description}</div>
+                                )}
+                              </td>
+                              <td>
+                                {item.category ? (
+                                  <span className="spm-category-tag">
+                                    <Tag size={10} style={{ marginRight: 4 }} />
+                                    {item.category}
+                                  </span>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                              <td className="text-center">
+                                <span className="spm-category-tag" style={{ fontWeight: 600 }}>
+                                  <Package size={12} style={{ marginRight: 4, color: "#0e7c66" }} />
+                                  {item.totalBoxes != null ? `${item.totalBoxes} thùng` : "0 thùng"}
+                                </span>
+                              </td>
+                              <td className="text-center">{item.unit}</td>
+                              <td className="text-center">
+                                <div className="spm-stock-cell">
+                                  <span
+                                    className={`spm-stock-value ${
+                                      isOut ? "danger" : showBelow ? "warning" : "success"
+                                    }`}
+                                  >
+                                    {item.stockQuantity}
+                                  </span>
+                                  <span className="spm-stock-threshold">
+                                    {isOut && threshold === 0
+                                      ? "(chưa nhập kho)"
+                                      : `/ ngưỡng ${item.minStockThreshold}`}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="text-center">
+                                {isOut && threshold > 0 ? (
+                                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                                    <span className="spm-badge spm-badge-danger">
+                                      <span className="spm-badge-dot spm-bg-danger"></span>
+                                      Hết hàng
+                                    </span>
+                                    {noteItems.some((n) => n.sparePartId === item.sparePartId) ? (
+                                      <button
+                                        type="button"
+                                        className="spm-note-btn in-note"
+                                        onClick={() => setIsRestockOpen(true)}
+                                        title="Đã thêm vào Note cần mua. Nhấn để mở Note."
+                                      >
+                                        ✓ Đã thêm Note
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="spm-note-btn add"
+                                        onClick={() => handleAddToNote(item)}
+                                        title="Thêm linh kiện này vào Note cần mua"
+                                      >
+                                        + Thêm vào Note
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : isOut ? (
+                                  <span className="spm-badge spm-badge-neutral">
+                                    <span className="spm-badge-dot spm-bg-success"></span>
+                                    Chưa setup
+                                  </span>
+                                ) : showBelow ? (
+                                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                                    <span className="spm-badge spm-badge-danger">
+                                      <span className="spm-badge-dot spm-bg-danger"></span>
+                                      Dưới ngưỡng
+                                    </span>
+                                    {noteItems.some((n) => n.sparePartId === item.sparePartId) ? (
+                                      <button
+                                        type="button"
+                                        className="spm-note-btn in-note"
+                                        onClick={() => setIsRestockOpen(true)}
+                                        title="Đã thêm vào Note cần mua. Nhấn để mở Note."
+                                      >
+                                        ✓ Đã thêm Note
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="spm-note-btn add"
+                                        onClick={() => handleAddToNote(item)}
+                                        title="Thêm linh kiện này vào Note cần mua"
+                                      >
+                                        + Thêm vào Note
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="spm-badge spm-badge-success">
+                                    <span className="spm-badge-dot spm-bg-success"></span>
+                                    Đủ hàng
+                                  </span>
+                                )}
+                              </td>
+                              <td className="text-center">
+                                <div className="spm-actions">
+                                  <button
+                                    className="spm-icon-btn"
+                                    onClick={() => handleViewClick(item)}
+                                    title="Xem chi tiết"
+                                  >
+                                    <Eye size={15} />
+                                  </button>
+                                  <button
+                                    className="spm-icon-btn"
+                                    onClick={() => handleEditClick(item)}
+                                    title="Chỉnh sửa"
+                                  >
+                                    <Pencil size={15} />
+                                  </button>
+                                  <button
+                                    className="spm-icon-btn danger"
+                                    onClick={() => handleDeleteClick(item)}
+                                    title="Xóa"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr className="spm-branch-expansion-row">
+                                <td colSpan="9" className="spm-branch-expansion-cell">
+                                  <div className="spm-branches-container">
+                                    <div className="spm-branches-title">
+                                      <Layers size={14} className="spm-branches-title-icon" />
+                                      <span>Nhánh giá nhập từ lô hàng ({branches.length} mức giá)</span>
+                                    </div>
+                                    {branches.length === 0 ? (
+                                      <div className="spm-branches-empty">
+                                        Chưa có lô hàng nhập kho nào ghi nhận giá cho linh kiện này.
+                                      </div>
+                                    ) : (
+                                      <div className="spm-branches-table-wrapper">
+                                        <table className="spm-branches-subtable">
+                                          <thead>
+                                            <tr>
+                                              <th style={{ width: 80 }} className="text-center">NHÁNH</th>
+                                              <th>GIÁ</th>
+                                              <th className="text-center">TỔNG SỐ THÙNG CÓ GIÁ ĐẤY</th>
+                                              <th className="text-center">TỔNG SỐ LƯỢNG</th>
+                                            </tr>
+                                          </thead>
+                                          <tbody>
+                                            {branches.map((b, bIdx) => (
+                                              <tr key={bIdx}>
+                                                <td className="text-center">
+                                                  <span className="spm-branch-num-badge">Nhánh {bIdx + 1}</span>
+                                                </td>
+                                                <td>
+                                                  <span className="spm-branch-price-text">
+                                                    {formatCurrency(b.unitCost)}
+                                                  </span>
+                                                  <span className="spm-branch-unit-text"> / {item.unit}</span>
+                                                  {Number(b.unitCost) === 0 && (
+                                                    <span
+                                                      style={{
+                                                        marginLeft: 8,
+                                                        fontSize: 11,
+                                                        padding: "2px 6px",
+                                                        background: "#fef3c7",
+                                                        color: "#92400e",
+                                                        borderRadius: 4,
+                                                        border: "1px solid #fde68a",
+                                                        fontWeight: 600,
+                                                      }}
+                                                    >
+                                                      Ngoài PO (Dư)
+                                                    </span>
+                                                  )}
+                                                </td>
+                                                <td className="text-center">
+                                                  <span className="spm-branch-box-badge">
+                                                    <Package size={13} style={{ marginRight: 5 }} />
+                                                    <b>{b.totalBoxes}</b>&nbsp;thùng
+                                                  </span>
+                                                </td>
+                                                <td className="text-center">
+                                                  <span className="spm-branch-qty-text">
+                                                    {Number(b.totalQuantity).toLocaleString("vi-VN")}
+                                                  </span>
+                                                  <span className="spm-branch-unit-text"> {item.unit}</span>
+                                                </td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
                         );
                       })
                     )}
@@ -687,7 +862,6 @@ export default function SparePartManagement() {
                     type="text"
                     className="spm-input"
                     value={formData.partCode}
-                    disabled={Boolean(editingItem)}
                     onChange={(e) => setFormData({ ...formData, partCode: e.target.value })}
                     placeholder="VD: LK-001"
                   />
@@ -712,7 +886,7 @@ export default function SparePartManagement() {
                       value={formData.category}
                       onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                     >
-                      {CATEGORY_OPTIONS.map((c) => (
+                      {Array.from(new Set([...CATEGORY_OPTIONS, ...(formData.category ? [formData.category] : [])])).map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
@@ -731,7 +905,7 @@ export default function SparePartManagement() {
                       value={formData.unit}
                       onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
                     >
-                      {UNIT_OPTIONS.map((u) => (
+                      {Array.from(new Set([...UNIT_OPTIONS, ...(formData.unit ? [formData.unit] : [])])).map((u) => (
                         <option key={u} value={u}>
                           {u}
                         </option>
@@ -769,34 +943,6 @@ export default function SparePartManagement() {
                     }
                   />
                 </div>
-                <div className="spm-form-group">
-                  <label>Đơn giá (VND)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    className="spm-input"
-                    value={formData.unitPrice}
-                    onChange={(e) => setFormData({ ...formData, unitPrice: e.target.value })}
-                  />
-                </div>
-                <div className="spm-form-group">
-                  <label>Vị trí lưu kho</label>
-                  <div className="spm-select-wrapper">
-                    <select
-                      className="spm-select"
-                      value={formData.locationId}
-                      onChange={(e) => setFormData({ ...formData, locationId: e.target.value })}
-                    >
-                      <option value="">-- Chưa chọn vị trí --</option>
-                      {locations.map((loc) => (
-                        <option key={loc.locationId} value={loc.locationId}>
-                          {loc.locationCode}{loc.locationName ? ` (${loc.locationName})` : ""}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="spm-select-icon" size={14} />
-                  </div>
-                </div>
                 <div className="spm-form-group full-width">
                   <label>Mô tả</label>
                   <textarea
@@ -805,6 +951,7 @@ export default function SparePartManagement() {
                     onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                     placeholder="Mô tả chi tiết về linh kiện (tùy chọn)"
                     maxLength={2000}
+                    rows={3}
                   />
                 </div>
               </div>
@@ -878,14 +1025,73 @@ export default function SparePartManagement() {
                   </span>
                 )}
               </div>
-              <div className="spm-detail-row">
-                <span>Đơn giá</span>
-                <strong>{formatCurrency(viewingItem.unitPrice)}</strong>
+              <div className="spm-detail-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+                <span style={{ fontWeight: 600 }}>Nhánh giá nhập từ lô hàng:</span>
+                {Array.isArray(viewingItem.priceBranches) && viewingItem.priceBranches.length > 0 ? (
+                  <div style={{ width: "100%", overflowX: "auto" }}>
+                    <table className="spm-branches-subtable" style={{ width: "100%", marginTop: 4 }}>
+                      <thead>
+                        <tr>
+                          <th>GIÁ</th>
+                          <th className="text-center">TỔNG SỐ THÙNG CÓ GIÁ ĐẤY</th>
+                          <th className="text-center">TỔNG SỐ LƯỢNG</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {viewingItem.priceBranches.map((b, idx) => (
+                          <tr key={idx}>
+                            <td>
+                              <span className="spm-branch-price-text">{formatCurrency(b.unitCost)}</span>
+                              <span className="spm-branch-unit-text"> / {viewingItem.unit}</span>
+                              {Number(b.unitCost) === 0 && (
+                                <span
+                                  style={{
+                                    marginLeft: 8,
+                                    fontSize: 11,
+                                    padding: "2px 6px",
+                                    background: "#fef3c7",
+                                    color: "#92400e",
+                                    borderRadius: 4,
+                                    border: "1px solid #fde68a",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  Ngoài PO (Dư)
+                                </span>
+                              )}
+                            </td>
+                            <td className="text-center">
+                              <span className="spm-branch-box-badge">
+                                <Package size={13} style={{ marginRight: 5 }} />
+                                <b>{b.totalBoxes}</b>&nbsp;thùng
+                              </span>
+                            </td>
+                            <td className="text-center">
+                              <span className="spm-branch-qty-text">{Number(b.totalQuantity).toLocaleString("vi-VN")}</span>
+                              <span className="spm-branch-unit-text"> {viewingItem.unit}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <span style={{ color: "#94a3b8", fontStyle: "italic", fontSize: 13 }}>
+                    Chưa có lô hàng nhập kho nào ghi nhận giá cho linh kiện này.
+                  </span>
+                )}
               </div>
               <div className="spm-detail-row">
-                <span>Giá trị tồn</span>
+                <span>Tổng giá trị tồn</span>
                 <strong>
-                  {formatCurrency((Number(viewingItem.unitPrice) || 0) * (Number(viewingItem.stockQuantity) || 0))}
+                  {formatCurrency(
+                    Array.isArray(viewingItem.priceBranches) && viewingItem.priceBranches.length > 0
+                      ? viewingItem.priceBranches.reduce(
+                          (sum, b) => sum + (Number(b.unitCost) || 0) * (Number(b.totalQuantity) || 0),
+                          0
+                        )
+                      : (Number(viewingItem.unitPrice) || 0) * (Number(viewingItem.stockQuantity) || 0)
+                  )}
                 </strong>
               </div>
               {viewingItem.description && (
@@ -951,156 +1157,219 @@ export default function SparePartManagement() {
         </div>
       )}
 
-      {/* F-5: Modal Note cần mua - Tạo đề xuất từ các LK dưới ngưỡng */}
+      {/* Modal Note Cần Mua */}
       {isRestockOpen && (
-        <div className="spm-modal-overlay" onClick={(e) => e.target === e.currentTarget && !restockSubmitting && setIsRestockOpen(false)}>
+        <div
+          className="spm-modal-overlay"
+          onClick={(e) => e.target === e.currentTarget && setIsRestockOpen(false)}
+        >
           <div className="spm-modal" style={{ maxWidth: 960 }}>
             <div className="spm-modal-header">
               <h3 className="spm-modal-title">
-                <FileText size={18} />
-                Note cần mua — Tạo đơn đề xuất
+                <ShoppingCart size={18} />
+                Note Cần Mua ({noteItems.length})
               </h3>
-              <button className="spm-close-btn" disabled={restockSubmitting} onClick={() => setIsRestockOpen(false)}>
+              <button
+                className="spm-close-btn"
+                onClick={() => setIsRestockOpen(false)}
+              >
                 <X size={18} />
               </button>
             </div>
             <div className="spm-modal-body">
-              {restockError && <div className="spm-error">{restockError}</div>}
-              {restockSuccess && <div style={{ padding: 12, background: "var(--spm-success-light, #d4edda)", color: "var(--spm-success, #155724)", borderRadius: 8, marginBottom: 12 }}>{restockSuccess}</div>}
-
-              <p style={{ color: "var(--spm-text-muted)", marginBottom: 12, fontSize: 13 }}>
-                Hệ thống đã tự động thêm {restockItems.length} linh kiện dưới ngưỡng tồn kho. Bạn có thể chỉnh số lượng, bỏ chọn hoặc xóa dòng trước khi tạo đề xuất.
+              <p
+                style={{
+                  color: "var(--spm-text-muted, #64748b)",
+                  marginBottom: 16,
+                  fontSize: 13,
+                }}
+              >
+                Danh sách các linh kiện cần mua bổ sung. Bạn có thể điều chỉnh số lượng cần mua hoặc xóa bớt linh kiện trước khi chuyển sang tạo đơn đặt hàng (PO).
               </p>
 
-              <div className="spm-form-grid" style={{ marginBottom: 16 }}>
-                <div className="spm-form-group full-width">
-                  <label>Tiêu đề đề xuất</label>
-                  <input
-                    type="text"
-                    className="spm-input"
-                    value={restockTitle}
-                    onChange={(e) => setRestockTitle(e.target.value)}
-                    placeholder="VD: Bổ sung linh kiện tháng 10"
-                  />
+              {noteItems.length === 0 ? (
+                <div
+                  style={{
+                    padding: "48px 24px",
+                    textAlign: "center",
+                    border: "1px dashed #cbd5e1",
+                    borderRadius: 8,
+                    background: "#f8fafc",
+                    color: "#64748b",
+                  }}
+                >
+                  <ShoppingCart size={36} style={{ margin: "0 auto 12px", opacity: 0.4 }} />
+                  <p style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
+                    Note cần mua hiện đang trống
+                  </p>
+                  <p style={{ fontSize: 13 }}>
+                    Hãy nhấn nút <strong>"+ Thêm vào Note"</strong> tại các linh kiện dưới ngưỡng hoặc hết hàng trong danh sách.
+                  </p>
                 </div>
-                <div className="spm-form-group full-width">
-                  <label>Kho nhập <span className="required">*</span></label>
-                  <div className="spm-select-wrapper">
-                    <select
-                      className="spm-select"
-                      value={restockWarehouseId}
-                      onChange={(e) => setRestockWarehouseId(e.target.value)}
-                    >
-                      <option value="">-- Chọn kho --</option>
-                      {warehouses.map((w) => (
-                        <option key={w.warehouseId} value={w.warehouseId}>
-                          {w.warehouseName === "Main Piano Warehouse" ? "PianoBeauty" : (w.warehouseName || "PianoBeauty")}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="spm-select-icon" size={14} />
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ maxHeight: 400, overflowY: "auto", border: "1px solid var(--spm-border, #e5e7eb)", borderRadius: 8 }}>
-                <table className="spm-table" style={{ marginBottom: 0 }}>
-                  <thead>
-                    <tr>
-                      <th style={{ width: 40, textAlign: "center" }}>✓</th>
-                      <th>Mã</th>
-                      <th>Tên linh kiện</th>
-                      <th style={{ textAlign: "center" }}>Tồn / Ngưỡng</th>
-                      <th style={{ textAlign: "center" }}>SL mua</th>
-                      <th style={{ textAlign: "right" }}>Đơn giá</th>
-                      <th style={{ textAlign: "right" }}>Thành tiền</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {restockItems.length === 0 ? (
+              ) : (
+                <div
+                  style={{
+                    maxHeight: 440,
+                    overflowY: "auto",
+                    border: "1px solid var(--spm-border, #e5e7eb)",
+                    borderRadius: 8,
+                  }}
+                >
+                  <table className="spm-table" style={{ marginBottom: 0 }}>
+                    <thead>
                       <tr>
-                        <td colSpan="8" style={{ textAlign: "center", padding: 24, color: "var(--spm-text-muted)" }}>
-                          Note trống.
-                        </td>
+                        <th style={{ width: 40, textAlign: "center" }}>#</th>
+                        <th>MÃ LK</th>
+                        <th>TÊN LINH KIỆN</th>
+                        <th>DANH MỤC</th>
+                        <th style={{ textAlign: "center" }}>ĐV</th>
+                        <th style={{ textAlign: "center" }}>TỒN / NGƯỠNG</th>
+                        <th style={{ textAlign: "center", width: 120 }}>SL CẦN MUA</th>
+                        <th style={{ textAlign: "right" }}>ĐƠN GIÁ (VND)</th>
+                        <th style={{ textAlign: "right" }}>THÀNH TIỀN (VND)</th>
+                        <th style={{ width: 44, textAlign: "center" }}></th>
                       </tr>
-                    ) : (
-                      restockItems.map((it) => {
-                        const lineTotal = (Number(it.customQty) || 0) * (Number(it.purchasePrice) || 0);
+                    </thead>
+                    <tbody>
+                      {noteItems.map((it, idx) => {
+                        const lineTotal =
+                          (Number(it.customQty) || 0) * (Number(it.purchasePrice) || 0);
                         return (
-                          <tr key={it.sparePartId} style={{ opacity: it.included ? 1 : 0.45 }}>
-                            <td style={{ textAlign: "center" }}>
-                              <input
-                                type="checkbox"
-                                checked={it.included}
-                                onChange={() => handleRestockToggleInclude(it.sparePartId)}
-                                style={{ width: 18, height: 18, cursor: "pointer" }}
-                              />
+                          <tr key={it.sparePartId}>
+                            <td style={{ textAlign: "center", color: "#94a3b8" }}>
+                              {idx + 1}
                             </td>
-                            <td><span className="spm-id-badge">{it.partCode}</span></td>
-                            <td>{it.partName}</td>
+                            <td>
+                              <span className="spm-id-badge">{it.partCode}</span>
+                            </td>
+                            <td style={{ fontWeight: 500 }}>{it.partName}</td>
+                            <td>
+                              {it.category ? (
+                                <span className="spm-category-tag">{it.category}</span>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                            <td style={{ textAlign: "center" }}>{it.unit}</td>
                             <td style={{ textAlign: "center", fontSize: 12 }}>
-                              <strong style={{ color: it.currentStock === 0 ? "var(--spm-danger, #dc3545)" : "var(--spm-warning, #f59e0b)" }}>
-                                {it.currentStock}
+                              <strong
+                                style={{
+                                  color:
+                                    it.stockQuantity === 0
+                                      ? "var(--spm-danger, #dc3545)"
+                                      : "var(--spm-warning, #f59e0b)",
+                                }}
+                              >
+                                {it.stockQuantity}
                               </strong>
-                              <span style={{ color: "var(--spm-text-muted)" }}> / {it.threshold} {it.unit}</span>
+                              <span style={{ color: "var(--spm-text-muted, #64748b)" }}>
+                                {" "}
+                                / {it.minStockThreshold}
+                              </span>
                             </td>
                             <td style={{ textAlign: "center" }}>
                               <input
                                 type="number"
-                                min="0"
-                                disabled={!it.included}
+                                min="1"
                                 className="spm-input"
                                 value={it.customQty}
-                                onChange={(e) => handleRestockQtyChange(it.sparePartId, e.target.value)}
-                                style={{ width: 80, textAlign: "center" }}
+                                onChange={(e) =>
+                                  handleUpdateNoteQty(it.sparePartId, e.target.value)
+                                }
+                                style={{
+                                  width: 80,
+                                  textAlign: "center",
+                                  padding: "4px 8px",
+                                  fontWeight: 600,
+                                }}
                               />
                             </td>
-                            <td style={{ textAlign: "right" }}>{formatCurrency(it.purchasePrice)}</td>
-                            <td style={{ textAlign: "right", fontWeight: 600 }}>{formatCurrency(lineTotal)}</td>
-                            <td>
+                            <td style={{ textAlign: "right" }}>
+                              {formatCurrency(it.purchasePrice)}
+                            </td>
+                            <td style={{ textAlign: "right", fontWeight: 600 }}>
+                              {formatCurrency(lineTotal)}
+                            </td>
+                            <td style={{ textAlign: "center" }}>
                               <button
+                                type="button"
                                 className="spm-icon-btn danger"
-                                onClick={() => handleRestockRemove(it.sparePartId)}
-                                title="Xóa khỏi note"
+                                onClick={() => handleRemoveFromNote(it.sparePartId)}
+                                title="Xóa khỏi Note"
                               >
-                                <X size={14} />
+                                <Trash2 size={14} />
                               </button>
                             </td>
                           </tr>
                         );
-                      })
-                    )}
-                  </tbody>
-                  {restockItems.length > 0 && (
+                      })}
+                    </tbody>
                     <tfoot>
                       <tr style={{ background: "var(--spm-bg-soft, #f9fafb)" }}>
-                        <td colSpan="6" style={{ textAlign: "right", fontWeight: 600 }}>Tổng cộng:</td>
-                        <td style={{ textAlign: "right", fontWeight: 700, color: "var(--spm-primary, #2563eb)" }}>
+                        <td
+                          colSpan="8"
+                          style={{ textAlign: "right", fontWeight: 600 }}
+                        >
+                          Tổng tiền dự kiến ({noteItems.length} linh kiện):
+                        </td>
+                        <td
+                          style={{
+                            textAlign: "right",
+                            fontWeight: 700,
+                            color: "var(--spm-primary, #2563eb)",
+                          }}
+                        >
                           {formatCurrency(
-                            restockItems
-                              .filter((it) => it.included)
-                              .reduce((sum, it) => sum + (Number(it.customQty) || 0) * (Number(it.purchasePrice) || 0), 0)
+                            noteItems.reduce(
+                              (sum, it) =>
+                                sum +
+                                (Number(it.customQty) || 0) *
+                                  (Number(it.purchasePrice) || 0),
+                              0
+                            )
                           )}
                         </td>
                         <td></td>
                       </tr>
                     </tfoot>
-                  )}
-                </table>
-              </div>
+                  </table>
+                </div>
+              )}
             </div>
-            <div className="spm-modal-footer">
-              <button className="spm-btn spm-btn-outline" disabled={restockSubmitting} onClick={() => setIsRestockOpen(false)}>
-                Hủy
-              </button>
-              <button
-                className="spm-btn spm-btn-primary"
-                disabled={restockSubmitting || restockItems.filter((it) => it.included && Number(it.customQty) > 0).length === 0}
-                onClick={handleRestockSubmit}
-              >
-                {restockSubmitting ? "Đang tạo..." : `Tạo đơn đề xuất (${restockItems.filter((it) => it.included && Number(it.customQty) > 0).length})`}
-              </button>
+            <div
+              className="spm-modal-footer"
+              style={{ justifyContent: "space-between" }}
+            >
+              <div>
+                {noteItems.length > 0 && (
+                  <button
+                    type="button"
+                    className="spm-btn spm-btn-outline"
+                    onClick={handleClearNote}
+                    style={{ color: "#dc2626", borderColor: "#fca5a5" }}
+                  >
+                    <Trash2 size={14} /> Xóa toàn bộ Note
+                  </button>
+                )}
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button
+                  type="button"
+                  className="spm-btn spm-btn-outline"
+                  onClick={() => setIsRestockOpen(false)}
+                >
+                  Đóng
+                </button>
+                <button
+                  type="button"
+                  className="spm-btn spm-btn-primary"
+                  disabled={noteItems.length === 0}
+                  onClick={handleCreatePurchaseOrderFromNote}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                >
+                  <ShoppingCart size={15} /> Tạo đơn đặt hàng ({noteItems.length})
+                </button>
+              </div>
             </div>
           </div>
         </div>

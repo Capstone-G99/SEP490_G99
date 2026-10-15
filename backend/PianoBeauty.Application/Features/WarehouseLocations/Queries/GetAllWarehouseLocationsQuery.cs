@@ -30,20 +30,14 @@ public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWareho
         var containerTuples = await _repository.GetContainersByLocationIdsAsync(
             filteredLocations.Select(l => l.LocationId),
             cancellationToken);
+        var partStock = await _repository.GetPartStockAsync(filteredLocations.Select(l => l.LocationId), cancellationToken)
+            ?? Array.Empty<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>();
 
         var containersByLocation = containerTuples
             .GroupBy(c => c.LocationId)
             .ToDictionary(
                 g => g.Key,
-                g => (IReadOnlyList<LocationContainerDto>)g.Select(c => new LocationContainerDto
-                {
-                    ContainerName = c.ContainerName,
-                    ReceivingRecordId = c.ReceivingRecordId,
-                    ReceivingCode = c.ReceivingCode,
-                    Quantity = c.Quantity,
-                    ItemName = c.ItemName,
-                    ReceivedAt = c.ReceivedAt
-                }).ToList());
+                g => LocationContainerMapper.MapContainers(g));
 
         var dtos = filteredLocations.Select(l => new WarehouseLocationDto
         {
@@ -57,6 +51,7 @@ public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWareho
             Rack = l.Rack,
             QuantityBox = l.QuantityBox,
             IsActive = l.IsActive,
+            PartStock = partStock.Where(s => s.LocationId == l.LocationId).ToList(),
             Containers = containersByLocation.TryGetValue(l.LocationId, out var cList) ? cList : Array.Empty<LocationContainerDto>()
         }).ToList();
 

@@ -30,9 +30,9 @@ public sealed class ConfirmReceivingQuantityCommandHandler
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
 
         var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record);
-        if (comparisons.Count == 0 || comparisons.Any(item => item.Difference != 0))
+        if (comparisons.Count == 0 || comparisons.Any(item => item.BatchItemId.HasValue && item.Difference < 0))
             return Result<ReceivingRecordDto>.Failure(
-                "Chỉ có thể xác nhận đủ khi tổng thực nhận của mọi sản phẩm khớp số lượng PO", 409);
+                "Chỉ có thể hoàn tất nhập kho khi mọi sản phẩm trong PO đạt đủ hoặc vượt số lượng", 409);
 
         if (record.Instruments.Count == 0)
             return Result<ReceivingRecordDto>.Failure("Phiếu nhập chưa có sản phẩm thực nhận", 400);
@@ -42,7 +42,7 @@ public sealed class ConfirmReceivingQuantityCommandHandler
             new InspectReceivingRecordDto
             {
                 Result = "Passed",
-                Notes = "Tổng số lượng thực nhận theo các container đã khớp PO.",
+                Notes = "Tổng số lượng thực nhận đã đáp ứng đủ số lượng PO (hoàn tất nhập kho).",
                 LineResults = record.Instruments.Select(line => new ReceivingLineInspectionItemDto
                 {
                     ReceivingInstrumentId = line.ReceivingInstrumentId,

@@ -42,12 +42,15 @@ public sealed class GetSparePartsQueryHandler
         CancellationToken cancellationToken)
     {
         var items = await _repository.GetAllAsync(request.Search, request.Category, request.BelowThreshold, cancellationToken);
-        var boxCounts = await _repository.GetBoxCountsAsync(items.Select(i => i.SparePartId), cancellationToken);
+        var ids = items.Select(i => i.SparePartId).ToList();
+        var boxCounts = await _repository.GetBoxCountsAsync(ids, cancellationToken);
+        var priceBranches = await _repository.GetPriceBranchesAsync(ids, cancellationToken);
 
         var dtos = items.Select(sp =>
         {
             var dto = MapToDto(sp);
             dto.TotalBoxes = boxCounts.TryGetValue(sp.SparePartId, out var count) ? count : 0;
+            dto.PriceBranches = priceBranches.TryGetValue(sp.SparePartId, out var branches) ? branches : new();
             return dto;
         }).ToList();
 
@@ -95,8 +98,10 @@ public sealed class GetSparePartByIdQueryHandler
             return Result<SparePartDto>.Failure("Không tìm thấy linh kiện", 404);
 
         var boxCounts = await _repository.GetBoxCountsAsync(new[] { sp.SparePartId }, cancellationToken);
+        var priceBranches = await _repository.GetPriceBranchesAsync(new[] { sp.SparePartId }, cancellationToken);
         var dto = MapToDto(sp);
         dto.TotalBoxes = boxCounts.TryGetValue(sp.SparePartId, out var count) ? count : 0;
+        dto.PriceBranches = priceBranches.TryGetValue(sp.SparePartId, out var branches) ? branches : new();
 
         return Result<SparePartDto>.Success(dto);
     }

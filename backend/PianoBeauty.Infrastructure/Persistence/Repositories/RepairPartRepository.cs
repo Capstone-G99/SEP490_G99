@@ -156,18 +156,15 @@ public sealed class RepairPartRepository : IRepairPartRepository
             .Select(part => (decimal?)part.TotalCost)
             .SumAsync(cancellationToken) ?? 0m;
 
-        var totalRepairPartsCost = await _context.RepairParts
-            .Where(part => part.RepairDetail.RepairOrder.InstrumentId == order.InstrumentId
-                && part.RepairDetail.RepairOrder.Status == "COMPLETED")
-            .Select(part => (decimal?)part.TotalCost)
-            .SumAsync(cancellationToken) ?? 0m;
+        var totalRepairPartsCost = await InventoryValuation.SpentRepairCostAsync(_context, order.InstrumentId, cancellationToken);
 
         return CreateCalculation(
             order.InstrumentId,
             repairOrderId,
             purchasePrice,
             repairOrderPartsCost,
-            totalRepairPartsCost);
+            totalRepairPartsCost,
+            await _context.Instruments.Where(i => i.InstrumentId == order.InstrumentId).Select(i => i.CostBasisAdjustment).SingleAsync(cancellationToken));
     }
 
     public async Task<RepairCostCalculation?> GetCostByInstrumentIdAsync(
@@ -183,18 +180,15 @@ public sealed class RepairPartRepository : IRepairPartRepository
             return null;
         }
 
-        var totalRepairPartsCost = await _context.RepairParts
-            .Where(part => part.RepairDetail.RepairOrder.InstrumentId == instrumentId
-                && part.RepairDetail.RepairOrder.Status == "COMPLETED")
-            .Select(part => (decimal?)part.TotalCost)
-            .SumAsync(cancellationToken) ?? 0m;
+        var totalRepairPartsCost = await InventoryValuation.SpentRepairCostAsync(_context, instrumentId, cancellationToken);
 
         return CreateCalculation(
             instrumentId,
             repairOrderId: null,
             purchasePrice.Value,
             repairOrderPartsCost: null,
-            totalRepairPartsCost);
+            totalRepairPartsCost,
+            await _context.Instruments.Where(i => i.InstrumentId == instrumentId).Select(i => i.CostBasisAdjustment).SingleAsync(cancellationToken));
     }
 
     private IQueryable<RepairPart> BuildPartQuery(bool asNoTracking)
@@ -224,14 +218,10 @@ public sealed class RepairPartRepository : IRepairPartRepository
         var instrument = await _context.Instruments
             .SingleAsync(item => item.InstrumentId == instrumentId, cancellationToken);
 
-        var totalRepairPartsCost = await _context.RepairParts
-            .Where(part => part.RepairDetail.RepairOrder.InstrumentId == instrumentId
-                && part.RepairDetail.RepairOrder.Status == "COMPLETED")
-            .Select(part => (decimal?)part.TotalCost)
-            .SumAsync(cancellationToken) ?? 0m;
+        var totalRepairPartsCost = await InventoryValuation.SpentRepairCostAsync(_context, instrumentId, cancellationToken);
 
         instrument.CurrentCostPrice = decimal.Round(
-            instrument.PurchasePrice + totalRepairPartsCost,
+            instrument.PurchasePrice + instrument.CostBasisAdjustment + totalRepairPartsCost,
             2,
             MidpointRounding.AwayFromZero);
         instrument.UpdatedAt = DateTime.UtcNow;
@@ -242,7 +232,8 @@ public sealed class RepairPartRepository : IRepairPartRepository
         long? repairOrderId,
         decimal purchasePrice,
         decimal? repairOrderPartsCost,
-        decimal totalRepairPartsCost)
+        decimal totalRepairPartsCost,
+        decimal costBasisAdjustment = 0)
     {
         return new RepairCostCalculation(
             instrumentId,
@@ -251,7 +242,7 @@ public sealed class RepairPartRepository : IRepairPartRepository
             repairOrderPartsCost,
             totalRepairPartsCost,
             decimal.Round(
-                purchasePrice + totalRepairPartsCost,
+                purchasePrice + costBasisAdjustment + totalRepairPartsCost,
                 2,
                 MidpointRounding.AwayFromZero));
     }

@@ -25,6 +25,7 @@ public class GetWarehouseLocationByIdQueryHandler : IRequestHandler<GetWarehouse
         }
 
         var containers = await _locationRepository.GetContainersByLocationIdsAsync(new[] { location.LocationId }, cancellationToken);
+        var partStock = await _locationRepository.GetPartStockAsync(new[] { location.LocationId }, cancellationToken);
 
         var dto = new WarehouseLocationDetailDto
         {
@@ -39,15 +40,9 @@ public class GetWarehouseLocationByIdQueryHandler : IRequestHandler<GetWarehouse
             QuantityBox = location.QuantityBox,
             IsActive = location.IsActive,
             InstrumentCount = 0,
-            Containers = containers.Select(c => new LocationContainerDto
-            {
-                ContainerName = c.ContainerName,
-                ReceivingRecordId = c.ReceivingRecordId,
-                ReceivingCode = c.ReceivingCode,
-                Quantity = c.Quantity,
-                ItemName = c.ItemName,
-                ReceivedAt = c.ReceivedAt
-            }).ToList()
+            SparePartCount = partStock?.Where(s => s.RemainingQuantity > 0).Select(s => s.SparePartId).Distinct().Count() ?? 0,
+            PartStock = partStock ?? Array.Empty<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>(),
+            Containers = LocationContainerMapper.MapContainers(containers)
         };
 
         return Result<WarehouseLocationDetailDto>.Success(dto);

@@ -131,6 +131,7 @@ export default function RepairManagement() {
       const matchKeyword =
         !keyword ||
         String(r.repairOrderId).includes(keyword) ||
+        String(r.serialNumber || '').toLowerCase().includes(keyword) ||
         String(r.inventoryNumber || '').toLowerCase().includes(keyword) ||
         String(r.instrumentId || '').includes(keyword) ||
         String(r.technicianUsername || '').toLowerCase().includes(keyword) ||
@@ -329,8 +330,13 @@ export default function RepairManagement() {
                 <>
                   <div className="repair-linked-grid">
                     <div>
-                      <span>Mã đàn / Serial</span>
-                      <strong>{linkedOrder.inventoryNumber || `#${linkedOrder.instrumentId}`}</strong>
+                      <span>Nhạc cụ (Serial)</span>
+                      <strong>{linkedOrder.serialNumber || linkedOrder.inventoryNumber || `#${linkedOrder.instrumentId}`}</strong>
+                      {linkedOrder.serialNumber && linkedOrder.inventoryNumber && (
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>
+                          Mã định danh: {linkedOrder.inventoryNumber}
+                        </div>
+                      )}
                     </div>
                     <div>
                       <span>Kỹ thuật viên phụ trách</span>
@@ -490,11 +496,19 @@ export default function RepairManagement() {
                           </td>
                           <td>
                             <div className="repair-instrument-cell">
-                              <strong>{r.inventoryNumber || `Đàn #${r.instrumentId}`}</strong>
-                              {r.inventoryNumber && (
-                                <span style={{ fontSize: '11px', color: '#64748b' }}>
-                                  Mã ID: #{r.instrumentId}
-                                </span>
+                              <strong>{r.serialNumber || r.inventoryNumber || `Đàn #${r.instrumentId}`}</strong>
+                              {r.serialNumber ? (
+                                r.inventoryNumber && (
+                                  <span style={{ fontSize: '11px', color: '#64748b' }}>
+                                    Mã định danh: {r.inventoryNumber}
+                                  </span>
+                                )
+                              ) : (
+                                r.instrumentId && (
+                                  <span style={{ fontSize: '11px', color: '#64748b' }}>
+                                    Mã ID: #{r.instrumentId}
+                                  </span>
+                                )
                               )}
                             </div>
                           </td>

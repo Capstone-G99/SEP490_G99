@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -19,9 +19,12 @@ import {
   User,
   Wrench,
   X,
+  RotateCcw,
 } from 'lucide-react';
 import outboundOrderService from '../../api/outboundOrderService';
 import repairOutboundService from '../../api/repairOutboundService';
+import { findMatchingMaterial } from '../../utils/repairPickingHelper';
+import { businessGet } from '../../api/businessService';
 import { apiErrorMessage } from '../../api/apiError';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
@@ -34,7 +37,10 @@ const STATUS_MAP = {
   Assigned: { label: 'Đã phân công', class: 'assigned' },
   Picking: { label: 'Đang soạn hàng', class: 'picking' },
   Inspected: { label: 'Đã kiểm hàng', class: 'inspected' },
-  Completed: { label: 'Đã xuất kho', class: 'completed' },
+  PendingDispatch: { label: 'Chờ xuất', class: 'assigned' },
+  Dispatched: { label: 'Đã xuất', class: 'picking' },
+  Completed: { label: 'Hoàn thành', class: 'completed' },
+  Failed: { label: 'Thất bại', class: 'cancelled' },
   Cancelled: { label: 'Đã hủy', class: 'cancelled' },
 };
 
@@ -62,11 +68,116 @@ export default function OutboundOrderManagement() {
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);
   const [partDetail, setPartDetail] = useState(null);
+  const [partDetailMaterials, setPartDetailMaterials] = useState([]);
+  const [allRepairMaterials, setAllRepairMaterials] = useState([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
 
-  const loadPartOrders = useCallback(() => {
-    setPartOrders(repairOutboundService.getAll());
+  useEffect(() => {
+    if (!partDetail?.repairOrderId) {
+      setPartDetailMaterials([]);
+      return;
+    }
+    let active = true;
+    businessGet('business-inventory/repair-materials', { repairOrderId: partDetail.repairOrderId })
+      .then((data) => {
+        if (active && Array.isArray(data)) {
+          const filtered = partDetail.repairDetailId
+            ? data.filter(m => Number(m.repairDetailId) === Number(partDetail.repairDetailId))
+            : data;
+          setPartDetailMaterials(filtered);
+        }
+      })
+      .catch(() => {
+        if (active) setPartDetailMaterials([]);
+      });
+    return () => { active = false; };
+  }, [partDetail?.repairOrderId, partDetail?.repairDetailId]);
+
+  const totalPartsReturned = useMemo(() => {
+    if (!partDetail) return 0;
+    if (partDetail.status === 'CANCELLED_PART_RETURNED') {
+      return (partDetail.items || []).reduce((s, p) => s + (Number(p.quantity) || 0), 0);
+    }
+    return partDetailMaterials.reduce((s, m) => s + (Number(m.returnedQuantity) || 0), 0);
+  }, [partDetail, partDetailMaterials]);
+
+  const loadPartOrders = useCallback(async () => {
+    let localList = repairOutboundService.getAll();
+    try {
+      const mats = await businessGet('business-inventory/repair-materials');
+      if (Array.isArray(mats)) {
+        setAllRepairMaterials(mats);
+
+        // Tự động khôi phục / đồng bộ các đợt xuất kho từ backend nếu local bị thiếu
+        const groups = new Map();
+        mats.forEach(m => {
+          if (!m.repairOrderId) return;
+          const detailId = m.repairDetailId || 1;
+          const key = `${m.repairOrderId}_${detailId}`;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(m);
+        });
+
+        for (const [key, allocs] of groups.entries()) {
+          const [orderIdStr, detailIdStr] = key.split('_');
+          const orderId = Number(orderIdStr);
+          const detailId = Number(detailIdStr);
+
+          // Kiểm tra xem đã có phiếu xuất cho đúng đợt này chưa
+          const exists = localList.some(o => 
+            Number(o.repairOrderId) === orderId && 
+            (Number(o.repairDetailId) === detailId || (typeof o.outboundOrderId === 'string' && o.outboundOrderId.endsWith(`-D${detailId}`)))
+          );
+
+          if (!exists) {
+            const firstAlloc = allocs[0];
+            const roundNum = detailId;
+            const restoredRecord = {
+              outboundOrderId: `XK-LK-${orderId}-D${detailId}`,
+              orderCode: `XK-LK-${orderId} (Đợt ${roundNum})`,
+              repairOrderId: orderId,
+              repairDetailId: detailId,
+              roundNumber: roundNum,
+              outboundType: 'SPARE_PART',
+              outboundDate: firstAlloc.createdAt || new Date().toISOString(),
+              instrumentSerial: `#${orderId}`,
+              technicianName: 'Kỹ thuật viên',
+              approvedBy: 'Manager',
+              status: 'TECHNICIAN_PICKED',
+              statusLabel: 'Repair technician đã lấy hàng',
+              items: allocs.map(a => ({
+                partName: a.partName,
+                partCode: a.partCode || '',
+                quantity: a.quantity,
+                usedQuantity: a.usedQuantity,
+                returnedQuantity: a.returnedQuantity,
+                repairPartId: a.repairPartId,
+                repairDetailId: detailId,
+                sparePartLotId: a.sparePartLotId,
+                repairMaterialAllocationId: a.repairMaterialAllocationId,
+                unitCost: a.unitCost,
+                containerName: a.containerName || '1',
+                locationCode: a.locationCode || 'Chưa gán',
+                locationName: a.locationName || '',
+                note: a.returnedQuantity > 0 ? `Đã hoàn trả ${a.returnedQuantity} cái về kho` : 'Đã sử dụng'
+              })),
+              remarks: `Lịch sử xuất linh kiện đợt ${roundNum} cho đơn #${orderId}`
+            };
+            localList.push(restoredRecord);
+          }
+        }
+
+        // Chạy khử trùng lặp loại bỏ bản ghi thừa legacy và chuẩn hóa số đợt
+        localList = repairOutboundService.cleanAndDeduplicate(localList, mats);
+        repairOutboundService.saveAll(localList);
+      }
+    } catch (e) {
+      console.error('Error loading part orders:', e);
+      localList = repairOutboundService.cleanAndDeduplicate(localList, []);
+      repairOutboundService.saveAll(localList);
+    }
+    setPartOrders(localList);
   }, []);
 
   const loadOrders = useCallback(async () => {
@@ -166,7 +277,7 @@ export default function OutboundOrderManagement() {
   useEffect(() => { setPage(1); }, [search, statusFilter, dateFrom, dateTo, activeTab]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
-  const statuses = ['Draft', 'Assigned', 'Picking', 'Inspected', 'Completed', 'Cancelled'];
+  const statuses = ['Draft', 'Assigned', 'Picking', 'Inspected', 'PendingDispatch', 'Dispatched', 'Completed', 'Failed', 'Cancelled'];
   const hasFilters = Boolean(search || statusFilter || dateFrom || dateTo);
   const clearFilters = () => {
     setSearch('');
@@ -480,12 +591,28 @@ export default function OutboundOrderManagement() {
                         </span>
                       </td>
                       <td data-label="Linh kiện xuất kho">
-                        <div>
-                          <strong>{item.items?.length || 0} loại ({item.items?.reduce((sum, p) => sum + (p.quantity || 1), 0) || 0} cái)</strong>
-                          <div style={{ fontSize: '11px', color: '#667085', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '200px' }}>
-                            {item.items?.map((p) => `${p.partName} (x${p.quantity})`).join(', ')}
-                          </div>
-                        </div>
+                        {(() => {
+                          const orderMats = (allRepairMaterials || []).filter(m => 
+                            Number(m.repairOrderId) === Number(item.repairOrderId) &&
+                            (item.repairDetailId && m.repairDetailId ? Number(m.repairDetailId) === Number(item.repairDetailId) : true)
+                          );
+                          const totalReturned = item.status === 'CANCELLED_PART_RETURNED'
+                            ? (item.items?.reduce((sum, p) => sum + (p.quantity || 1), 0) || 0)
+                            : orderMats.reduce((sum, m) => sum + (Number(m.returnedQuantity) || 0), 0);
+                          return (
+                            <div>
+                              <strong>{item.items?.length || 0} loại ({item.items?.reduce((sum, p) => sum + (p.quantity || 1), 0) || 0} cái)</strong>
+                              {totalReturned > 0 && (
+                                <div style={{ fontSize: '11px', color: '#047857', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', marginTop: '2px', background: '#ecfdf5', padding: '1px 6px', borderRadius: '4px', border: '1px solid #a7f3d0' }}>
+                                  ↩ Đã hoàn: {totalReturned} cái
+                                </div>
+                              )}
+                              <div style={{ fontSize: '11px', color: '#667085', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '200px', marginTop: '2px' }}>
+                                {item.items?.map((p) => `${p.partName} (x${p.quantity})`).join(', ')}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td data-label="Ngày tạo phiếu">{formatDate(item.outboundDate)}</td>
                       <td data-label="Trạng thái">{formatPartStatus(item.status)}</td>
@@ -508,8 +635,8 @@ export default function OutboundOrderManagement() {
                               className="action-btn success"
                               title="Xác nhận KTV đã lấy hàng"
                               onClick={() => {
-                                if (window.confirm(`Xác nhận kỹ thuật viên đã lấy linh kiện cho đơn #${item.repairOrderId}?`)) {
-                                  repairOutboundService.markTechnicianPicked(item.repairOrderId);
+                                if (window.confirm(`Xác nhận kỹ thuật viên đã lấy linh kiện cho phiếu ${item.orderCode}?`)) {
+                                  repairOutboundService.markTechnicianPicked(item.repairOrderId, item.repairDetailId);
                                   loadPartOrders();
                                 }
                               }}
@@ -759,6 +886,18 @@ export default function OutboundOrderManagement() {
                   </div>
                 )}
 
+                {totalPartsReturned > 0 && partDetail.status !== 'CANCELLED_PART_RETURNED' && (
+                  <div className="outbound-part-alert returned" style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                    <RotateCcw size={18} style={{ flexShrink: 0, marginTop: '2px', color: '#7c3aed' }} />
+                    <div>
+                      <strong>📦 Có linh kiện hoàn lại kho ({totalPartsReturned} cái):</strong>
+                      <p style={{ margin: '4px 0 0' }}>
+                        Kỹ thuật viên đã đối chiếu thực tế và hoàn trả {totalPartsReturned} linh kiện dư về đúng vị trí thùng ban đầu. Số lượng tồn kho và thùng lưu trữ đã được cộng hoàn tương ứng.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {partDetail.status === 'WAITING_TECHNICIAN_PICKUP' && (
                   <div className="outbound-part-alert waiting">
                     <strong>⏳ Chờ repair technician nhận hàng:</strong> Phiếu xuất đã được Manager duyệt. Linh kiện đang sẵn sàng tại các thùng và kệ kho theo chỉ dẫn dưới đây.
@@ -778,41 +917,105 @@ export default function OutboundOrderManagement() {
                       <thead>
                         <tr>
                           <th style={{ width: '40px' }}>STT</th>
+                          <th>Mã linh kiện</th>
                           <th>Tên linh kiện</th>
-                          <th>Số lượng</th>
+                          <th style={{ textAlign: 'center' }}>Đã xuất</th>
+                          <th style={{ textAlign: 'center' }}>Thực dùng</th>
+                          <th style={{ textAlign: 'center' }}>Hoàn trả kho</th>
                           <th>Vị trí thùng (Container)</th>
                           <th>Vị trí kệ kho</th>
-                          <th>Chỉ dẫn lấy hàng</th>
+                          <th>Chỉ dẫn &amp; Trạng thái hoàn trả</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {(partDetail.items || []).map((p, idx) => (
-                          <tr key={idx}>
-                            <td><strong>{idx + 1}</strong></td>
-                            <td><strong>{p.partName}</strong></td>
-                            <td><strong style={{ color: '#047857' }}>{p.quantity} cái</strong></td>
-                            <td>
-                              <span className="outbound-container-tag">
-                                📦 {p.containerName || 'Kệ chung'}
-                              </span>
-                            </td>
-                            <td>
-                              <strong>{p.locationCode || 'Chưa gán kệ'}</strong>
-                              {p.locationFull && <div style={{ fontSize: '11px', color: '#667085' }}>{p.locationFull}</div>}
-                            </td>
-                            <td>
-                              {p.isDepleted ? (
-                                <span style={{ background: '#ecfdf5', color: '#065f46', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #a7f3d0' }}>
-                                  ✓ Dùng hết trọn thùng (100%)
-                                </span>
-                              ) : (
-                                <span style={{ fontSize: '12px', color: '#475467' }}>
-                                  {p.note || 'Lấy từ kệ lưu trữ'}
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                        {(() => {
+                          const modalUsedAllocIds = new Set();
+                          return (partDetail.items || []).map((p, idx) => {
+                            const mat = findMatchingMaterial(p, partDetailMaterials, modalUsedAllocIds);
+                            const issuedQty = Number(p.quantity ?? mat?.quantity) || 0;
+                            const isCancelledReturn = partDetail.status === 'CANCELLED_PART_RETURNED';
+                            const hasUsage = mat?.usedQuantity != null || isCancelledReturn;
+                            const usedQty = isCancelledReturn ? 0 : (mat?.usedQuantity != null ? Number(mat.usedQuantity) : issuedQty);
+                            const returnedQty = isCancelledReturn ? issuedQty : (mat?.returnedQuantity != null ? Number(mat.returnedQuantity) : 0);
+                            const partCode = p.partCode || mat?.partCode || '—';
+
+                            return (
+                              <tr key={idx}>
+                                <td><strong>{idx + 1}</strong></td>
+                                <td>
+                                  <strong style={{ color: '#475569', fontSize: '12px', letterSpacing: '0.5px' }}>
+                                    {partCode}
+                                  </strong>
+                                </td>
+                                <td><strong>{p.partName}</strong></td>
+                                <td style={{ textAlign: 'center' }}>
+                                  <strong style={{ color: '#334155' }}>{issuedQty} cái</strong>
+                                </td>
+                                <td style={{ textAlign: 'center' }}>
+                                  {hasUsage ? (
+                                    <strong style={{ color: usedQty > 0 ? '#1d4ed8' : '#64748b' }}>
+                                      {usedQty} cái
+                                    </strong>
+                                  ) : (
+                                    <span style={{ color: '#94a3b8', fontSize: '12px' }}>Chưa chốt</span>
+                                  )}
+                                </td>
+                                <td style={{ textAlign: 'center' }}>
+                                  {returnedQty > 0 ? (
+                                    <span style={{ 
+                                      background: '#ecfdf5', 
+                                      color: '#047857', 
+                                      padding: '3px 8px', 
+                                      borderRadius: '6px', 
+                                      fontSize: '11.5px', 
+                                      fontWeight: 700, 
+                                      border: '1px solid #a7f3d0',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '3px'
+                                    }}>
+                                      ↩ {returnedQty} cái
+                                    </span>
+                                  ) : hasUsage ? (
+                                    <span style={{ color: '#94a3b8', fontSize: '12px' }}>0</span>
+                                  ) : (
+                                    <span style={{ color: '#cbd5e1', fontSize: '12px' }}>—</span>
+                                  )}
+                                </td>
+                                <td>
+                                  <span className="outbound-container-tag">
+                                    📦 {p.containerName || mat?.containerName || 'Kệ chung'}
+                                  </span>
+                                </td>
+                                <td>
+                                  <strong>{p.locationCode || mat?.locationCode || 'Chưa gán kệ'}</strong>
+                                  {(p.locationFull || mat?.locationName) && (
+                                    <div style={{ fontSize: '11px', color: '#667085' }}>{p.locationFull || mat?.locationName}</div>
+                                  )}
+                                </td>
+                                <td>
+                                  {returnedQty > 0 && usedQty === 0 ? (
+                                    <span style={{ background: '#ecfdf5', color: '#047857', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #a7f3d0' }}>
+                                      ✓ Đã hoàn trả kho 100%
+                                    </span>
+                                  ) : returnedQty > 0 ? (
+                                    <span style={{ background: '#ecfdf5', color: '#047857', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #a7f3d0' }}>
+                                      ✓ Hoàn {returnedQty} · Dùng {usedQty}
+                                    </span>
+                                  ) : p.isDepleted ? (
+                                    <span style={{ background: '#eff6ff', color: '#1e40af', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #bfdbfe' }}>
+                                      ✓ Dùng hết trọn thùng (100%)
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontSize: '12px', color: '#475467' }}>
+                                      {p.note || 'Lấy từ kệ lưu trữ'}
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          });
+                        })()}
                       </tbody>
                     </table>
                   </div>

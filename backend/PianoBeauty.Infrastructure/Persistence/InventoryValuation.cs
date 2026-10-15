@@ -1,0 +1,286 @@
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using PianoBeauty.Domain;
+using PianoBeauty.Domain.Entities;
+
+namespace PianoBeauty.Infrastructure.Persistence;
+
+public static class InventoryValuation
+{
+    public static async Task<decimal> SpentRepairCostAsync(PianoBeautyDbContext db, long instrumentId, CancellationToken ct)
+    {
+        var materialCost = await db.RepairMaterialAllocations.Where(a => a.RepairPart.RepairDetail.RepairOrder.InstrumentId == instrumentId)
+            .SumAsync(a => (decimal?)((a.UsedQuantity ?? 0) * a.UnitCost), ct) ?? 0;
+        var legacy = await db.RepairParts.Where(p => p.RepairDetail.RepairOrder.InstrumentId == instrumentId && p.RepairDetail.RepairOrder.Status == "COMPLETED"
+            && !db.RepairMaterialAllocations.Any(a => a.RepairPartId == p.RepairPartId)).SumAsync(p => (decimal?)p.TotalCost, ct) ?? 0;
+        return materialCost + legacy;
+    }
+
+    public static async Task RecalculateCostAsync(PianoBeautyDbContext db, long instrumentId, CancellationToken ct)
+    {
+        var instrument = await db.Instruments.SingleAsync(i => i.InstrumentId == instrumentId, ct);
+        instrument.CurrentCostPrice = instrument.PurchasePrice + instrument.CostBasisAdjustment + await SpentRepairCostAsync(db, instrumentId, ct);
+        instrument.UpdatedAt = DateTime.UtcNow;
+    }
+    public static async Task AssignVersionAsync(PianoBeautyDbContext db, Instrument instrument, CancellationToken ct)
+    {
+        instrument.Condition = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+        var current = instrument.PriceVersion ?? (instrument.InstrumentPriceVersionId.HasValue
+            ? await db.InstrumentPriceVersions.FindAsync([instrument.InstrumentPriceVersionId.Value], ct) : null);
+        if (current is not null && current.Condition == instrument.Condition && current.ModelId == instrument.ModelId)
+        {
+            instrument.PurchasePrice = current.PurchasePrice;
+            return;
+        }
+        var price = instrument.IsSurplus ? 0 : instrument.PurchasePrice;
+        var versions = await db.InstrumentPriceVersions.Where(v => v.ModelId == instrument.ModelId && v.Condition == instrument.Condition).OrderByDescending(v => v.Version).ToListAsync(ct);
+        var latest = versions.FirstOrDefault(v => v.IsSurplus == instrument.IsSurplus);
+        if (latest is null || latest.PurchasePrice != price)
+        {
+            latest = new InstrumentPriceVersion { ModelId = instrument.ModelId, Condition = instrument.Condition,
+                Version = (versions.FirstOrDefault()?.Version ?? 0) + 1, PurchasePrice = price, IsSurplus = instrument.IsSurplus };
+            db.InstrumentPriceVersions.Add(latest);
+        }
+        instrument.PriceVersion = latest;
+        instrument.PurchasePrice = price;
+    }
+
+    public static async Task CreateReceivedLotsAsync(PianoBeautyDbContext db, ReceivingRecord record, CancellationToken ct)
+    {
+        var existingLotEntryIds = await db.SparePartLots
+            .Where(l => l.ReceivingQuantityEntryId != null && record.QuantityEntries.Select(e => e.ReceivingQuantityEntryId).Contains(l.ReceivingQuantityEntryId.Value))
+            .Select(l => l.ReceivingQuantityEntryId!.Value)
+            .ToListAsync(ct);
+
+        if (existingLotEntryIds.Count > 0 && existingLotEntryIds.Count == record.QuantityEntries.Count)
+            return;
+
+        var allSpareParts = await db.SpareParts.ToListAsync(ct);
+        var partByName = allSpareParts
+            .GroupBy(p => p.PartName.Trim().ToLower())
+            .ToDictionary(g => g.Key, g => g.First());
+        var partByCode = allSpareParts
+            .GroupBy(p => p.PartCode.Trim().ToLower())
+            .ToDictionary(g => g.Key, g => g.First());
+
+        // Theo dõi số lượng đã phân bổ vào PO cho từng BatchItem để nhận diện các thùng nhập thừa vượt quá PO
+        var cumulativeByBatchItem = new Dictionary<long, int>();
+        var orderedByBatchItem = record.Batch?.BatchItems
+            .Where(i => i.IsSparePart)
+            .ToDictionary(i => i.BatchItemId, i => i.Quantity) ?? new Dictionary<long, int>();
+
+        foreach (var entry in record.QuantityEntries.OrderBy(e => e.ReceivingQuantityEntryId))
+        {
+            if (existingLotEntryIds.Contains(entry.ReceivingQuantityEntryId))
+                continue;
+
+            // 1. Entry có liên kết BatchItem trong PO
+            if (entry.BatchItemId.HasValue)
+            {
+                var item = record.Batch?.BatchItems.FirstOrDefault(i => i.BatchItemId == entry.BatchItemId.Value && i.IsSparePart);
+                if (item?.SparePartId != null)
+                {
+                    var orderedQty = orderedByBatchItem.GetValueOrDefault(item.BatchItemId, item.Quantity);
+                    var currentCum = cumulativeByBatchItem.GetValueOrDefault(item.BatchItemId, 0);
+
+                    if (currentCum >= orderedQty)
+                    {
+                        // Toàn bộ thùng này là hàng thừa ngoài PO -> Giá 0 VNĐ
+                        entry.PurchaseUnitPrice = 0;
+                        db.SparePartLots.Add(new SparePartLot
+                        {
+                            SparePartId = item.SparePartId.Value,
+                            BatchItemId = item.BatchItemId,
+                            ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
+                            ContainerName = entry.ContainerName,
+                            UnitCost = 0,
+                            ReceivedQuantity = entry.Quantity,
+                            RemainingQuantity = entry.Quantity,
+                            LocationId = entry.LocationId,
+                            ReceivedAt = entry.ReceivedAt
+                        });
+                    }
+                    else if (currentCum + entry.Quantity > orderedQty)
+                    {
+                        // Thùng này có một phần trong PO và một phần vượt quá PO
+                        var inPoQty = orderedQty - currentCum;
+                        var surplusQty = entry.Quantity - inPoQty;
+
+                        // Nhánh trong PO (giá PO)
+                        db.SparePartLots.Add(new SparePartLot
+                        {
+                            SparePartId = item.SparePartId.Value,
+                            BatchItemId = item.BatchItemId,
+                            ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
+                            ContainerName = $"{entry.ContainerName} (Trong PO)",
+                            UnitCost = item.ProposedPurchasePrice,
+                            ReceivedQuantity = inPoQty,
+                            RemainingQuantity = inPoQty,
+                            LocationId = entry.LocationId,
+                            ReceivedAt = entry.ReceivedAt
+                        });
+
+                        // Nhánh ngoài PO (giá 0 VNĐ)
+                        db.SparePartLots.Add(new SparePartLot
+                        {
+                            SparePartId = item.SparePartId.Value,
+                            BatchItemId = item.BatchItemId,
+                            ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
+                            ContainerName = $"{entry.ContainerName} (Ngoài PO)",
+                            UnitCost = 0,
+                            ReceivedQuantity = surplusQty,
+                            RemainingQuantity = surplusQty,
+                            LocationId = entry.LocationId,
+                            ReceivedAt = entry.ReceivedAt
+                        });
+
+                        entry.PurchaseUnitPrice = item.ProposedPurchasePrice;
+                    }
+                    else
+                    {
+                        // Hoàn toàn trong PO -> Giá đề xuất PO
+                        entry.PurchaseUnitPrice = item.ProposedPurchasePrice;
+                        db.SparePartLots.Add(new SparePartLot
+                        {
+                            SparePartId = item.SparePartId.Value,
+                            BatchItemId = item.BatchItemId,
+                            ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
+                            ContainerName = entry.ContainerName,
+                            UnitCost = item.ProposedPurchasePrice,
+                            ReceivedQuantity = entry.Quantity,
+                            RemainingQuantity = entry.Quantity,
+                            LocationId = entry.LocationId,
+                            ReceivedAt = entry.ReceivedAt
+                        });
+                    }
+
+                    cumulativeByBatchItem[item.BatchItemId] = currentCum + entry.Quantity;
+                }
+                // PO entries (whether spare part or instrument) are completely handled above; never fall through to outside-PO matching.
+                continue;
+            }
+
+            // 2. Entry ngoài PO (BatchItemId == null)
+            SparePart? matchingPart = null;
+            if (!string.IsNullOrWhiteSpace(entry.InstrumentName))
+            {
+                var cleanName = entry.InstrumentName.Trim().ToLower();
+                if (partByName.TryGetValue(cleanName, out var pName))
+                {
+                    matchingPart = pName;
+                }
+                else if (partByCode.TryGetValue(cleanName, out var pCode))
+                {
+                    matchingPart = pCode;
+                }
+            }
+
+            if (matchingPart == null && !string.IsNullOrWhiteSpace(entry.Notes))
+            {
+                bool notesIndicateSparePart =
+                    entry.Notes.Contains("linh kiện", StringComparison.OrdinalIgnoreCase) ||
+                    entry.Notes.Contains("spare part", StringComparison.OrdinalIgnoreCase);
+
+                if (notesIndicateSparePart)
+                {
+                    matchingPart = allSpareParts.FirstOrDefault(p =>
+                        entry.Notes.Contains(p.PartName, StringComparison.OrdinalIgnoreCase) ||
+                        Regex.IsMatch(entry.Notes, $@"\b{Regex.Escape(p.PartCode)}\b", RegexOptions.IgnoreCase));
+                }
+            }
+
+            if (matchingPart != null)
+            {
+                // Sản phẩm thừa ngoài PO có giá nhập = 0 VNĐ
+                entry.PurchaseUnitPrice = 0;
+                db.SparePartLots.Add(new SparePartLot
+                {
+                    SparePartId = matchingPart.SparePartId,
+                    BatchItemId = null,
+                    ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
+                    ContainerName = entry.ContainerName,
+                    UnitCost = 0,
+                    ReceivedQuantity = entry.Quantity,
+                    RemainingQuantity = entry.Quantity,
+                    LocationId = entry.LocationId,
+                    ReceivedAt = entry.ReceivedAt
+                });
+            }
+        }
+    }
+
+    public static async Task ConsumeAsync(PianoBeautyDbContext db, RepairPart part, CancellationToken ct, IReadOnlyList<RepairMaterialPick>? picks = null)
+    {
+        if (!part.SparePartId.HasValue) return;
+        if (part.Quantity != decimal.Truncate(part.Quantity) || part.Quantity > int.MaxValue)
+            throw new BusinessRuleException("Linh kiện quản lý theo đơn vị nguyên.");
+        var remaining = (int)part.Quantity;
+        if (remaining <= 0) throw new BusinessRuleException("Số lượng linh kiện phải lớn hơn 0.");
+        var master = await db.SpareParts.SingleAsync(p => p.SparePartId == part.SparePartId, ct);
+        if (master.StockQuantity < remaining)
+            throw new BusinessRuleException($"Không đủ linh kiện '{master.PartName}' trong tồn kho (cần {remaining}, hiện có {master.StockQuantity}).");
+
+        var lots = await db.SparePartLots.Where(l => l.SparePartId == part.SparePartId && l.RemainingQuantity > 0)
+            .OrderBy(l => l.UnitCost).ThenBy(l => l.RemainingQuantity).ThenBy(l => l.ReceivedAt).ThenBy(l => l.SparePartLotId).ToListAsync(ct);
+
+        var currentLotSum = (int)lots.Sum(l => (long)l.RemainingQuantity);
+        var selected = picks?.Where(p => p.RepairPartId == part.RepairPartId).ToList();
+        if (selected != null && (selected.Any(p => p.Quantity <= 0) || selected.Sum(p => (long)p.Quantity) != remaining))
+            throw new BusinessRuleException("Số lượng lấy từ các thùng phải đúng số linh kiện đã duyệt.");
+        var legacyNeeded = selected == null ? Math.Max(0, remaining - currentLotSum) : selected.Where(p => p.SparePartLotId == null).Sum(p => p.Quantity);
+        if (legacyNeeded > master.StockQuantity - currentLotSum)
+            throw new BusinessRuleException("Tồn linh kiện chưa phân lô đã thay đổi. Vui lòng tải lại vị trí lấy hàng.");
+        if (legacyNeeded > 0)
+        {
+            var legacyLot = new SparePartLot
+            {
+                SparePartId = master.SparePartId,
+                ContainerName = "Kệ lưu trữ chung",
+                UnitCost = master.UnitPrice,
+                ReceivedQuantity = legacyNeeded,
+                RemainingQuantity = legacyNeeded,
+                LocationId = master.LocationId,
+                ReceivedAt = master.CreatedAt
+            };
+            db.SparePartLots.Add(legacyLot);
+            await db.SaveChangesAsync(ct);
+            lots.Add(legacyLot);
+            if (selected != null) selected = selected.Select(p => p.SparePartLotId == null ? p with { SparePartLotId = legacyLot.SparePartLotId } : p).ToList();
+        }
+        if (selected != null)
+        {
+            var quantities = selected.GroupBy(p => p.SparePartLotId!.Value).ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity));
+            if (quantities.Any(p => !lots.Any(l => l.SparePartLotId == p.Key && l.RemainingQuantity >= p.Value)))
+                throw new BusinessRuleException("Thùng linh kiện đã thay đổi, không đúng loại hoặc không còn đủ số lượng.");
+            lots = lots.Where(l => quantities.ContainsKey(l.SparePartLotId)).ToList();
+        }
+        decimal total = 0;
+        foreach (var lot in lots)
+        {
+            var take = selected == null ? Math.Min(remaining, lot.RemainingQuantity) : selected.Where(p => p.SparePartLotId == lot.SparePartLotId).Sum(p => p.Quantity);
+            if (take <= 0) continue;
+            lot.RemainingQuantity -= take; lot.Revision++;
+            db.RepairMaterialAllocations.Add(new RepairMaterialAllocation { RepairPart = part, Lot = lot, Quantity = take, UnitCost = lot.UnitCost });
+            total += take * lot.UnitCost; remaining -= take;
+            if (remaining == 0) break;
+        }
+        master.StockQuantity -= (int)part.Quantity; master.UpdatedAt = DateTime.UtcNow;
+        part.TotalCost = total; part.UnitCost = Math.Round(total / part.Quantity, 2);
+    }
+
+    public static async Task RestoreAsync(PianoBeautyDbContext db, RepairPart part, CancellationToken ct)
+    {
+        var allocations = await db.RepairMaterialAllocations.Include(a => a.Lot).Where(a => a.RepairPartId == part.RepairPartId).ToListAsync(ct);
+        foreach (var allocation in allocations.Where(a => a.UsedQuantity == null))
+        { allocation.ReturnedQuantity = allocation.Quantity; allocation.UsedQuantity = 0;
+            allocation.Lot.RemainingQuantity += allocation.Quantity; allocation.Lot.Revision++; allocation.Revision++; }
+        if (allocations.Count > 0 && part.SparePartId.HasValue)
+        {
+            var master = await db.SpareParts.SingleAsync(p => p.SparePartId == part.SparePartId, ct);
+            master.StockQuantity += allocations.Where(a => db.Entry(a).Property(x => x.UsedQuantity).OriginalValue == null).Sum(a => a.ReturnedQuantity);
+            master.UpdatedAt = DateTime.UtcNow;
+        }
+        part.TotalCost = allocations.Sum(a => (a.UsedQuantity ?? 0) * a.UnitCost);
+        part.UnitCost = part.Quantity == 0 ? 0 : Math.Round(part.TotalCost / part.Quantity, 2);
+    }
+}

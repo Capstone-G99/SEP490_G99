@@ -17,16 +17,16 @@ import {
   ChartNoAxesColumn,
   Warehouse,
   Truck,
+  Building2,
 } from "lucide-react";
 
 import "./Sidebar.css";
 
 const supplierBatchChildren = [
-  { label: "Danh sách đề xuất mua hàng", path: "/supplier-batch-management?tab=proposals" },
   { label: "Danh sách đơn đặt hàng", path: "/supplier-batch-management?tab=orders" },
+  { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
   { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
   { label: "Danh sách báo cáo sai lệch", path: "/supplier-batch-management?tab=discrepancies" },
-  { label: "Quản lý nhà cung cấp", path: "/supplier-management" },
 ];
 
 const warehouseManagementChildren = [
@@ -65,9 +65,14 @@ const menuByRole = {
       icon: PanelsTopLeft,
     },
     {
+      label: "Quản lý nhà cung cấp",
+      path: "/supplier-management",
+      icon: Building2,
+    },
+    {
       label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
-      defaultPath: "/supplier-batch-management?tab=proposals",
+      defaultPath: "/supplier-batch-management?tab=orders",
       icon: Package,
       children: supplierBatchChildren,
     },
@@ -113,7 +118,7 @@ const menuByRole = {
     {
       label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
-      defaultPath: "/supplier-batch-management?tab=proposals",
+      defaultPath: "/supplier-batch-management?tab=orders",
       icon: Package,
       children: supplierBatchChildren,
     },
@@ -162,13 +167,30 @@ const menuByRole = {
   ],
 };
 
-menuByRole.BUSINESS_OWNER = [
-  { label: "Thống kê", path: "/owner/dashboard", icon: LayoutDashboard },
-];
-menuByRole.WAREHOUSE_MANAGER = menuByRole.MANAGER;
+if (!menuByRole.ADMIN.some(m => m.path === "/accounting")) {
+  menuByRole.ADMIN.push({ label: "Kế toán", path: "/accounting", icon: ChartNoAxesColumn });
+}
+menuByRole.ADMIN.push({ label: "Quản lý đơn đang xuất", path: "/dispatch-orders", icon: Truck });
+menuByRole.STAFF.push({ label: "Quản lý đơn đang xuất", path: "/dispatch-orders", icon: Truck });
+menuByRole.BUSINESS_OWNER = menuByRole.ADMIN;
+menuByRole.WAREHOUSE_MANAGER = menuByRole.BUSINESS_OWNER;
+menuByRole.MANAGER = menuByRole.BUSINESS_OWNER;
 menuByRole.WAREHOUSE_STAFF = menuByRole.STAFF;
+if (!menuByRole.STAFF.some(m => m.path === "/customer-returns")) {
+  menuByRole.STAFF.push({ label: "Nhập lại hàng hoàn", path: "/customer-returns", icon: Package });
+}
+if (!menuByRole.REPAIR_TECHNICIAN.some(m => m.path === "/customer-returns")) {
+  menuByRole.REPAIR_TECHNICIAN.push(
+    { label: "Kiểm định hàng hoàn", path: "/customer-returns", icon: Package }
+  );
+}
+menuByRole.ACCOUNTANT = [
+  { label: "Quản lý đơn đang xuất", path: "/dispatch-orders", icon: Truck },
+  { label: "Kế toán", path: "/accounting", icon: ChartNoAxesColumn },
+  { label: "Nhập lại hàng hoàn", path: "/customer-returns", icon: Package },
+];
 
-export default function Sidebar() {
+function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
   const currentFullPath = location.pathname + location.search;
@@ -397,3 +419,7 @@ export default function Sidebar() {
     </>
   );
 }
+
+export { Sidebar };
+export default Sidebar;
+

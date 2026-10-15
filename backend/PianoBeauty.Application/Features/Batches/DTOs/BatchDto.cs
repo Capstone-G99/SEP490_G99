@@ -52,6 +52,8 @@ public class BatchItemDto
     public string Condition { get; set; } = null!;
     public long InstrumentTypeId { get; set; }
     public string? InstrumentTypeName { get; set; }
+    public long? BrandId { get; set; }
+    public string? BrandName { get; set; }
     public long ModelId { get; set; }
     public string? ModelName { get; set; }
     public string? InstrumentName { get; set; }

@@ -11,8 +11,8 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory;
 /// <see cref="RejectStockAdjustmentCommandHandler"/> — covers UC-66 / UC-67:
 ///   - Only a Pending adjustment can be reviewed; terminal states return 409
 ///   - Approving appends exactly one Adjustment transaction (AGENT.md §4)
-///   - Lost moves the instrument to the terminal Scrapped status
-///   - Damaged keeps the instrument status and only appends the note
+///   - Lost moves the instrument to Lost and clears its location
+///   - Damaged sets Used/Out-for-repair and records the note
 ///   - Rejecting changes status only — no transaction, instrument untouched
 /// </summary>
 public sealed class StockAdjustmentReviewCommandTests
@@ -110,11 +110,11 @@ public sealed class StockAdjustmentReviewCommandTests
             It.IsAny<CancellationToken>()), Times.Once);
 
         _instruments.Verify(i => i.UpdateAsync(
-            It.Is<Instrument>(x => x.Status == "Scrapped"), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<Instrument>(x => x.Status == "Lost" && x.LocationId == null), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task Approve_Damaged_KeepsInstrumentStatusAndAppendsNote()
+    public async Task Approve_Damaged_MakesInstrumentUsedAndAwaitingRepair()
     {
         _adjustments.Setup(a => a.GetByIdWithDetailsAsync(AdjustmentId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(BuildAdjustment("Damaged"));
@@ -127,7 +127,7 @@ public sealed class StockAdjustmentReviewCommandTests
         result.Data!.Status.Should().Be("Approved");
 
         _instruments.Verify(i => i.UpdateAsync(
-            It.Is<Instrument>(x => x.Status == "Available" && x.Notes!.Contains("Damaged: Hammer felt torn")),
+            It.Is<Instrument>(x => x.Status == "Out-for-repair" && x.Condition == "Used" && x.Notes!.Contains("Damaged: Hammer felt torn")),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

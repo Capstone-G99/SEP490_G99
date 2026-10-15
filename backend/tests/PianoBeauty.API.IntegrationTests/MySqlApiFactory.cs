@@ -258,13 +258,11 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
         };
         var instrumentType = new InstrumentType
         {
-            TypeCode = "TYPE-PIANO",
             TypeName = "Grand Piano",
             IsActive = true
         };
         var brand = new Brand
         {
-            BrandCode = "BRAND-TEST",
             BrandName = "Test Brand",
             IsActive = true
         };

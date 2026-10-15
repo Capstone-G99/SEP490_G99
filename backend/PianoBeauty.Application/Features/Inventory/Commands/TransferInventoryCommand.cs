@@ -26,7 +26,7 @@ public class TransferInventoryCommandHandler
     /// Instrument statuses that can no longer be moved: both are terminal
     /// (see <c>specs/domains.md</c> §3 lifecycle).
     /// </summary>
-    private static readonly string[] BlockedStatuses = { "Sold", "Scrapped" };
+    private static readonly string[] BlockedStatuses = { "Sold", "Scrapped", "Dispatching" };
 
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;

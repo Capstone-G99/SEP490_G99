@@ -27,7 +27,6 @@ public class CreateBrandCommandHandler : IRequestHandler<CreateBrandCommand, Res
 
         var brand = new Brand
         {
-            BrandCode = request.Dto.BrandCode,
             BrandName = request.Dto.BrandName,
             Description = request.Dto.Description,
             IsActive = true
@@ -38,7 +37,6 @@ public class CreateBrandCommandHandler : IRequestHandler<CreateBrandCommand, Res
         var dto = new BrandDto
         {
             BrandId = created.BrandId,
-            BrandCode = created.BrandCode,
             BrandName = created.BrandName,
             Description = created.Description,
             IsActive = created.IsActive,
@@ -57,9 +55,6 @@ public class CreateBrandCommandValidator : AbstractValidator<CreateBrandCommand>
         RuleFor(x => x.Dto.BrandName)
             .NotEmpty().WithMessage("Tên thương hiệu không được để trống")
             .MaximumLength(150).WithMessage("Tên thương hiệu không được vượt quá 150 ký tự");
-
-        RuleFor(x => x.Dto.BrandCode)
-            .MaximumLength(50).WithMessage("Mã thương hiệu không được vượt quá 50 ký tự");
 
         RuleFor(x => x.Dto.Description)
             .MaximumLength(500).WithMessage("Mô tả không được vượt quá 500 ký tự");

@@ -47,11 +47,17 @@ namespace PianoBeauty.API.Middleware
         {
             context.Response.ContentType = "application/json";
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
+            if (exception is PianoBeauty.Domain.BusinessRuleException or Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+                context.Response.StatusCode = StatusCodes.Status409Conflict;
+            if (exception is Microsoft.EntityFrameworkCore.DbUpdateException && exception.InnerException is MySqlConnector.MySqlException { Number: 1062 })
+                context.Response.StatusCode = StatusCodes.Status409Conflict;
 
             var response = new
             {
                 statusCode = context.Response.StatusCode,
-                message = "An internal server error occurred.",
+                message = context.Response.StatusCode == StatusCodes.Status409Conflict
+                    ? exception is PianoBeauty.Domain.BusinessRuleException ? exception.Message : "Dữ liệu đã thay đổi, vui lòng tải lại và thử lại."
+                    : "An internal server error occurred.",
                 detailed = exception.Message,
                 traceId = context.TraceIdentifier
             };

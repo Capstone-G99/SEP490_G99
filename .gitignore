@@ -51,6 +51,7 @@ Session_*.md
 # Local API run logs (backend manual testing)
 backend/api-run.log
 backend/api-run.err.log
+backend/.build/
 
 # Local curl/Postman payload files (backend manual testing)
 backend/login-*.json

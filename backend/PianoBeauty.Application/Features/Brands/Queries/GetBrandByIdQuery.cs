@@ -32,7 +32,6 @@ public class GetBrandByIdQueryHandler : IRequestHandler<GetBrandByIdQuery, Resul
         var dto = new BrandDetailDto
         {
             BrandId = brand.BrandId,
-            BrandCode = brand.BrandCode,
             BrandName = brand.BrandName,
             Description = brand.Description,
             IsActive = brand.IsActive,

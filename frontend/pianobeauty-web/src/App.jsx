@@ -23,14 +23,18 @@ import ReportManagement from "./pages/admin/ReportManagement";
 import OutboundOrderManagement from "./pages/admin/OutboundOrderManagement";
 import OutboundOrderCreate from "./pages/admin/OutboundOrderCreate";
 import OutboundOrderDetail from "./pages/admin/OutboundOrderDetail";
-import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
-import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
 import RepairTaskStaff from "./pages/staff/RepairTaskStaff";
 import ManagerDashboard from "./pages/manager/ManagerDashboard";
 import ProfileManagement from "./pages/ProfileManagement";
 import PasswordResetRequests from "./pages/admin/PasswordResetRequests";
 import { hasSession } from "./api/authService";
 
+import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
+import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
+import InventoryGroups from "./pages/business/InventoryGroups";
+import Accounting from "./pages/business/Accounting";
+import CustomerReturns from "./pages/business/CustomerReturns";
+import DispatchOrders from "./pages/business/DispatchOrders";
 import SparePartManagement from "./pages/admin/SparePartManagement";
 
 function RequireAuth() {
@@ -64,11 +68,19 @@ export default function App() {
           <Route path="/supplier-batch-management/create" element={<PurchaseOrderCreate />} />
           <Route path="/supplier-batch-management/orders/:batchId" element={<PurchaseOrderDetail />} />
           <Route path="/supplier-batch-management/receiving/:receivingRecordId" element={<ErrorBoundary><ReceivingRecordDetail /></ErrorBoundary>} />
+          <Route path="/warehouse-management/instruments/individual" element={<InstrumentManagement />} />
+          <Route path="/warehouse-management/parts/catalog" element={<SparePartManagement />} />
+          <Route path="/accounting" element={<Accounting />} />
+          <Route path="/employee-salaries" element={<Navigate to="/personnel-management" replace />} />
+          <Route path="/customer-returns" element={<CustomerReturns />} />
+          <Route path="/repair-materials" element={<Navigate to="/repair" replace />} />
+          <Route path="/instrument-assessments" element={<Navigate to="/repair" replace />} />
           <Route path="/repair" element={<RepairManagement />} />
           <Route path="/repair/create" element={<RepairOrderCreate />} />
           <Route path="/repair/:repairOrderId" element={<RepairDetail />} />
           <Route path="/report" element={<ReportManagement />} />
           <Route path="/outbound-orders" element={<OutboundOrderManagement />} />
+          <Route path="/dispatch-orders" element={<DispatchOrders />} />
           <Route path="/outbound-orders/create" element={<OutboundOrderCreate />} />
           <Route path="/outbound-orders/:orderId" element={<OutboundOrderDetail />} />
           <Route path="/manager-dashboard" element={<ManagerDashboard />} />

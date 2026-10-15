@@ -98,7 +98,7 @@ public sealed class CreatePurchaseOrderFromProposalCommandHandler
                 ? $"Tạo từ {proposal.ProposalCode} - {proposal.Title}"
                 : request.Dto.Notes.Trim(),
             TotalQuantity = allItems.Sum(item => item.Quantity),
-            Status = "AwaitingDelivery",
+            Status = "PendingSend",
             BatchItems = allItems
         };
 

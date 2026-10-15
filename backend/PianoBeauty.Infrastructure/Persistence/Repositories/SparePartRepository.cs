@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Features.SpareParts.DTOs;
 using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Infrastructure.Persistence.Repositories;
@@ -117,72 +118,45 @@ public sealed class SparePartRepository : ISparePartRepository
         return true;
     }
 
-    public async Task<Dictionary<long, int>> GetBoxCountsAsync(IEnumerable<long> sparePartIds, CancellationToken cancellationToken = default)
+    public async Task<Dictionary<long, int>> GetBoxCountsAsync(
+        IEnumerable<long> sparePartIds, CancellationToken cancellationToken = default)
     {
-        var ids = sparePartIds.Distinct().ToList();
-        if (ids.Count == 0) return new Dictionary<long, int>();
-
-        var result = ids.ToDictionary(id => id, _ => 0);
-
-        var entries = await _context.ReceivingQuantityEntries
-            .AsNoTracking()
-            .Where(e => e.ReceivingRecord.Status != "Cancelled" &&
-                        e.BatchItem != null &&
-                        e.BatchItem.SparePartId != null &&
-                        ids.Contains(e.BatchItem.SparePartId.Value))
-            .Select(e => new
-            {
-                SparePartId = e.BatchItem!.SparePartId!.Value,
-                Notes = e.Notes
-            })
-            .ToListAsync(cancellationToken);
-
-        foreach (var entry in entries)
-        {
-            var count = ParseBoxCount(entry.Notes);
-            result[entry.SparePartId] += count;
-        }
-
-        var parts = await _context.SpareParts
-            .AsNoTracking()
-            .Where(sp => ids.Contains(sp.SparePartId))
-            .Select(sp => new { sp.SparePartId, sp.PartName, sp.StockQuantity })
-            .ToListAsync(cancellationToken);
-
-        var partNames = parts.ToDictionary(p => p.PartName.Trim().ToLower(), p => p.SparePartId);
-
-        var unexpectedEntries = await _context.ReceivingQuantityEntries
-            .AsNoTracking()
-            .Where(e => e.ReceivingRecord.Status != "Cancelled" &&
-                        e.BatchItemId == null &&
-                        e.InstrumentName != null)
-            .Select(e => new
-            {
-                InstrumentName = e.InstrumentName.Trim().ToLower(),
-                Notes = e.Notes
-            })
-            .ToListAsync(cancellationToken);
-
-        foreach (var unexp in unexpectedEntries)
-        {
-            if (partNames.TryGetValue(unexp.InstrumentName, out var spId))
-            {
-                var count = ParseBoxCount(unexp.Notes);
-                result[spId] += count;
-            }
-        }
-
-        foreach (var part in parts)
-        {
-            if (part.StockQuantity <= 0)
-            {
-                result[part.SparePartId] = 0;
-            }
-        }
-
-        return result;
+        var branches = await GetPriceBranchesAsync(sparePartIds, cancellationToken);
+        return branches.ToDictionary(p => p.Key, p => p.Value.Sum(b => b.TotalBoxes));
     }
 
+    public async Task<Dictionary<long, List<SparePartPriceBranchDto>>> GetPriceBranchesAsync(
+        IEnumerable<long> sparePartIds, CancellationToken cancellationToken = default)
+    {
+        var ids = sparePartIds.Distinct().ToArray();
+        var lots = await _context.SparePartLots.AsNoTracking()
+            .Where(l => ids.Contains(l.SparePartId)).ToListAsync(cancellationToken);
+        var parts = await _context.SpareParts.AsNoTracking()
+            .Where(p => ids.Contains(p.SparePartId)).ToListAsync(cancellationToken);
+        var result = ids.ToDictionary(id => id, _ => new List<SparePartPriceBranchDto>());
+        foreach (var part in parts)
+        {
+            var partLots = lots.Where(l => l.SparePartId == part.SparePartId).ToList();
+            var branches = partLots.Where(l => l.RemainingQuantity > 0).GroupBy(l => l.UnitCost)
+                .Select(g => new SparePartPriceBranchDto { UnitCost = g.Key,
+                    TotalBoxes = g.Count(), TotalQuantity = g.Sum(l => l.RemainingQuantity) }).ToList();
+            // Only genuine legacy stock can supplement the lot ledger. A depleted lot's
+            // original receiving quantity must never be counted as available stock again.
+            var legacyQuantity = part.StockQuantity - partLots.Sum(l => l.RemainingQuantity);
+            if (legacyQuantity > 0)
+            {
+                var branch = branches.FirstOrDefault(b => b.UnitCost == part.UnitPrice);
+                if (branch is null)
+                {
+                    branch = new SparePartPriceBranchDto { UnitCost = part.UnitPrice };
+                    branches.Add(branch);
+                }
+                branch.TotalQuantity += legacyQuantity; branch.TotalBoxes++;
+            }
+            result[part.SparePartId] = branches.OrderBy(b => b.UnitCost).ToList();
+        }
+        return result;
+    }
     private static int ParseBoxCount(string? notes)
     {
         if (string.IsNullOrWhiteSpace(notes)) return 1;

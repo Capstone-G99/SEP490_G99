@@ -26,6 +26,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<BatchItem> BatchItems { get; set; } = null!;
         public DbSet<DiscrepancyReport> DiscrepancyReports { get; set; } = null!;
         public DbSet<Instrument> Instruments { get; set; } = null!;
+        public DbSet<InstrumentSellingPriceGroup> InstrumentSellingPriceGroups { get; set; } = null!;
         public DbSet<WarehouseLocation> WarehouseLocations { get; set; } = null!;
         public DbSet<InventoryTransaction> InventoryTransactions { get; set; } = null!;
         public DbSet<Inspection> Inspections { get; set; } = null!;
@@ -42,12 +43,26 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<ReceivingInspection> ReceivingInspections { get; set; } = null!;
         public DbSet<StockAdjustment> StockAdjustments { get; set; } = null!;
         public DbSet<OutboundOrder> OutboundOrders { get; set; } = null!;
+        public DbSet<DispatchOrder> DispatchOrders => Set<DispatchOrder>();
         public DbSet<OutboundOrderItem> OutboundOrderItems { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(PianoBeautyDbContext).Assembly);
+            BusinessOperationsModel.Configure(modelBuilder);
         }
+        public DbSet<InstrumentPriceVersion> InstrumentPriceVersions => Set<InstrumentPriceVersion>();
+        public DbSet<SparePartLot> SparePartLots => Set<SparePartLot>();
+        public DbSet<RepairMaterialAllocation> RepairMaterialAllocations => Set<RepairMaterialAllocation>();
+        public DbSet<InstrumentAssessment> InstrumentAssessments => Set<InstrumentAssessment>();
+        public DbSet<MoneySource> MoneySources => Set<MoneySource>();
+        public DbSet<SalarySetting> SalarySettings => Set<SalarySetting>();
+        public DbSet<PayrollEntry> PayrollEntries => Set<PayrollEntry>();
+        public DbSet<CashEntry> CashEntries => Set<CashEntry>();
+        public DbSet<CustomerReturn> CustomerReturns => Set<CustomerReturn>();
+        public DbSet<StocktakeSession> StocktakeSessions => Set<StocktakeSession>();
+        public DbSet<StocktakeLine> StocktakeLines => Set<StocktakeLine>();
+        public DbSet<BusinessAuditEntry> BusinessAuditEntries => Set<BusinessAuditEntry>();
     }
 }

@@ -177,6 +177,7 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
         CancellationToken cancellationToken = default)
     {
         return await _context.ReceivingRecords
+            .Include(r => r.Instruments)
             .Where(r => r.BatchId == batchId)
             .ToListAsync(cancellationToken);
     }

@@ -25,15 +25,8 @@ public class CreateInstrumentTypeCommandHandler : IRequestHandler<CreateInstrume
             return Result<InstrumentTypeDto>.Failure("Loại nhạc cụ với tên này đã tồn tại", 409);
         }
 
-        if (!string.IsNullOrEmpty(request.Dto.TypeCode) &&
-            await _repository.ExistsByNameAsync(request.Dto.TypeName))
-        {
-            return Result<InstrumentTypeDto>.Failure("Mã loại nhạc cụ đã tồn tại", 409);
-        }
-
         var instrumentType = new InstrumentType
         {
-            TypeCode = request.Dto.TypeCode,
             TypeName = request.Dto.TypeName,
             Description = request.Dto.Description,
             IsActive = true
@@ -44,7 +37,6 @@ public class CreateInstrumentTypeCommandHandler : IRequestHandler<CreateInstrume
         var dto = new InstrumentTypeDto
         {
             InstrumentTypeId = created.InstrumentTypeId,
-            TypeCode = created.TypeCode,
             TypeName = created.TypeName,
             Description = created.Description,
             IsActive = created.IsActive,
@@ -63,9 +55,6 @@ public class CreateInstrumentTypeCommandValidator : AbstractValidator<CreateInst
         RuleFor(x => x.Dto.TypeName)
             .NotEmpty().WithMessage("Tên loại nhạc cụ không được để trống")
             .MaximumLength(150).WithMessage("Tên loại nhạc cụ không được vượt quá 150 ký tự");
-
-        RuleFor(x => x.Dto.TypeCode)
-            .MaximumLength(50).WithMessage("Mã loại nhạc cụ không được vượt quá 50 ký tự");
 
         RuleFor(x => x.Dto.Description)
             .MaximumLength(500).WithMessage("Mô tả không được vượt quá 500 ký tự");

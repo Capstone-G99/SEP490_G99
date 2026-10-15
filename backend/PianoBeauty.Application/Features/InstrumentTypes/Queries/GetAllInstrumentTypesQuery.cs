@@ -29,7 +29,6 @@ public class GetAllInstrumentTypesQueryHandler : IRequestHandler<GetAllInstrumen
         var dtos = instrumentTypes.Select(t => new InstrumentTypeDto
         {
             InstrumentTypeId = t.InstrumentTypeId,
-            TypeCode = t.TypeCode,
             TypeName = t.TypeName,
             Description = t.Description,
             IsActive = t.IsActive,

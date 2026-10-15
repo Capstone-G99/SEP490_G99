@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import instrumentService from "../../api/instrumentService";
 import repairService from "../../api/repairService";
@@ -7,29 +7,111 @@ import { apiErrorMessage } from "../../api/apiError";
 import { toInstrumentView } from "../../api/instrumentAdapter";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
+import SellingPriceEditor from "../../components/instruments/SellingPriceEditor";
 import {
   RefreshCw,
-  TrendingUp,
-  Package,
-  CheckCircle,
-  Wrench,
-  AlertTriangle,
-  Warehouse,
   Search,
   Filter,
   ChevronDown,
+  ChevronUp,
   Music,
   MapPin,
   Eye,
   Pencil,
   MoreHorizontal,
   Trash2,
-  Download,
   X,
-  Camera
+  AlertTriangle,
+  CheckCircle2,
+  Wrench,
+  AlertOctagon,
+  Sparkles,
+  Layers,
+  Download,
 } from "lucide-react";
 import "./PersonnelManagement.css";
 import "./InstrumentManagement.css";
+import "./SupplierBatchManagement.css";
+
+const CONDITION_CONFIG = {
+  NEW: {
+    key: "NEW",
+    label: "Đàn mới",
+    badgeClass: "badge-new",
+    icon: Sparkles,
+    color: "#2563eb",
+  },
+  USED: {
+    key: "USED",
+    label: "Đàn cũ",
+    badgeClass: "badge-used",
+    icon: Wrench,
+    color: "#d97706",
+  },
+  REPAIRED: {
+    key: "REPAIRED",
+    label: "Đã sửa chữa",
+    badgeClass: "badge-repaired",
+    icon: CheckCircle2,
+    color: "#16a34a",
+  },
+  UNREPAIRABLE: {
+    key: "UNREPAIRABLE",
+    label: "Không thể sửa chữa",
+    badgeClass: "badge-unrepairable",
+    icon: AlertOctagon,
+    color: "#dc2626",
+  },
+  OTHER: {
+    key: "OTHER",
+    label: "Khác",
+    badgeClass: "badge-default",
+    icon: Music,
+    color: "#64748b",
+  },
+};
+
+function getConditionGroup(item) {
+  const cond = String(item.raw?.condition || item.condition || "").trim().toLowerCase();
+  const status = String(item.raw?.status || item.status || "").trim().toLowerCase();
+
+  if (
+    cond === "unrepairable" ||
+    cond === "không thể sửa chữa" ||
+    status === "pendingdisposal" ||
+    status === "chờ thanh lý"
+  ) {
+    return CONDITION_CONFIG.UNREPAIRABLE;
+  }
+  if (
+    cond === "repaired" ||
+    cond === "đã sửa chữa" ||
+    status === "repaired" ||
+    status === "đã sửa chữa"
+  ) {
+    return CONDITION_CONFIG.USED;
+  }
+  if (["used", "cũ", "đã qua sử dụng", "đàn cũ"].includes(cond)) {
+    return CONDITION_CONFIG.USED;
+  }
+  if (["new", "mới", "đàn mới"].includes(cond)) {
+    return CONDITION_CONFIG.NEW;
+  }
+  return {
+    ...CONDITION_CONFIG.OTHER,
+    label: item.condition || "Khác",
+  };
+}
+
+const buildSellingPriceGroups = (items) => {
+  const groups = new Map();
+  items.forEach(item => {
+    const condition = item.raw?.priceGroupCondition || item.raw?.condition;
+    const key = `${item.brandId}:${item.modelId}:${condition}`;
+    if (!groups.has(key)) groups.set(key, { key, brandId: item.brandId, brandName: item.brand, modelId: item.modelId, modelName: item.model, condition, price: item.sellingPrice });
+  });
+  return [...groups.values()];
+};
 
 const REPAIR_ORDER_STATUS_MAP = {
   PENDING: "Chờ kiểm định",
@@ -58,15 +140,10 @@ export default function InstrumentManagement() {
   const [filterStatus, setFilterStatus] = useState("");
   const [filterCondition, setFilterCondition] = useState("");
   const [filterLocation, setFilterLocation] = useState("");
-  const [summaryStats, setSummaryStats] = useState({
-    total: 0,
-    available: 0,
-    outForRepair: 0,
-    reserved: 0,
-    damaged: 0,
-    lost: 0
-  });
+  const [collapsedConditions, setCollapsedConditions] = useState({});
   const [activeDropdown, setActiveDropdown] = useState(null);
+
+  const toggleCondition = (key) => setCollapsedConditions((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
@@ -91,10 +168,10 @@ export default function InstrumentManagement() {
     const conditionVal = overrides.condition !== undefined ? overrides.condition : filterCondition;
     const locationVal = overrides.locationId !== undefined ? overrides.locationId : filterLocation;
     try {
-      const [result, summary, brands, models, locations] = await Promise.all([
+      const [result, brands, models, locations] = await Promise.all([
         instrumentService.getAll({
           page: targetPage,
-          pageSize: 20,
+          pageSize: 100,
           search: query || undefined,
           brandId: brandIdVal || undefined,
           typeId: typeIdVal || undefined,
@@ -103,13 +180,6 @@ export default function InstrumentManagement() {
           condition: conditionVal || undefined,
           locationId: locationVal || undefined
         }),
-        instrumentService.getSummary({
-          search: query || undefined,
-          brandId: brandIdVal || undefined,
-          typeId: typeIdVal || undefined,
-          modelId: modelIdVal || undefined,
-          locationId: locationVal || undefined
-        }).catch(() => null),
         brandService.getAll(),
         instrumentModelService.getAll(),
         warehouseLocationService.getAll(),
@@ -119,9 +189,6 @@ export default function InstrumentManagement() {
       setData(result.items.map((item) => toInstrumentView(item, nextCatalogs)));
       setTotal(result.total);
       setPage(result.page);
-      if (summary) {
-        setSummaryStats(summary);
-      }
     } catch (cause) {
       setError(apiErrorMessage(cause));
     } finally {
@@ -214,6 +281,7 @@ export default function InstrumentManagement() {
             "CÓ SẴN": "Available", 
             "ĐANG LƯU KHO": "Reserved", 
             "CHỜ XUẤT": "Reserved", 
+            "ĐANG XUẤT": "Dispatching",
             "CHỜ SỬA CHỮA": "Out-for-repair", 
             "CHƯA SỬA CHỮA": "Out-for-repair",
             "ĐANG SỬA CHỮA": "Under-repair",
@@ -286,18 +354,86 @@ export default function InstrumentManagement() {
       return <span className="im-status im-status-repair">CHỜ SỬA CHỮA</span>;
     } else if (status === "CHỜ XUẤT") {
       return <span className="im-status im-status-pending-outbound">CHỜ XUẤT</span>;
+    } else if (status === "ĐANG XUẤT") {
+      return <span className="im-status im-status-dispatching">ĐANG XUẤT</span>;
+    } else if (status === "CHỜ THANH LÝ" || status === "PendingDisposal" || status === "Chờ thanh lý") {
+      return <span className="im-status im-status-disposal">CHỜ THANH LÝ</span>;
     } else if (status === "BỊ MẤT" || status === "Lost" || status === "Bị mất") {
       return <span className="im-status im-status-lost">BỊ MẤT</span>;
     }
     return <span className="im-status im-status-storage">{status}</span>;
   }
 
+  const groupedInstruments = useMemo(() => {
+    const conditionOrder = ["NEW", "USED", "REPAIRED", "UNREPAIRABLE", "OTHER"];
+    const groups = {};
+
+    data.forEach((item) => {
+      const condInfo = getConditionGroup(item);
+      if (!groups[condInfo.key]) {
+        groups[condInfo.key] = {
+          ...condInfo,
+          brands: {},
+        };
+      }
+      const brandName = item.brand || "Chưa rõ thương hiệu";
+      const brandKey = String(item.brandId || brandName);
+      if (!groups[condInfo.key].brands[brandKey]) {
+        groups[condInfo.key].brands[brandKey] = {
+          brandName,
+          brandKey,
+          models: {},
+        };
+      }
+      const modelName = item.model || "Chưa rõ model";
+      const modelKey = String(item.modelId || modelName);
+      if (!groups[condInfo.key].brands[brandKey].models[modelKey]) {
+        groups[condInfo.key].brands[brandKey].models[modelKey] = {
+          modelName,
+          modelId: item.modelId,
+          items: [],
+        };
+      }
+      groups[condInfo.key].brands[brandKey].models[modelKey].items.push(item);
+    });
+
+    return Object.values(groups)
+      .sort((a, b) => {
+        const idxA = conditionOrder.indexOf(a.key);
+        const idxB = conditionOrder.indexOf(b.key);
+        return (idxA !== -1 ? idxA : 99) - (idxB !== -1 ? idxB : 99);
+      })
+      .map((condGroup) => ({
+        ...condGroup,
+        totalCount: Object.values(condGroup.brands).reduce(
+          (acc, b) =>
+            acc +
+            Object.values(b.models).reduce(
+              (mAcc, m) => mAcc + m.items.length,
+              0
+            ),
+          0
+        ),
+        brandList: Object.values(condGroup.brands)
+          .sort((a, b) => a.brandName.localeCompare(b.brandName))
+          .map((b) => ({
+            ...b,
+            totalCount: Object.values(b.models).reduce(
+              (mAcc, m) => mAcc + m.items.length,
+              0
+            ),
+            modelList: Object.values(b.models).sort((a, b) =>
+              a.modelName.localeCompare(b.modelName)
+            ),
+          })),
+      }));
+  }, [data]);
+
   function renderInstrumentType(item) {
-    const cond = item?.raw?.condition?.toLowerCase();
-    const isUsed = ['used', 'cũ', 'đã qua sử dụng', 'đàn cũ', 'repaired'].includes(cond);
+    const condition = getConditionGroup(item);
     return (
-      <span className={`im-type-badge ${isUsed ? "im-type-used" : "im-type-new"}`}>
-        {isUsed ? "Đàn cũ" : "Đàn mới"}
+      <span className={`im-type-badge im-condition-badge ${condition.badgeClass}`}>
+        {condition.label}
       </span>
     );
   }
@@ -323,7 +459,7 @@ export default function InstrumentManagement() {
           <div className="im-container">
             
             <div className="im-header">
-              <h1 className="im-title">Quản Lý Nhạc Cụ Piano</h1>
+              <h1 className="im-title">Danh Mục & Chi Tiết Sản Phẩm (Kho Đàn)</h1>
               <div className="im-header-actions">
                 <button className="im-btn im-btn-outline" onClick={() => loadData(1, search)}>
                   <RefreshCw size={14} />
@@ -332,88 +468,27 @@ export default function InstrumentManagement() {
               </div>
             </div>
 
-            <div className="im-kpi-grid">
-              <div className="im-kpi-card">
-                <div className="im-kpi-info">
-                  <span className="im-kpi-label">TỔNG NHẠC CỤ</span>
-                  <div className="im-kpi-value">{summaryStats.total || total}</div>
-                  <span className="im-kpi-trend im-text-success">
-                    <TrendingUp size={12} /> Toàn bộ kho
-                  </span>
-                </div>
-                <div className="im-kpi-icon-wrap im-bg-blue-light im-text-blue">
-                  <Package size={20} />
-                </div>
-              </div>
-              
-              <div className="im-kpi-card">
-                <div className="im-kpi-info">
-                  <span className="im-kpi-label">CÓ SẴN</span>
-                  <div className="im-kpi-value im-text-success">{summaryStats.available}</div>
-                  <span className="im-kpi-desc">Sẵn sàng sử dụng</span>
-                </div>
-                <div className="im-kpi-icon-wrap im-bg-success-light im-text-success">
-                  <CheckCircle size={20} />
-                </div>
-              </div>
-
-              <div className="im-kpi-card">
-                <div className="im-kpi-info">
-                  <span className="im-kpi-label">CHỜ SỬA CHỮA</span>
-                  <div className="im-kpi-value im-text-warning">{summaryStats.outForRepair}</div>
-                  <span className="im-kpi-desc im-text-warning">Đàn cũ chờ sửa chữa</span>
-                </div>
-                <div className="im-kpi-icon-wrap im-bg-warning-light im-text-warning">
-                  <Wrench size={20} />
-                </div>
-              </div>
-
-              <div className="im-kpi-card">
-                <div className="im-kpi-info">
-                  <span className="im-kpi-label">CHỜ XUẤT</span>
-                  <div className="im-kpi-value im-text-primary">{summaryStats.reserved}</div>
-                  <span className="im-kpi-desc im-text-primary">Đã chọn xuất kho</span>
-                </div>
-                <div className="im-kpi-icon-wrap im-bg-primary-light im-text-primary">
-                  <Warehouse size={20} />
-                </div>
-              </div>
-
-              <div className="im-kpi-card">
-                <div className="im-kpi-info">
-                  <span className="im-kpi-label">HƯ HỎNG</span>
-                  <div className="im-kpi-value im-text-amber">{summaryStats.damaged}</div>
-                  <span className="im-kpi-desc im-text-amber">Cần thẩm định / sửa</span>
-                </div>
-                <div className="im-kpi-icon-wrap im-bg-amber-light im-text-amber">
-                  <AlertTriangle size={20} />
-                </div>
-              </div>
-
-              <div className="im-kpi-card">
-                <div className="im-kpi-info">
-                  <span className="im-kpi-label">BỊ MẤT</span>
-                  <div className="im-kpi-value im-text-danger">{summaryStats.lost}</div>
-                  <span className="im-kpi-desc im-text-danger">Ghi nhận thất thoát</span>
-                </div>
-                <div className="im-kpi-icon-wrap im-bg-danger-light im-text-danger">
-                  <AlertTriangle size={20} />
-                </div>
-              </div>
-            </div>
-
             <div className="im-filter-section">
               <div className="im-search-row">
                 <div className="im-search-box">
                   <Search className="im-search-icon" size={16} />
-                  <input type="text" className="im-search-input" placeholder="Tìm theo tên đàn, model, số serial..." value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") loadData(1, search); }} />
+                  <input
+                    type="text"
+                    className="im-search-input"
+                    placeholder="Tìm theo thương hiệu, model, số serial..."
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") loadData(1, search);
+                    }}
+                  />
                 </div>
                 <button className="im-btn im-btn-dark" onClick={() => loadData(1, search)}>
                   <Filter size={14} />
                   LỌC
                 </button>
               </div>
-              
+
               <div className="im-filter-grid">
                 <div className="im-filter-item">
                   <label>MODEL</label>
@@ -428,11 +503,11 @@ export default function InstrumentManagement() {
                       }}
                     >
                       <option value="">Tất cả Model</option>
-                      {catalogs.models.map(m => {
-                        const brand = catalogs.brands.find(b => b.brandId === m.brandId);
+                      {catalogs.models.map((m) => {
+                        const brand = catalogs.brands.find((b) => b.brandId === m.brandId);
                         return (
                           <option key={m.modelId} value={m.modelId}>
-                            {m.modelName}{brand ? ` (${brand.brandName})` : ''}
+                            {m.modelName}{brand ? ` (${brand.brandName})` : ""}
                           </option>
                         );
                       })}
@@ -458,6 +533,8 @@ export default function InstrumentManagement() {
                       <option value="Under-repair">Đang sửa chữa</option>
                       <option value="Repaired">Đã sửa chữa</option>
                       <option value="Reserved">Chờ xuất</option>
+                      <option value="Dispatching">Đang xuất</option>
+                      <option value="PendingDisposal">Chờ thanh lý</option>
                       <option value="Lost">Bị mất</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
@@ -478,7 +555,8 @@ export default function InstrumentManagement() {
                       <option value="">Tất cả phân loại</option>
                       <option value="New">Đàn mới</option>
                       <option value="Used">Đàn cũ</option>
-                      <option value="Damaged">Hư hỏng</option>
+                      <option value="Repaired">Đã sửa chữa</option>
+                      <option value="Unrepairable">Không thể sửa chữa</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -496,7 +574,11 @@ export default function InstrumentManagement() {
                       }}
                     >
                       <option value="">Tất cả Vị trí</option>
-                      {catalogs.locations.map(l => <option key={l.locationId} value={l.locationId}>{l.locationCode}</option>)}
+                      {catalogs.locations.map((l) => (
+                        <option key={l.locationId} value={l.locationId}>
+                          {l.locationCode}
+                        </option>
+                      ))}
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
                   </div>
@@ -504,90 +586,184 @@ export default function InstrumentManagement() {
               </div>
             </div>
 
-            <div className="im-table-card">
+            <div className="im-groups-container">
               {error && <p className="login-error" role="alert">{error}</p>}
-              {loading && <p>Đang tải nhạc cụ...</p>}
-              <div className="im-table-responsive">
-                <table className="im-table">
-                  <thead>
-                    <tr>
-                      <th className="text-center"><input type="checkbox" className="im-checkbox" /></th>
-                      <th className="text-center">SỐ SERIAL</th>
-                      <th>TÊN ĐÀN & THƯƠNG HIỆU</th>
-                      <th>MODEL</th>
-                      <th className="text-center">PHÂN LOẠI</th>
-                      <th className="text-center">TRẠNG THÁI</th>
-                      <th className="text-center">THAO TÁC</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.map((item) => (
-                      <tr key={item.id}>
-                        <td className="text-center"><input type="checkbox" className="im-checkbox" /></td>
-                        <td className="text-center">
-                          <span className="im-id-badge">{item.serial || "—"}</span>
-                        </td>
-                        <td>
-                          <div className="im-item-info">
-                            {item.image ? (
-                              <img src={item.image} alt={item.name} className="im-item-img" />
-                            ) : (
-                              <div className="im-item-img-placeholder">
-                                <Music size={14} />
-                              </div>
-                            )}
-                            <div>
-                              <div className="im-item-name">{item.name}</div>
-                              <div className="im-item-brand">{item.brand}</div>
+              {loading && <p>Đang tải danh mục nhạc cụ...</p>}
+
+              {!loading && groupedInstruments.length === 0 && (
+                <div className="im-empty-state">
+                  <Music size={40} className="im-empty-icon" />
+                  <p className="im-empty-text">Không tìm thấy nhạc cụ nào phù hợp với bộ lọc hiện tại.</p>
+                </div>
+              )}
+
+              {groupedInstruments.map((condGroup) => {
+                const IconComponent = condGroup.icon || Music;
+                const isCollapsed = Boolean(collapsedConditions[condGroup.key]);
+
+                return (
+                  <div key={condGroup.key} className="im-condition-card">
+                    <div
+                      className="im-condition-header"
+                      onClick={() => toggleCondition(condGroup.key)}
+                    >
+                      <div className="im-condition-header-left">
+                        <IconComponent size={20} style={{ color: condGroup.color }} />
+                        <span className="im-condition-title">
+                          {condGroup.label.toUpperCase()}
+                        </span>
+                        <span className={`im-condition-badge ${condGroup.badgeClass}`}>
+                          {condGroup.totalCount} cây
+                        </span>
+                      </div>
+                      <button className="im-collapse-btn" type="button" aria-label="Toggle group">
+                        {isCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+                      </button>
+                    </div>
+
+                    {!isCollapsed && (
+                      <div className="im-condition-body">
+                        {condGroup.brandList.map((brand) => (
+                          <div key={brand.brandKey} className="im-brand-section">
+                            <div className="im-brand-header">
+                              <span className="im-brand-title">
+                                <Layers size={16} className="im-text-primary" />
+                                {brand.brandName}
+                              </span>
+                              <span className="im-brand-badge">
+                                {brand.totalCount} cây đàn
+                              </span>
                             </div>
-                          </div>
-                        </td>
-                        <td className="im-font-mono">{item.model}</td>
-                        <td className="text-center">{renderInstrumentType(item)}</td>
-                        <td className="text-center">{renderStatus(item.status)}</td>
-                        <td className="text-center im-dropdown-container">
-                          <div className="im-actions">
-                            <button onClick={() => handleViewDetails(item)} className="im-icon-btn" title="Xem chi tiết">
-                              <Eye size={16} />
-                            </button>
-                            <button onClick={() => handleEditClick(item)} className="im-icon-btn" title="Chỉnh sửa">
-                              <Pencil size={16} />
-                            </button>
-                            <div className="im-dropdown-wrapper">
-                              <button onClick={() => setActiveDropdown(activeDropdown === item.id ? null : item.id)} className="im-icon-btn" title="Thêm">
-                                <MoreHorizontal size={16} />
-                              </button>
-                              {activeDropdown === item.id && (
-                                <div className="im-dropdown-menu">
-                                  <button onClick={() => { setDeletingItem(item); setIsDeleteModalOpen(true); setActiveDropdown(null); }} className="im-dropdown-item text-danger">
-                                    <Trash2 size={14} />
-                                    Xóa đàn
-                                  </button>
+
+                            <div className="im-brand-models">
+                              {brand.modelList.map((model) => (
+                                <div key={model.modelId} className="im-model-section">
+                                  <div className="im-model-header">
+                                    <span className="im-model-title">
+                                      Model: <strong>{model.modelName}</strong>
+                                    </span>
+                                    <span className="im-model-badge">
+                                      {model.items.length} cây
+                                    </span>
+                                  </div>
+
+                                  <div className="im-selling-price-groups">
+                                    {buildSellingPriceGroups(model.items).map(group => <SellingPriceEditor key={group.key} group={group} onSaved={() => loadData(page)} />)}
+                                  </div>
+
+                                  <div className="im-table-responsive">
+                                    <table className="im-table">
+                                      <thead>
+                                        <tr>
+                                          <th className="text-center" style={{ width: "40px" }}>#</th>
+                                          <th className="text-center">SỐ SERIAL</th>
+                                          <th>THƯƠNG HIỆU</th>
+                                          <th>MODEL</th>
+                                          <th className="text-center">VỊ TRÍ</th>
+                                          <th className="text-center">GIÁ NHẬP</th>
+                                          <th className="text-center">GIÁ BÁN</th>
+                                          <th className="text-center">TRẠNG THÁI</th>
+                                          <th className="text-center" style={{ width: "100px" }}>THAO TÁC</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {model.items.map((item, idx) => (
+                                          <tr key={item.id}>
+                                            <td className="text-center text-muted" style={{ fontSize: "11px" }}>
+                                              {idx + 1}
+                                            </td>
+                                            <td className="text-center">
+                                              <span className="im-id-badge">{item.serial || "—"}</span>
+                                            </td>
+                                            <td>
+                                              <span className="im-brand-text">{item.brand}</span>
+                                            </td>
+                                            <td className="im-font-mono">{item.model}</td>
+                                            <td className="text-center">
+                                              <span className="im-location-badge">
+                                                <MapPin size={12} />
+                                                {item.location || "Chưa xếp"}
+                                              </span>
+                                            </td>
+                                            <td className="text-center im-price-text">
+                                              {formatCurrency(item.raw?.purchasePrice)}
+                                            </td>
+                                            <td className="text-center im-price-text">{item.sellingPrice == null ? "Chưa cấu hình" : formatCurrency(item.sellingPrice)}</td>
+                                            <td className="text-center">{renderStatus(item.status)}</td>
+                                            <td className="text-center im-dropdown-container">
+                                              <div className="im-actions">
+                                                <button
+                                                  onClick={() => handleViewDetails(item)}
+                                                  className="im-icon-btn"
+                                                  title="Xem chi tiết"
+                                                >
+                                                  <Eye size={16} />
+                                                </button>
+                                                <button
+                                                  onClick={() => handleEditClick(item)}
+                                                  className="im-icon-btn"
+                                                  title="Chỉnh sửa"
+                                                >
+                                                  <Pencil size={16} />
+                                                </button>
+                                                <div className="im-dropdown-wrapper">
+                                                  <button
+                                                    onClick={() =>
+                                                      setActiveDropdown(
+                                                        activeDropdown === item.id ? null : item.id
+                                                      )
+                                                    }
+                                                    className="im-icon-btn"
+                                                    title="Thêm"
+                                                  >
+                                                    <MoreHorizontal size={16} />
+                                                  </button>
+                                                  {activeDropdown === item.id && (
+                                                    <div className="im-dropdown-menu">
+                                                      <button
+                                                        onClick={() => {
+                                                          setDeletingItem(item);
+                                                          setIsDeleteModalOpen(true);
+                                                          setActiveDropdown(null);
+                                                        }}
+                                                        className="im-dropdown-item text-danger"
+                                                      >
+                                                        <Trash2 size={14} />
+                                                        Xóa đàn
+                                                      </button>
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
                                 </div>
-                              )}
+                              ))}
                             </div>
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
               <div className="im-pagination-bar">
                 <div className="im-pagination-info">
                   <span className="im-dot"></span>
-                  <span>Hiển thị <strong>{data.length ? (page - 1) * 20 + 1 : 0} - {(page - 1) * 20 + data.length}</strong> trên tổng số <strong>{total}</strong> nhạc cụ</span>
+                  <span>
+                    Hiển thị <strong>{data.length}</strong> trên tổng số <strong>{total}</strong> nhạc cụ
+                  </span>
                 </div>
                 <div className="im-pagination-controls">
                   <button className="im-page-btn" disabled={page <= 1} onClick={() => loadData(page - 1, search)}>‹</button>
                   <button className="im-page-btn active">{page}</button>
-                  <button className="im-page-btn" disabled={page * 20 >= total} onClick={() => loadData(page + 1, search)}>›</button>
+                  <button className="im-page-btn" disabled={page * 100 >= total} onClick={() => loadData(page + 1, search)}>›</button>
                 </div>
-                <button className="im-btn im-btn-outline im-btn-sm">
-                  <Download size={14} />
-                  Xuất CSV
-                </button>
               </div>
             </div>
           </div>
@@ -631,7 +807,7 @@ export default function InstrumentManagement() {
                   <label>Model</label>
                   <select className="im-select" value={formData.modelId || ""} onChange={(event) => {
                     const model = catalogs.models.find((item) => item.modelId === Number(event.target.value));
-                    setFormData({ ...formData, modelId: event.target.value, model: model?.modelName || "", name: [formData.brand, model?.modelName].filter(Boolean).join(" ") });
+                    setFormData({ ...formData, modelId: event.target.value, model: model?.modelName || "" });
                   }}>
                     <option value="">Chọn model</option>
                     {catalogs.models.filter((model) => !formData.brand || catalogs.brands.find((brand) => brand.brandId === model.brandId)?.brandName === formData.brand).map((model) => <option key={model.modelId} value={model.modelId}>{model.modelName}</option>)}
@@ -653,6 +829,8 @@ export default function InstrumentManagement() {
                       <option value="ĐANG SỬA CHỮA">ĐANG SỬA CHỮA</option>
                       <option value="ĐÃ SỬA CHỮA">ĐÃ SỬA CHỮA</option>
                       <option value="CHỜ XUẤT">CHỜ XUẤT</option>
+                      <option value="ĐANG XUẤT">ĐANG XUẤT</option>
+                      <option value="CHỜ THANH LÝ">CHỜ THANH LÝ</option>
                       <option value="ĐANG LƯU KHO">ĐANG LƯU KHO</option>
                     </select>
                     <ChevronDown className="im-select-icon" size={14} />
@@ -677,14 +855,14 @@ export default function InstrumentManagement() {
             </button>
             <div className="im-detail-header">
               {viewingItem.image ? (
-                <img src={viewingItem.image} alt={viewingItem.name} className="im-detail-img" />
+                <img src={viewingItem.image} alt={`${viewingItem.brand} ${viewingItem.model}`} className="im-detail-img" />
               ) : (
                 <div className="im-detail-img-placeholder">
                   <Music size={32} />
                 </div>
               )}
-              <h2 className="im-detail-name">{viewingItem.name}</h2>
-              <p className="im-detail-brand">{viewingItem.brand} • {viewingItem.model}</p>
+              <h2 className="im-detail-name">{viewingItem.brand} {viewingItem.model}</h2>
+              <p className="im-detail-brand">Model: {viewingItem.model}</p>
               <div className="im-detail-header-badges">
                 <span className="im-detail-id">{viewingItem.serial || viewingItem.id}</span>
                 {renderInstrumentType(viewingItem)}
@@ -707,6 +885,11 @@ export default function InstrumentManagement() {
               <div className="im-detail-row border-top">
                 <span>Giá nhập</span>
                 <strong className="im-price-value">{formatCurrency(viewingPurchasePrice)}</strong>
+              </div>
+
+              <div className="im-detail-row">
+                <span>Giá bán</span>
+                <strong className="im-price-value">{viewingItem.sellingPrice == null ? "Chưa cấu hình" : formatCurrency(viewingItem.sellingPrice)}</strong>
               </div>
 
               {viewingIsUsed && repairContext.loading && (
@@ -801,8 +984,10 @@ export default function InstrumentManagement() {
             <div className="im-warning-icon">
               <AlertTriangle size={32} />
             </div>
-            <h3 className="im-modal-title center">Xóa {deletingItem.id}?</h3>
-            <p className="im-modal-desc">Bạn có chắc chắn muốn xóa đàn <b>{deletingItem.name}</b> khỏi hệ thống? Hành động này không thể hoàn tác.</p>
+            <h3 className="im-modal-title center">Xóa đàn {deletingItem.serial || deletingItem.id}?</h3>
+            <p className="im-modal-desc">
+              Bạn có chắc chắn muốn xóa đàn thương hiệu <b>{deletingItem.brand}</b> model <b>{deletingItem.model}</b> khỏi hệ thống? Hành động này không thể hoàn tác.
+            </p>
             <div className="im-modal-actions-flex">
               <button onClick={() => setIsDeleteModalOpen(false)} className="im-btn im-btn-outline flex-1">Hủy bỏ</button>
               <button onClick={handleDelete} className="im-btn im-btn-danger flex-1">Xóa ngay</button>

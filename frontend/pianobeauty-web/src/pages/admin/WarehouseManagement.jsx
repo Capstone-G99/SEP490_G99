@@ -91,9 +91,6 @@ export default function WarehouseManagement() {
               <h1>Danh Sách Tồn Kho Theo Model</h1>
               <p>Theo dõi số lượng đàn thực tế{warehouse ? ` tại ${warehouse.warehouseName}.` : "."}</p>
             </div>
-            <button type="button" className="wm-refresh-button" onClick={loadData} disabled={loading}>
-              <RefreshCw size={17} className={loading ? "wm-spin" : ""} /> Làm mới dữ liệu
-            </button>
           </section>
 
           {error && <div className="wm-error" role="alert">{error}</div>}

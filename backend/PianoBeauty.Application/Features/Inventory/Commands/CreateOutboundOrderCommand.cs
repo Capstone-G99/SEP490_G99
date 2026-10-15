@@ -1,4 +1,5 @@
 using FluentValidation;
+using PianoBeauty.Domain;
 using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
@@ -44,17 +45,29 @@ public sealed class CreateOutboundOrderCommandHandler
         {
             var instrument = await _uow.Instruments.GetByIdAsync(id);
             if (instrument is null) return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
-            if (instrument.Status != "Available" || instrument.LocationId is null)
+            if (!InventoryLifecycle.CanIssue(instrument))
                 return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để giao nhặt hàng", 409);
             instruments.Add(instrument);
         }
 
+        var older = InventoryLifecycle.FindFifoViolation(await _uow.Instruments.GetAllAsync(), instruments);
+        if (older != null)
+        {
+            if (!request.Dto.ConfirmFifoOverride)
+                return Result<OutboundOrderSummaryDto>.Failure($"FIFO: cần ưu tiên nhạc cụ có Serial '{older.SerialNumber ?? "Chưa có serial"}' nhập kho trước", 409);
+
+            var owner = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
+            if (owner is null || !owner.IsActive || owner.Role.RoleCode is not ("BUSINESS_OWNER" or "ADMIN"))
+                return Result<OutboundOrderSummaryDto>.Failure("Chỉ Owner mới có thể xác nhận tạo phiếu xuất không theo FIFO", 403);
+        }
         var now = DateTime.UtcNow;
         var order = new OutboundOrder
         {
             OrderCode = code,
             OutboundDate = now,
             Status = "Assigned",
+            SalesChannel = request.Dto.SalesChannel,
+            IsLiquidation = request.Dto.IsLiquidation || instruments.Any(i => InventoryLifecycle.NormalizeCondition(i.Condition) == "Unrepairable"),
             Remarks = request.Dto.Remarks?.Trim(),
             CreatedBy = _currentUser.UserId.Value,
             AssignedTo = staff.UserId,
@@ -70,6 +83,7 @@ public sealed class CreateOutboundOrderCommandHandler
                 order.Items.Add(new OutboundOrderItem
                 {
                     InstrumentId = instrument.InstrumentId,
+                    SalePrice = instrument.SellingPrice,
                     FromLocationId = instrument.LocationId!.Value
                 });
                 instrument.Status = "Reserved";
@@ -88,6 +102,7 @@ public sealed class CreateOutboundOrderCommandValidator : AbstractValidator<Crea
 {
     public CreateOutboundOrderCommandValidator()
     {
+        RuleFor(x => x.Dto.SalesChannel).Must(BusinessAccounting.IsSalesChannel);
         RuleFor(x => x.Dto.ReferenceDocument).NotEmpty().MaximumLength(100);
         RuleFor(x => x.Dto.AssignedTo).GreaterThan(0);
         RuleFor(x => x.Dto.InstrumentIds).NotEmpty().Must(ids => ids.All(id => id > 0) && ids.Distinct().Count() == ids.Count);

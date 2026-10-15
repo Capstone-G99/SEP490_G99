@@ -26,6 +26,10 @@ const collection = (url) => ({
 export const supplierService = collection(API_ENDPOINTS.suppliers);
 export const batchService = {
   ...collection(API_ENDPOINTS.batches),
+  async updateStatus(id, status) {
+    const { data } = await axiosClient.patch(`${API_ENDPOINTS.batches}/${id}/status`, { status });
+    return data;
+  },
   async exportExcel(id, fileName = `purchase-order-${id}.xls`) {
     const response = await axiosClient.get(`${API_ENDPOINTS.batches}/${id}/export`, { responseType: 'blob' });
     const url = URL.createObjectURL(response.data);

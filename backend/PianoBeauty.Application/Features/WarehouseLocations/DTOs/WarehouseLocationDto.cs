@@ -2,7 +2,10 @@ namespace PianoBeauty.Application.Features.WarehouseLocations.DTOs;
 
 public class LocationContainerDto
 {
+    public long? ReceivingQuantityEntryId { get; set; }
     public string ContainerName { get; set; } = null!;
+    public string? BoxCode { get; set; }
+    public string? Notes { get; set; }
     public long? ReceivingRecordId { get; set; }
     public string? ReceivingCode { get; set; }
     public int Quantity { get; set; }
@@ -10,8 +13,59 @@ public class LocationContainerDto
     public DateTime? ReceivedAt { get; set; }
 }
 
+public static class LocationContainerMapper
+{
+    public static IReadOnlyList<LocationContainerDto> MapContainers(
+        IEnumerable<(long LocationId, long ReceivingQuantityEntryId, string ContainerName, string? Notes, long ReceivingRecordId, string? ReceivingCode, int Quantity, string? ItemName, DateTime ReceivedAt)> containerTuples)
+    {
+        var list = containerTuples.ToList();
+        var nameCounts = list.GroupBy(x => x.ContainerName.Trim().ToUpperInvariant())
+                             .ToDictionary(k => k.Key, k => k.Count());
+        var nameIndex = new Dictionary<string, int>();
+
+        return list.Select(c =>
+        {
+            var key = c.ContainerName.Trim().ToUpperInvariant();
+            var count = nameCounts[key];
+            var idx = nameIndex.TryGetValue(key, out var cur) ? cur + 1 : 1;
+            nameIndex[key] = idx;
+
+            string? boxCode = null;
+            if (!string.IsNullOrWhiteSpace(c.Notes) && c.Notes.Contains("Mã thùng:"))
+            {
+                var parts = c.Notes.Split("Mã thùng:");
+                if (parts.Length > 1) boxCode = parts[1].Split(';')[0].Split('\n')[0].Trim();
+            }
+
+            var displayName = c.ContainerName;
+            if (!string.IsNullOrEmpty(boxCode))
+            {
+                displayName = $"{c.ContainerName} ({boxCode})";
+            }
+            else if (count > 1)
+            {
+                displayName = $"{c.ContainerName} (Thùng {idx})";
+            }
+
+            return new LocationContainerDto
+            {
+                ReceivingQuantityEntryId = c.ReceivingQuantityEntryId,
+                ContainerName = displayName,
+                BoxCode = boxCode ?? (count > 1 ? $"Thùng {idx}" : null),
+                Notes = c.Notes,
+                ReceivingRecordId = c.ReceivingRecordId,
+                ReceivingCode = c.ReceivingCode,
+                Quantity = c.Quantity,
+                ItemName = c.ItemName,
+                ReceivedAt = c.ReceivedAt
+            };
+        }).ToList();
+    }
+}
+
 public class WarehouseLocationDto
 {
+    public IReadOnlyList<LocationPartStockDto> PartStock { get; set; } = Array.Empty<LocationPartStockDto>();
     public long LocationId { get; set; }
     public string LocationCode { get; set; } = null!;
     public string? LocationName { get; set; }

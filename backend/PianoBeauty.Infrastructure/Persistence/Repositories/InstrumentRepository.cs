@@ -16,18 +16,22 @@ public class InstrumentRepository : IInstrumentRepository
 
     public async Task<Instrument?> GetByIdAsync(long id)
     {
-        return await _context.Instruments.FindAsync(id);
+        var instrument = await _context.Instruments.Include(i => i.PriceVersion).SingleOrDefaultAsync(i => i.InstrumentId == id);
+        if (instrument is not null) await InstrumentSellingPrices.ApplyAsync(_context, [instrument]);
+        return instrument;
     }
 
     public async Task<Instrument?> GetByIdWithDetailsAsync(long id)
     {
-        return await _context.Instruments
+        var instrument = await _context.Instruments
             .Include(i => i.Batch)
             .Include(i => i.InstrumentType)
             .Include(i => i.Model)
             .ThenInclude(m => m.Brand)
             .Include(i => i.Location)
             .FirstOrDefaultAsync(i => i.InstrumentId == id);
+        if (instrument is not null) await InstrumentSellingPrices.ApplyAsync(_context, [instrument]);
+        return instrument;
     }
 
     public async Task<Instrument?> GetByInventoryNumberAsync(string inventoryNumber)
@@ -44,7 +48,7 @@ public class InstrumentRepository : IInstrumentRepository
 
     public async Task<IReadOnlyList<Instrument>> GetAllAsync()
     {
-        return await _context.Instruments
+        var instruments = await _context.Instruments
             .Include(i => i.InstrumentType)
             .Include(i => i.Model)
             .ThenInclude(m => m.Brand)
@@ -52,22 +56,40 @@ public class InstrumentRepository : IInstrumentRepository
             .Include(i => i.Batch)
             .OrderByDescending(i => i.CreatedAt)
             .ToListAsync();
+        await InstrumentSellingPrices.ApplyAsync(_context, instruments);
+        return instruments;
     }
 
     public async Task<Instrument> AddAsync(Instrument instrument, CancellationToken cancellationToken = default)
     {
         instrument.CreatedAt = DateTime.UtcNow;
         instrument.UpdatedAt = DateTime.UtcNow;
+        instrument.ReceivedAt ??= instrument.CreatedAt;
+        await InventoryValuation.AssignVersionAsync(_context, instrument, cancellationToken);
         _context.Instruments.Add(instrument);
+        if (instrument.IsUnrepairableReported)
+            _context.InstrumentAssessments.Add(new InstrumentAssessment
+            {
+                Instrument = instrument,
+                IsUnrepairable = true,
+                Reason = "Kiểm định nhập kho: không thể sửa chữa",
+                ReportedBy = instrument.UnrepairableReportedBy ?? 0,
+                Status = instrument.Status == "PendingDisposal" ? "Approved" : "Pending",
+                ReviewedBy = instrument.Status == "PendingDisposal" ? (instrument.UnrepairableReportedBy ?? 0) : null,
+                ReviewedAt = instrument.Status == "PendingDisposal" ? DateTime.UtcNow : null
+            });
         await _context.SaveChangesAsync(cancellationToken);
+        await InstrumentSellingPrices.ApplyAsync(_context, [instrument], cancellationToken);
         return instrument;
     }
 
     public async Task UpdateAsync(Instrument instrument, CancellationToken cancellationToken = default)
     {
         instrument.UpdatedAt = DateTime.UtcNow;
+        await InventoryValuation.AssignVersionAsync(_context, instrument, cancellationToken);
         _context.Instruments.Update(instrument);
         await _context.SaveChangesAsync(cancellationToken);
+        await InstrumentSellingPrices.ApplyAsync(_context, [instrument], cancellationToken);
     }
 
     public async Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default)

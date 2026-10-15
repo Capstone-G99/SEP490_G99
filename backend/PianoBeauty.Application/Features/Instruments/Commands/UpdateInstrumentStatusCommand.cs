@@ -24,18 +24,6 @@ public class UpdateInstrumentStatusCommandHandler : IRequestHandler<UpdateInstru
         {
             return Result<InstrumentDto>.Failure("Không tìm thấy nhạc cụ", 404);
         }
-
-        // Business rule: lifecycle status is one-way (except Quality Inspection -> In Progress)
-        // Check if transitioning to a terminal state is allowed
-        var validStatuses = new[] { 
-            "Available", "Reserved", "Out-for-repair", "Sold", "Scrapped",
-            "Lost", "Bị mất", "Chưa sửa chữa", "CHƯA SỬA CHỮA", "Chờ sửa chữa", "CHỜ SỬA CHỮA", "Repaired", "Đã sửa chữa", "Under-repair", "Đang sửa chữa" 
-        };
-        if (!validStatuses.Contains(request.Dto.Status))
-        {
-            return Result<InstrumentDto>.Failure($"Trạng thái '{request.Dto.Status}' không hợp lệ", 400);
-        }
-
         instrument.Status = request.Dto.Status;
         await _repository.UpdateAsync(instrument);
 
@@ -52,6 +40,7 @@ public class UpdateInstrumentStatusCommandHandler : IRequestHandler<UpdateInstru
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,
+            SellingPrice = instrument.SellingPrice,
             Status = instrument.Status,
             LocationId = instrument.LocationId,
             Notes = instrument.Notes,
@@ -73,7 +62,7 @@ public class UpdateInstrumentStatusCommandValidator : AbstractValidator<UpdateIn
         RuleFor(x => x.Dto.Status)
             .NotEmpty().WithMessage("Trạng thái không được để trống")
             .Must(s => new[] { 
-                "Available", "Reserved", "Out-for-repair", "Sold", "Scrapped",
+                "Available", "Reserved", "Dispatching", "Out-for-repair", "Sold", "Scrapped",
                 "Lost", "Bị mất", "Chưa sửa chữa", "CHƯA SỬA CHỮA", "Chờ sửa chữa", "CHỜ SỬA CHỮA", "Repaired", "Đã sửa chữa", "Under-repair", "Đang sửa chữa" 
             }.Contains(s))
             .WithMessage("Trạng thái không hợp lệ");

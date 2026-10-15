@@ -99,7 +99,7 @@ public class ApproveStockAdjustmentCommandHandler
                 InstrumentId = adjustment.InstrumentId,
                 TransactionType = "Adjustment",
                 FromLocationId = instrument.LocationId,
-                ToLocationId = null,
+                ToLocationId = isLost ? null : instrument.LocationId,
                 ReferenceType = "StockAdjustment",
                 ReferenceId = adjustment.StockAdjustmentId,
                 PerformedBy = reviewerId,
@@ -117,11 +117,14 @@ public class ApproveStockAdjustmentCommandHandler
             if (isLost)
             {
                 // Lost means the item is gone from stock: retire the instrument.
-                instrument.Status = "Scrapped";
+                instrument.Status = "Lost";
+                instrument.LocationId = null;
                 instrument.UpdatedAt = now;
             }
             else
             {
+                instrument.Condition = "Used";
+                instrument.Status = "Out-for-repair";
                 // Damaged keeps the current status; only the note records the event.
                 instrument.Notes = string.IsNullOrWhiteSpace(instrument.Notes)
                     ? $"Damaged: {reason}"

@@ -215,7 +215,7 @@ export default function RepairOrderCreate() {
                 className="repair-btn-primary" 
                 disabled={loading || loadingData || !formData.instrumentId || !formData.technicianId}
               >
-                <Save size={18} /> {loading ? "Đang lưu đơn..." : "Tạo Đơn Sửa Chữa"}
+                <Save size={18} /> {loading ? "Đang tạo phiếu..." : "Tạo phiếu kiểm định"}
               </button>
             </div>
           </header>

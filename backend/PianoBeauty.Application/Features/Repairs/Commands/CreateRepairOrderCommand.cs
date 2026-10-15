@@ -41,7 +41,9 @@ public sealed class CreateRepairOrderCommandHandler
         // if (!RepairRules.IsUsedInstrument(instrument))
 
         if (instrument.Status.Equals("SOLD", StringComparison.OrdinalIgnoreCase)
-            || instrument.Status.Equals("SCRAPPED", StringComparison.OrdinalIgnoreCase))
+            || instrument.Status.Equals("SCRAPPED", StringComparison.OrdinalIgnoreCase)
+            || instrument.Status is "Lost" or "Reserved" or "PendingDisposal" or "PendingInspection"
+            || PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(instrument.Condition) == "Unrepairable")
         {
             return Result<RepairOrderDto>.Failure(
                 "Không thể tạo repair order cho instrument đã bán hoặc thanh lý",
@@ -51,7 +53,7 @@ public sealed class CreateRepairOrderCommandHandler
         var technician = await _userRepository.GetByIdAsync(
             request.Dto.TechnicianId,
             cancellationToken);
-        if (technician is null || !technician.IsActive)
+        if (technician is null || !technician.IsActive || technician.Role?.RoleCode != "REPAIR_TECHNICIAN")
         {
             return Result<RepairOrderDto>.Failure(
                 "Không tìm thấy technician đang hoạt động",
@@ -67,7 +69,7 @@ public sealed class CreateRepairOrderCommandHandler
         }, cancellationToken);
 
         // Khi đơn sửa chữa được tạo (chưa kết thúc), trạng thái của nhạc cụ chuyển sang Đang sửa chữa (Under-repair)
-        instrument.Status = "Under-repair";
+        instrument.Status = "Out-for-repair";
         instrument.UpdatedAt = DateTime.UtcNow;
         await _instrumentRepository.UpdateAsync(instrument, cancellationToken);
 

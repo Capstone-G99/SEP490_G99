@@ -4,6 +4,7 @@ namespace PianoBeauty.Application.Common.Interfaces;
 
 public interface IWarehouseLocationRepository
 {
+    Task<IReadOnlyList<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>> GetPartStockAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
     Task<WarehouseLocation?> GetByIdAsync(long id);
     Task<WarehouseLocation?> GetByIdWithWarehouseAsync(long id);
     Task<IReadOnlyList<WarehouseLocation>> GetAllAsync();
@@ -19,5 +20,5 @@ public interface IWarehouseLocationRepository
     Task<bool> ExistsByCodeAsync(string code, long? excludeId = null);
     Task<int> CountAsync();
     /// <summary>Lấy danh sách thùng/container từ phiếu nhập kho xếp tại các vị trí.</summary>
-    Task<IReadOnlyList<(long LocationId, string ContainerName, long ReceivingRecordId, string? ReceivingCode, int Quantity, string? ItemName, DateTime ReceivedAt)>> GetContainersByLocationIdsAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<(long LocationId, long ReceivingQuantityEntryId, string ContainerName, string? Notes, long ReceivingRecordId, string? ReceivingCode, int Quantity, string? ItemName, DateTime ReceivedAt)>> GetContainersByLocationIdsAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
 }

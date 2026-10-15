@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentValidation;
@@ -178,7 +179,21 @@ public class InspectReceivingRecordCommandHandler
                 DateOnly.FromDateTime(now), ct);
             var nextSeq = todayCount;
 
+            static string NormalizePoCondition(string? cond)
+            {
+                var normalized = PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(cond);
+                return normalized == "Unrepairable" ? "Used" : normalized;
+            }
+
             var createdInstruments = new Dictionary<long, Instrument>();
+            var sourceRecords = record.BatchId.HasValue ? await _uow.ReceivingRecords.GetByBatchIdAsync(record.BatchId.Value, ct) : [];
+            var originalConditions = (sourceRecords ?? []).SelectMany(r => r.Instruments)
+                .Where(i => i.MaterialisedInstrumentId.HasValue).GroupBy(i => i.MaterialisedInstrumentId!.Value)
+                .ToDictionary(g => g.Key, g => g.First().Condition);
+            var alreadyReceived = (await _uow.Instruments.GetAllAsync() ?? [])
+                .Where(i => i.BatchId == record.BatchId && !i.IsSurplus)
+                .GroupBy(i => (i.ModelId, NormalizePoCondition(originalConditions.GetValueOrDefault(i.InstrumentId) ?? i.Condition)))
+                .ToDictionary(g => g.Key, g => g.Count());
             foreach (var line in passedLines)
             {
                 nextSeq++;
@@ -189,6 +204,30 @@ public class InspectReceivingRecordCommandHandler
                     !string.Equals(line.Condition.Trim(), "Mới", StringComparison.OrdinalIgnoreCase)) ||
                     line.IsRepairable.HasValue;
 
+                var isUnrepairable = isUsed && (line.IsRepairable == false ||
+                    string.Equals(line.Condition?.Trim(), "Unrepairable", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(line.Condition?.Trim(), "Không thể sửa chữa", StringComparison.OrdinalIgnoreCase));
+
+                var normalizedCondition = PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(line.Condition);
+                var targetCondition = isUnrepairable ? "Unrepairable" : normalizedCondition;
+                var poCondition = isUnrepairable ? "Used" : normalizedCondition;
+
+                var key = (line.ModelId, poCondition);
+                var poItems = record.Batch?.BatchItems.Where(i => !i.IsSparePart && i.ModelId == line.ModelId
+                    && (PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition) == targetCondition
+                        || PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition) == poCondition)).ToList();
+                var orderedQuantity = poItems?.Sum(i => i.Quantity) ?? 0;
+                var receivedCount = alreadyReceived.GetValueOrDefault(key);
+                var isSurplus = receivedCount >= orderedQuantity;
+                var price = isSurplus ? 0 : (poItems?.FirstOrDefault()?.ProposedPurchasePrice ?? 0);
+                alreadyReceived[key] = receivedCount + 1;
+                line.PurchasePrice = price;
+                line.CurrentCostPrice = price;
+                if (isUnrepairable)
+                {
+                    line.Condition = "Unrepairable";
+                }
+                if (isSurplus) line.Notes = string.IsNullOrWhiteSpace(line.Notes) ? "Nhập dư PO: giá nhập 0 VNĐ" : $"{line.Notes}\nNhập dư PO: giá nhập 0 VNĐ";
                 var instrument = new Instrument
                 {
                     InventoryNumber = inventoryNumber,
@@ -198,10 +237,14 @@ public class InspectReceivingRecordCommandHandler
                     SerialNumber = line.SerialNumber,
                     Color = line.Color,
                     Size = line.Size,
-                    Condition = line.Condition,
-                    PurchasePrice = line.PurchasePrice,
-                    CurrentCostPrice = line.CurrentCostPrice,
-                    Status = isUsed ? "Out-for-repair" : "Available",
+                    Condition = isUnrepairable ? "Unrepairable" : line.Condition,
+                    PurchasePrice = price,
+                    CurrentCostPrice = price,
+                    IsSurplus = isSurplus,
+                    IsUnrepairableReported = isUnrepairable,
+                    UnrepairableReportedBy = record.AssignedTechnicianId ?? _currentUser.UserId,
+                    ReceivedAt = record.ReceivedDate,
+                    Status = isUnrepairable ? "PendingDisposal" : (isUsed ? "Out-for-repair" : "Available"),
                     LocationId = line.LocationId,
                     Year = line.Year,
                     Origin = line.Origin,
@@ -224,6 +267,7 @@ public class InspectReceivingRecordCommandHandler
                 await _uow.InventoryTransactions.AddAsync(transaction, ct);
 
                 line.MaterialisedInstrumentId = created.InstrumentId;
+                line.MaterialisedInstrument = created;
                 line.InspectionResult = "Passed";
                 if (line.DiscrepancyReason is null)
                 {
@@ -247,6 +291,56 @@ public class InspectReceivingRecordCommandHandler
                     : v.DiscrepancyReason.Trim();
                 await _uow.ReceivingInstruments.UpdateAsync(line, ct);
             }
+
+            var spareItems = record.Batch?.BatchItems.Where(i => i.IsSparePart && i.SparePartId.HasValue).ToList() ?? [];
+            foreach (var item in spareItems)
+            {
+                var quantity = record.QuantityEntries.Where(e => e.BatchItemId == item.BatchItemId).Sum(e => e.Quantity);
+                if (quantity == 0) continue;
+                var part = await _uow.SpareParts.GetByIdAsync(item.SparePartId!.Value, ct)
+                    ?? throw new PianoBeauty.Domain.BusinessRuleException("Linh kiện trong PO không còn tồn tại");
+                part.StockQuantity += quantity; part.UpdatedAt = now;
+                await _uow.SpareParts.UpdateAsync(part, ct);
+            }
+
+            // Cập nhật tồn kho cho các linh kiện ngoài PO (nếu có)
+            var outsidePoPartEntries = new List<ReceivingQuantityEntry>();
+            if (_uow.SpareParts != null)
+            {
+                var allParts = await _uow.SpareParts.GetAllAsync(cancellationToken: ct);
+                var allPartsList = (allParts ?? Enumerable.Empty<SparePart>()).ToList();
+                outsidePoPartEntries = (record.QuantityEntries != null ? record.QuantityEntries : Enumerable.Empty<ReceivingQuantityEntry>())
+                    .Where(qe => !qe.BatchItemId.HasValue && (
+                        (qe.Notes != null && (qe.Notes.Contains("linh kiện", StringComparison.OrdinalIgnoreCase) || qe.Notes.Contains("spare part", StringComparison.OrdinalIgnoreCase))) ||
+                        (qe.InstrumentName != null && allPartsList.Any(p => string.Equals(p.PartName, qe.InstrumentName, StringComparison.OrdinalIgnoreCase) || string.Equals(p.PartCode, qe.InstrumentName, StringComparison.OrdinalIgnoreCase)))
+                    ))
+                    .ToList();
+
+                foreach (var unexpEntry in outsidePoPartEntries)
+                {
+                    var matchingPart = allPartsList.FirstOrDefault(p =>
+                        string.Equals(p.PartName, unexpEntry.InstrumentName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(p.PartCode, unexpEntry.InstrumentName, StringComparison.OrdinalIgnoreCase) ||
+                        (unexpEntry.Notes != null && (
+                            unexpEntry.Notes.Contains(p.PartName, StringComparison.OrdinalIgnoreCase) ||
+                            Regex.IsMatch(unexpEntry.Notes, $@"\b{Regex.Escape(p.PartCode)}\b", RegexOptions.IgnoreCase)
+                        )));
+
+                    if (matchingPart != null)
+                    {
+                        matchingPart.StockQuantity += unexpEntry.Quantity;
+                        if (unexpEntry.LocationId.HasValue)
+                        {
+                            matchingPart.LocationId = unexpEntry.LocationId.Value;
+                        }
+                        matchingPart.UpdatedAt = now;
+                        await _uow.SpareParts.UpdateAsync(matchingPart, ct);
+                    }
+                }
+            }
+
+            if (spareItems.Count > 0 || outsidePoPartEntries.Count > 0)
+                await _uow.RecordSparePartLotsAsync(record, ct);
 
             var hasFailure = lines.Any(l => l.InspectionResult == "Failed");
             inspection = new ReceivingInspection
@@ -316,6 +410,7 @@ public class InspectReceivingRecordCommandHandler
                 Size = i.Size,
                 Condition = i.Condition,
                 PurchasePrice = i.PurchasePrice,
+                IsSurplus = i.MaterialisedInstrument?.IsSurplus ?? false,
                 CurrentCostPrice = i.CurrentCostPrice,
                 InspectionResult = i.InspectionResult,
                 DiscrepancyReason = i.DiscrepancyReason,

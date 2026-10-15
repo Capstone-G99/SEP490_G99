@@ -55,10 +55,26 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy nhà cung cấp", 404);
         }
 
-        if (request.Dto.BatchId.HasValue &&
-            !await _receivingRecords.BatchExistsAsync(request.Dto.BatchId.Value, cancellationToken))
+        Batch? batch = null;
+        if (request.Dto.BatchId.HasValue)
         {
-            return Result<ReceivingRecordDto>.Failure("Không tìm thấy lô hàng", 404);
+            if (!await _receivingRecords.BatchExistsAsync(request.Dto.BatchId.Value, cancellationToken))
+            {
+                return Result<ReceivingRecordDto>.Failure("Không tìm thấy lô hàng", 404);
+            }
+
+            batch = await _batches.GetByIdAsync(request.Dto.BatchId.Value);
+            if (batch is not null)
+            {
+                if (batch.Status == "PendingSend")
+                {
+                    return Result<ReceivingRecordDto>.Failure("Đơn hàng đang ở trạng thái 'Chờ gửi đơn'. Vui lòng gửi đơn hàng trước khi tạo phiếu nhập kho.", 400);
+                }
+                if (batch.Status == "Cancelled" || batch.Status == "Canceled")
+                {
+                    return Result<ReceivingRecordDto>.Failure("Đơn hàng đã bị hủy bỏ, không thể tạo phiếu nhập kho.", 400);
+                }
+            }
         }
 
         var now = DateTime.UtcNow;
@@ -84,14 +100,10 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
 
         var created = await _receivingRecords.AddAsync(record, cancellationToken);
 
-        if (request.Dto.BatchId.HasValue)
+        if (batch is not null)
         {
-            var batch = await _batches.GetByIdAsync(request.Dto.BatchId.Value);
-            if (batch is not null)
-            {
-                batch.Status = PurchaseOrderReceivingStatus.AwaitingReceiving;
-                await _batches.UpdateAsync(batch);
-            }
+            batch.Status = PurchaseOrderReceivingStatus.AwaitingReceiving;
+            await _batches.UpdateAsync(batch);
         }
 
         // AddAsync only persists the header, so the navigation properties are not

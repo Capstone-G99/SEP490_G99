@@ -58,6 +58,9 @@ public class OutboundTransactionItemResultDto
 
 public class OutboundOrderSummaryDto
 {
+    public long? DispatchOrderId { get; set; }
+    public string SalesChannel { get; set; } = "Unclassified";
+    public bool IsLiquidation { get; set; }
     public long OutboundOrderId { get; set; }
     public string OrderCode { get; set; } = null!;
     public DateTime OutboundDate { get; set; }
@@ -72,6 +75,9 @@ public class OutboundOrderSummaryDto
 
 public class CreateOutboundOrderDto
 {
+    public string SalesChannel { get; set; } = "Retail";
+    public bool IsLiquidation { get; set; }
+    public bool ConfirmFifoOverride { get; set; }
     public List<long> InstrumentIds { get; set; } = [];
     public string ReferenceDocument { get; set; } = null!;
     public string? Remarks { get; set; }
@@ -111,11 +117,15 @@ public class OutboundOrderDetailDto : OutboundOrderSummaryDto
 
 public class OutboundOrderItemDto
 {
+    public decimal? SalePrice { get; set; }
+    public decimal? CostPrice { get; set; }
+    public bool WasIssued { get; set; }
     public long OutboundOrderItemId { get; set; }
     public long InstrumentId { get; set; }
     public string InventoryNumber { get; set; } = null!;
     public string? SerialNumber { get; set; }
     public string? Condition { get; set; }
+    public string? InstrumentStatus { get; set; }
     public long FromLocationId { get; set; }
     public long? InventoryTransactionId { get; set; }
     public string? Status { get; set; }

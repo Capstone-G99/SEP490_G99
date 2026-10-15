@@ -23,8 +23,11 @@ public sealed class GetOutboundOrdersQueryHandler
     internal static OutboundOrderSummaryDto Map(PianoBeauty.Domain.Entities.OutboundOrder order) => new()
     {
         OutboundOrderId = order.OutboundOrderId,
+        DispatchOrderId = order.DispatchOrder?.DispatchOrderId,
         OrderCode = order.OrderCode,
         OutboundDate = order.OutboundDate,
+        SalesChannel = order.SalesChannel,
+        IsLiquidation = order.IsLiquidation,
         Status = order.Status,
         Remarks = order.Remarks,
         ItemCount = order.Items.Count,
@@ -49,9 +52,13 @@ public sealed class GetOutboundOrderByIdQueryHandler
         {
             OutboundOrderItemId = item.OutboundOrderItemId,
             InstrumentId = item.InstrumentId,
+            SalePrice = item.SalePrice,
+            CostPrice = item.CostPrice,
+            WasIssued = item.WasIssued,
             InventoryNumber = item.Instrument?.InventoryNumber ?? "",
             SerialNumber = item.Instrument?.SerialNumber,
             Condition = item.Instrument?.Condition,
+            InstrumentStatus = item.Instrument?.Status,
             FromLocationId = item.FromLocationId,
             InventoryTransactionId = item.InventoryTransactionId,
             Status = item.Status,
@@ -73,9 +80,12 @@ public sealed class GetOutboundOrderByIdQueryHandler
         return Result<OutboundOrderDetailDto>.Success(new OutboundOrderDetailDto
         {
             OutboundOrderId = order.OutboundOrderId,
+            DispatchOrderId = order.DispatchOrder?.DispatchOrderId,
             OrderCode = order.OrderCode,
             OutboundDate = order.OutboundDate,
-            Status = order.Status,
+            SalesChannel = order.SalesChannel,
+        IsLiquidation = order.IsLiquidation,
+        Status = order.Status,
             Remarks = order.Remarks,
             ItemCount = activeDtos.Count > 0 ? activeDtos.Count : order.Items.Count,
             CreatedBy = order.CreatedBy,

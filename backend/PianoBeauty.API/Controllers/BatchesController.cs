@@ -94,6 +94,17 @@ public class BatchesController : ControllerBase
             : StatusCode(result.StatusCode, new { error = new { code = "BATCH_ERROR", message = result.Error } });
     }
 
+    [HttpPatch("{id:long}/status")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
+    [ProducesResponseType(typeof(BatchDto), 200)]
+    public async Task<IActionResult> UpdateStatus(long id, [FromBody] UpdateBatchStatusDto dto)
+    {
+        var result = await _mediator.Send(new UpdateBatchCommand(id, new UpdateBatchDto { Status = dto.Status }));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "BATCH_ERROR", message = result.Error } });
+    }
+
     [HttpDelete("{id}")]
     [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
     [ProducesResponseType(204)]

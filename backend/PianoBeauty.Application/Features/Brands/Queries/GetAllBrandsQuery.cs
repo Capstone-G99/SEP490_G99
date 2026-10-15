@@ -28,7 +28,6 @@ public class GetAllBrandsQueryHandler : IRequestHandler<GetAllBrandsQuery, Resul
         var dtos = brands.Select(b => new BrandDto
         {
             BrandId = b.BrandId,
-            BrandCode = b.BrandCode,
             BrandName = b.BrandName,
             Description = b.Description,
             IsActive = b.IsActive,

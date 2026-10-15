@@ -13,6 +13,8 @@ public class InstrumentDto
     public string Condition { get; set; } = null!;
     public decimal PurchasePrice { get; set; }
     public decimal CurrentCostPrice { get; set; }
+    public decimal? SellingPrice { get; set; }
+    public string PriceGroupCondition => PianoBeauty.Domain.InstrumentPricing.ConditionKey(Condition);
     public string Status { get; set; } = null!;
     public long? LocationId { get; set; }
     public string? LocationCode { get; set; }

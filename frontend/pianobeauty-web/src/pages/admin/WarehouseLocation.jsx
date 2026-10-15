@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import Sidebar from "../../components/sidebar/Sidebar.jsx";
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import instrumentService from "../../api/instrumentService";
 import sparePartService from "../../api/sparePartService";
 import repairService from "../../api/repairService";
 import { warehouseLocationService } from "../../api/masterDataService";
-import { parsePickingSlip } from "../../utils/repairPickingHelper";
+import { parsePickingSlip, getPartStockContainers, extractBoxCode } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
 import { 
   Music, Boxes, Package, Plus, Trash2, Edit3,
@@ -17,13 +17,13 @@ import {
 import "./WarehouseLocation.css";
 
 export default function WarehouseLocation() {
-  const [activeTab, setActiveTab] = useState('INSTRUMENT'); // 'INSTRUMENT' | 'SPARE_PART'
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'SPARE_PART' ? 'SPARE_PART' : 'INSTRUMENT');
   const [locations, setLocations] = useState([]);
   const [instruments, setInstruments] = useState([]);
   const [spareParts, setSpareParts] = useState([]);
   const [repairOrders, setRepairOrders] = useState([]);
-  const [selectedLocationId, setSelectedLocationId] = useState(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedLocationId, setSelectedLocationId] = useState(() => Number(new URLSearchParams(window.location.search).get('locationId')) || null);
+  const [isModalOpen, setIsModalOpen] = useState(() => !!new URLSearchParams(window.location.search).get('locationId'));
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -100,57 +100,65 @@ export default function WarehouseLocation() {
     loadData();
   }, []);
 
-  // Map of container consumptions extracted from picking slips and repair orders
-  const containerConsumptionMap = useMemo(() => {
-    const map = {};
+  // Helper to extract base container name without disambiguation suffixes like " (TG1)" or " (Thùng 1)"
+  const cleanBaseContainerName = (name) => {
+    if (!name) return '';
+    return name.replace(/\s*\([^)]*\)\s*$/, '').trim().toUpperCase();
+  };
+
+  // Collect all withdrawals from repair orders and cached picking slips
+  const allWithdrawals = useMemo(() => {
+    const list = [];
+    const seen = new Set();
+
+    const addWithdrawal = (orderId, slipCode, technician, date, status, item) => {
+      if (!item || !item.containerName || item.containerName === 'Kệ lưu trữ chung') return;
+      const key = `${orderId}_${item.partName}_${item.containerName}_${item.boxId || ''}_${item.pickedQty}_${date}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+
+      list.push({
+        repairOrderId: orderId,
+        slipCode: slipCode || orderId,
+        technician: technician || 'KTV Sửa chữa',
+        partName: item.partName,
+        containerName: (item.containerName || '').trim(),
+        baseName: cleanBaseContainerName(item.containerName),
+        boxId: item.boxId ? String(item.boxId) : null,
+        receivingQuantityEntryId: item.receivingQuantityEntryId ? Number(item.receivingQuantityEntryId) : null,
+        locationId: item.locationId != null ? Number(item.locationId) : null,
+        locationCode: item.locationCode || null,
+        pickedQty: Number(item.pickedQty) || 0,
+        isDepleted: !!item.isDepleted,
+        date: date || new Date().toISOString(),
+        status: status || 'APPROVED'
+      });
+    };
 
     (repairOrders || []).forEach(order => {
       const slip = parsePickingSlip(order);
       if (slip && Array.isArray(slip.items)) {
+        const date = order.completionDate || order.startDate || order.createdAt || slip.createdAt || new Date().toISOString();
+        const tech = order.technicianUsername || slip.technicianName || 'KTV Sửa chữa';
         slip.items.forEach(item => {
-          if (!item.containerName || item.containerName === 'Kệ lưu trữ chung') return;
-          const cName = item.containerName.trim().toUpperCase();
-          if (!map[cName]) map[cName] = [];
-          map[cName].push({
-            repairOrderId: order.repairOrderId,
-            slipCode: slip.slipCode || order.repairOrderId,
-            technician: order.technicianUsername || 'KTV Sửa chữa',
-            partName: item.partName,
-            pickedQty: Number(item.pickedQty) || 0,
-            date: order.completionDate || order.startDate || order.createdAt || slip.date || new Date().toISOString(),
-            isDepleted: !!item.isDepleted,
-            status: order.status
-          });
+          addWithdrawal(order.repairOrderId, slip.slipCode, tech, date, order.status, item);
         });
       }
     });
 
     try {
       for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith('repair_picking_slip_')) {
-          const raw = localStorage.getItem(key);
+        const k = localStorage.key(i);
+        if (k && k.startsWith('repair_picking_slip_')) {
+          const raw = localStorage.getItem(k);
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && Array.isArray(parsed.items)) {
-              const rId = parsed.repairOrderId || key.replace('repair_picking_slip_', '');
+              const rId = parsed.repairOrderId || k.replace('repair_picking_slip_', '');
+              const date = parsed.createdAt || parsed.date || new Date().toISOString();
+              const tech = parsed.technicianName || 'KTV Sửa chữa';
               parsed.items.forEach(item => {
-                if (!item.containerName || item.containerName === 'Kệ lưu trữ chung') return;
-                const cName = item.containerName.trim().toUpperCase();
-                if (!map[cName]) map[cName] = [];
-                const exists = map[cName].some(u => String(u.repairOrderId) === String(rId) && u.partName === item.partName);
-                if (!exists) {
-                  map[cName].push({
-                    repairOrderId: rId,
-                    slipCode: parsed.slipCode || rId,
-                    technician: parsed.technicianUsername || 'KTV Sửa chữa',
-                    partName: item.partName,
-                    pickedQty: Number(item.pickedQty) || 0,
-                    date: parsed.date || new Date().toISOString(),
-                    isDepleted: !!item.isDepleted,
-                    status: 'APPROVED'
-                  });
-                }
+                addWithdrawal(rId, parsed.slipCode, tech, date, 'APPROVED', item);
               });
             }
           }
@@ -160,15 +168,22 @@ export default function WarehouseLocation() {
       // ignore
     }
 
-    return map;
+    list.sort((a, b) => new Date(a.date) - new Date(b.date));
+    return list;
   }, [repairOrders]);
 
   // Toggle manual depleted status (with localStorage persistence)
-  const toggleContainerDepleted = (containerName, locationId) => {
-    const key = `${locationId}_${containerName}`.toUpperCase();
+  const toggleContainerDepleted = (containerName, locationId, receivingQuantityEntryId) => {
+    const key = (receivingQuantityEntryId 
+      ? `${locationId}_${receivingQuantityEntryId}` 
+      : `${locationId}_${containerName}`
+    ).toUpperCase();
+    const fallbackKey = `${locationId}_${containerName}`.toUpperCase();
+
     const updated = { ...manualDepletedMap };
-    if (updated[key]?.isDepleted) {
+    if (updated[key]?.isDepleted || updated[fallbackKey]?.isDepleted) {
       delete updated[key];
+      delete updated[fallbackKey];
     } else {
       updated[key] = {
         isDepleted: true,
@@ -181,58 +196,212 @@ export default function WarehouseLocation() {
     } catch (e) {}
   };
 
-  // Helper calculating full container lifecycle, remaining quantity and depletion status
-  const getContainerDetail = (locId, c) => {
-    const cName = (c.containerName || '').trim().toUpperCase();
-    const manualKey = `${locId}_${c.containerName}`.toUpperCase();
-    const isManuallyDepleted = !!manualDepletedMap[manualKey]?.isDepleted;
-    const manualDepletedAt = manualDepletedMap[manualKey]?.depletedAt;
-
-    const initialQty = Number(c.quantity) || 0;
-    const consumptions = containerConsumptionMap[cName] || [];
-    const totalConsumed = consumptions.reduce((sum, u) => sum + (Number(u.pickedQty) || 0), 0);
-
-    const matchingPart = spareParts.find(sp => 
-      sp.locationId === locId && 
-      (c.itemName && (sp.partName?.toLowerCase().includes(c.itemName.toLowerCase()) || c.itemName.toLowerCase().includes(sp.partName?.toLowerCase())))
-    );
-    const isSparePartZeroStock = matchingPart && matchingPart.stockQuantity === 0;
-
-    let remainingQty = initialQty - totalConsumed;
-    if (isSparePartZeroStock) {
-      remainingQty = 0;
+  // Helper calculating full container lifecycle per rack, distributing withdrawals sequentially across matching boxes
+  const getRackContainerDetails = useCallback((locId, rawContainers) => {
+    const liveLocation = locations.find(l => Number(l.locationId) === Number(locId));
+    if (Array.isArray(liveLocation?.partStock)) {
+      return getPartStockContainers(liveLocation).map(c => ({
+        ...c, initialQty: c.receivedQuantity, remainingQty: c.quantity,
+        consumedQty: Math.max(0, c.receivedQuantity - c.quantity), isDepleted: c.quantity <= 0,
+        isManuallyDepleted: false, depletedAt: c.quantity <= 0 ? c.withdrawals?.at(-1)?.issuedAt : null,
+        consumptions: (c.withdrawals || []).map(w => ({ ...w, repairOrderId: w.repairOrderId,
+          slipCode: `XK-LK-${w.repairOrderId}`, technician: w.technicianName,
+          pickedQty: w.quantity - w.returnedQuantity, date: w.issuedAt,
+          isDepleted: c.quantity <= 0,
+        })),
+      }));
     }
-    if (isManuallyDepleted) {
-      remainingQty = 0;
-    }
-    remainingQty = Math.max(0, remainingQty);
+    if (!Array.isArray(rawContainers) || rawContainers.length === 0) return [];
 
-    const hasDepletedFlag = consumptions.some(u => u.isDepleted);
-    const isDepleted = remainingQty <= 0 || isManuallyDepleted || (hasDepletedFlag && remainingQty <= 0);
+    const numLocId = Number(locId);
 
-    let depletedAt = manualDepletedAt;
-    if (!depletedAt && isDepleted) {
-      if (consumptions.length > 0) {
-        depletedAt = consumptions[consumptions.length - 1].date;
-      } else {
-        depletedAt = c.receivedAt;
+    // Initialize container wrappers
+    const boxList = rawContainers.map((c, idx) => {
+      const rawInitial = Number(c.quantity) || 0;
+      const cName = (c.containerName || '').trim();
+      const baseName = cleanBaseContainerName(cName);
+      const boxId = c.receivingQuantityEntryId 
+        ? String(c.receivingQuantityEntryId) 
+        : `${locId}_${c.containerName}_${idx}`;
+
+      const manualKey = `${locId}_${c.receivingQuantityEntryId || c.containerName}`.toUpperCase();
+      const manualFallbackKey = `${locId}_${c.containerName}`.toUpperCase();
+      const isManuallyDepleted = !!(manualDepletedMap[manualKey]?.isDepleted || manualDepletedMap[manualFallbackKey]?.isDepleted);
+      const manualDepletedAt = manualDepletedMap[manualKey]?.depletedAt || manualDepletedMap[manualFallbackKey]?.depletedAt;
+
+      const matchingPart = spareParts.find(sp => 
+        sp.locationId === locId && 
+        (c.itemName && (sp.partName?.toLowerCase().includes(c.itemName.toLowerCase()) || c.itemName.toLowerCase().includes(sp.partName?.toLowerCase())))
+      );
+      const isSparePartZeroStock = matchingPart && matchingPart.stockQuantity === 0;
+
+      return {
+        raw: c,
+        boxId,
+        receivingQuantityEntryId: c.receivingQuantityEntryId ? Number(c.receivingQuantityEntryId) : null,
+        containerName: c.containerName,
+        baseName,
+        boxCode: c.boxCode || extractBoxCode(c.notes) || c.containerName,
+        notes: c.notes,
+        receivingRecordId: c.receivingRecordId,
+        receivingCode: c.receivingCode || (c.receivingRecordId ? `#${c.receivingRecordId}` : '—'),
+        itemName: c.itemName || (matchingPart?.partName || 'Linh kiện'),
+        receivedAt: c.receivedAt,
+        initialQty: rawInitial,
+        remainingQty: rawInitial,
+        consumptions: [],
+        isManuallyDepleted,
+        manualDepletedAt,
+        isSparePartZeroStock
+      };
+    });
+
+    // Find withdrawals relevant to this location
+    const rackWithdrawals = allWithdrawals.filter(w => {
+      if (w.locationId != null && Number(w.locationId) === numLocId) return true;
+      if (w.receivingQuantityEntryId && boxList.some(b => b.receivingQuantityEntryId === w.receivingQuantityEntryId)) return true;
+      if (w.boxId && boxList.some(b => b.boxId === w.boxId)) return true;
+      if (w.locationId == null && (
+        boxList.some(b => b.containerName.trim().toUpperCase() === w.containerName.toUpperCase()) ||
+        boxList.some(b => b.baseName === w.baseName)
+      )) return true;
+      return false;
+    });
+
+    const pendingWithdrawals = rackWithdrawals.map(w => ({
+      ...w,
+      remainingNeed: w.pickedQty
+    }));
+
+    // Step 1: Specific box match (by receivingQuantityEntryId, boxId, or exact containerName)
+    pendingWithdrawals.forEach(w => {
+      if (w.remainingNeed <= 0) return;
+
+      let targetBox = null;
+      if (w.receivingQuantityEntryId) {
+        targetBox = boxList.find(b => b.receivingQuantityEntryId === w.receivingQuantityEntryId);
       }
-    }
+      if (!targetBox && w.boxId) {
+        targetBox = boxList.find(b => b.boxId === w.boxId);
+      }
+      if (!targetBox && w.containerName) {
+        const exactMatches = boxList.filter(b => b.containerName.trim().toUpperCase() === w.containerName.trim().toUpperCase());
+        if (exactMatches.length === 1) {
+          targetBox = exactMatches[0];
+        }
+      }
 
-    return {
-      containerName: c.containerName,
-      receivingRecordId: c.receivingRecordId,
-      receivingCode: c.receivingCode || (c.receivingRecordId ? `#${c.receivingRecordId}` : '—'),
-      itemName: c.itemName || (matchingPart?.partName || 'Linh kiện'),
-      receivedAt: c.receivedAt,
-      initialQty,
-      consumedQty: isDepleted ? Math.max(initialQty, totalConsumed) : totalConsumed,
-      remainingQty,
-      isDepleted,
-      depletedAt,
-      consumptions,
-      isManuallyDepleted
-    };
+      if (targetBox) {
+        const take = Math.min(w.remainingNeed, Math.max(0, targetBox.remainingQty));
+        const recordedQty = take > 0 ? take : w.remainingNeed;
+        targetBox.consumptions.push({
+          repairOrderId: w.repairOrderId,
+          slipCode: w.slipCode,
+          technician: w.technician,
+          partName: w.partName,
+          pickedQty: recordedQty,
+          date: w.date,
+          isDepleted: w.isDepleted,
+          status: w.status
+        });
+        targetBox.remainingQty = Math.max(0, targetBox.remainingQty - recordedQty);
+        w.remainingNeed -= recordedQty;
+      }
+    });
+
+    // Step 2: Sequential (FIFO) allocation across candidate boxes on this rack for unassigned/generic withdrawals
+    pendingWithdrawals.forEach(w => {
+      if (w.remainingNeed <= 0) return;
+
+      const candidateBoxes = boxList.filter(b => {
+        if (b.baseName && w.baseName && b.baseName === w.baseName) return true;
+        if (b.itemName && w.partName && (
+          b.itemName.toLowerCase().includes(w.partName.toLowerCase()) ||
+          w.partName.toLowerCase().includes(b.itemName.toLowerCase())
+        )) return true;
+        return false;
+      });
+
+      for (const b of candidateBoxes) {
+        if (w.remainingNeed <= 0) break;
+        if (b.remainingQty <= 0) continue;
+
+        const take = Math.min(b.remainingQty, w.remainingNeed);
+        b.consumptions.push({
+          repairOrderId: w.repairOrderId,
+          slipCode: w.slipCode,
+          technician: w.technician,
+          partName: w.partName,
+          pickedQty: take,
+          date: w.date,
+          isDepleted: take === b.remainingQty || w.isDepleted,
+          status: w.status
+        });
+        b.remainingQty -= take;
+        w.remainingNeed -= take;
+      }
+
+      if (w.remainingNeed > 0 && candidateBoxes.length > 0) {
+        const firstBox = candidateBoxes[0];
+        firstBox.consumptions.push({
+          repairOrderId: w.repairOrderId,
+          slipCode: w.slipCode,
+          technician: w.technician,
+          partName: w.partName,
+          pickedQty: w.remainingNeed,
+          date: w.date,
+          isDepleted: true,
+          status: w.status
+        });
+        firstBox.remainingQty = Math.max(0, firstBox.remainingQty - w.remainingNeed);
+        w.remainingNeed = 0;
+      }
+    });
+
+    // Finalize each container detail object
+    return boxList.map(b => {
+      let finalRemaining = b.remainingQty;
+      if (b.isSparePartZeroStock || b.isManuallyDepleted) {
+        finalRemaining = 0;
+      }
+      finalRemaining = Math.max(0, finalRemaining);
+
+      const totalConsumed = b.consumptions.reduce((sum, u) => sum + (Number(u.pickedQty) || 0), 0);
+      const hasDepletedFlag = b.consumptions.some(u => u.isDepleted);
+      const isDepleted = finalRemaining <= 0 || b.isManuallyDepleted || (hasDepletedFlag && finalRemaining <= 0);
+
+      let depletedAt = b.manualDepletedAt;
+      if (!depletedAt && isDepleted) {
+        if (b.consumptions.length > 0) {
+          depletedAt = b.consumptions[b.consumptions.length - 1].date;
+        } else {
+          depletedAt = b.receivedAt;
+        }
+      }
+
+      return {
+        boxId: b.boxId,
+        receivingQuantityEntryId: b.receivingQuantityEntryId,
+        containerName: b.containerName,
+        boxCode: b.boxCode,
+        receivingRecordId: b.receivingRecordId,
+        receivingCode: b.receivingCode,
+        itemName: b.itemName,
+        receivedAt: b.receivedAt,
+        initialQty: b.initialQty,
+        consumedQty: isDepleted ? Math.max(b.initialQty, totalConsumed) : totalConsumed,
+        remainingQty: finalRemaining,
+        isDepleted,
+        depletedAt,
+        consumptions: b.consumptions,
+        isManuallyDepleted: b.isManuallyDepleted
+      };
+    });
+  }, [allWithdrawals, manualDepletedMap, spareParts, locations]);
+
+  // Backward-compatible wrapper for single container lookup
+  const getContainerDetail = (locId, c) => {
+    return getRackContainerDetails(locId, [c])[0] || {};
   };
 
   // Split locations by type (only active locations)
@@ -282,6 +451,14 @@ export default function WarehouseLocation() {
   };
 
   const getSparePartsAtLocation = (locId) => {
+    const location = locations.find(l => Number(l.locationId) === Number(locId));
+    if (Array.isArray(location?.partStock)) {
+      const quantities = new Map();
+      location.partStock.forEach(s => quantities.set(s.sparePartId, (quantities.get(s.sparePartId) || 0) + s.remainingQuantity));
+      return [...quantities].filter(([, quantity]) => quantity > 0).map(([id, quantity]) => ({
+        ...spareParts.find(p => p.sparePartId === id), sparePartId: id, stockQuantity: quantity,
+      }));
+    }
     return spareParts.filter(sp => sp.locationId === locId);
   };
 
@@ -304,8 +481,8 @@ export default function WarehouseLocation() {
   // Containers (thùng hàng) placed on the selected location: all, active (chưa hết) and depleted (đã hết)
   const selectedLocationAllContainers = useMemo(() => {
     if (!selectedLocation || !Array.isArray(selectedLocation.containers)) return [];
-    return selectedLocation.containers.map(c => getContainerDetail(selectedLocation.locationId, c));
-  }, [selectedLocation, containerConsumptionMap, manualDepletedMap, spareParts]);
+    return getRackContainerDetails(selectedLocation.locationId, selectedLocation.containers);
+  }, [selectedLocation, getRackContainerDetails]);
 
   const selectedLocationActiveContainers = useMemo(() => {
     return selectedLocationAllContainers.filter(c => !c.isDepleted);
@@ -339,20 +516,23 @@ export default function WarehouseLocation() {
     const occupiedRacks = sparePartLocations.filter(l => {
       const parts = getSparePartsAtLocation(l.locationId);
       const allContainers = Array.isArray(l.containers) ? l.containers : [];
-      const activeContainers = allContainers.filter(c => !getContainerDetail(l.locationId, c).isDepleted);
+      const details = getRackContainerDetails(l.locationId, allContainers);
+      const activeContainers = details.filter(c => !c.isDepleted);
       return parts.length > 0 || activeContainers.length > 0;
     }).length;
     const emptyRacks = totalRacks - occupiedRacks;
     const totalActiveContainers = sparePartLocations.reduce((sum, l) => {
       const allContainers = Array.isArray(l.containers) ? l.containers : [];
-      return sum + allContainers.filter(c => !getContainerDetail(l.locationId, c).isDepleted).length;
+      const details = getRackContainerDetails(l.locationId, allContainers);
+      return sum + details.filter(c => !c.isDepleted).length;
     }, 0);
-    const storedPartsCount = spareParts.filter(sp => sp.locationId != null).length;
-    const totalUnits = spareParts.reduce((sum, sp) => sp.locationId ? sum + (sp.stockQuantity || 0) : sum, 0);
+    const liveStock = sparePartLocations.flatMap(l => l.partStock || []).filter(s => s.remainingQuantity > 0);
+    const storedPartsCount = new Set(liveStock.map(s => s.sparePartId)).size;
+    const totalUnits = liveStock.reduce((sum, s) => sum + s.remainingQuantity, 0);
     const zonesCount = new Set(sparePartLocations.map(l => l.zone || "Chưa phân khu")).size;
     const aislesCount = new Set(sparePartLocations.map(l => `${l.zone}_${l.aisle}`)).size;
     return { totalRacks, occupiedRacks, emptyRacks, totalContainers: totalActiveContainers, storedPartsCount, totalUnits, zonesCount, aislesCount };
-  }, [sparePartLocations, spareParts, containerConsumptionMap, manualDepletedMap]);
+  }, [sparePartLocations, spareParts, getRackContainerDetails]);
 
   // Grouping for Instrument view: purely by Zone
   const instrumentGroupedByZone = useMemo(() => {
@@ -383,8 +563,8 @@ export default function WarehouseLocation() {
   // Container history list & metrics for historyModalRack
   const modalContainerList = useMemo(() => {
     if (!historyModalRack || !Array.isArray(historyModalRack.containers)) return [];
-    return historyModalRack.containers.map(c => getContainerDetail(historyModalRack.locationId, c));
-  }, [historyModalRack, containerConsumptionMap, manualDepletedMap, spareParts]);
+    return getRackContainerDetails(historyModalRack.locationId, historyModalRack.containers);
+  }, [historyModalRack, getRackContainerDetails]);
 
   const modalActiveList = useMemo(() => {
     return modalContainerList.filter(c => !c.isDepleted);
@@ -416,6 +596,7 @@ export default function WarehouseLocation() {
     if (historySearchTerm.trim()) {
       const q = historySearchTerm.trim().toLowerCase();
       list = list.filter(c => 
+        (c.boxCode && c.boxCode.toLowerCase().includes(q)) ||
         (c.containerName && c.containerName.toLowerCase().includes(q)) ||
         (c.itemName && c.itemName.toLowerCase().includes(q)) ||
         (c.receivingCode && c.receivingCode.toLowerCase().includes(q))
@@ -804,8 +985,8 @@ export default function WarehouseLocation() {
                               <div className="wl-sp-racks-grid">
                                 {rackLocs.map(rackLoc => {
                                   const parts = getSparePartsAtLocation(rackLoc.locationId);
-                                  const rawContainers = Array.isArray(rackLoc.containers) ? rackLoc.containers : [];
-                                  const containerDetails = rawContainers.map(c => getContainerDetail(rackLoc.locationId, c));
+                                  const rawContainers = getPartStockContainers(rackLoc);
+                                  const containerDetails = getRackContainerDetails(rackLoc.locationId, rawContainers);
                                   const activeContainers = containerDetails.filter(c => !c.isDepleted);
                                   const depletedContainers = containerDetails.filter(c => c.isDepleted);
                                   const isOccupied = parts.length > 0 || activeContainers.length > 0;
@@ -863,10 +1044,10 @@ export default function WarehouseLocation() {
                                                 <div 
                                                   key={idx} 
                                                   className="wl-rack-box-chip" 
-                                                  title={`Thùng ${c.containerName} (Còn ${c.remainingQty} cái) - Từ phiếu ${c.receivingCode}`}
+                                                  title={`Thùng ${c.boxCode || c.containerName} (Còn ${c.remainingQty} cái) - Từ phiếu ${c.receivingCode}`}
                                                 >
                                                   <Package size={13} />
-                                                  <span className="wl-box-chip-name">{c.containerName}</span>
+                                                  <span className="wl-box-chip-name">{c.boxCode || c.containerName}</span>
                                                   <span className="wl-box-chip-qty">{c.remainingQty}</span>
                                                 </div>
                                               ))}
@@ -1065,7 +1246,7 @@ export default function WarehouseLocation() {
                                     <tbody>
                                       {selectedLocationActiveContainers.map((c, i) => (
                                         <tr key={i}>
-                                          <td className="wl-code-col">{c.containerName}</td>
+                                          <td className="wl-code-col">{c.boxCode || c.containerName}</td>
                                           <td>
                                             <span className="wl-rec-code-tag">{c.receivingCode}</span>
                                           </td>
@@ -1700,7 +1881,7 @@ export default function WarehouseLocation() {
                       <div className="wl-hic-header">
                         <div className="wl-hic-title-wrap">
                           <span className="wl-hic-box-tag">
-                            <Package size={14} /> {c.containerName}
+                            <Package size={14} /> {c.boxCode || c.containerName}
                           </span>
                           <strong className="wl-hic-item-name">{c.itemName}</strong>
                         </div>
@@ -1714,14 +1895,14 @@ export default function WarehouseLocation() {
                               🟢 ĐANG CHỨA ({c.remainingQty} cái)
                             </span>
                           )}
-                          <button
+                          {!c.stockLedger && <button
                             type="button"
                             className="wl-hic-action-btn"
                             title={c.isDepleted ? "Khôi phục thùng hàng về trạng thái còn hàng" : "Đánh dấu thùng này đã hết linh kiện"}
-                            onClick={() => toggleContainerDepleted(c.containerName, historyModalRack.locationId)}
+                            onClick={() => toggleContainerDepleted(c.containerName, historyModalRack.locationId, c.receivingQuantityEntryId)}
                           >
                             {c.isDepleted ? 'Khôi phục' : 'Đánh dấu đã hết'}
-                          </button>
+                          </button>}
                         </div>
                       </div>
 

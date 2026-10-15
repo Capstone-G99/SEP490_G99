@@ -9,10 +9,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
         public void Configure(EntityTypeBuilder<Brand> builder)
     {
             builder.HasKey(e => e.BrandId);
-            builder.Property(e => e.BrandCode).HasMaxLength(50);
             builder.Property(e => e.BrandName).HasMaxLength(150).IsRequired();
 
-            builder.HasIndex(e => e.BrandCode).IsUnique();
             builder.HasIndex(e => e.BrandName).IsUnique();
         }
     }

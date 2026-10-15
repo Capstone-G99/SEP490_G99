@@ -18,7 +18,7 @@ namespace PianoBeauty.Domain.Entities
         public string? PaymentMethod { get; set; }
         public DateTime? ExpectedShipDate { get; set; }
         public int TotalQuantity { get; set; }
-        public string Status { get; set; } = "AwaitingDelivery";
+        public string Status { get; set; } = "PendingSend";
         public long? PurchaseProposalId { get; set; }
         public long? ParentBatchId { get; set; }
 

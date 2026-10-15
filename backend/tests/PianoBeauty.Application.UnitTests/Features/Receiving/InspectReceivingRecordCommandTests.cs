@@ -43,6 +43,10 @@ public sealed class InspectReceivingRecordCommandTests
         _uow.Setup(u => u.ReceivingInspections).Returns(_receivingInspections.Object);
         _uow.Setup(u => u.Instruments).Returns(_instruments.Object);
         _uow.Setup(u => u.InventoryTransactions).Returns(_inventoryTransactions.Object);
+        var batches = new Mock<IBatchRepository>();
+        batches.Setup(b => b.GetByParentBatchIdAsync(It.IsAny<long>())).ReturnsAsync(Array.Empty<Batch>());
+        batches.Setup(b => b.UpdateAsync(It.IsAny<Batch>())).Returns(Task.CompletedTask);
+        _uow.Setup(u => u.Batches).Returns(batches.Object);
         _currentUser.Setup(c => c.IsAuthenticated).Returns(true);
         _currentUser.Setup(c => c.UserId).Returns(InspectorId);
 
@@ -94,6 +98,8 @@ public sealed class InspectReceivingRecordCommandTests
             ReceivingRecordId = 1,
             ReceivingCode = "RCV-20260307-0001",
             BatchId = 8,
+            Batch = new Batch { BatchId = 8, BatchItems = [new BatchItem { BatchItemId = 1, ModelId = 3, InstrumentTypeId = 2,
+                Condition = "New", Quantity = 2, ProposedPurchasePrice = 1000m }] },
             Status = status,
             ReceivedDate = new DateTime(2026, 3, 7, 0, 0, 0, DateTimeKind.Utc),
             CreatedBy = 1,
@@ -143,6 +149,22 @@ public sealed class InspectReceivingRecordCommandTests
         _receivingRecords
             .Setup(r => r.GetByIdWithDetailsAsync(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(record);
+
+    [Fact]
+    public async Task Handle_SeparatesSurplusAtZeroPrice()
+    {
+        SetupInspectorExists();
+        var record = BuildRecord("Draft", BuildLine(11, "PAID"), BuildLine(12, "SURPLUS"));
+        record.Batch!.BatchItems.Single().Quantity = 1;
+        SetupRecord(record);
+        var created = new List<Instrument>();
+        _instruments.Setup(i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Instrument instrument, CancellationToken _) => { instrument.InstrumentId = _nextInstrumentId++; created.Add(instrument); return instrument; });
+        var result = await _sut.Handle(Command((11, "Passed", null), (12, "Passed", null)), default);
+        result.IsSuccess.Should().BeTrue();
+        created[0].PurchasePrice.Should().Be(1000); created[0].IsSurplus.Should().BeFalse();
+        created[1].PurchasePrice.Should().Be(0); created[1].CurrentCostPrice.Should().Be(0); created[1].IsSurplus.Should().BeTrue();
+    }
 
     [Fact]
     public async Task Handle_Returns401_WhenCallerIsNotAuthenticated()
@@ -362,7 +384,7 @@ public sealed class InspectReceivingRecordCommandTests
         createdInstruments[0].SerialNumber.Should().Be("SN-1");
         createdInstruments[1].SerialNumber.Should().Be("SN-2");
         createdInstruments[0].PurchasePrice.Should().Be(1000m);
-        createdInstruments[0].CurrentCostPrice.Should().Be(900m);
+        createdInstruments[0].CurrentCostPrice.Should().Be(1000m);
 
         // One append-only Receipt transaction per materialised instrument.
         createdTransactions.Should().HaveCount(2);
@@ -527,5 +549,67 @@ public sealed class InspectReceivingRecordCommandTests
         _instruments.Verify(
             i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_UsedInstrument_Unrepairable_MaterialisesAsUnrepairableAndPendingDisposal()
+    {
+        SetupInspectorExists();
+        var line = BuildLine(11, "SN-UNREPAIRABLE");
+        line.Condition = "Used";
+        line.IsRepairable = false;
+
+        var record = BuildRecord("Draft", line);
+        record.Batch!.BatchItems.Single().Condition = "Used";
+        SetupRecord(record);
+
+        Instrument? created = null;
+        _instruments
+            .Setup(i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Instrument inst, CancellationToken _) =>
+            {
+                inst.InstrumentId = _nextInstrumentId++;
+                created = inst;
+                return inst;
+            });
+
+        var result = await _sut.Handle(Command((11, "Passed", null)), CancellationToken.None);
+
+        result.StatusCode.Should().Be(200);
+        created.Should().NotBeNull();
+        created!.Condition.Should().Be("Unrepairable");
+        created.Status.Should().Be("PendingDisposal");
+        created.IsUnrepairableReported.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_UsedInstrument_Repairable_MaterialisesAsUsedAndOutForRepair()
+    {
+        SetupInspectorExists();
+        var line = BuildLine(11, "SN-REPAIRABLE");
+        line.Condition = "Used";
+        line.IsRepairable = true;
+
+        var record = BuildRecord("Draft", line);
+        record.Batch!.BatchItems.Single().Condition = "Used";
+        SetupRecord(record);
+
+        Instrument? created = null;
+        _instruments
+            .Setup(i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Instrument inst, CancellationToken _) =>
+            {
+                inst.InstrumentId = _nextInstrumentId++;
+                created = inst;
+                return inst;
+            });
+
+        var result = await _sut.Handle(Command((11, "Passed", null)), CancellationToken.None);
+
+        result.StatusCode.Should().Be(200);
+        created.Should().NotBeNull();
+        created!.Condition.Should().Be("Used");
+        created.Status.Should().Be("Out-for-repair");
+        created.IsUnrepairableReported.Should().BeFalse();
     }
 }

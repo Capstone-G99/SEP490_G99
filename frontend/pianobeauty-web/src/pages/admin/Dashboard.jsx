@@ -14,7 +14,7 @@ import {
   Truck,
 } from "lucide-react";
 
-import Sidebar from "../../components/sidebar/Sidebar.jsx";
+import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import "./Dashboard.css";
 const formatMoney = (amount) =>
@@ -40,9 +40,9 @@ export default function Dashboard() {
   const repairOrders = overview?.repairOrders || [];
   const repairingCount = instruments.filter((item) => item.status === "Out-for-repair").length;
   const stats = [
-    { title: "Đàn piano trong kho", value: String(instruments.length), icon: Package, color: "green", description: "Tổng số đàn hiện có" },
-    { title: "Đang sửa chữa", value: String(repairingCount), icon: Wrench, color: "orange", description: "Theo trạng thái nhạc cụ" },
-    { title: "Đơn chờ xử lý", value: String(overview?.receiving?.total || 0), icon: Clock3, color: "pink", description: "Phiếu tiếp nhận" },
+    { title: "Đàn piano trong kho", value: String(instruments.length), icon: Package, color: "green"},
+    { title: "Đang sửa chữa", value: String(repairingCount), icon: Wrench, color: "orange"},
+    { title: "Đơn chờ xử lý", value: String(overview?.receiving?.total || 0), icon: Clock3, color: "pink"},
   ];
   const operationStatuses = [
     { title: "Đang sửa chữa", description: "Đàn piano đang được xử lý", count: repairingCount, icon: Wrench, color: "orange" },
@@ -135,9 +135,6 @@ export default function Dashboard() {
             <div>
               <div className="dashboard-breadcrumb">Trang chủ / Dashboard</div>
               <h1 className="dashboard-title">Tổng quan hệ thống</h1>
-              <p className="dashboard-subtitle">
-                Theo dõi tình hình kinh doanh và hoạt động kho piano.
-              </p>
             </div>
 
             <div className="dashboard-toolbar-actions">
@@ -204,7 +201,6 @@ export default function Dashboard() {
               <div className="panel-heading">
                 <div>
                   <h2>Tình trạng vận hành</h2>
-                  <p>Các công việc đang diễn ra trong hệ thống</p>
                 </div>
               </div>
 
@@ -268,7 +264,7 @@ export default function Dashboard() {
                     <tr>
                       <th>Thông tin đàn</th>
                       <th>Số lượng</th>
-                      <th>Giá trị kho</th>
+                      <th>Giá nhập</th>
                       <th>Trạng thái</th>
                     </tr>
                   </thead>

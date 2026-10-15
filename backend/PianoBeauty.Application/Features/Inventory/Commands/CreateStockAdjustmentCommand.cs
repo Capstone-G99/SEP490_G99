@@ -23,7 +23,7 @@ public class CreateStockAdjustmentCommandHandler
     : IRequestHandler<CreateStockAdjustmentCommand, Result<StockAdjustmentDto>>
 {
     /// <summary>Statuses a new adjustment may still be filed against.</summary>
-    private static readonly string[] BlockedStatuses = { "Sold", "Scrapped" };
+    private static readonly string[] BlockedStatuses = { "Sold", "Scrapped", "Dispatching" };
 
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;

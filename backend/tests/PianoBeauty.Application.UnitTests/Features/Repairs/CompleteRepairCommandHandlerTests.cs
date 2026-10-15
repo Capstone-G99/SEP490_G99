@@ -156,7 +156,7 @@ public sealed class CompleteRepairCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_SetsInstrumentStatusRepairedAndPreservesUsedCondition()
+    public async Task Handle_MakesRepairedInstrumentAvailableForOutbound()
     {
         var instrumentRepo = new Mock<IInstrumentRepository>();
         var sut = new CompleteRepairCommandHandler(_repairOrderRepository.Object, instrumentRepo.Object);
@@ -184,7 +184,7 @@ public sealed class CompleteRepairCommandHandlerTests
         var result = await sut.Handle(Command(), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        instrument.Condition.Should().Be("Used");
-        instrument.Status.Should().Be("Repaired");
+        instrument.Condition.Should().Be("Repaired");
+        instrument.Status.Should().Be("Available");
     }
 }

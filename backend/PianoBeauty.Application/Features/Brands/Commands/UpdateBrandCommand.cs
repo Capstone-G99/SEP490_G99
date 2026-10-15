@@ -31,7 +31,6 @@ public class UpdateBrandCommandHandler : IRequestHandler<UpdateBrandCommand, Res
             return Result<BrandDto>.Failure("Tên thương hiệu đã tồn tại", 409);
         }
 
-        brand.BrandCode = request.Dto.BrandCode;
         brand.BrandName = request.Dto.BrandName;
         brand.Description = request.Dto.Description;
         brand.IsActive = request.Dto.IsActive;
@@ -41,7 +40,6 @@ public class UpdateBrandCommandHandler : IRequestHandler<UpdateBrandCommand, Res
         var dto = new BrandDto
         {
             BrandId = brand.BrandId,
-            BrandCode = brand.BrandCode,
             BrandName = brand.BrandName,
             Description = brand.Description,
             IsActive = brand.IsActive,
@@ -63,9 +61,6 @@ public class UpdateBrandCommandValidator : AbstractValidator<UpdateBrandCommand>
         RuleFor(x => x.Dto.BrandName)
             .NotEmpty().WithMessage("Tên thương hiệu không được để trống")
             .MaximumLength(150).WithMessage("Tên thương hiệu không được vượt quá 150 ký tự");
-
-        RuleFor(x => x.Dto.BrandCode)
-            .MaximumLength(50).WithMessage("Mã thương hiệu không được vượt quá 50 ký tự");
 
         RuleFor(x => x.Dto.Description)
             .MaximumLength(500).WithMessage("Mô tả không được vượt quá 500 ký tự");

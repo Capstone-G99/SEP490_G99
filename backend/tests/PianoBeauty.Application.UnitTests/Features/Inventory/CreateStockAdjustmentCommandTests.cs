@@ -122,6 +122,7 @@ public sealed class CreateStockAdjustmentCommandTests
     [Theory]
     [InlineData("Sold")]
     [InlineData("Scrapped")]
+    [InlineData("Dispatching")]
     public async Task Handle_TerminalInstrumentStatus_Returns409(string status)
     {
         _instruments.Setup(i => i.GetByIdAsync(InstrumentId)).ReturnsAsync(BuildInstrument(status));

@@ -45,7 +45,7 @@ export default function MasterData() {
   const [brandFilter, setBrandFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ name: "", description: "", brandId: "", instrumentTypeId: "", typeCode: "", brandCode: "" });
+  const [form, setForm] = useState({ name: "", description: "", brandId: "", instrumentTypeId: "" });
   const [editingItem, setEditingItem] = useState(null);
   const [activeTab, setActiveTab] = useState("types");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -62,8 +62,6 @@ export default function MasterData() {
       description: item?.description || "",
       brandId: item?.brandId || "",
       instrumentTypeId: item?.instrumentTypeId || "",
-      typeCode: item?.typeCode || "",
-        brandCode: item?.brandCode || "",
     });
     setIsModalOpen(true);
   };
@@ -125,7 +123,6 @@ export default function MasterData() {
           await instrumentTypeService.update(editingItem.instrumentTypeId, { 
             typeName: editingItem.typeName, 
             description: editingItem.description, 
-            typeCode: editingItem.typeCode, 
             isActive: true 
           });
         }
@@ -136,7 +133,6 @@ export default function MasterData() {
           await brandService.update(editingItem.brandId, {
             brandName: editingItem.brandName,
             description: editingItem.description,
-            brandCode: editingItem.brandCode,
             isActive: true
           });
         }
@@ -174,42 +170,14 @@ export default function MasterData() {
         const nameExists = types.find(t => t.typeName.toLowerCase() === inputName.toLowerCase() && t.instrumentTypeId !== editingItem?.instrumentTypeId);
         if (nameExists) throw new Error("Tên phân loại đã tồn tại.");
 
-        let finalCode = (form.typeCode || "").trim();
-        if (!finalCode) {
-          finalCode = inputName.split(/\s+/).map(word => word[0].toUpperCase()).join('');
-        }
-        
-        const codeExists = types.find(t => t.typeCode?.toLowerCase() === finalCode.toLowerCase() && t.instrumentTypeId !== editingItem?.instrumentTypeId);
-        if (codeExists) {
-           if (!(form.typeCode || "").trim()) {
-              throw new Error(`Mã phân loại tự động tạo "${finalCode}" đã tồn tại. Vui lòng tự nhập mã khác.`);
-           } else {
-              throw new Error("Mã phân loại đã tồn tại.");
-           }
-        }
-
-        const payload = { typeName: inputName, description: form.description, typeCode: finalCode };
+        const payload = { typeName: inputName, description: form.description };
         if (editingItem) await instrumentTypeService.update(editingItem.instrumentTypeId, { ...payload, isActive: editingItem.isActive });
         else await instrumentTypeService.create(payload);
       } else if (modalType === "brand") {
         const nameExists = brands.find(b => b.brandName.toLowerCase() === inputName.toLowerCase() && b.brandId !== editingItem?.brandId);
         if (nameExists) throw new Error("Tên hãng đã tồn tại.");
 
-        let finalCode = (form.brandCode || "").trim();
-        if (!finalCode) {
-          finalCode = inputName.split(/\s+/).map(word => word[0].toUpperCase()).join('');
-        }
-        
-        const codeExists = brands.find(b => b.brandCode?.toLowerCase() === finalCode.toLowerCase() && b.brandId !== editingItem?.brandId);
-        if (codeExists) {
-           if (!(form.brandCode || "").trim()) {
-              throw new Error(`Mã hãng tự động tạo "${finalCode}" đã tồn tại. Vui lòng tự nhập mã khác.`);
-           } else {
-              throw new Error("Mã hãng đã tồn tại.");
-           }
-        }
-
-        const payload = { brandName: inputName, description: form.description, brandCode: finalCode };
+        const payload = { brandName: inputName, description: form.description };
         if (editingItem) await brandService.update(editingItem.brandId, { ...payload, isActive: editingItem.isActive });
         else await brandService.create(payload);
       } else {
@@ -272,8 +240,8 @@ export default function MasterData() {
     );
   };
 
-  const filteredTypes = types.filter((type) => (!statusFilter || type.isActive === (statusFilter === "active")) && [type.typeName, type.typeCode, type.description].some((value) => value?.toLowerCase().includes(search.toLowerCase())));
-  const filteredBrands = brands.filter((brand) => (!statusFilter || brand.isActive === (statusFilter === "active")) && [brand.brandName, brand.brandCode].some((value) => value?.toLowerCase().includes(search.toLowerCase())));
+  const filteredTypes = types.filter((type) => (!statusFilter || type.isActive === (statusFilter === "active")) && [type.typeName, type.description].some((value) => value?.toLowerCase().includes(search.toLowerCase())));
+  const filteredBrands = brands.filter((brand) => (!statusFilter || brand.isActive === (statusFilter === "active")) && [brand.brandName, brand.description].some((value) => value?.toLowerCase().includes(search.toLowerCase())));
   const filteredModels = models.filter((model) => (!brandFilter || model.brandId === Number(brandFilter)) && (!typeFilter || model.instrumentTypeId === Number(typeFilter)) && model.modelName.toLowerCase().includes(search.toLowerCase()));
 
   const paginatedTypes = filteredTypes.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
@@ -294,22 +262,8 @@ export default function MasterData() {
               <div>
                 <h1 className="im-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Database size={28} className="im-text-primary" />
-                  Quản Lý Danh Mục & Dữ Liệu Gốc
+                  Quản Lý Danh Mục
                 </h1>
-                <p className="im-text-muted" style={{ marginTop: '8px', fontSize: '13px', maxWidth: '800px' }}>
-                  Thiết lập và quản lý từ điển danh mục hệ thống: Phân loại nhạc cụ, Hãng sản xuất/Maker, và Quy chuẩn kỹ thuật dòng Model (Tuân thủ nghiêm ngặt quy tắc kiểm soát trùng lặp).
-                </p>
-              </div>
-              <div className="im-header-actions">
-                <button className="im-btn im-btn-outline">
-                  <Download size={16} />
-                  Xuất Từ Điển (CSV)
-                </button>
-                <button className="im-btn im-btn-outline">
-                  <Upload size={16} />
-                  Nạp Dữ Liệu
-                </button>
-                
               </div>
             </div>
 
@@ -319,7 +273,6 @@ export default function MasterData() {
                 <div className="im-kpi-info">
                   <span className="im-kpi-label">PHÂN LOẠI NHẠC CỤ</span>
                   <div className="im-kpi-value">{types.length}</div>
-                  <span className="im-kpi-desc">Phân loại đang kích hoạt</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-primary-light im-text-primary">
                   <Music size={20} />
@@ -328,9 +281,8 @@ export default function MasterData() {
               
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
-                  <span className="im-kpi-label">THƯƠNG HIỆU (MAKERS)</span>
+                  <span className="im-kpi-label">THƯƠNG HIỆU</span>
                   <div className="im-kpi-value im-text-success">{brands.length}</div>
-                  <span className="im-kpi-desc">Thương hiệu chính hãng</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-success-light im-text-success">
                   <CheckCircle size={20} />
@@ -339,9 +291,8 @@ export default function MasterData() {
 
               <div className="im-kpi-card">
                 <div className="im-kpi-info">
-                  <span className="im-kpi-label">CƠ SỞ DỮ LIỆU MODEL</span>
+                  <span className="im-kpi-label">MODEL</span>
                   <div className="im-kpi-value im-text-warning">{models.length}</div>
-                  <span className="im-kpi-desc">Dòng model quy chuẩn</span>
                 </div>
                 <div className="im-kpi-icon-wrap im-bg-warning-light im-text-warning">
                   <TableProperties size={20} />
@@ -364,7 +315,7 @@ export default function MasterData() {
                 className={`md-tab-btn ${activeTab === 'brands' ? 'active' : ''}`}
               >
                 <Building2 size={16} />
-                Thương Hiệu & Hãng Sản Xuất
+                Thương Hiệu
                 <span className="md-tab-badge">{brands.length}</span>
               </button>
               <button 
@@ -372,7 +323,7 @@ export default function MasterData() {
                 className={`md-tab-btn ${activeTab === 'models' ? 'active' : ''}`}
               >
                 <Ruler size={16} />
-                Dòng Model & Thông Số
+                Model
                 <span className="md-tab-badge">{models.length}</span>
               </button>
             </div>
@@ -387,7 +338,7 @@ export default function MasterData() {
                   <div className="im-search-row">
                     <div className="im-search-box">
                       <Search className="im-search-icon" size={16} />
-                      <input type="text" className="im-search-input" placeholder="Tìm kiếm tên phân loại, mã hoặc mô tả..." value={search} onChange={(event) => setSearch(event.target.value)} />
+                      <input type="text" className="im-search-input" placeholder="Tìm kiếm tên phân loại hoặc mô tả..." value={search} onChange={(event) => setSearch(event.target.value)} />
                     </div>
                     <div className="im-select-wrapper">
                       <select className="im-select" style={{ minWidth: '150px' }} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
@@ -407,7 +358,7 @@ export default function MasterData() {
                   <table className="im-table">
                     <thead>
                       <tr>
-                        <th className="text-center">MÃ PHÂN LOẠI</th>
+                        <th className="text-center">STT</th>
                         <th>TÊN LOẠI NHẠC CỤ</th>
                         <th className="text-center">TỒN KHO LIÊN KẾT</th>
                         <th className="text-center">TRẠNG THÁI</th>
@@ -418,7 +369,7 @@ export default function MasterData() {
                     <tbody>
                       {paginatedTypes.map((type) => (
                         <tr key={type.instrumentTypeId}>
-                          <td className="text-center"><span className="im-id-badge">{type.typeCode || type.instrumentTypeId}</span></td>
+                          <td className="text-center"><span className="im-id-badge">{type.instrumentTypeId}</span></td>
                           <td><strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Music size={14} className="im-text-primary" /> {type.typeName}</strong></td>
                           <td className="text-center"><button className="im-btn im-btn-outline" style={{ padding: '4px 12px', fontSize: '12px', minHeight: 'unset', height: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '0 auto' }} onClick={() => navigate('/warehouse-management/instruments', { state: { filterTypeId: type.instrumentTypeId } })} title="Xem các đàn"><Search size={12} /> {instruments.filter((item) => item.instrumentTypeId === type.instrumentTypeId).length} cây</button></td>
                           <td className="text-center"><span className={`im-status ${type.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{type.isActive ? 'Hoạt động' : 'Tạm ngưng'}</span></td>
@@ -451,7 +402,7 @@ export default function MasterData() {
                     </div>
                     <button onClick={() => openModalWith('brand')} className="im-btn im-btn-dark" style={{ marginLeft: 'auto' }}>
                       <Building size={14} />
-                      Thêm Hãng Sản Xuất
+                      Thêm Thương Hiệu
                     </button>
                   </div>
                 </div>
@@ -460,7 +411,7 @@ export default function MasterData() {
                   <table className="im-table">
                     <thead>
                       <tr>
-                        <th className="text-center">MÃ HÃNG</th>
+                        <th className="text-center">STT</th>
                         <th>TÊN THƯƠNG HIỆU</th>
                         <th className="text-center">TỒN KHO LIÊN KẾT</th>
                         <th className="text-center">TRẠNG THÁI</th>
@@ -470,7 +421,7 @@ export default function MasterData() {
                     <tbody>
                       {paginatedBrands.map((brand) => (
                         <tr key={brand.brandId}>
-                          <td className="text-center"><span className="im-id-badge">{brand.brandCode || brand.brandId}</span></td>
+                          <td className="text-center"><span className="im-id-badge">{brand.brandId}</span></td>
                           <td><strong>{brand.brandName}</strong></td>
                           <td className="text-center"><button className="im-btn im-btn-outline" style={{ padding: '4px 12px', fontSize: '12px', minHeight: 'unset', height: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '0 auto' }} onClick={() => navigate('/warehouse-management/instruments', { state: { filterBrandId: brand.brandId } })} title="Xem các đàn"><Search size={12} /> {instruments.filter((item) => models.find((model) => model.modelId === item.modelId)?.brandId === brand.brandId).length} cây</button></td>
                           <td className="text-center"><span className={`im-status ${brand.isActive ? 'im-status-ready' : 'im-status-inactive'}`}>{brand.isActive ? 'Kích hoạt' : 'Tạm ngưng'}</span></td>
@@ -507,7 +458,7 @@ export default function MasterData() {
                     </div>
                     <button onClick={() => openModalWith('model')} className="im-btn im-btn-dark" style={{ marginLeft: 'auto' }}>
                       <FilePlus size={14} />
-                      Thêm Dòng Model
+                      Thêm Model
                     </button>
                   </div>
                 </div>
@@ -516,7 +467,7 @@ export default function MasterData() {
                   <table className="im-table">
                     <thead>
                       <tr>
-                        <th>DÒNG MODEL</th>
+                        <th>MODEL</th>
                         <th>HÃNG • LOẠI</th>
                         <th className="text-center">TRẠNG THÁI</th>
                         <th className="text-center">TỒN KHO</th>
@@ -554,8 +505,8 @@ export default function MasterData() {
                  modalType === 'brand' ? <Building size={20} className="im-text-primary"/> : 
                  <FilePlus size={20} className="im-text-primary"/>}
                 {editingItem ? 'Chỉnh sửa dữ liệu' : modalType === 'type' ? 'Thêm Phân Loại Nhạc Cụ' :
-                 modalType === 'brand' ? 'Thêm Hãng Sản Xuất' :
-                 'Thêm Dòng Model Chuẩn'}
+                 modalType === 'brand' ? 'Thêm Thương Hiệu' :
+                 'Thêm Model'}
               </h3>
               <button onClick={closeModal} className="im-close-btn">
                 <X size={20} />
@@ -563,9 +514,6 @@ export default function MasterData() {
             </div>
             
             <div className="im-modal-body">
-              <p className="im-text-muted" style={{ fontSize: '13px', marginBottom: '16px' }}>
-                Sử dụng form này để chuẩn hóa dữ liệu Master Data. Vui lòng nhập thông tin chính xác.
-              </p>
               
               {error && (
                 <div style={{ padding: '10px', backgroundColor: '#fee2e2', color: '#b91c1c', borderRadius: '6px', marginBottom: '16px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -574,24 +522,12 @@ export default function MasterData() {
               )}
               
               <div className="im-form-group" style={{ marginBottom: '16px' }}>
-                  <label>{modalType === 'brand' ? 'Tên hãng (BrandName)' : 'Tên / Mã Dữ Liệu'}</label>
+                  <label>{modalType === 'brand' ? 'Tên thương hiệu' : modalType === 'type' ? 'Tên loại nhạc cụ' : 'Tên Model'}</label>
                   <input type="text" className="im-input" placeholder="Nhập tên..." value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
                 </div>
-                {modalType === 'brand' && (
-                  <div className="im-form-group" style={{ marginBottom: '16px' }}>
-                    <label>Mã hãng (Tùy chọn)</label>
-                    <input type="text" className="im-input" placeholder="VD: YAM, KAW..." value={form.brandCode || ""} onChange={(event) => setForm({ ...form, brandCode: event.target.value })} />
-                  </div>
-                )}
-              {modalType === 'type' && (
-                <div className="im-form-group" style={{ marginBottom: '16px' }}>
-                  <label>Mã Phân Loại (Tùy chọn)</label>
-                  <input type="text" className="im-input" placeholder="VD: U, UX, CF..." value={form.typeCode || ""} onChange={(event) => setForm({ ...form, typeCode: event.target.value })} />
-                </div>
-              )}
               
               <div className="im-form-group">
-                  <label>{modalType === 'brand' ? 'Mô tả (Description)' : 'Mô tả / Ghi chú'}</label>
+                  <label>{modalType === 'brand' ? 'Mô tả' : 'Mô tả / Ghi chú'}</label>
                   <textarea className="im-input" rows="3" placeholder="Ghi chú kỹ thuật..." value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })}></textarea>
                 </div>
               {modalType === "model" && <>
@@ -645,7 +581,7 @@ export default function MasterData() {
                   ) : isSaved ? (
                     <><Check size={16} /> Đã Lưu Chuẩn Hóa!</>
                   ) : (
-                    <><Save size={16} /> Lưu Dữ Liệu Master</>
+                    <><Save size={16} /> Lưu</>
                   )}
                 </button>
               </div>

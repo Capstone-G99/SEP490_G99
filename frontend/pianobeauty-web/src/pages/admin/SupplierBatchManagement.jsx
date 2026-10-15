@@ -36,21 +36,26 @@ import {
   Edit2,
   Trash2,
   RotateCcw,
+  Package,
+  ShoppingCart,
 } from "lucide-react";
 const normalize = (value) => String(value || "").trim().toLocaleLowerCase("vi");
 
 const purchaseOrderStatusLabels = {
-  AwaitingDelivery: "Chờ giao hàng",
+  PendingSend: "Chờ gửi đơn",
+  Delivering: "Đang giao",
+  AwaitingDelivery: "Đang giao",
   AwaitingReceiving: "Chờ nhập kho",
   PartiallyReceived: "Đã nhận một phần",
   Inspecting: "Đang kiểm hàng",
   Completed: "Hoàn tất",
-  Draft: "Bản nháp",
-  Pending: "Chờ xử lý",
+  Draft: "Chờ gửi đơn",
+  Pending: "Chờ gửi đơn",
   WaitingSupplemental: "Chờ PO bổ sung",
   PendingSupplementalPO: "Chờ PO bổ sung",
   SupplementRequired: "Chờ PO bổ sung",
-  Cancelled: "Đã hủy",
+  Cancelled: "Hủy bỏ",
+  Canceled: "Hủy bỏ",
 };
 
 export const conditionLabels = {
@@ -64,6 +69,9 @@ export const conditionLabels = {
   damaged: "Hư hỏng",
   Lost: "Mất",
   lost: "Mất",
+  Unrepairable: "Không thể sửa chữa",
+  unrepairable: "Không thể sửa chữa",
+  "không thể sửa chữa": "Không thể sửa chữa",
 };
 
 export const formatCondition = (cond) => {
@@ -431,7 +439,7 @@ export default function SupplierBatchManagement() {
   };
   const [activeTab, setActiveTab] = useState(() => {
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
-    return ["proposals", "orders", "receiving", "discrepancies"].includes(requestedTab) ? requestedTab : "orders";
+    return ["orders", "receiving", "discrepancies"].includes(requestedTab) ? requestedTab : "orders";
   });
   const [successMessage, setSuccessMessage] = useState("");
   const [error, setError] = useState("");
@@ -439,8 +447,10 @@ export default function SupplierBatchManagement() {
 
   useEffect(() => {
     const tabParam = new URLSearchParams(location.search).get("tab");
-    if (["proposals", "orders", "receiving", "discrepancies"].includes(tabParam)) {
+    if (["orders", "receiving", "discrepancies"].includes(tabParam)) {
       setActiveTab(tabParam);
+    } else if (tabParam === "proposals") {
+      setActiveTab("orders");
     }
     if (location.state?.successMessage) {
       setSuccessMessage(location.state.successMessage);
@@ -622,10 +632,24 @@ export default function SupplierBatchManagement() {
   const isMatchBatch = (batch, q, sFilter, stFilter, fDate, tDate, recList, suppList) => {
     if (sFilter && Number(batch.supplierId) !== Number(sFilter)) return false;
     const receivingRecord = recList.find((record) => Number(record.batchId) === Number(batch.batchId));
-    const displayStatus = (batch.status === "AwaitingReceiving" || (receivingRecord && ["AwaitingDelivery", "Pending", "Draft"].includes(batch.status)))
-      ? "AwaitingReceiving"
-      : (batch.status || "AwaitingDelivery");
-    if (stFilter && stFilter !== displayStatus) return false;
+    const isCancelled = ["Cancelled", "Canceled"].includes(batch.status);
+    const isPendingSend = !isCancelled && ["PendingSend", "Draft", "Pending"].includes(batch.status || "PendingSend");
+    const isDelivering = !isCancelled && ["Delivering", "AwaitingDelivery"].includes(batch.status);
+    const isAwaitingReceiving = !isCancelled && (batch.status === "AwaitingReceiving" || (receivingRecord && isDelivering));
+
+    let displayStatus = batch.status || "PendingSend";
+    if (isCancelled) displayStatus = "Cancelled";
+    else if (isAwaitingReceiving) displayStatus = "AwaitingReceiving";
+    else if (isPendingSend) displayStatus = "PendingSend";
+    else if (isDelivering) displayStatus = "Delivering";
+
+    if (stFilter) {
+      if (stFilter === "PendingSend" && !isPendingSend) return false;
+      else if (stFilter === "Delivering" && !isDelivering) return false;
+      else if (stFilter === "Cancelled" && !isCancelled) return false;
+      else if (stFilter === "AwaitingReceiving" && !isAwaitingReceiving) return false;
+      else if (!["PendingSend", "Delivering", "Cancelled", "AwaitingReceiving"].includes(stFilter) && stFilter !== displayStatus) return false;
+    }
     if (fDate || tDate) {
       const cDate = getItemCreatedDate(batch, "batch");
       if (!checkDateRange(cDate)) return false;
@@ -749,15 +773,14 @@ export default function SupplierBatchManagement() {
     });
   }, [discrepancyReports, batches, query, supplierFilter, statusFilter, fromDate, toDate]);
 
-  const PAGE_SIZE = 10;
+  const PAGE_SIZE = 5;
 
   const currentList = useMemo(() => {
-    if (activeTab === "proposals") return filteredProposals;
     if (activeTab === "orders") return filteredBatches;
     if (activeTab === "receiving") return filteredReceivingRecords;
     if (activeTab === "discrepancies") return filteredDiscrepancies;
     return [];
-  }, [activeTab, filteredProposals, filteredBatches, filteredReceivingRecords, filteredDiscrepancies]);
+  }, [activeTab, filteredBatches, filteredReceivingRecords, filteredDiscrepancies]);
 
   const totalPages = Math.ceil(currentList.length / PAGE_SIZE) || 1;
 
@@ -1240,6 +1263,34 @@ export default function SupplierBatchManagement() {
     finally { setLoading(false); }
   };
 
+  const handleSendOrder = async (batchId) => {
+    if (!window.confirm("Bạn có chắc chắn muốn gửi đơn hàng này đến nhà cung cấp? Trạng thái sẽ chuyển sang 'Đang giao'.")) return;
+    setLoading(true);
+    setError("");
+    try {
+      await batchService.updateStatus(batchId, "Delivering");
+      await loadData();
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể gửi đơn hàng."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCancelOrder = async (batchId) => {
+    if (!window.confirm("Bạn có chắc chắn muốn hủy đơn hàng này? Trạng thái sẽ chuyển sang 'Hủy bỏ'.")) return;
+    setLoading(true);
+    setError("");
+    try {
+      await batchService.updateStatus(batchId, "Cancelled");
+      await loadData();
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể hủy đơn hàng."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const batchItemsList = batchDetails[selectedBatchId]?.batchItems || [];
   const instrumentBatchItems = batchItemsList.filter((item) => !isSparePartBatchItem(item));
   const sparePartBatchItems = batchItemsList.filter(isSparePartBatchItem);
@@ -1277,14 +1328,31 @@ export default function SupplierBatchManagement() {
   const renderBatchTree = (b, level = 0, rootIndex = null) => {
     const receivingRecord = receivingRecords.find((record) => Number(record.batchId) === Number(b.batchId));
     const hasReceivingRecord = Boolean(receivingRecord);
-    const isAwaitingReceiving = b.status === "AwaitingReceiving" || (hasReceivingRecord && ["AwaitingDelivery", "Pending", "Draft"].includes(b.status));
-    const isPending = !hasReceivingRecord && !isAwaitingReceiving && ["AwaitingDelivery", "Pending", "Draft"].includes(b.status || "AwaitingDelivery");
+    const isCancelled = ["Cancelled", "Canceled"].includes(b.status);
+    const isPendingSend = !isCancelled && ["PendingSend", "Draft", "Pending"].includes(b.status || "PendingSend");
+    const isDelivering = !isCancelled && ["Delivering", "AwaitingDelivery"].includes(b.status);
+    const isAwaitingReceiving = !isCancelled && (b.status === "AwaitingReceiving" || (hasReceivingRecord && isDelivering));
     const isReceived = hasReceivingRecord || b.status === "Received" || b.receivedDate;
-    const displayStatus = isAwaitingReceiving
-      ? "Chờ nhập kho"
-      : (purchaseOrderStatusLabels[b.status]
-        || b.status
-        || "Chờ giao hàng");
+
+    let displayStatus = purchaseOrderStatusLabels[b.status] || b.status || "Chờ gửi đơn";
+    if (isCancelled) displayStatus = "Hủy bỏ";
+    else if (isAwaitingReceiving) displayStatus = "Chờ nhập kho";
+    else if (isPendingSend) displayStatus = "Chờ gửi đơn";
+    else if (isDelivering) displayStatus = "Đang giao";
+
+    const badgeClass = isCancelled
+      ? "sbm-badge-red"
+      : b.status === "Completed"
+      ? "sbm-badge-green"
+      : isAwaitingReceiving
+      ? "sbm-badge-yellow"
+      : isDelivering
+      ? "sbm-badge-purple"
+      : isPendingSend
+      ? "sbm-badge-blue"
+      : ["PartiallyReceived", "Inspecting", "WaitingSupplemental", "PendingSupplementalPO"].includes(b.status)
+      ? "sbm-badge-purple"
+      : "sbm-badge-gray";
       
     const batchDetail = batchDetails[b.batchId];
     const batchItemsForQty = batchDetail?.batchItems || [];
@@ -1327,18 +1395,17 @@ export default function SupplierBatchManagement() {
                           border: `1px solid ${isCollapsed ? "#fcd34d" : "#ddd6fe"}`,
                           borderRadius: "4px",
                           cursor: "pointer",
-                          padding: "1px 5px",
+                          width: "22px",
+                          height: "22px",
+                          padding: 0,
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: "3px",
-                          fontSize: "11px",
+                          justifyContent: "center",
                           color: isCollapsed ? "#b45309" : "#6d28d9",
-                          fontWeight: "600"
                         }}
-                        title={isCollapsed ? `Mở rộng ${childBatches.length} đơn PO con` : "Thu gọn đơn PO con"}
+                        title={isCollapsed ? `Mở rộng (${childBatches.length} đơn PO con)` : "Thu gọn đơn PO con"}
                       >
-                        {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                        <span>{childBatches.length} con</span>
+                        {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                       </button>
                     )}
                   </div>
@@ -1363,7 +1430,7 @@ export default function SupplierBatchManagement() {
             <span style={{ color: '#0f172a' }}>{instrumentQty} đàn</span> <span style={{ color: '#94a3b8', margin: '0 4px' }}>&amp;</span> <span style={{ color: '#0f172a' }}>{partQty} linh kiện</span>
           </td>
           <td>
-            <span className={`sbm-badge ${b.status === "Completed" ? "sbm-badge-green" : isAwaitingReceiving ? "sbm-badge-yellow" : ["PartiallyReceived", "Inspecting", "WaitingSupplemental", "PendingSupplementalPO"].includes(b.status) ? "sbm-badge-purple" : "sbm-badge-gray"}`}>
+            <span className={`sbm-badge ${badgeClass}`}>
               {displayStatus}
             </span>
           </td>
@@ -1373,7 +1440,34 @@ export default function SupplierBatchManagement() {
             <div className="sbm-table-actions">
               <button type="button" className="sbm-btn sbm-btn-outline sbm-table-btn" onClick={(e) => { e.stopPropagation(); navigate(`/supplier-batch-management/orders/${b.batchId}`); }}>Xem chi tiết</button>
               <button type="button" className="sbm-btn sbm-btn-outline sbm-table-btn" onClick={(e) => { e.stopPropagation(); batchService.exportExcel(b.batchId, `${b.batchCode}.xls`).catch((cause) => setError(apiErrorMessage(cause, "Không thể xuất Excel."))); }}><Download size={14} /> Excel</button>
-              {isPending && (
+              {isPendingSend && (
+                <>
+                  <button
+                    type="button"
+                    className="sbm-btn sbm-btn-primary sbm-table-btn"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      handleSendOrder(b.batchId);
+                    }}
+                  >
+                    Gửi đơn
+                  </button>
+                  <button
+                    type="button"
+                    className="sbm-btn sbm-table-btn"
+                    style={{ background: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5" }}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      handleCancelOrder(b.batchId);
+                    }}
+                  >
+                    Hủy đơn
+                  </button>
+                </>
+              )}
+              {isDelivering && !hasReceivingRecord && (
                 <button
                   type="button"
                   className="sbm-btn sbm-btn-primary sbm-table-btn"
@@ -1386,7 +1480,7 @@ export default function SupplierBatchManagement() {
                   Tạo Phiếu Nhập Kho
                 </button>
               )}
-              {!isPending && isReceived && receivingRecord && (
+              {hasReceivingRecord && receivingRecord && (
                 <button type="button" className="sbm-btn sbm-btn-primary sbm-table-btn" onClick={(e) => { e.stopPropagation(); navigate(`/supplier-batch-management/receiving/${receivingRecord.receivingRecordId}`); }}>
                   Xem phiếu nhập
                 </button>
@@ -1436,18 +1530,17 @@ export default function SupplierBatchManagement() {
                       border: `1px solid ${isCollapsed ? "#fcd34d" : "#ddd6fe"}`,
                       borderRadius: "4px",
                       cursor: "pointer",
-                      padding: "1px 5px",
+                      width: "22px",
+                      height: "22px",
+                      padding: 0,
                       display: "inline-flex",
                       alignItems: "center",
-                      gap: "3px",
-                      fontSize: "11px",
+                      justifyContent: "center",
                       color: isCollapsed ? "#b45309" : "#6d28d9",
-                      fontWeight: "600"
                     }}
-                    title={isCollapsed ? `Mở rộng ${childRecords.length} phiếu con` : "Thu gọn phiếu con"}
+                    title={isCollapsed ? `Mở rộng (${childRecords.length} phiếu con)` : "Thu gọn phiếu con"}
                   >
-                    {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                    <span>{childRecords.length} con</span>
+                    {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                   </button>
                 )}
               </div>
@@ -1601,35 +1694,20 @@ export default function SupplierBatchManagement() {
                 <Building2 size={28} style={{ color: "#8f55d9" }} />
                 Quản Lý Đơn Đặt Hàng &amp; Nhập Kho
               </h1>
-              <p className="sbm-text-muted" style={{ marginTop: "8px", fontSize: "13px", maxWidth: "800px", color: "#64748b" }}>
-                Quản lý quy trình đặt hàng (Purchase Order), tiếp nhận tại kho và kiểm soát sai lệch.
-              </p>
             </div>
             <div className="sbm-header-actions">
               <button className="sbm-btn sbm-btn-outline" type="button">
                 <Download size={18} color="#475569" />
                 <span>Xuất Dữ Liệu Lô Hàng (CSV)</span>
               </button>
-              {activeTab === "proposals" ? (
-                <button className="sbm-btn sbm-btn-primary" type="button" onClick={() => navigate("/purchase-proposals/create")}>
-                  <Piano size={18} color="#ffffff" />
-                  <span>Tạo Đơn Đề Xuất</span>
-                </button>
-              ) : activeTab === "orders" ? (
-                <button
-                  className="sbm-btn sbm-btn-primary"
-                  type="button"
-                  onClick={() => navigate("/purchase-proposals/create")}
-                >
-                  <Piano size={18} color="#ffffff" />
-                  <span>Tạo Đơn Đề Xuất</span>
-                </button>
-              ) : (
-                <button className="sbm-btn sbm-btn-primary" type="button" onClick={() => navigate("/purchase-proposals/create")}>
-                  <Piano size={18} color="#ffffff" />
-                  <span>Tạo Đơn Đề Xuất</span>
-                </button>
-              )}
+              <button
+                className="sbm-btn sbm-btn-primary"
+                type="button"
+                onClick={() => navigate("/supplier-batch-management/create")}
+              >
+                <PlusCircle size={18} color="#ffffff" />
+                <span>Tạo Đơn Đặt Hàng</span>
+              </button>
             </div>
           </div>
 
@@ -1671,19 +1749,6 @@ export default function SupplierBatchManagement() {
           <div className="sbm-workflow-tabs" role="tablist" aria-label="Luồng nhập kho">
             <button
               type="button"
-              className={activeTab === "proposals" ? "active" : ""}
-              onClick={() => {
-                setActiveTab("proposals");
-                setQuery("");
-                setSupplierFilter("");
-                setStatusFilter("");
-                navigate("?tab=proposals", { replace: true });
-              }}
-            >
-              Đề xuất mua hàng <span>{filteredProposals.length}</span>
-            </button>
-            <button
-              type="button"
               className={activeTab === "orders" ? "active" : ""}
               onClick={() => {
                 setActiveTab("orders");
@@ -1693,7 +1758,7 @@ export default function SupplierBatchManagement() {
                 navigate("?tab=orders", { replace: true });
               }}
             >
-              Đơn nhập hàng <span>{filteredBatches.length}</span>
+              Đơn nhập hàng<span>{filteredBatches.length}</span>
             </button>
             <button
               type="button"
@@ -1732,9 +1797,7 @@ export default function SupplierBatchManagement() {
                   <input
                     type="text"
                     placeholder={
-                      activeTab === "proposals"
-                        ? "Tìm kiếm mã đề xuất (PP), tiêu đề, mã PO liên kết..."
-                        : activeTab === "orders"
+                      activeTab === "orders"
                         ? "Tìm kiếm mã PO, nhà cung cấp, mã phiếu nhập..."
                         : activeTab === "receiving"
                         ? "Tìm kiếm mã phiếu nhập kho, mã PO, nhà cung cấp..."
@@ -1771,22 +1834,17 @@ export default function SupplierBatchManagement() {
                 <div className="sbm-input-wrapper">
                   <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
                     <option value="">Tất cả trạng thái</option>
-                    {activeTab === "proposals" && (
-                      <>
-                        <option value="PendingApproval">Chờ duyệt</option>
-                        <option value="Approved">Đã duyệt</option>
-                        <option value="PoCreated">Đã tạo đơn nhập hàng</option>
-                        <option value="Rejected">Từ chối</option>
-                      </>
-                    )}
+
                     {activeTab === "orders" && (
                       <>
-                        <option value="AwaitingDelivery">Chờ giao hàng</option>
+                        <option value="PendingSend">Chờ gửi đơn</option>
+                        <option value="Delivering">Đang giao</option>
                         <option value="AwaitingReceiving">Chờ nhập kho</option>
                         <option value="PartiallyReceived">Đã nhận một phần</option>
                         <option value="Inspecting">Đang kiểm hàng</option>
                         <option value="WaitingSupplemental">Chờ PO bổ sung</option>
                         <option value="Completed">Hoàn tất</option>
+                        <option value="Cancelled">Hủy bỏ</option>
                       </>
                     )}
                     {activeTab === "receiving" && (
@@ -1853,175 +1911,13 @@ export default function SupplierBatchManagement() {
           </div>
 
           <div className="sbm-split-view">
-            {activeTab === "proposals" && (
-              <div className="sbm-panel" style={{ flex: 1 }}>
-                <div className="sbm-panel-header">
-                  <div className="sbm-panel-title"><Table color="#8f55d9" size={20} /><span>Danh Sách Đề Xuất Mua Hàng (PP)</span></div>
-                </div>
-                <div className="sbm-table-wrapper">
-                  <table className="sbm-table">
-                    <thead>
-                      <tr>
-                        <th>STT</th>
-                        <th>MÃ PP</th>
-                        <th>TIÊU ĐỀ</th>
-                        <th>TỔNG SL (NHẠC CỤ & LINH KIỆN)</th>
-                        <th>TRẠNG THÁI</th>
-                        <th>PO LIÊN KẾT</th>
-                        <th>NGÀY TẠO</th>
-                        <th>NGÀY CẬP NHẬT</th>
-                        <th>THAO TÁC</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paginatedList.length === 0 ? (
-                        <tr><td colSpan="9" className="sbm-empty-cell">{hasActiveFilter ? "Không tìm thấy đề xuất nào phù hợp với bộ lọc." : "Chưa có đề xuất mua hàng."}</td></tr>
-                      ) : paginatedList.map((proposal, index) => {
-                        const statusUpper = String(proposal.status || "").toUpperCase();
-                        const isPoCreated = statusUpper === "POCREATED" || statusUpper === "ORDERED" || Boolean(proposal.purchaseOrderId || (proposal.purchaseOrderCode && proposal.purchaseOrderCode !== "Chưa tạo PO"));
-                        const isApproved = !isPoCreated && statusUpper === "APPROVED";
-                        const isPending = !isPoCreated && (statusUpper === "PENDINGAPPROVAL" || statusUpper === "PENDING" || statusUpper === "DRAFT");
-                        const isRejected = !isPoCreated && statusUpper === "REJECTED";
-                        
-                        const instrumentQty = proposal.items?.reduce((sum, item) => sum + Number(item.recommendedQuantity || item.quantity || 0), 0) || 0;
-                        const partQty = proposal.sparePartItems?.reduce((sum, item) => sum + Number(item.recommendedQuantity || item.quantity || 0), 0) || 0;
-
-                        const rowClass = isPoCreated ? "sbm-row-approved" : isApproved ? "sbm-row-approved" : isRejected ? "sbm-row-rejected" : "sbm-row-pending";
-                        const statusBadgeClass = isPoCreated ? "sbm-badge-purple" : isApproved ? "sbm-badge-green" : isRejected ? "sbm-badge-red" : "sbm-badge-yellow";
-
-                        return (
-                          <tr
-                            key={proposal.purchaseProposalId || proposal.proposalId || index}
-                            className={rowClass}
-                            onClick={() => navigate(`/purchase-proposals/${proposal.purchaseProposalId || proposal.proposalId}`)}
-                            style={{ cursor: "pointer" }}
-                          >
-                            <td className="sbm-text-muted">{(currentPage - 1) * PAGE_SIZE + index + 1}</td>
-                            <td className="sbm-text-bold">
-                              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                                <span>{proposal.proposalCode}</span>
-                                <Search size={16} color="#8f55d9" style={{ cursor: "pointer", flexShrink: 0 }} onClick={(e) => {
-                                  e.stopPropagation();
-                                  navigate(`/purchase-proposals/${proposal.purchaseProposalId || proposal.proposalId}`);
-                                }} />
-                              </div>
-                            </td>
-                            <td>{proposal.title}</td>
-                            <td className="sbm-text-bold">
-                              <span style={{ color: '#0f172a' }}>{instrumentQty} đàn</span> <span style={{ color: '#94a3b8', margin: '0 4px' }}>&amp;</span> <span style={{ color: '#0f172a' }}>{partQty} linh kiện</span>
-                            </td>
-                            <td><span className={`sbm-badge ${statusBadgeClass}`}>{isPoCreated ? "Đã tạo đơn nhập hàng" : isPending ? "Chờ duyệt" : isApproved ? "Đã duyệt" : isRejected ? "Từ chối" : proposal.status}</span></td>
-                            <td>
-                              {proposal.purchaseOrderCode && proposal.purchaseOrderCode !== "Chưa tạo PO" ? (
-                                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                                  <span>{proposal.purchaseOrderCode}</span>
-                                  {proposal.purchaseOrderId && (
-                                    <Search size={16} color="#8f55d9" style={{ cursor: "pointer", flexShrink: 0 }} onClick={(e) => {
-                                      e.stopPropagation();
-                                      navigate(`/supplier-batch-management/orders/${proposal.purchaseOrderId}`);
-                                    }} />
-                                  )}
-                                </div>
-                              ) : proposal.purchaseOrderCode || "—"}
-                            </td>
-                            <td>{formatDate(getItemCreatedDate(proposal, "proposal"))}</td>
-                            <td>{formatDate(getItemUpdatedDate(proposal, "proposal"))}</td>
-                            <td>
-                              <div style={{ display: "flex", gap: "6px", justifyContent: "flex-start", alignItems: "center" }}>
-                                <button
-                                  type="button"
-                                  className="sbm-btn sbm-btn-outline sbm-table-btn"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    e.preventDefault();
-                                    navigate(`/purchase-proposals/${proposal.purchaseProposalId || proposal.proposalId}`);
-                                  }}
-                                >
-                                  Xem chi tiết
-                                </button>
-                                {isApproved && !isPoCreated && (
-                                  <button
-                                    type="button"
-                                    className="sbm-btn sbm-btn-primary sbm-table-btn"
-                                    style={{ padding: "4px 10px", fontSize: "12px", background: "#7c3aed", borderColor: "#7c3aed" }}
-                                    title="Tạo đơn đặt hàng từ đề xuất này"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      e.preventDefault();
-                                      setProposalToCreatePo(proposal);
-                                      setCreatePoForm({
-                                        supplierId: suppliers[0]?.supplierId ? String(suppliers[0].supplierId) : "",
-                                        orderDate: new Date().toISOString().slice(0, 10),
-                                        expectedShipDate: "",
-                                        paymentMethod: "Chuyển khoản",
-                                        notes: `Tạo từ đề xuất ${proposal.proposalCode || ""} - ${proposal.title || ""}`,
-                                      });
-                                      const targetId = proposal.purchaseProposalId || proposal.proposalId || proposal.id;
-                                      if (targetId) {
-                                        purchaseProposalService.getById(targetId).then((full) => {
-                                          if (full) setProposalToCreatePo(full);
-                                        }).catch(() => {});
-                                      }
-                                    }}
-                                  >
-                                    <PlusCircle size={14} /> Tạo đơn đặt hàng
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', background: '#ffffff', borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '10px' }}>
-                  <span style={{ color: '#64748b', fontSize: '13px', fontWeight: '500' }}>
-                    Hiển thị {currentList.length === 0 ? 0 : ((currentPage - 1) * PAGE_SIZE) + 1} - {Math.min(currentPage * PAGE_SIZE, currentList.length)} trên {currentList.length} dòng
-                  </span>
-                  {totalPages > 1 && (
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        disabled={currentPage <= 1}
-                        onClick={() => setCurrentPage((p) => p - 1)}
-                      >
-                        Trang trước
-                      </button>
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                        <button
-                          key={pageNum}
-                          type="button"
-                          className={`sbm-btn sbm-btn-sm ${pageNum === currentPage ? 'sbm-btn-primary' : 'sbm-btn-outline'}`}
-                          style={{ padding: '4px 10px', fontSize: '13px', minWidth: '32px' }}
-                          onClick={() => setCurrentPage(pageNum)}
-                        >
-                          {pageNum}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        disabled={currentPage >= totalPages}
-                        onClick={() => setCurrentPage((p) => p + 1)}
-                      >
-                        Trang sau
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
             {/* Orders Panel */}
             {activeTab === "orders" && (
             <div className="sbm-panel" style={{ flex: 1 }}>
               <div className="sbm-panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                 <div className="sbm-panel-title">
                   <Database color="#8f55d9" size={20} />
-                  <span>Danh Sách Đơn Nhập Hàng (PO)</span>
+                  <span>Danh Sách Đơn Nhập Hàng</span>
                 </div>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                   <button
@@ -2059,9 +1955,9 @@ export default function SupplierBatchManagement() {
                   <thead>
                     <tr>
                       <th>STT</th>
-                      <th>Mã PO</th>
+                      <th>Mã Đơn Nhập Hàng</th>
                       <th>Nhà Cung Cấp</th>
-                      <th>TỔNG SL (NHẠC CỤ & LINH KIỆN)</th>
+                      <th>TỔNG Số Lượng</th>
                       <th>Trạng Thái</th>
                       <th>Ngày Tạo</th>
                       <th>Ngày Cập Nhật</th>
@@ -2302,7 +2198,17 @@ export default function SupplierBatchManagement() {
                 <div className="sbm-detail-grid">
                   <div className="sbm-detail-field"><span>Mã PO</span><strong>{selectedBatch.batchCode || "-"}</strong></div>
                   <div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{selectedSupplier?.supplierName || selectedBatch.supplier?.supplierName || "-"}</strong></div>
-                  <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className="sbm-badge sbm-badge-gray">{purchaseOrderStatusLabels[selectedBatch.status] || selectedBatch.status || "Chờ giao hàng"}</span></strong></div>
+                  <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${
+                    ["Cancelled", "Canceled"].includes(selectedBatch.status)
+                      ? "sbm-badge-red"
+                      : selectedBatch.status === "Completed"
+                      ? "sbm-badge-green"
+                      : ["Delivering", "AwaitingDelivery"].includes(selectedBatch.status)
+                      ? "sbm-badge-purple"
+                      : ["PendingSend", "Draft", "Pending"].includes(selectedBatch.status)
+                      ? "sbm-badge-blue"
+                      : "sbm-badge-gray"
+                  }`}>{purchaseOrderStatusLabels[selectedBatch.status] || selectedBatch.status || "Chờ gửi đơn"}</span></strong></div>
                   <div className="sbm-detail-field"><span>Kho đích</span><strong>{selectedWarehouse?.warehouseName && selectedWarehouse.warehouseName !== "Main Piano Warehouse" ? selectedWarehouse.warehouseName : "PianoBeauty"}</strong></div>
                   <div className="sbm-detail-field"><span>Ngày tạo</span><strong>{formatDate(selectedBatch.orderDate)}</strong></div>
                   <div className="sbm-detail-field"><span>Dự kiến giao</span><strong>{formatDate(selectedBatch.expectedShipDate)}</strong></div>
@@ -2320,50 +2226,47 @@ export default function SupplierBatchManagement() {
 
               {instrumentBatchItems.length > 0 && <section className="sbm-detail-section">
                 <div className="sbm-detail-section-heading">
-                  <h3 className="sbm-section-title">Danh sách đàn</h3>
-                  <span className="sbm-badge sbm-badge-purple">{instrumentBatchItems.length} dòng</span>
+                  <h3 className="sbm-section-title">Danh sách nhạc cụ</h3>
+                  <span className="sbm-badge sbm-badge-purple">
+                    {instrumentBatchItems.length} dòng · {instrumentBatchItems.reduce((s, it) => s + (Number(it.quantity) || 0), 0)} cây
+                  </span>
                 </div>
                 <div className="sbm-detail-table-wrapper">
                   <table className="sbm-table sbm-detail-table">
-                    <colgroup>
-                      <col className="sbm-detail-col-index" />
-                      <col className="sbm-detail-col-brand" />
-                      <col className="sbm-detail-col-model" />
-                      <col className="sbm-detail-col-condition" />
-                      <col className="sbm-detail-col-quantity" />
-                      <col className="sbm-detail-col-year" />
-                      <col className="sbm-detail-col-origin" />
-                      <col className="sbm-detail-col-price" />
-                      <col className="sbm-detail-col-serial" />
-                    </colgroup>
                     <thead>
                       <tr>
                         <th>STT</th>
+                        <th>Loại đàn</th>
                         <th>Thương hiệu</th>
                         <th>Model</th>
                         <th>Tình trạng</th>
                         <th>SL</th>
-                        <th>Năm SX</th>
-                        <th>Xuất xứ</th>
-                        <th>Giá dự kiến</th>
-                        <th>Serial</th>
+                        <th>Giá nhập</th>
                       </tr>
                     </thead>
                     <tbody>
                       {instrumentBatchItems.map((item, index) => {
-                        const model = models.find((entry) => entry.modelId === item.modelId);
-                        const brand = brands.find((entry) => entry.brandId === model?.brandId);
+                        const model = models.find((entry) => Number(entry.modelId) === Number(item.modelId));
+                        const brand = brands.find((entry) => Number(entry.brandId) === Number(model?.brandId));
+                        const type = types.find((entry) => Number(entry.instrumentTypeId) === Number(item.instrumentTypeId || model?.instrumentTypeId));
+                        const typeName = item.instrumentTypeName || type?.typeName || model?.instrumentType?.typeName || "-";
+                        let brandName = item.brandName || model?.brand?.brandName || brand?.brandName;
+                        if (!brandName || brandName === "-") {
+                          if (item.instrumentName && item.modelName && item.instrumentName.endsWith(item.modelName)) {
+                            brandName = item.instrumentName.slice(0, -item.modelName.length).trim();
+                          }
+                        }
+                        if (!brandName) brandName = "-";
+                        const modelName = item.modelName || model?.modelName || item.instrumentName || "-";
                         return (
                           <tr key={item.batchItemId || `${item.modelId}-${index}`}>
                             <td data-label="STT">{index + 1}</td>
-                            <td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "-"}</td>
-                            <td data-label="Model">{model?.modelName || "-"}</td>
+                            <td data-label="Loại đàn">{typeName}</td>
+                            <td data-label="Thương hiệu" className="sbm-text-bold">{brandName}</td>
+                            <td data-label="Model">{modelName}</td>
                             <td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{formatCondition(item.condition)}</span></td>
-                            <td data-label="Số lượng" className="sbm-text-bold">{item.quantity || 0}</td>
-                            <td data-label="Năm SX">{item.year || "-"}</td>
-                            <td data-label="Xuất xứ">{item.origin || "-"}</td>
-                            <td data-label="Giá dự kiến">{formatPrice(item.proposedPurchasePrice)}</td>
-                            <td data-label="Serial">{item.serialNumber || "-"}</td>
+                            <td data-label="Số lượng" className="sbm-text-bold">{item.quantity || 0} cây</td>
+                            <td data-label="Giá nhập">{formatPrice(item.proposedPurchasePrice)} đ</td>
                           </tr>
                         );
                       })}
@@ -2375,25 +2278,59 @@ export default function SupplierBatchManagement() {
               {sparePartBatchItems.length > 0 && <section className="sbm-detail-section">
                 <div className="sbm-detail-section-heading">
                   <h3 className="sbm-section-title" style={{ color: "#0e7c66" }}>Danh sách linh kiện</h3>
-                  <span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>{sparePartBatchItems.length} dòng</span>
+                  <span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>
+                    {sparePartBatchItems.length} dòng · {sparePartBatchItems.reduce((s, it) => s + (Number(it.quantity) || 0), 0)} linh kiện
+                    {sparePartBatchItems.some((i) => i.packageQuantity)
+                      ? ` (${sparePartBatchItems.reduce((s, i) => s + (Number(i.packageQuantity) || 0), 0)} thùng)`
+                      : ""}
+                  </span>
                 </div>
                 <div className="sbm-detail-table-wrapper">
                   <table className="sbm-table sbm-detail-table">
-                    <thead><tr><th>STT</th><th>Mã linh kiện</th><th>Loại / Danh mục</th><th>Tên linh kiện</th><th>Đơn vị</th><th>Số lượng</th><th>Đơn giá dự kiến</th></tr></thead>
-                    <tbody>{sparePartBatchItems.map((item, index) => {
-                      const sparePart = resolveSparePart(item);
-                      const category = item.partCategory || sparePart?.partCategory || sparePart?.category || "-";
-                      const unit = item.partUnit || sparePart?.unit || "Cái";
-                      return <tr key={item.batchItemId || `spare-part-${index}`}>
-                        <td data-label="STT">{index + 1}</td>
-                        <td data-label="Mã linh kiện"><span className="sbm-id-badge">{item.partCode || sparePart?.partCode || "-"}</span></td>
-                        <td data-label="Loại / Danh mục">{category}</td>
-                        <td data-label="Tên linh kiện" className="sbm-text-bold">{item.partName || sparePart?.partName || item.instrumentName || "-"}</td>
-                        <td data-label="Đơn vị">{unit}</td>
-                        <td data-label="Số lượng" className="sbm-text-bold">{item.quantity || 0} {unit}</td>
-                        <td data-label="Đơn giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td>
-                      </tr>;
-                    })}</tbody>
+                    <thead>
+                      <tr>
+                        <th>STT</th>
+                        <th>Mã linh kiện</th>
+                        <th>Loại / Danh mục</th>
+                        <th>Tên linh kiện</th>
+                        <th>Đơn vị</th>
+                        <th>Quy cách đóng gói</th>
+                        <th>Số lượng</th>
+                        <th>Giá nhập</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sparePartBatchItems.map((item, index) => {
+                        const sparePart = resolveSparePart(item);
+                        const category = item.partCategory || item.category || sparePart?.partCategory || sparePart?.category || "Linh kiện";
+                        const partCode = item.partCode || sparePart?.partCode || "-";
+                        const partName = item.partName || sparePart?.partName || item.instrumentName || "-";
+                        const unit = item.partUnit || item.unit || sparePart?.unit || "Cái";
+                        const hasPkg = item.packageQuantity && item.quantityPerPackage;
+                        return (
+                          <tr key={item.batchItemId || `spare-part-${index}`}>
+                            <td data-label="STT">{index + 1}</td>
+                            <td data-label="Mã linh kiện"><span className="sbm-id-badge">{partCode}</span></td>
+                            <td data-label="Loại / Danh mục">{category}</td>
+                            <td data-label="Tên linh kiện" className="sbm-text-bold">{partName}</td>
+                            <td data-label="Đơn vị">{unit}</td>
+                            <td data-label="Quy cách đóng gói">
+                              {hasPkg ? (
+                                <span style={{ fontWeight: 600, color: "#2563eb" }}>
+                                  {item.packageQuantity} thùng × {item.quantityPerPackage} {unit}
+                                </span>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                            <td data-label="Số lượng" className="sbm-text-bold" style={{ color: "#0e7c66" }}>
+                              {item.quantity || 0} {unit}
+                            </td>
+                            <td data-label="Giá nhập">{formatPrice(item.proposedPurchasePrice)} đ</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
                   </table>
                 </div>
               </section>}
@@ -2402,6 +2339,29 @@ export default function SupplierBatchManagement() {
             </div>
 
             <div className="sbm-modal-footer sbm-detail-footer">
+              {["PendingSend", "Draft", "Pending"].includes(selectedBatch?.status) && (
+                <>
+                  <button
+                    type="button"
+                    className="sbm-btn sbm-btn-primary"
+                    onClick={async () => {
+                      await handleSendOrder(selectedBatch.batchId);
+                    }}
+                  >
+                    Gửi đơn
+                  </button>
+                  <button
+                    type="button"
+                    className="sbm-btn"
+                    style={{ background: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5" }}
+                    onClick={async () => {
+                      await handleCancelOrder(selectedBatch.batchId);
+                    }}
+                  >
+                    Hủy đơn
+                  </button>
+                </>
+              )}
               <button type="button" className="sbm-btn sbm-btn-outline" onClick={() => setIsViewPoModalOpen(false)}>Đóng</button>
             </div>
           </div>
@@ -2441,7 +2401,7 @@ export default function SupplierBatchManagement() {
                     </strong>
                   </div>
                   <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>
-                    {receivingBatch.instrumentCount || (receivingBatch.batchItems || []).filter(item => !isSparePartBatchItem(item)).reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0} đàn &amp; {receivingBatch.sparePartCount || (receivingBatch.batchItems || []).filter(isSparePartBatchItem).reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0} linh kiện
+                    {receivingBatch.instrumentCount || (receivingBatch.batchItems || []).filter(item => !isSparePartBatchItem(item)).reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0} nhạc cụ &amp; {receivingBatch.sparePartCount || (receivingBatch.batchItems || []).filter(isSparePartBatchItem).reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0} linh kiện
                   </strong></div>
                 </div>
               </section>
@@ -2456,50 +2416,47 @@ export default function SupplierBatchManagement() {
                     {recInstruments.length > 0 && (
                       <section className="sbm-detail-section">
                         <div className="sbm-detail-section-heading">
-                          <h3 className="sbm-section-title">Danh sách đàn</h3>
-                          <span className="sbm-badge sbm-badge-purple">{recInstruments.length} dòng</span>
+                          <h3 className="sbm-section-title">Danh sách nhạc cụ</h3>
+                          <span className="sbm-badge sbm-badge-purple">
+                            {recInstruments.length} dòng · {recInstruments.reduce((s, it) => s + (Number(it.quantity) || 0), 0)} cây
+                          </span>
                         </div>
                         <div className="sbm-detail-table-wrapper sbm-receiving-items-wrapper">
                           <table className="sbm-table sbm-detail-table sbm-receiving-items-table">
-                            <colgroup>
-                              <col className="sbm-detail-col-index" />
-                              <col className="sbm-detail-col-brand" />
-                              <col className="sbm-detail-col-model" />
-                              <col className="sbm-detail-col-condition" />
-                              <col className="sbm-detail-col-quantity" />
-                              <col className="sbm-detail-col-year" />
-                              <col className="sbm-detail-col-origin" />
-                              <col className="sbm-detail-col-serial" />
-                              <col className="sbm-detail-col-price" />
-                            </colgroup>
                             <thead>
                               <tr>
                                 <th>STT</th>
+                                <th>Loại đàn</th>
                                 <th>Thương hiệu</th>
                                 <th>Model</th>
                                 <th>Tình trạng</th>
                                 <th>Số lượng</th>
-                                <th>Năm SX</th>
-                                <th>Xuất xứ</th>
-                                <th>Serial</th>
-                                <th>Giá dự kiến</th>
+                                <th>Giá nhập</th>
                               </tr>
                             </thead>
                             <tbody>
                               {recInstruments.map((item, index) => {
-                                const model = models.find((entry) => entry.modelId === item.modelId);
-                                const brand = brands.find((entry) => entry.brandId === model?.brandId);
+                                const model = models.find((entry) => Number(entry.modelId) === Number(item.modelId));
+                                const brand = brands.find((entry) => Number(entry.brandId) === Number(model?.brandId));
+                                const type = types.find((entry) => Number(entry.instrumentTypeId) === Number(item.instrumentTypeId || model?.instrumentTypeId));
+                                const typeName = item.instrumentTypeName || type?.typeName || model?.instrumentType?.typeName || "-";
+                                let brandName = item.brandName || model?.brand?.brandName || brand?.brandName;
+                                if (!brandName || brandName === "-") {
+                                  if (item.instrumentName && item.modelName && item.instrumentName.endsWith(item.modelName)) {
+                                    brandName = item.instrumentName.slice(0, -item.modelName.length).trim();
+                                  }
+                                }
+                                if (!brandName) brandName = "-";
+                                const modelName = item.modelName || model?.modelName || item.instrumentName || "-";
                                 return (
                                   <tr key={item.batchItemId || `${item.modelId}-${index}`}>
                                     <td data-label="STT">{index + 1}</td>
-                                    <td data-label="Thương hiệu" className="sbm-text-bold">{model?.brand?.brandName || brand?.brandName || "-"}</td>
-                                    <td data-label="Model">{model?.modelName || "-"}</td>
+                                    <td data-label="Loại đàn">{typeName}</td>
+                                    <td data-label="Thương hiệu" className="sbm-text-bold">{brandName}</td>
+                                    <td data-label="Model">{modelName}</td>
                                     <td data-label="Tình trạng"><span className="sbm-badge sbm-badge-gray">{formatCondition(item.condition)}</span></td>
-                                    <td data-label="Số lượng" className="sbm-text-bold">{item.quantity || 0}</td>
-                                    <td data-label="Năm SX">{item.year || "-"}</td>
-                                    <td data-label="Xuất xứ">{item.origin || "-"}</td>
-                                    <td data-label="Serial">{item.serialNumber || "-"}</td>
-                                    <td data-label="Giá dự kiến">{formatPrice(item.proposedPurchasePrice)}</td>
+                                    <td data-label="Số lượng" className="sbm-text-bold">{item.quantity || 0} cây</td>
+                                    <td data-label="Giá nhập">{formatPrice(item.proposedPurchasePrice)} đ</td>
                                   </tr>
                                 );
                               })}
@@ -2513,7 +2470,12 @@ export default function SupplierBatchManagement() {
                       <section className="sbm-detail-section">
                         <div className="sbm-detail-section-heading">
                           <h3 className="sbm-section-title" style={{ color: "#0e7c66" }}>Danh sách linh kiện</h3>
-                          <span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>{recSpareParts.length} dòng</span>
+                          <span className="sbm-badge" style={{ background: "#dcfce7", color: "#0e7c66", border: "1px solid #bbf7d0" }}>
+                            {recSpareParts.length} dòng · {recSpareParts.reduce((s, it) => s + (Number(it.quantity) || 0), 0)} linh kiện
+                            {recSpareParts.some((i) => i.packageQuantity)
+                              ? ` (${recSpareParts.reduce((s, i) => s + (Number(i.packageQuantity) || 0), 0)} thùng)`
+                              : ""}
+                          </span>
                         </div>
                         <div className="sbm-detail-table-wrapper sbm-receiving-items-wrapper">
                           <table className="sbm-table sbm-detail-table sbm-receiving-items-table">
@@ -2524,24 +2486,39 @@ export default function SupplierBatchManagement() {
                                 <th>Loại / Danh mục</th>
                                 <th>Tên linh kiện</th>
                                 <th>Đơn vị</th>
+                                <th>Quy cách đóng gói</th>
                                 <th>Số lượng</th>
-                                <th>Đơn giá dự kiến</th>
+                                <th>Giá nhập</th>
                               </tr>
                             </thead>
                             <tbody>
                               {recSpareParts.map((item, index) => {
                                 const sparePart = resolveSparePart(item);
-                                const category = item.partCategory || sparePart?.partCategory || sparePart?.category || "-";
-                                const unit = item.partUnit || sparePart?.unit || "Cái";
+                                const category = item.partCategory || item.category || sparePart?.partCategory || sparePart?.category || "Linh kiện";
+                                const partCode = item.partCode || sparePart?.partCode || "-";
+                                const partName = item.partName || sparePart?.partName || item.instrumentName || "-";
+                                const unit = item.partUnit || item.unit || sparePart?.unit || "Cái";
+                                const hasPkg = item.packageQuantity && item.quantityPerPackage;
                                 return (
                                   <tr key={item.batchItemId || `rec-spare-${index}`}>
                                     <td data-label="STT">{index + 1}</td>
-                                    <td data-label="Mã linh kiện"><span className="sbm-id-badge">{item.partCode || sparePart?.partCode || "-"}</span></td>
+                                    <td data-label="Mã linh kiện"><span className="sbm-id-badge">{partCode}</span></td>
                                     <td data-label="Loại / Danh mục">{category}</td>
-                                    <td data-label="Tên linh kiện" className="sbm-text-bold">{item.partName || sparePart?.partName || item.instrumentName || "-"}</td>
+                                    <td data-label="Tên linh kiện" className="sbm-text-bold">{partName}</td>
                                     <td data-label="Đơn vị">{unit}</td>
-                                    <td data-label="Số lượng" className="sbm-text-bold">{item.quantity || 0} {unit}</td>
-                                    <td data-label="Đơn giá dự kiến">{formatPrice(item.proposedPurchasePrice)} đ</td>
+                                    <td data-label="Quy cách đóng gói">
+                                      {hasPkg ? (
+                                        <span style={{ fontWeight: 600, color: "#2563eb" }}>
+                                          {item.packageQuantity} thùng × {item.quantityPerPackage} {unit}
+                                        </span>
+                                      ) : (
+                                        "—"
+                                      )}
+                                    </td>
+                                    <td data-label="Số lượng" className="sbm-text-bold" style={{ color: "#0e7c66" }}>
+                                      {item.quantity || 0} {unit}
+                                    </td>
+                                    <td data-label="Giá nhập">{formatPrice(item.proposedPurchasePrice)} đ</td>
                                   </tr>
                                 );
                               })}
@@ -3580,82 +3557,289 @@ export default function SupplierBatchManagement() {
   );
 }
 
+function PoAutocompleteInput({
+  label,
+  value,
+  placeholder,
+  required,
+  disabled,
+  options = [],
+  onSelect,
+  onChange,
+  onClear,
+  helperText,
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+  const q = normalize(value);
+
+  const filtered = useMemo(() => {
+    if (!q) return options.slice(0, 10);
+    return options
+      .filter(
+        (opt) =>
+          normalize(opt.label).includes(q) ||
+          (opt.meta && normalize(opt.meta).includes(q)) ||
+          (opt.extra && normalize(opt.extra).includes(q))
+      )
+      .slice(0, 10);
+  }, [options, q]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  return (
+    <div className="sbm-form-group" ref={containerRef} style={{ position: "relative" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+        <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", margin: 0 }}>
+          {label} {required && <span style={{ color: "#dc2626" }}>*</span>}
+        </label>
+        {onClear && (
+          <button
+            type="button"
+            onClick={onClear}
+            style={{
+              background: "none",
+              border: "none",
+              fontSize: "11px",
+              color: "#7c3aed",
+              cursor: "pointer",
+              padding: "0 4px",
+              textDecoration: "underline",
+              fontWeight: "600",
+            }}
+          >
+            Nhập mới
+          </button>
+        )}
+      </div>
+      <div style={{ position: "relative" }}>
+        <input
+          type="text"
+          className="sbm-input"
+          style={{
+            height: "36px",
+            backgroundColor: disabled ? "#f8fafc" : "#ffffff",
+            cursor: disabled ? "not-allowed" : "text",
+            color: disabled ? "#64748b" : "#1e293b",
+          }}
+          value={value || ""}
+          placeholder={placeholder}
+          required={required}
+          disabled={disabled}
+          autoComplete="off"
+          onFocus={() => {
+            if (!disabled) setOpen(true);
+          }}
+          onChange={(e) => {
+            onChange(e.target.value);
+            if (!disabled) setOpen(true);
+          }}
+        />
+        {open && !disabled && (
+          <div
+            style={{
+              position: "absolute",
+              top: "100%",
+              left: 0,
+              right: 0,
+              zIndex: 99,
+              marginTop: "4px",
+              background: "#ffffff",
+              border: "1px solid #cbd5e1",
+              borderRadius: "10px",
+              boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)",
+              maxHeight: "220px",
+              overflowY: "auto",
+            }}
+          >
+            {filtered.length > 0 ? (
+              filtered.map((opt) => (
+                <div
+                  key={opt.id}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onSelect(opt);
+                    setOpen(false);
+                  }}
+                  style={{
+                    padding: "8px 12px",
+                    cursor: "pointer",
+                    fontSize: "13px",
+                    borderBottom: "1px solid #f1f5f9",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f3e8ff")}
+                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+                >
+                  <div>
+                    <strong style={{ color: "#1e293b" }}>{opt.label}</strong>
+                    {opt.extra && (
+                      <span style={{ fontSize: "11px", color: "#64748b", marginLeft: "6px" }}>
+                        {opt.extra}
+                      </span>
+                    )}
+                  </div>
+                  {opt.meta && (
+                    <span
+                      style={{
+                        fontSize: "11px",
+                        background: "#f1f5f9",
+                        color: "#6d28d9",
+                        padding: "2px 6px",
+                        borderRadius: "4px",
+                        fontWeight: "600",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {opt.meta}
+                    </span>
+                  )}
+                </div>
+              ))
+            ) : (
+              <div style={{ padding: "8px 12px", fontSize: "12px", color: "#94a3b8", fontStyle: "italic" }}>
+                {q ? `Không có trong danh mục. Sẽ dùng: "${value}"` : "Nhập để tìm kiếm gợi ý..."}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      {helperText && (
+        <span style={{ fontSize: "11px", color: "#64748b", marginTop: "3px", display: "block" }}>
+          {helperText}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function PurchaseOrderCreate() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const incomingNoteSpareParts = location.state?.noteSpareParts;
   const now = new Date();
   const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 10);
+
+  const generatePoCode = () => {
+    const d = new Date();
+    const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    return `PO-${ymd}-${rand}`;
+  };
+
   const [suppliers, setSuppliers] = useState([]);
   const [brands, setBrands] = useState([]);
   const [models, setModels] = useState([]);
+  const [types, setTypes] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
+  const [spareParts, setSpareParts] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [showDirectCreate, setShowDirectCreate] = useState(false);
-  const [proposals, setProposals] = useState([]);
-  const [proposalsLoading, setProposalsLoading] = useState(false);
-  const [selectedProposalId, setSelectedProposalId] = useState("");
+
+  const ITEMS_PAGE_SIZE = 5;
+  const [itemsPage, setItemsPage] = useState(1);
+
+  const defaultInstrumentItem = () => ({
+    itemType: "instrument",
+    modelId: "",
+    modelName: "",
+    brandId: "",
+    brandName: "",
+    instrumentTypeId: "",
+    instrumentTypeName: "",
+    condition: "New",
+    quantity: 1,
+    year: "",
+    origin: "",
+    proposedPurchasePrice: "",
+    serialNumber: "",
+  });
+
+  const defaultSparePartItem = () => ({
+    itemType: "sparePart",
+    sparePartId: null,
+    partName: "",
+    partCode: "",
+    category: "",
+    unit: "Cái",
+    condition: "New",
+    packageQuantity: 1,
+    quantityPerPackage: 1,
+    quantity: 1,
+    proposedPurchasePrice: "",
+  });
+
+  const buildInitialBatchItems = () => {
+    if (Array.isArray(incomingNoteSpareParts) && incomingNoteSpareParts.length > 0) {
+      return incomingNoteSpareParts.map((sp) => {
+        const qty = Number(sp.customQty || sp.quantity || sp.suggestedQty || 1);
+        return {
+          itemType: "sparePart",
+          sparePartId: sp.sparePartId ? Number(sp.sparePartId) : null,
+          partName: sp.partName || "",
+          partCode: sp.partCode || "",
+          category: sp.category || "",
+          unit: sp.unit || "Cái",
+          condition: "New",
+          packageQuantity: 1,
+          quantityPerPackage: qty,
+          quantity: qty,
+          proposedPurchasePrice: sp.purchasePrice || sp.unitPrice ? String(sp.purchasePrice || sp.unitPrice) : "",
+        };
+      });
+    }
+    return [defaultInstrumentItem()];
+  };
+
   const [poForm, setPoForm] = useState({
-    batchCode: "",
+    batchCode: generatePoCode(),
     supplierId: "",
     orderDate: localToday,
     expectedShipDate: "",
-    paymentMethod: "",
+    paymentMethod: "Chuyển khoản",
     warehouseId: "",
-    notes: "",
-    batchItems: [],
+    notes: Array.isArray(incomingNoteSpareParts) && incomingNoteSpareParts.length > 0
+      ? `Đơn đặt hàng linh kiện từ Note cần mua (${incomingNoteSpareParts.length} linh kiện)`
+      : "",
+    batchItems: buildInitialBatchItems(),
   });
 
-  // === GUARD: PO phải được tạo thông qua Purchase Proposal ===
-  // Theo quy trình nghiệp vụ: Tạo Đề xuất -> Manager duyệt -> Tạo PO từ đề xuất
-  // Cho phép Manager tạo PO trực tiếp CHỈ trong trường hợp đặc biệt (bypass) và có cảnh báo rõ ràng.
-  const currentRole = getCurrentUser()?.role?.trim().toUpperCase() || "";
-  const isManagerOrAdmin = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(currentRole);
-  // === END GUARD ===
-
   useEffect(() => {
-    // Nếu không phải Manager, không cho phép tạo PO trực tiếp -> redirect về trang đề xuất
-    if (!isManagerOrAdmin) {
-      // Hiển thị cảnh báo 1 lần rồi redirect
-      alert("Chỉ Manager hoặc Admin mới có thể tạo Đơn đặt hàng (PO). Vui lòng tạo Đơn đề xuất mua hàng để được duyệt.");
-      navigate("/supplier-batch-management?tab=proposals", { replace: true });
-      return;
-    }
-
-    // Load danh sách đề xuất đã duyệt để Manager chọn
-    const loadProposals = async () => {
-      setProposalsLoading(true);
-      try {
-        const allProposals = await purchaseProposalService.getAll();
-        const approved = (Array.isArray(allProposals) ? allProposals : [])
-          .filter((p) => p.status === "Approved" && !p.purchaseOrderId);
-        setProposals(approved);
-      } catch (cause) {
-        console.error("Failed to load proposals", cause);
-      } finally {
-        setProposalsLoading(false);
-      }
-    };
-    loadProposals();
-
     const loadReferenceData = async () => {
       setLoading(true);
       setError("");
       try {
-        const [nextSuppliers, nextBrands, nextModels, nextWarehouses] = await Promise.all([
+        const [nextSuppliers, nextBrands, nextModels, nextWarehouses, nextSpareParts, nextTypes] = await Promise.all([
           supplierService.getAll(),
           brandService.getAll(),
           instrumentModelService.getAll(),
           warehouseService.getAll(),
+          sparePartService.getAll().catch(() => []),
+          instrumentTypeService.getAll().catch(() => []),
         ]);
-        setSuppliers(nextSuppliers);
-        setBrands(nextBrands);
-        setModels(nextModels);
-        setWarehouses(nextWarehouses);
+        setSuppliers(nextSuppliers || []);
+        setBrands(nextBrands || []);
+        setModels(nextModels || []);
+        setWarehouses(nextWarehouses || []);
+        setSpareParts(Array.isArray(nextSpareParts) ? nextSpareParts : (nextSpareParts?.items || []));
+        setTypes(Array.isArray(nextTypes) ? nextTypes : (nextTypes?.items || []));
         setPoForm((current) => ({
           ...current,
           warehouseId: current.warehouseId || nextWarehouses[0]?.warehouseId || "",
+          supplierId: current.supplierId || nextSuppliers[0]?.supplierId || "",
         }));
       } catch (cause) {
         setError(apiErrorMessage(cause));
@@ -3665,76 +3849,275 @@ export function PurchaseOrderCreate() {
     };
 
     loadReferenceData();
-  }, [isManagerOrAdmin, navigate]);
+  }, []);
 
-  const addPurchaseOrderItem = () => {
+  const modelOptions = useMemo(() => {
+    return models.map((m) => {
+      const bName = m.brand?.brandName || brands.find((b) => b.brandId === m.brandId)?.brandName || "";
+      const tName = m.instrumentType?.typeName || types.find((t) => t.instrumentTypeId === m.instrumentTypeId)?.typeName || "";
+      return {
+        id: m.modelId,
+        label: m.modelName,
+        meta: [bName, tName].filter(Boolean).join(" · "),
+        raw: m,
+      };
+    });
+  }, [models, brands, types]);
+
+  const brandOptions = useMemo(() => {
+    return brands.map((b) => ({
+      id: b.brandId,
+      label: b.brandName,
+      raw: b,
+    }));
+  }, [brands]);
+
+  const typeOptions = useMemo(() => {
+    return types.map((t) => ({
+      id: t.instrumentTypeId,
+      label: t.typeName,
+      raw: t,
+    }));
+  }, [types]);
+
+  const sparePartOptions = useMemo(() => {
+    return spareParts.map((sp) => ({
+      id: sp.sparePartId,
+      label: sp.partName,
+      meta: sp.partCode || "Chưa có mã",
+      extra: `${sp.category ? `[${sp.category}] ` : ""}Tồn: ${sp.stockQuantity ?? 0} ${sp.unit || "cái"}`,
+      raw: sp,
+    }));
+  }, [spareParts]);
+
+  const totalItemPages = Math.ceil(poForm.batchItems.length / ITEMS_PAGE_SIZE) || 1;
+  const paginatedItems = poForm.batchItems.slice((itemsPage - 1) * ITEMS_PAGE_SIZE, itemsPage * ITEMS_PAGE_SIZE);
+
+  const addPurchaseOrderItem = (type = "instrument") => {
+    const newItem = type === "sparePart" ? defaultSparePartItem() : defaultInstrumentItem();
+    setPoForm((current) => {
+      const nextItems = [...current.batchItems, newItem];
+      const targetPage = Math.ceil(nextItems.length / ITEMS_PAGE_SIZE);
+      setItemsPage(targetPage);
+      return {
+        ...current,
+        batchItems: nextItems,
+      };
+    });
+  };
+
+  const switchItemType = (index, newType) => {
     setPoForm((current) => ({
       ...current,
-      batchItems: [
-        ...current.batchItems,
-        { modelId: "", condition: "New", quantity: 1, year: "", origin: "", proposedPurchasePrice: "", serialNumber: "" },
-      ],
+      batchItems: current.batchItems.map((item, itemIndex) => {
+        if (itemIndex !== index) return item;
+        if (newType === "sparePart") {
+          return {
+            ...defaultSparePartItem(),
+            proposedPurchasePrice: item.proposedPurchasePrice || "",
+          };
+        } else {
+          return {
+            ...defaultInstrumentItem(),
+            proposedPurchasePrice: item.proposedPurchasePrice || "",
+            quantity: item.quantity || 1,
+          };
+        }
+      }),
     }));
   };
 
   const updatePurchaseOrderItem = (index, field, value) => {
     setPoForm((current) => ({
       ...current,
-      batchItems: current.batchItems.map((item, itemIndex) => (
-        itemIndex === index ? { ...item, [field]: value } : item
-      )),
+      batchItems: current.batchItems.map((item, itemIndex) => {
+        if (itemIndex !== index) return item;
+
+        if (field === "modelSelect") {
+          const m = value.raw;
+          const bName = m?.brand?.brandName || brands.find((b) => b.brandId === m?.brandId)?.brandName || "";
+          const tName = m?.instrumentType?.typeName || types.find((t) => t.instrumentTypeId === m?.instrumentTypeId)?.typeName || "";
+          return {
+            ...item,
+            modelId: value.id,
+            modelName: value.label,
+            brandName: bName || item.brandName,
+            brandId: m?.brandId || item.brandId || "",
+            instrumentTypeId: m?.instrumentTypeId || item.instrumentTypeId || "",
+            instrumentTypeName: tName || item.instrumentTypeName || "",
+          };
+        }
+
+        if (field === "brandSelect") {
+          const newBrandId = value.id;
+          const currentModel = models.find((m) => m.modelId === Number(item.modelId));
+          const keepModel = currentModel && currentModel.brandId === newBrandId;
+          return {
+            ...item,
+            brandId: newBrandId,
+            brandName: value.label,
+            modelId: keepModel ? item.modelId : null,
+          };
+        }
+
+        if (field === "typeSelect") {
+          return {
+            ...item,
+            instrumentTypeId: value.id,
+            instrumentTypeName: value.label,
+          };
+        }
+
+        if (field === "typeClear") {
+          return {
+            ...item,
+            instrumentTypeId: "",
+            instrumentTypeName: "",
+          };
+        }
+
+        if (field === "sparePartSelect") {
+          const sp = value.raw;
+          const pkgQty = Number(item.packageQuantity) || 1;
+          const qtyPerPkg = Number(item.quantityPerPackage) || 1;
+          return {
+            ...item,
+            sparePartId: sp.sparePartId,
+            partName: sp.partName,
+            partCode: sp.partCode || "",
+            category: sp.category || "",
+            unit: sp.unit || "Cái",
+            proposedPurchasePrice: sp.unitPrice || item.proposedPurchasePrice || "",
+            packageQuantity: pkgQty,
+            quantityPerPackage: qtyPerPkg,
+            quantity: pkgQty * qtyPerPkg,
+          };
+        }
+
+        if (field === "sparePartClear") {
+          return {
+            ...item,
+            sparePartId: null,
+            partCode: "",
+            category: "",
+            unit: "Cái",
+          };
+        }
+
+        const updated = { ...item, [field]: value };
+
+        if (field === "instrumentTypeName") {
+          const exact = types.find((t) => normalize(t.typeName) === normalize(value));
+          updated.instrumentTypeId = exact ? exact.instrumentTypeId : "";
+        }
+
+        if (field === "modelName") {
+          const exact = models.find((m) => normalize(m.modelName) === normalize(value));
+          if (exact) {
+            const b = brands.find((br) => br.brandId === exact.brandId);
+            const t = types.find((tp) => tp.instrumentTypeId === exact.instrumentTypeId);
+            if (!item.brandName?.trim() && b) {
+              updated.brandName = b.brandName;
+              updated.brandId = b.brandId;
+            }
+            if (!item.instrumentTypeName?.trim() && t) {
+              updated.instrumentTypeName = t.typeName;
+              updated.instrumentTypeId = t.instrumentTypeId;
+            }
+            updated.modelId = exact.modelId;
+          } else {
+            updated.modelId = null;
+          }
+        }
+
+        if (field === "brandName") {
+          const exact = brands.find((br) => normalize(br.brandName) === normalize(value));
+          updated.brandId = exact ? exact.brandId : null;
+          if (updated.modelId) {
+            const currentModel = models.find((m) => m.modelId === Number(updated.modelId));
+            if (currentModel && currentModel.brandId !== exact?.brandId) {
+              updated.modelId = null;
+            }
+          }
+        }
+
+        if (field === "partName") {
+          if (updated.sparePartId) {
+            const currentSp = spareParts.find((s) => s.sparePartId === updated.sparePartId);
+            if (currentSp && normalize(currentSp.partName) !== normalize(value)) {
+              updated.sparePartId = null;
+            }
+          }
+        }
+
+        if (updated.itemType === "sparePart") {
+          const pkg = Number(field === "packageQuantity" ? value : updated.packageQuantity) || 1;
+          const perPkg = Number(field === "quantityPerPackage" ? value : updated.quantityPerPackage) || 1;
+          updated.quantity = pkg * perPkg;
+        }
+
+        return updated;
+      }),
     }));
   };
 
   const removePurchaseOrderItem = (index) => {
-    setPoForm((current) => ({
-      ...current,
-      batchItems: current.batchItems.filter((_, itemIndex) => itemIndex !== index),
-    }));
+    setPoForm((current) => {
+      const nextItems = current.batchItems.filter((_, itemIndex) => itemIndex !== index);
+      const maxPage = Math.ceil(nextItems.length / ITEMS_PAGE_SIZE) || 1;
+      setItemsPage((prev) => Math.min(prev, maxPage));
+      return {
+        ...current,
+        batchItems: nextItems,
+      };
+    });
   };
 
   const createPurchaseOrder = async (event) => {
     event.preventDefault();
 
-    // ==== GUARD: Ưu tiên tạo PO từ Purchase Proposal ====
-    // Nếu Manager chọn 1 đề xuất đã duyệt -> dùng API createPurchaseOrder (đúng nghiệp vụ)
-    if (selectedProposalId) {
-      setLoading(true);
-      setError("");
-      try {
-        const createdPo = await purchaseProposalService.createPurchaseOrder(
-          Number(selectedProposalId),
-          {
-            supplierId: Number(poForm.supplierId),
-            orderDate: poForm.orderDate ? new Date(poForm.orderDate).toISOString() : null,
-            expectedShipDate: poForm.expectedShipDate ? new Date(poForm.expectedShipDate).toISOString() : null,
-            paymentMethod: poForm.paymentMethod?.trim() || null,
-            notes: poForm.notes?.trim() || null,
-          }
-        );
-        alert(`Tạo đơn đặt hàng thành công từ đề xuất!\nMã PO: ${createdPo.batchCode || ""}`);
-        navigate(`/supplier-batch-management/orders/${createdPo.batchId}`, { replace: true });
-      } catch (cause) {
-        setError(apiErrorMessage(cause, "Không thể tạo đơn đặt hàng từ đề xuất."));
-      } finally {
-        setLoading(false);
-      }
+    if (!poForm.batchCode?.trim()) {
+      setError("Vui lòng nhập mã đơn đặt hàng (PO).");
       return;
     }
-
-    // ==== BYPASS: Manager tạo PO trực tiếp (không qua đề xuất) ====
-    // Cảnh báo + confirm 2 bước
-    const confirmDirect = window.confirm(
-      "⚠️ CẢNH BÁO: Bạn đang tạo Đơn đặt hàng TRỰC TIẾP mà không thông qua Đơn đề xuất mua hàng.\n\n" +
-      "Theo quy trình nghiệp vụ, PO phải được tạo từ Đề xuất đã được duyệt để đảm bảo kiểm soát nguồn gốc và audit.\n\n" +
-      "Chỉ tiếp tục nếu đây là trường hợp đặc biệt (ví dụ: bổ sung hàng, điều chỉnh khẩn cấp).\n\n" +
-      "Bạn có chắc chắn muốn tạo PO trực tiếp?"
-    );
-    if (!confirmDirect) return;
-
+    if (!poForm.supplierId) {
+      setError("Vui lòng chọn nhà cung cấp.");
+      return;
+    }
     if (poForm.batchItems.length === 0) {
       setError("Vui lòng thêm ít nhất một sản phẩm vào đơn đặt hàng.");
       return;
+    }
+
+    for (let i = 0; i < poForm.batchItems.length; i++) {
+      const item = poForm.batchItems[i];
+      if (item.itemType === "sparePart") {
+        if (!item.partName?.trim()) {
+          setError(`Vui lòng nhập tên Linh kiện cho sản phẩm dòng #${i + 1}.`);
+          return;
+        }
+      } else {
+        if (!item.modelName?.trim()) {
+          setError(`Vui lòng nhập Model cho nhạc cụ dòng #${i + 1}.`);
+          return;
+        }
+        if (!item.brandName?.trim()) {
+          setError(`Vui lòng nhập Thương hiệu cho nhạc cụ dòng #${i + 1}.`);
+          return;
+        }
+        if (!item.instrumentTypeName?.trim() && !item.instrumentTypeId) {
+          setError(`Vui lòng chọn hoặc nhập Loại nhạc cụ cho nhạc cụ dòng #${i + 1}.`);
+          return;
+        }
+      }
+      if (!item.proposedPurchasePrice || Number(item.proposedPurchasePrice) <= 0) {
+        setError(`Giá nhập là trường bắt buộc và phải lớn hơn 0 (dòng #${i + 1}).`);
+        return;
+      }
+      if (!item.quantity || Number(item.quantity) < 1) {
+        setError(`Số lượng sản phẩm dòng #${i + 1} phải lớn hơn 0.`);
+        return;
+      }
     }
 
     setLoading(true);
@@ -3742,33 +4125,116 @@ export function PurchaseOrderCreate() {
     try {
       const totalQuantity = poForm.batchItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
       const mappedItems = poForm.batchItems.map((item) => {
-        const selectedModel = models.find((model) => model.modelId === Number(item.modelId));
+        if (item.itemType === "sparePart") {
+          const selectedPart = spareParts.find((sp) => Number(sp.sparePartId) === Number(item.sparePartId));
+          const partName = item.partName?.trim() || selectedPart?.partName || "Linh kiện";
+          const pkgQty = item.packageQuantity ? Number(item.packageQuantity) : 1;
+          const qtyPerPkg = item.quantityPerPackage ? Number(item.quantityPerPackage) : 1;
+          const totalQty = pkgQty * qtyPerPkg;
+          return {
+            isSparePart: true,
+            sparePartId: item.sparePartId ? Number(item.sparePartId) : null,
+            partCode: item.partCode?.trim() || selectedPart?.partCode || null,
+            category: item.category?.trim() || selectedPart?.category || null,
+            unit: item.unit?.trim() || selectedPart?.unit || "Cái",
+            instrumentName: partName,
+            condition: "New",
+            modelId: models[0]?.modelId || 0,
+            instrumentTypeId: models[0]?.instrumentTypeId || 0,
+            packageQuantity: pkgQty,
+            quantityPerPackage: qtyPerPkg,
+            quantity: totalQty,
+            proposedPurchasePrice: Number(item.proposedPurchasePrice),
+          };
+        }
+
+        const selectedBrand = brands.find((brand) => brand.brandId === Number(item.brandId)) ||
+          brands.find((brand) => normalize(brand.brandName) === normalize(item.brandName));
+        const brandName = item.brandName?.trim() || selectedBrand?.brandName || "";
+        const brandId = selectedBrand?.brandId || (item.brandId ? Number(item.brandId) : null);
+
+        const selectedType = types.find((t) => t.instrumentTypeId === Number(item.instrumentTypeId)) ||
+          types.find((t) => normalize(t.typeName) === normalize(item.instrumentTypeName));
+        const instrumentTypeName = item.instrumentTypeName?.trim() || selectedType?.typeName || "";
+        const instrumentTypeId = selectedType?.instrumentTypeId || (item.instrumentTypeId ? Number(item.instrumentTypeId) : null);
+
+        const selectedModel = models.find((model) => {
+          if (item.modelId && model.modelId === Number(item.modelId)) {
+            return !brandId || model.brandId === brandId;
+          }
+          if (item.modelName && normalize(model.modelName) === normalize(item.modelName)) {
+            return Boolean(brandId && model.brandId === brandId);
+          }
+          return false;
+        });
+
+        const modelName = item.modelName?.trim() || selectedModel?.modelName || "";
+        const fullName = [brandName, modelName].filter(Boolean).join(" ") || modelName;
+
         return {
-          ...item,
-          modelId: Number(item.modelId),
-          instrumentTypeId: selectedModel?.instrumentTypeId || 1,
+          isSparePart: false,
+          brandId: brandId,
+          brandName: brandName,
+          modelId: selectedModel ? selectedModel.modelId : 0,
+          modelName: modelName,
+          instrumentTypeId: instrumentTypeId || selectedModel?.instrumentTypeId || 0,
+          instrumentTypeName: instrumentTypeName,
+          instrumentName: fullName,
+          condition: item.condition || "New",
           quantity: Number(item.quantity || 1),
           year: item.year ? Number(item.year) : null,
-          proposedPurchasePrice: item.proposedPurchasePrice ? Number(item.proposedPurchasePrice) : 0,
+          origin: item.origin?.trim() || null,
+          proposedPurchasePrice: Number(item.proposedPurchasePrice),
         };
       });
 
-      await batchService.create({
-        batchCode: poForm.batchCode,
+      const res = await batchService.create({
+        batchCode: poForm.batchCode.trim(),
         supplierId: Number(poForm.supplierId),
-        orderDate: poForm.orderDate,
-        expectedShipDate: poForm.expectedShipDate || null,
-        paymentMethod: poForm.paymentMethod,
-        warehouseId: Number(poForm.warehouseId),
-        status: "AwaitingDelivery",
+        orderDate: poForm.orderDate ? new Date(poForm.orderDate).toISOString() : null,
+        expectedShipDate: poForm.expectedShipDate ? new Date(poForm.expectedShipDate).toISOString() : null,
+        paymentMethod: poForm.paymentMethod?.trim() || null,
+        warehouseId: Number(poForm.warehouseId) || null,
+        notes: poForm.notes?.trim() || null,
+        status: "PendingSend",
         totalQuantity,
         batchItems: mappedItems,
       });
 
-      alert("Tạo đơn đặt hàng thành công!");
-      navigate("/supplier-batch-management", { replace: true });
+      // Xóa các linh kiện đã mua thành công trong PO khỏi Note cần mua
+      try {
+        const createdSparePartIds = mappedItems
+          .filter((it) => it.isSparePart && it.sparePartId)
+          .map((it) => Number(it.sparePartId));
+        const createdSparePartCodes = mappedItems
+          .filter((it) => it.isSparePart && it.partCode)
+          .map((it) => it.partCode.trim().toLowerCase());
+
+        const storedRaw = localStorage.getItem("spare_parts_purchase_note");
+        if (storedRaw) {
+          const storedList = JSON.parse(storedRaw);
+          if (Array.isArray(storedList)) {
+            const remaining = storedList.filter((noteItem) => {
+              const matchedById = noteItem.sparePartId && createdSparePartIds.includes(Number(noteItem.sparePartId));
+              const matchedByCode = noteItem.partCode && createdSparePartCodes.includes(noteItem.partCode.trim().toLowerCase());
+              return !matchedById && !matchedByCode;
+            });
+            localStorage.setItem("spare_parts_purchase_note", JSON.stringify(remaining));
+          }
+        }
+      } catch (storageErr) {
+        console.error("Lỗi cập nhật Note cần mua sau khi tạo PO:", storageErr);
+      }
+
+      alert(`Tạo đơn đặt hàng ${poForm.batchCode} thành công!`);
+      const newId = res?.batchId || res?.data?.batchId;
+      if (newId) {
+        navigate(`/supplier-batch-management/orders/${newId}`, { replace: true });
+      } else {
+        navigate("/supplier-batch-management?tab=orders", { replace: true });
+      }
     } catch (cause) {
-      setError(apiErrorMessage(cause));
+      setError(apiErrorMessage(cause, "Không thể tạo đơn đặt hàng."));
     } finally {
       setLoading(false);
     }
@@ -3796,39 +4262,8 @@ export function PurchaseOrderCreate() {
               <div className="sbm-detail-page-title">
                 <Database size={28} />
                 <div>
-                  <h1>Tạo đơn đặt hàng (PO)</h1>
-                  <p>Nhập thông tin PO và danh sách sản phẩm cần đặt từ nhà cung cấp.</p>
+                  <h1>Tạo đơn đặt hàng</h1>
                 </div>
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
-              <div
-                style={{
-                  background: "rgba(255, 255, 255, 0.8)",
-                  border: "1px solid #e2e8f0",
-                  borderRadius: "12px",
-                  padding: "8px 16px",
-                  textAlign: "right",
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: "11px",
-                    color: "#64748b",
-                    fontWeight: "600",
-                    display: "block",
-                  }}
-                >
-                  TỔNG SỐ LƯỢNG ĐẶT
-                </span>
-                <strong style={{ fontSize: "16px", color: "#7c3aed" }}>
-                  {poForm.batchItems.length} dòng (
-                  {poForm.batchItems.reduce(
-                    (sum, item) => sum + (Number(item.quantity) || 0),
-                    0
-                  )}{" "}
-                  cây)
-                </strong>
               </div>
             </div>
           </div>
@@ -3839,115 +4274,30 @@ export function PurchaseOrderCreate() {
             </p>
           )}
 
-          {/* ==== GUARD BANNER: Cảnh báo nghiệp vụ ==== */}
-          <div
-            style={{
-              background: "linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)",
-              border: "2px solid #f59e0b",
-              borderRadius: "12px",
-              padding: "16px 20px",
-              marginBottom: "16px",
-              display: "flex",
-              alignItems: "flex-start",
-              gap: "12px",
-            }}
-          >
+          {Array.isArray(incomingNoteSpareParts) && incomingNoteSpareParts.length > 0 && (
             <div
               style={{
-                background: "#f59e0b",
-                color: "#ffffff",
-                borderRadius: "50%",
-                width: "28px",
-                height: "28px",
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
-                fontSize: "16px",
-                fontWeight: "700",
-                flexShrink: 0,
+                gap: "10px",
+                padding: "12px 16px",
+                background: "#f0fdf4",
+                border: "1px solid #bbf7d0",
+                borderRadius: "8px",
+                color: "#166534",
+                fontSize: "13px",
+                fontWeight: 500,
+                marginBottom: "16px",
               }}
             >
-              !
+              <ShoppingCart size={18} color="#16a34a" />
+              <span>
+                Đã tự động điền <strong>{incomingNoteSpareParts.length}</strong> linh kiện từ <strong>Note cần mua</strong>. Sau khi hoàn tất tạo PO, các linh kiện nằm trong đơn này sẽ được tự động xóa khỏi Note cần mua.
+              </span>
             </div>
-            <div style={{ flex: 1 }}>
-              <h3
-                style={{
-                  margin: "0 0 6px 0",
-                  fontSize: "14px",
-                  fontWeight: "700",
-                  color: "#92400e",
-                }}
-              >
-                ⚠️ Quy trình nghiệp vụ: Đơn đặt hàng (PO) phải được tạo từ Đơn đề xuất mua hàng
-              </h3>
-              <p
-                style={{
-                  margin: "0 0 8px 0",
-                  fontSize: "13px",
-                  color: "#78350f",
-                  lineHeight: "1.5",
-                }}
-              >
-                Theo quy trình: <strong>Tạo Đề xuất</strong> → <strong>Manager duyệt</strong> → <strong>Tạo PO từ đề xuất</strong>.
-                Việc này đảm bảo kiểm soát nguồn gốc, audit và phân bổ ngân sách.
-              </p>
-              {proposalsLoading ? (
-                <p style={{ margin: 0, fontSize: "12px", color: "#78350f" }}>
-                  Đang tải danh sách đề xuất đã duyệt...
-                </p>
-              ) : proposals.length > 0 ? (
-                <div
-                  style={{
-                    background: "rgba(255, 255, 255, 0.7)",
-                    border: "1px solid #fbbf24",
-                    borderRadius: "8px",
-                    padding: "10px 12px",
-                    marginTop: "8px",
-                  }}
-                >
-                  <label
-                    style={{
-                      fontSize: "12px",
-                      fontWeight: "700",
-                      color: "#78350f",
-                      marginBottom: "6px",
-                      display: "block",
-                    }}
-                  >
-                    ✅ Khuyến nghị: Chọn đề xuất đã duyệt để tạo PO đúng quy trình:
-                  </label>
-                  <select
-                    className="sbm-input"
-                    value={selectedProposalId}
-                    onChange={(event) => setSelectedProposalId(event.target.value)}
-                    style={{ background: "#ffffff" }}
-                  >
-                    <option value="">-- Chọn đề xuất đã duyệt (khuyến nghị) --</option>
-                    {proposals.map((p) => (
-                      <option
-                        key={p.purchaseProposalId || p.proposalId}
-                        value={p.purchaseProposalId || p.proposalId}
-                      >
-                        {p.proposalCode} - {p.title} ({(p.items?.length || 0) + (p.sparePartItems?.length || 0)} dòng)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <p
-                  style={{
-                    margin: 0,
-                    fontSize: "12px",
-                    color: "#92400e",
-                    fontStyle: "italic",
-                  }}
-                >
-                  Hiện không có đề xuất nào đã duyệt. Vui lòng tạo đề xuất mới ở tab "Đơn đề xuất" trước.
-                </p>
-              )}
-            </div>
-          </div>
-          {/* ==== END GUARD BANNER ==== */}
+          )}
+
+
 
           {/* Section 1: Thông tin đơn hàng */}
           <section className="sbm-detail-section">
@@ -3963,7 +4313,7 @@ export function PurchaseOrderCreate() {
             >
               <div className="sbm-form-group">
                 <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
-                  Mã PO *
+                  Mã đơn đặt hàng *
                 </label>
                 <input
                   className="sbm-input"
@@ -4000,24 +4350,12 @@ export function PurchaseOrderCreate() {
                 <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
                   Kho đích *
                 </label>
-                <select
+                <input
+                  type="text"
                   className="sbm-input"
-                  required
-                  value={poForm.warehouseId}
-                  onChange={(event) =>
-                    setPoForm({ ...poForm, warehouseId: event.target.value })
-                  }
-                >
-                  <option value="">Chọn kho đích</option>
-                  {warehouses.map((warehouse) => (
-                    <option
-                      key={warehouse.warehouseId}
-                      value={warehouse.warehouseId}
-                    >
-                      {warehouse.warehouseName}
-                    </option>
-                  ))}
-                </select>
+                  value="PianoBeauty"
+                  readOnly
+                />
               </div>
 
               <div className="sbm-form-group">
@@ -4081,20 +4419,24 @@ export function PurchaseOrderCreate() {
             >
               <div>
                 <h2 className="sbm-section-title">Chi tiết hàng hóa</h2>
-                <p
-                  className="sbm-section-help"
-                  style={{ margin: "2px 0 0", fontSize: "12px", color: "#64748b" }}
-                >
-                  Mỗi thẻ tương ứng với một dòng sản phẩm trong đơn đặt hàng.
-                </p>
               </div>
-              <button
-                type="button"
-                className="sbm-btn sbm-btn-outline"
-                onClick={addPurchaseOrderItem}
-              >
-                <PlusCircle size={16} /> Thêm sản phẩm
-              </button>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-outline"
+                  onClick={() => addPurchaseOrderItem("instrument")}
+                >
+                  <Piano size={16} /> Thêm Nhạc Cụ
+                </button>
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-outline"
+                  style={{ color: "#059669", borderColor: "#a7f3d0", background: "#f0fdf4" }}
+                  onClick={() => addPurchaseOrderItem("sparePart")}
+                >
+                  <Package size={16} /> Thêm Linh Kiện
+                </button>
+              </div>
             </div>
 
             <div
@@ -4108,26 +4450,27 @@ export function PurchaseOrderCreate() {
                 <div className="sbm-po-items-empty">
                   <Archive size={28} />
                   <span>Chưa có sản phẩm trong đơn hàng.</span>
-                  <button
-                    type="button"
-                    className="sbm-btn sbm-btn-outline"
-                    onClick={addPurchaseOrderItem}
-                  >
-                    Thêm sản phẩm đầu tiên
-                  </button>
+                  <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
+                    <button
+                      type="button"
+                      className="sbm-btn sbm-btn-outline"
+                      onClick={() => addPurchaseOrderItem("instrument")}
+                    >
+                      <Piano size={16} /> Thêm Nhạc Cụ
+                    </button>
+                    <button
+                      type="button"
+                      className="sbm-btn sbm-btn-outline"
+                      style={{ color: "#059669", borderColor: "#a7f3d0", background: "#f0fdf4" }}
+                      onClick={() => addPurchaseOrderItem("sparePart")}
+                    >
+                      <Package size={16} /> Thêm Linh Kiện
+                    </button>
+                  </div>
                 </div>
               ) : (
-                poForm.batchItems.map((item, index) => {
-                  const selectedModel = models.find(
-                    (model) => model.modelId === Number(item.modelId)
-                  );
-                  const brandName =
-                    selectedModel?.brand?.brandName ||
-                    brands.find(
-                      (brand) => brand.brandId === selectedModel?.brandId
-                    )?.brandName ||
-                    "Chưa xác định";
-
+                paginatedItems.map((item, localIndex) => {
+                  const index = (itemsPage - 1) * ITEMS_PAGE_SIZE + localIndex;
                   return (
                     <div
                       key={index}
@@ -4150,24 +4493,99 @@ export function PurchaseOrderCreate() {
                           justifyContent: "space-between",
                           borderBottom: "1px solid #f1f5f9",
                           paddingBottom: "10px",
+                          flexWrap: "wrap",
+                          gap: "10px",
                         }}
                       >
-                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                          <span
-                            style={{
-                              background: "#f3e8ff",
-                              color: "#7c3aed",
-                              fontWeight: "700",
-                              padding: "4px 10px",
-                              borderRadius: "8px",
-                              fontSize: "12px",
-                            }}
-                          >
-                            Sản phẩm #{index + 1}
-                          </span>
-                          {selectedModel && (
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                          {item.itemType === "sparePart" ? (
+                            <span
+                              style={{
+                                background: "#dcfce7",
+                                color: "#059669",
+                                fontWeight: "700",
+                                padding: "4px 10px",
+                                borderRadius: "8px",
+                                fontSize: "12px",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                              }}
+                            >
+                              <Package size={14} /> Linh kiện #{index + 1}
+                            </span>
+                          ) : (
+                            <span
+                              style={{
+                                background: "#f3e8ff",
+                                color: "#7c3aed",
+                                fontWeight: "700",
+                                padding: "4px 10px",
+                                borderRadius: "8px",
+                                fontSize: "12px",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                              }}
+                            >
+                              <Piano size={14} /> Nhạc cụ #{index + 1}
+                            </span>
+                          )}
+
+                          {/* Type Switcher */}
+                          <div style={{ display: "inline-flex", background: "#f1f5f9", borderRadius: "8px", padding: "2px", gap: "2px" }}>
+                            <button
+                              type="button"
+                              onClick={() => switchItemType(index, "instrument")}
+                              style={{
+                                border: "none",
+                                padding: "3px 8px",
+                                borderRadius: "6px",
+                                fontSize: "11px",
+                                fontWeight: "600",
+                                cursor: "pointer",
+                                background: item.itemType !== "sparePart" ? "#ffffff" : "transparent",
+                                color: item.itemType !== "sparePart" ? "#7c3aed" : "#64748b",
+                                boxShadow: item.itemType !== "sparePart" ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                              }}
+                            >
+                              <Piano size={12} /> Đàn
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => switchItemType(index, "sparePart")}
+                              style={{
+                                border: "none",
+                                padding: "3px 8px",
+                                borderRadius: "6px",
+                                fontSize: "11px",
+                                fontWeight: "600",
+                                cursor: "pointer",
+                                background: item.itemType === "sparePart" ? "#ffffff" : "transparent",
+                                color: item.itemType === "sparePart" ? "#059669" : "#64748b",
+                                boxShadow: item.itemType === "sparePart" ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                              }}
+                            >
+                              <Package size={12} /> Linh kiện
+                            </button>
+                          </div>
+
+                          {item.itemType !== "sparePart" && (item.modelName || item.brandName || item.instrumentTypeName) && (
                             <span style={{ color: "#334155", fontWeight: "600", fontSize: "13px" }}>
-                              {selectedModel.modelName} ({brandName})
+                              {item.instrumentTypeName ? `[${item.instrumentTypeName}] ` : ""}
+                              {item.brandName ? `${item.brandName} ` : ""}
+                              {item.modelName || ""}
+                            </span>
+                          )}
+                          {item.itemType === "sparePart" && item.partName && (
+                            <span style={{ color: "#334155", fontWeight: "600", fontSize: "13px" }}>
+                              {item.partName} {item.partCode ? `(${item.partCode})` : ""}
                             </span>
                           )}
                         </div>
@@ -4189,171 +4607,338 @@ export function PurchaseOrderCreate() {
                       </div>
 
                       {/* Item Card Form Fields Grid */}
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-                          gap: "16px",
-                        }}
-                      >
-                        <div className="sbm-form-group">
-                          <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
-                            Model *
-                          </label>
-                          <select
-                            className="sbm-input"
+                      {item.itemType !== "sparePart" ? (
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                            gap: "16px",
+                          }}
+                        >
+                          <PoAutocompleteInput
+                            label="Model"
+                            value={item.modelName || ""}
+                            onChange={(val) => updatePurchaseOrderItem(index, "modelName", val)}
+                            onSelect={(opt) => updatePurchaseOrderItem(index, "modelSelect", opt)}
+                            options={modelOptions}
+                            placeholder="Nhập tên Model (VD: U3H, C3X...)"
                             required
-                            style={{ height: "36px" }}
-                            value={item.modelId}
-                            onChange={(event) =>
-                              updatePurchaseOrderItem(index, "modelId", event.target.value)
-                            }
-                          >
-                            <option value="">Chọn model...</option>
-                            {models.map((model) => (
-                              <option key={model.modelId} value={model.modelId}>
-                                {model.modelName}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                            helperText="Nhập tự do hoặc chọn từ gợi ý"
+                          />
 
-                        <div className="sbm-form-group">
-                          <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
-                            Thương hiệu
-                          </label>
-                          <div
-                            style={{
-                              height: "36px",
-                              padding: "0 12px",
-                              border: "1px solid #cbd5e1",
-                              borderRadius: "10px",
-                              background: "#f8fafc",
-                              color: "#6d28d9",
-                              display: "flex",
-                              alignItems: "center",
-                              fontSize: "13px",
-                              fontWeight: "600",
-                            }}
-                          >
-                            {brandName}
+                          <PoAutocompleteInput
+                            label="Thương hiệu"
+                            value={item.brandName || ""}
+                            onChange={(val) => updatePurchaseOrderItem(index, "brandName", val)}
+                            onSelect={(opt) => updatePurchaseOrderItem(index, "brandSelect", opt)}
+                            options={brandOptions}
+                            placeholder="Nhập tên thương hiệu (VD: Yamaha, Kawai...)"
+                            required
+                            helperText="Nhập tự do hoặc chọn từ gợi ý"
+                          />
+
+                          <PoAutocompleteInput
+                            label="Loại nhạc cụ"
+                            value={item.instrumentTypeName || ""}
+                            onChange={(val) => updatePurchaseOrderItem(index, "instrumentTypeName", val)}
+                            onSelect={(opt) => updatePurchaseOrderItem(index, "typeSelect", opt)}
+                            onClear={item.instrumentTypeId ? () => updatePurchaseOrderItem(index, "typeClear", null) : undefined}
+                            options={typeOptions}
+                            placeholder="Chọn hoặc nhập loại (VD: Grand Piano, Upright Piano...)"
+                            required
+                            helperText="Nhập tự do hoặc chọn từ gợi ý"
+                          />
+
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Tình trạng
+                            </label>
+                            <select
+                              className="sbm-input"
+                              style={{ height: "36px" }}
+                              value={item.condition || "New"}
+                              onChange={(event) =>
+                                updatePurchaseOrderItem(index, "condition", event.target.value)
+                              }
+                            >
+                              <option value="New">Mới</option>
+                              <option value="Used">Cũ</option>
+                            </select>
+                          </div>
+
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Số lượng *
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              className="sbm-input"
+                              style={{ height: "36px" }}
+                              required
+                              value={item.quantity}
+                              onChange={(event) =>
+                                updatePurchaseOrderItem(index, "quantity", event.target.value)
+                              }
+                            />
+                          </div>
+
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Giá nhập (VNĐ) <span style={{ color: "#dc2626" }}>*</span>
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              className="sbm-input"
+                              style={{ height: "36px" }}
+                              placeholder="VD: 50000000"
+                              required
+                              value={item.proposedPurchasePrice}
+                              onChange={(event) =>
+                                updatePurchaseOrderItem(
+                                  index,
+                                  "proposedPurchasePrice",
+                                  event.target.value
+                                )
+                              }
+                            />
                           </div>
                         </div>
+                      ) : (
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                            gap: "16px",
+                          }}
+                        >
+                          <div style={{ gridColumn: "span 2" }}>
+                            <PoAutocompleteInput
+                              label="Tên linh kiện"
+                              value={item.partName || ""}
+                              onChange={(val) => updatePurchaseOrderItem(index, "partName", val)}
+                              onSelect={(opt) => updatePurchaseOrderItem(index, "sparePartSelect", opt)}
+                              onClear={item.sparePartId ? () => updatePurchaseOrderItem(index, "sparePartClear", null) : undefined}
+                              options={sparePartOptions}
+                              placeholder="Nhập tên linh kiện (hoặc tìm linh kiện có sẵn)..."
+                              required
+                              helperText={
+                                item.sparePartId
+                                  ? "Đã liên kết với linh kiện trong kho (Bấm 'Nhập mới' để tách riêng nếu muốn tạo mới)"
+                                  : "Chưa chọn từ kho (sẽ nhập thông tin linh kiện mới vào kho)"
+                              }
+                            />
+                          </div>
 
-                        <div className="sbm-form-group">
-                          <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
-                            Tình trạng
-                          </label>
-                          <select
-                            className="sbm-input"
-                            style={{ height: "36px" }}
-                            value={item.condition}
-                            onChange={(event) =>
-                              updatePurchaseOrderItem(index, "condition", event.target.value)
-                            }
-                          >
-                            <option value="New">Mới</option>
-                            <option value="Used">Cũ</option>
-                          </select>
-                        </div>
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Mã linh kiện {item.sparePartId ? "(Cố định theo kho)" : ""}
+                            </label>
+                            <input
+                              type="text"
+                              className="sbm-input"
+                              style={{
+                                height: "36px",
+                                background: item.sparePartId ? "#f8fafc" : "#ffffff",
+                                cursor: item.sparePartId ? "not-allowed" : "text",
+                                color: item.sparePartId ? "#64748b" : "#1e293b",
+                              }}
+                              placeholder="VD: SP-HAMMER-01"
+                              value={item.partCode || ""}
+                              disabled={Boolean(item.sparePartId)}
+                              onChange={(event) =>
+                                updatePurchaseOrderItem(index, "partCode", event.target.value)
+                              }
+                            />
+                          </div>
 
-                        <div className="sbm-form-group">
-                          <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
-                            Số lượng *
-                          </label>
-                          <input
-                            type="number"
-                            min="1"
-                            className="sbm-input"
-                            style={{ height: "36px" }}
-                            required
-                            value={item.quantity}
-                            onChange={(event) =>
-                              updatePurchaseOrderItem(index, "quantity", event.target.value)
-                            }
-                          />
-                        </div>
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Danh mục / Phân loại {item.sparePartId ? "(Cố định theo kho)" : ""}
+                            </label>
+                            <input
+                              type="text"
+                              className="sbm-input"
+                              style={{
+                                height: "36px",
+                                background: item.sparePartId ? "#f8fafc" : "#ffffff",
+                                cursor: item.sparePartId ? "not-allowed" : "text",
+                                color: item.sparePartId ? "#64748b" : "#1e293b",
+                              }}
+                              placeholder="VD: Dây đàn, Phím, Búa..."
+                              value={item.category || ""}
+                              disabled={Boolean(item.sparePartId)}
+                              onChange={(event) =>
+                                updatePurchaseOrderItem(index, "category", event.target.value)
+                              }
+                            />
+                          </div>
 
-                        <div className="sbm-form-group">
-                          <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
-                            Năm sản xuất
-                          </label>
-                          <input
-                            type="number"
-                            min="1800"
-                            max="2100"
-                            className="sbm-input"
-                            style={{ height: "36px" }}
-                            placeholder="VD: 2025"
-                            value={item.year}
-                            onChange={(event) =>
-                              updatePurchaseOrderItem(index, "year", event.target.value)
-                            }
-                          />
-                        </div>
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Đơn vị tính {item.sparePartId ? "(Cố định theo kho)" : ""}
+                            </label>
+                            <input
+                              type="text"
+                              className="sbm-input"
+                              style={{
+                                height: "36px",
+                                background: item.sparePartId ? "#f8fafc" : "#ffffff",
+                                cursor: item.sparePartId ? "not-allowed" : "text",
+                                color: item.sparePartId ? "#64748b" : "#1e293b",
+                              }}
+                              placeholder="Cái, Bộ, Sợi..."
+                              value={item.unit || "Cái"}
+                              disabled={Boolean(item.sparePartId)}
+                              onChange={(event) =>
+                                updatePurchaseOrderItem(index, "unit", event.target.value)
+                              }
+                            />
+                          </div>
 
-                        <div className="sbm-form-group">
-                          <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
-                            Quốc gia xuất xứ
-                          </label>
-                          <input
-                            type="text"
-                            className="sbm-input"
-                            style={{ height: "36px" }}
-                            placeholder="VD: Nhật Bản"
-                            value={item.origin}
-                            onChange={(event) =>
-                              updatePurchaseOrderItem(index, "origin", event.target.value)
-                            }
-                          />
-                        </div>
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Số thùng (hộp) *
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              required
+                              className="sbm-input"
+                              style={{ height: "36px" }}
+                              value={item.packageQuantity || 1}
+                              onChange={(event) =>
+                                updatePurchaseOrderItem(index, "packageQuantity", event.target.value)
+                              }
+                            />
+                          </div>
 
-                        <div className="sbm-form-group">
-                          <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
-                            Giá nhập dự kiến (VNĐ)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            className="sbm-input"
-                            style={{ height: "36px" }}
-                            placeholder="0"
-                            value={item.proposedPurchasePrice}
-                            onChange={(event) =>
-                              updatePurchaseOrderItem(
-                                index,
-                                "proposedPurchasePrice",
-                                event.target.value
-                              )
-                            }
-                          />
-                        </div>
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Số lượng / thùng *
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              required
+                              className="sbm-input"
+                              style={{ height: "36px" }}
+                              value={item.quantityPerPackage || 1}
+                              onChange={(event) =>
+                                updatePurchaseOrderItem(index, "quantityPerPackage", event.target.value)
+                              }
+                            />
+                          </div>
 
-                        <div className="sbm-form-group">
-                          <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
-                            Serial (tùy chọn)
-                          </label>
-                          <input
-                            type="text"
-                            className="sbm-input"
-                            style={{ height: "36px" }}
-                            placeholder="Nhập serial nếu có"
-                            value={item.serialNumber}
-                            onChange={(event) =>
-                              updatePurchaseOrderItem(
-                                index,
-                                "serialNumber",
-                                event.target.value
-                              )
-                            }
-                          />
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Tổng số lượng
+                            </label>
+                            <input
+                              type="number"
+                              className="sbm-input"
+                              style={{
+                                height: "36px",
+                                background: "#f1f5f9",
+                                cursor: "not-allowed",
+                                fontWeight: "700",
+                                color: "#059669",
+                              }}
+                              readOnly
+                              value={item.quantity || (Number(item.packageQuantity || 1) * Number(item.quantityPerPackage || 1))}
+                            />
+                          </div>
+
+                          <div className="sbm-form-group">
+                            <label style={{ fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px", display: "block" }}>
+                              Giá nhập (VNĐ) <span style={{ color: "#dc2626" }}>*</span>
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              required
+                              className="sbm-input"
+                              style={{ height: "36px" }}
+                              placeholder="VD: 150000"
+                              value={item.proposedPurchasePrice}
+                              onChange={(event) =>
+                                updatePurchaseOrderItem(
+                                  index,
+                                  "proposedPurchasePrice",
+                                  event.target.value
+                                )
+                              }
+                            />
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   );
                 })
               )}
             </div>
+
+            {totalItemPages > 1 && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginTop: "16px",
+                  padding: "10px 16px",
+                  background: "#ffffff",
+                  borderRadius: "10px",
+                  border: "1px solid #e2e8f0",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                }}
+              >
+                <span style={{ fontSize: "13px", color: "#64748b" }}>
+                  Hiển thị dòng {(itemsPage - 1) * ITEMS_PAGE_SIZE + 1} -{" "}
+                  {Math.min(itemsPage * ITEMS_PAGE_SIZE, poForm.batchItems.length)} trên tổng số {poForm.batchItems.length} sản phẩm (Trang {itemsPage}/{totalItemPages})
+                </span>
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                    disabled={itemsPage <= 1}
+                    onClick={() => setItemsPage((p) => Math.max(1, p - 1))}
+                  >
+                    Trang trước
+                  </button>
+                  {Array.from({ length: totalItemPages }, (_, i) => i + 1).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setItemsPage(p)}
+                      style={{
+                        minWidth: "30px",
+                        height: "30px",
+                        padding: "0 6px",
+                        borderRadius: "6px",
+                        border: p === itemsPage ? "1px solid #7c3aed" : "1px solid #cbd5e1",
+                        background: p === itemsPage ? "#7c3aed" : "#ffffff",
+                        color: p === itemsPage ? "#ffffff" : "#475569",
+                        fontWeight: "600",
+                        fontSize: "12px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                    disabled={itemsPage >= totalItemPages}
+                    onClick={() => setItemsPage((p) => Math.min(totalItemPages, p + 1))}
+                  >
+                    Trang sau
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Page Footer Actions */}

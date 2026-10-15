@@ -34,10 +34,23 @@ public class UpdateBatchCommandHandler : IRequestHandler<UpdateBatchCommand, Res
             return Result<BatchDto>.Failure("Không tìm thấy nhà cung cấp", 404);
         }
 
-        batch.Source = request.Dto.Source;
-        batch.SupplierId = request.Dto.SupplierId;
-        batch.ReceivedDate = request.Dto.ReceivedDate;
-        batch.Notes = request.Dto.Notes;
+        batch.Source = request.Dto.Source ?? batch.Source;
+        if (request.Dto.SupplierId.HasValue)
+        {
+            batch.SupplierId = request.Dto.SupplierId;
+        }
+        if (request.Dto.ReceivedDate.HasValue)
+        {
+            batch.ReceivedDate = request.Dto.ReceivedDate;
+        }
+        if (request.Dto.Notes is not null)
+        {
+            batch.Notes = request.Dto.Notes;
+        }
+        if (!string.IsNullOrWhiteSpace(request.Dto.Status))
+        {
+            batch.Status = request.Dto.Status.Trim();
+        }
 
         await _repository.UpdateAsync(batch);
 
@@ -49,6 +62,7 @@ public class UpdateBatchCommandHandler : IRequestHandler<UpdateBatchCommand, Res
             SupplierId = batch.SupplierId,
             ReceivedDate = batch.ReceivedDate,
             Notes = batch.Notes,
+            Status = batch.Status,
             CreatedAt = batch.CreatedAt,
             UpdatedAt = batch.UpdatedAt
         };

@@ -60,11 +60,20 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
         RepairOrder repairOrder,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTime.UtcNow;
-        repairOrder.CreatedAt = now;
-        repairOrder.UpdatedAt = now;
-        _context.RepairOrders.Add(repairOrder);
-        await _context.SaveChangesAsync(cancellationToken);
+        await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
+            var instrument = await _context.Instruments.SingleAsync(i => i.InstrumentId == repairOrder.InstrumentId, cancellationToken);
+            if (instrument.Status is "Sold" or "Scrapped" or "Lost" or "Reserved" or "PendingDisposal" or "PendingInspection")
+                throw new PianoBeauty.Domain.BusinessRuleException("Nhạc cụ không còn đủ điều kiện tạo đơn sửa chữa.");
+            if (await _context.RepairOrders.AnyAsync(o => o.InstrumentId == repairOrder.InstrumentId && o.Status != "COMPLETED" && o.Status != "CANCELLED" && o.Status != "REJECTED", cancellationToken))
+                throw new PianoBeauty.Domain.BusinessRuleException("Nhạc cụ đã có đơn sửa chữa đang xử lý.");
+            var now = DateTime.UtcNow;
+            repairOrder.CreatedAt = now; repairOrder.UpdatedAt = now;
+            instrument.Status = "Out-for-repair"; instrument.UpdatedAt = now;
+            _context.RepairOrders.Add(repairOrder);
+            await _context.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken);
+        });
         return repairOrder;
     }
 
@@ -72,9 +81,45 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
         RepairOrder repairOrder,
         CancellationToken cancellationToken = default)
     {
-        repairOrder.UpdatedAt = DateTime.UtcNow;
-        _context.RepairOrders.Update(repairOrder);
-        await _context.SaveChangesAsync(cancellationToken);
+        await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
+            var oldStatus = _context.Entry(repairOrder).Property(x => x.Status).OriginalValue;
+            var parts = await _context.RepairParts.Where(p => p.RepairDetail.RepairOrderId == repairOrder.RepairOrderId).ToListAsync(cancellationToken);
+            if (repairOrder.Status == "IN_PROGRESS" && oldStatus != "IN_PROGRESS")
+            {
+                if (await _context.InstrumentAssessments.AnyAsync(a => a.InstrumentId == repairOrder.InstrumentId && a.IsUnrepairable && a.Status == "Pending", cancellationToken))
+                    throw new PianoBeauty.Domain.BusinessRuleException("Nhạc cụ đang chờ Owner duyệt báo cáo không thể sửa chữa.");
+                if (parts.Any(p => p.SparePartId.HasValue) && !repairOrder.IsMaterialsIssued)
+                {
+                    var activeDetails = await _context.RepairDetails.Where(d => d.RepairOrderId == repairOrder.RepairOrderId)
+                        .OrderByDescending(d => d.RepairDetailId).ToListAsync(cancellationToken);
+                    var activeDetail = activeDetails.FirstOrDefault(d => d.Status == "APPROVED") ?? activeDetails.FirstOrDefault();
+                    foreach (var part in parts.Where(p => activeDetail == null || p.RepairDetailId == activeDetail.RepairDetailId))
+                        if (!await _context.RepairMaterialAllocations.AnyAsync(a => a.RepairPartId == part.RepairPartId, cancellationToken))
+                            await InventoryValuation.ConsumeAsync(_context, part, cancellationToken);
+                    repairOrder.IsMaterialsIssued = true;
+                    repairOrder.MaterialsIssuedAt = DateTime.UtcNow;
+                }
+            }
+            if (repairOrder.Status is "CANCELLED" or "REJECTED")
+            {
+                if (oldStatus is "IN_PROGRESS" or "PENDING_QA" && await _context.RepairMaterialAllocations.AnyAsync(
+                    a => a.RepairPart.RepairDetail.RepairOrderId == repairOrder.RepairOrderId && a.UsedQuantity == null, cancellationToken))
+                    throw new PianoBeauty.Domain.BusinessRuleException("Cần chốt thực dùng/hoàn dư trước khi hủy đơn đang sửa.");
+                foreach (var part in parts) await InventoryValuation.RestoreAsync(_context, part, cancellationToken);
+            }
+            var instrument = await _context.Instruments.SingleAsync(i => i.InstrumentId == repairOrder.InstrumentId, cancellationToken);
+            if (instrument.Condition != "Unrepairable" && instrument.Status != "PendingDisposal")
+            {
+                instrument.Status = repairOrder.Status is "IN_PROGRESS" or "PENDING_QA" ? "Under-repair" : "Out-for-repair";
+            }
+            instrument.UpdatedAt = DateTime.UtcNow;
+            repairOrder.UpdatedAt = DateTime.UtcNow;
+            _context.RepairOrders.Update(repairOrder);
+            await _context.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+        });
     }
 
     public async Task UpdateAndRecalculateCostAsync(
@@ -89,23 +134,27 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
 
             try
             {
+                if (repairOrder.Status == "COMPLETED" && await _context.RepairMaterialAllocations.AnyAsync(
+                    a => a.RepairPart.RepairDetail.RepairOrderId == repairOrder.RepairOrderId && a.UsedQuantity == null, cancellationToken))
+                    throw new PianoBeauty.Domain.BusinessRuleException("Cần báo cáo tiêu hao thực tế và hoàn trả linh kiện dư trước khi hoàn tất sửa chữa.");
                 repairOrder.UpdatedAt = DateTime.UtcNow;
                 _context.RepairOrders.Update(repairOrder);
                 await _context.SaveChangesAsync(cancellationToken);
 
                 var instrument = await _context.Instruments
                     .SingleAsync(item => item.InstrumentId == repairOrder.InstrumentId, cancellationToken);
-                var totalRepairPartsCost = await _context.RepairParts
-                    .Where(part => part.RepairDetail.RepairOrder.InstrumentId == repairOrder.InstrumentId
-                        && part.RepairDetail.RepairOrder.Status == "COMPLETED")
-                    .Select(part => (decimal?)part.TotalCost)
-                    .SumAsync(cancellationToken) ?? 0m;
-
+                var totalRepairPartsCost = await InventoryValuation.SpentRepairCostAsync(_context, repairOrder.InstrumentId, cancellationToken);
                 instrument.CurrentCostPrice = decimal.Round(
-                    instrument.PurchasePrice + totalRepairPartsCost,
+                    instrument.PurchasePrice + instrument.CostBasisAdjustment + totalRepairPartsCost,
                     2,
                     MidpointRounding.AwayFromZero);
                 instrument.UpdatedAt = DateTime.UtcNow;
+                if (repairOrder.Status == "COMPLETED")
+                {
+                    instrument.Condition = "Repaired";
+                    instrument.Status = "Available";
+                    await InventoryValuation.AssignVersionAsync(_context, instrument, cancellationToken);
+                }
                 await _context.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }

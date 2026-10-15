@@ -32,6 +32,8 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
         {
             return Result<InstrumentDto>.Failure("Không tìm thấy nhạc cụ", 404);
         }
+        if (request.Dto.PurchasePrice != instrument.PurchasePrice || request.Dto.CurrentCostPrice != instrument.CurrentCostPrice)
+            return Result<InstrumentDto>.Failure("Giá nhập theo nhóm phiên bản và giá vốn theo tiêu hao thực tế; không sửa giá riêng từng đàn", 409);
 
         if (!string.IsNullOrEmpty(request.Dto.SerialNumber) &&
             await _instrumentRepository.ExistsBySerialNumberAsync(request.Dto.SerialNumber, request.Id))
@@ -83,6 +85,7 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,
+            SellingPrice = instrument.SellingPrice,
             Status = instrument.Status,
             LocationId = instrument.LocationId,
             Notes = instrument.Notes,

@@ -39,6 +39,13 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
 
     public async Task<Result<DiscrepancyReportDto>> Handle(DecideQuantityDiscrepancyCommand request, CancellationToken cancellationToken)
     {
+        Result<DiscrepancyReportDto>? result = null;
+        await _uow.ExecuteInTransactionAsync(async ct => result = await DecideAsync(request, ct), cancellationToken);
+        return result!;
+    }
+
+    private async Task<Result<DiscrepancyReportDto>> DecideAsync(DecideQuantityDiscrepancyCommand request, CancellationToken cancellationToken)
+    {
         if (_currentUser.UserId is null)
             return Result<DiscrepancyReportDto>.Failure("Chưa đăng nhập", 401);
         var report = await _reports.GetByIdAsync(request.ReportId, cancellationToken);
@@ -96,7 +103,9 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
             return Result<DiscrepancyReportDto>.Failure(inspectionResult.Error ?? "Không thể nhập số lượng thực tế vào kho", inspectionResult.StatusCode);
 
         // Cập nhật tồn kho cho linh kiện thực nhận (nếu có)
-        var sparePartComparisons = comparisons.Where(c => c.IsSparePart && c.SparePartId.HasValue && c.ActualQuantity > 0).ToList();
+        var sparePartComparisons = inspectionResult == null
+            ? comparisons.Where(c => c.IsSparePart && c.SparePartId.HasValue && c.ActualQuantity > 0).ToList()
+            : [];
         foreach (var spComp in sparePartComparisons)
         {
             var sparePart = await _uow.SpareParts.GetByIdAsync(spComp.SparePartId!.Value, cancellationToken);
@@ -128,6 +137,7 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
             }
         }
 
+        if (sparePartComparisons.Count > 0) await _uow.RecordSparePartLotsAsync(record, cancellationToken);
         Batch? supplementalBatch = null;
         if (requestSupplement)
         {
@@ -144,7 +154,7 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                 PaymentMethod = original.PaymentMethod,
                 Notes = $"PO bổ sung cho {original.BatchCode}; báo cáo sai lệch #{report.DiscrepancyReportId}",
                 TotalQuantity = shortages.Sum(item => -item.Difference),
-                Status = "AwaitingDelivery",
+                Status = "PendingSend",
                 BatchItems = shortages.Select(item =>
                 {
                     BatchItem? source = null;

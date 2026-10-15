@@ -974,27 +974,53 @@ button {
 }
 
 .personnel-col-index {
-  width: 5%;
+  width: 4%;
 }
 
 .personnel-col-name {
-  width: 24%;
+  width: 22%;
 }
 
 .personnel-col-role {
+  width: 13%;
+}
+
+.personnel-col-salary {
   width: 14%;
 }
 
 .personnel-col-status {
-  width: 15%;
+  width: 13%;
 }
 
 .personnel-col-date {
-  width: 11%;
+  width: 9%;
 }
 
 .personnel-col-action {
-  width: 20%;
+  width: 16%;
+}
+
+.personnel-salary-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.personnel-salary-value {
+  font-weight: 600;
+  color: #1e7e45;
+  font-size: 13px;
+}
+
+.personnel-salary-empty,
+.personnel-empty-dash {
+  color: #a49cb5;
+}
+
+.personnel-profile-salary {
+  color: #1e7e45 !important;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .personnel-table thead {

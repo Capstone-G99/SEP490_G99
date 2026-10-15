@@ -17,6 +17,16 @@ namespace PianoBeauty.Domain.Entities
         public string Condition { get; set; } = null!;
         public decimal PurchasePrice { get; set; }
         public decimal CurrentCostPrice { get; set; }
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public decimal? SellingPrice { get; set; }
+        public decimal CostBasisAdjustment { get; set; }
+        public long? InstrumentPriceVersionId { get; set; }
+        public InstrumentPriceVersion? PriceVersion { get; set; }
+        public bool IsSurplus { get; set; }
+        public bool IsUnrepairableReported { get; set; }
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public long? UnrepairableReportedBy { get; set; }
+        public DateTime? ReceivedAt { get; set; }
         public string Status { get; set; } = null!;
         public long? LocationId { get; set; }
         public string? Notes { get; set; }

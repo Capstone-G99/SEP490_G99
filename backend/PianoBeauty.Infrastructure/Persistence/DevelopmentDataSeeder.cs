@@ -24,8 +24,8 @@ public static class DevelopmentDataSeeder
     private static readonly SeedRole[] Roles =
     [
         new("ADMIN", "Administrator", "Development administrator role"),
-        new("BUSINESS_OWNER", "Business Owner", "Development business owner role"),
-        new("WAREHOUSE_MANAGER", "Warehouse Manager", "Development warehouse manager role"),
+        new("BUSINESS_OWNER", "Owner", "Business owner and warehouse management"),
+        new("ACCOUNTANT", "Accountant", "Cash, payroll and financial reports"),
         new("WAREHOUSE_STAFF", "Warehouse Staff", "Development warehouse staff role"),
         new("REPAIR_TECHNICIAN", "Repair Technician", "Development repair technician role"),
         new("STAFF", "Staff", "Legacy development role from KAN-25")
@@ -72,13 +72,6 @@ public static class DevelopmentDataSeeder
             ["BUSINESS_OWNER"] =
             [
                 PermissionCodes.MasterDataRead,
-                PermissionCodes.InventoryRead,
-                PermissionCodes.InspectionRead,
-                PermissionCodes.RepairRead
-            ],
-            ["WAREHOUSE_MANAGER"] =
-            [
-                PermissionCodes.MasterDataRead,
                 PermissionCodes.MasterDataWrite,
                 PermissionCodes.InventoryRead,
                 PermissionCodes.InventoryWrite,
@@ -88,8 +81,12 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.RepairRead,
                 PermissionCodes.RepairWrite,
                 PermissionCodes.RepairComplete,
-                PermissionCodes.SparePartNoteManage
+                PermissionCodes.SparePartNoteManage,
+                PermissionCodes.UserManage,
+                PermissionCodes.RoleManage,
+                PermissionCodes.PermissionManage
             ],
+            ["ACCOUNTANT"] = [PermissionCodes.InventoryRead, PermissionCodes.MasterDataRead],
             ["WAREHOUSE_STAFF"] =
             [
                 PermissionCodes.MasterDataRead,
@@ -191,7 +188,7 @@ public static class DevelopmentDataSeeder
             email: ManagerEmail,
             password: ManagerPassword,
             fullName: "Local Warehouse Manager",
-            roleId: roleEntities["WAREHOUSE_MANAGER"].RoleId,
+            roleId: roleEntities["BUSINESS_OWNER"].RoleId,
             cancellationToken);
 
         await CreateUserIfMissingAsync(
@@ -341,6 +338,70 @@ public static class DevelopmentDataSeeder
                     Email = "info@steinway.de",
                     Address = "Rondenbarg 10, 22525 Hamburg, Germany",
                     Status = "Active",
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                }
+            );
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        // Ensure default instrument types exist
+        if (!await dbContext.InstrumentTypes.AnyAsync(cancellationToken))
+        {
+            dbContext.InstrumentTypes.AddRange(
+                new InstrumentType
+                {
+                    TypeName = "Grand Piano",
+                    Description = "Đàn Grand Piano (Đại dương cầm)",
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                },
+                new InstrumentType
+                {
+                    TypeName = "Upright Piano",
+                    Description = "Đàn Upright Piano (Đàn đứng)",
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                },
+                new InstrumentType
+                {
+                    TypeName = "Digital Piano",
+                    Description = "Đàn Piano điện",
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                }
+            );
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        // Ensure default brands exist
+        if (!await dbContext.Brands.AnyAsync(cancellationToken))
+        {
+            dbContext.Brands.AddRange(
+                new Brand
+                {
+                    BrandName = "Yamaha",
+                    Description = "Thương hiệu Yamaha Nhật Bản",
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                },
+                new Brand
+                {
+                    BrandName = "Kawai",
+                    Description = "Thương hiệu Kawai Nhật Bản",
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                },
+                new Brand
+                {
+                    BrandName = "Steinway & Sons",
+                    Description = "Thương hiệu Steinway & Sons",
+                    IsActive = true,
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow
                 }

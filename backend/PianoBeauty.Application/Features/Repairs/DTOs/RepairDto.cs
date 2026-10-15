@@ -8,9 +8,12 @@ public class RepairOrderDto
     public long RepairOrderId { get; set; }
     public long InstrumentId { get; set; }
     public string InventoryNumber { get; set; } = string.Empty;
+    public string? SerialNumber { get; set; }
     public long TechnicianId { get; set; }
     public string TechnicianUsername { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
+    public bool IsMaterialsIssued { get; set; }
+    public DateTime? MaterialsIssuedAt { get; set; }
     public DateTime? StartDate { get; set; }
     public DateTime? CompletionDate { get; set; }
     public string? Notes { get; set; }
@@ -125,9 +128,12 @@ public static class RepairMappings
             RepairOrderId = order.RepairOrderId,
             InstrumentId = order.InstrumentId,
             InventoryNumber = order.Instrument?.InventoryNumber ?? string.Empty,
+            SerialNumber = order.Instrument?.SerialNumber,
             TechnicianId = order.TechnicianId,
             TechnicianUsername = order.Technician?.Username ?? string.Empty,
             Status = order.Status,
+            IsMaterialsIssued = order.IsMaterialsIssued,
+            MaterialsIssuedAt = order.MaterialsIssuedAt,
             StartDate = order.StartDate,
             CompletionDate = order.CompletionDate,
             Notes = order.Notes,
@@ -224,7 +230,7 @@ public static class RepairRules
         {
             "PENDING" => next is "INSPECTING" or "CANCELLED",
             "INSPECTING" => next is "PENDING_REVIEW" or "CANCELLED",
-            "PENDING_REVIEW" => next is "REJECTED" or "APPROVED" or "CANCELLED",
+            "PENDING_REVIEW" => next is "REJECTED" or "APPROVED" or "CANCELLED" or "INSPECTING",
             "APPROVED" => next is "IN_PROGRESS" or "CANCELLED",
             "IN_PROGRESS" => next is "PENDING_QA" or "CANCELLED",
             "PENDING_QA" => next is "COMPLETED" or "IN_PROGRESS" or "INSPECTING" or "CANCELLED",

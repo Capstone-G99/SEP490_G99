@@ -41,4 +41,9 @@ Task<IReadOnlyList<SparePart>> GetAllAsync(
     /// Lấy tổng số thùng hàng trong kho cho danh sách linh kiện.
     /// </summary>
     Task<Dictionary<long, int>> GetBoxCountsAsync(IEnumerable<long> sparePartIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy danh sách các nhánh giá nhập theo từng linh kiện (nhóm theo giá nhập: giá, tổng số thùng, tổng số lượng).
+    /// </summary>
+    Task<Dictionary<long, List<PianoBeauty.Application.Features.SpareParts.DTOs.SparePartPriceBranchDto>>> GetPriceBranchesAsync(IEnumerable<long> sparePartIds, CancellationToken cancellationToken = default);
 }

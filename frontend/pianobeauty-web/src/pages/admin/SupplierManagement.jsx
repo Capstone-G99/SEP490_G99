@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Truck,
   Building2,
   CheckCircle2,
   AlertCircle,
@@ -19,8 +18,10 @@ import {
   Calendar,
   Sparkles,
   RotateCcw,
+  SlidersHorizontal,
+  ChevronRight,
 } from "lucide-react";
-import Sidebar from "../../components/sidebar/Sidebar.jsx";
+import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import { supplierService } from "../../api/supplyService.js";
 import { apiErrorMessage } from "../../api/apiError.js";
@@ -36,6 +37,34 @@ const EMPTY_FORM = {
   email: "",
   address: "",
   status: "Active",
+};
+
+// Hàm lấy 2 chữ cái đầu làm Avatar
+const getInitials = (name) => {
+  if (!name || typeof name !== "string") return "NCC";
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 1) {
+    return words[0].slice(0, 2).toUpperCase();
+  }
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+};
+
+// Gradient màu ngẫu nhiên nhưng ổn định cho Avatar dựa theo tên
+const getAvatarGradient = (str) => {
+  const gradients = [
+    "linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)", // Purple - Indigo
+    "linear-gradient(135deg, #0284c7 0%, #2563eb 100%)", // Sky - Blue
+    "linear-gradient(135deg, #059669 0%, #10b981 100%)", // Teal - Emerald
+    "linear-gradient(135deg, #d97706 0%, #f59e0b 100%)", // Amber
+    "linear-gradient(135deg, #db2777 0%, #8b5cf6 100%)", // Pink - Violet
+    "linear-gradient(135deg, #4338ca 0%, #3b82f6 100%)", // Indigo - Blue
+  ];
+  let hash = 0;
+  for (let i = 0; i < (str || "").length; i++) {
+    hash = str.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % gradients.length;
+  return gradients[index];
 };
 
 export default function SupplierManagement() {
@@ -124,7 +153,8 @@ export default function SupplierManagement() {
     const active = suppliers.filter((s) => s.status === "Active").length;
     const inactive = suppliers.filter((s) => s.status === "Inactive").length;
     const hasContact = suppliers.filter((s) => s.phone || s.email).length;
-    return { total, active, inactive, hasContact };
+    const contactRate = total > 0 ? Math.round((hasContact / total) * 100) : 0;
+    return { total, active, inactive, hasContact, contactRate };
   }, [suppliers]);
 
   // Notification helper
@@ -171,7 +201,6 @@ export default function SupplierManagement() {
       setFormData((prev) => ({ ...prev, supplierCode: `NCC-${randomNum}` }));
       return;
     }
-    // Clean name into acronym or uppercase prefix
     const clean = formData.supplierName
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
@@ -238,8 +267,8 @@ export default function SupplierManagement() {
   const handleDelete = async (item) => {
     const isCurrentlyActive = item.status === "Active";
     const promptMsg = isCurrentlyActive
-      ? `Bạn có chắc chắn muốn ngừng hợp tác và vô hiệu hóa nhà cung cấp "${item.supplierName}"?`
-      : `Bạn có chắc chắn muốn xóa nhà cung cấp "${item.supplierName}"?`;
+      ? `Bạn có chắc chắn muốn ngừng hợp tác với nhà cung cấp "${item.supplierName}"?`
+      : `Bạn có chắc chắn muốn xóa nhà cung cấp "${item.supplierName}" khỏi hệ thống?`;
 
     if (!window.confirm(promptMsg)) return;
 
@@ -264,7 +293,7 @@ export default function SupplierManagement() {
         address: item.address,
         status: newStatus,
       });
-      showToast(`Đã chuyển nhà cung cấp "${item.supplierName}" sang ${newStatus === "Active" ? "Đang hợp tác" : "Tạm ngừng"}.`);
+      showToast(`Đã chuyển "${item.supplierName}" sang ${newStatus === "Active" ? "Đang hợp tác" : "Tạm ngừng"}.`);
       await loadSuppliers();
     } catch (err) {
       setError(apiErrorMessage(err, "Không thể đổi trạng thái nhà cung cấp."));
@@ -285,7 +314,7 @@ export default function SupplierManagement() {
       `"${s.phone || ""}"`,
       `"${s.email || ""}"`,
       `"${s.address ? s.address.replace(/"/g, '""') : ""}"`,
-      s.status === "Active" ? "Đang hợp tác" : "Ngừng hợp tác",
+      s.status === "Active" ? "Đang hợp tác" : "Tạm ngừng hợp tác",
       s.createdAt ? new Date(s.createdAt).toLocaleDateString("vi-VN") : "",
     ]);
 
@@ -306,552 +335,631 @@ export default function SupplierManagement() {
         <Header />
 
         <div className="personnel-content">
-          {/* Success Toast */}
-          {successMessage && (
-            <div className="supplier-toast-success">
-              <CheckCircle2 size={18} />
-              <span>{successMessage}</span>
-              <button
-                type="button"
-                className="personnel-modal-close"
-                style={{ marginLeft: "auto", width: 24, height: 24 }}
-                onClick={() => setSuccessMessage("")}
+          <div className="supplier-page-wrapper">
+            {/* Success Toast */}
+            {successMessage && (
+              <div className="supplier-banner-alert sup-alert-success">
+                <CheckCircle2 size={18} />
+                <span>{successMessage}</span>
+                <button
+                  type="button"
+                  className="sup-alert-close-btn"
+                  onClick={() => setSuccessMessage("")}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+
+            {/* Error Alert */}
+            {error && (
+              <div className="supplier-banner-alert sup-alert-error">
+                <AlertCircle size={18} />
+                <span>{error}</span>
+                <button
+                  type="button"
+                  className="sup-alert-close-btn"
+                  onClick={() => setError("")}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+
+            {/* Top Page Header Banner */}
+            <section className="supplier-header-banner">
+              <div className="supplier-header-main">
+                <div className="supplier-header-icon-box">
+                  <Building2 size={28} strokeWidth={2.2} />
+                </div>
+                <div className="supplier-header-text">
+                  <h1>Quản Lý Nhà Cung Cấp</h1>
+                  <div className="supplier-header-breadcrumb">
+                    <span>Hệ thống PianoBeauty</span>
+                    <span className="divider">/</span>
+                    <span>Đối tác &amp; Cung ứng</span>
+                    <span className="divider">/</span>
+                    <span className="active">Danh bạ nhà cung cấp</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="supplier-header-actions">
+
+                <button
+                  type="button"
+                  className="sup-btn sup-btn-primary"
+                  onClick={handleOpenAdd}
+                >
+                  <Plus size={18} />
+                  <span>Thêm Nhà Cung Cấp</span>
+                </button>
+              </div>
+            </section>
+
+            {/* KPI Metrics Cards */}
+            <section className="supplier-kpi-grid">
+              <article
+                className={`supplier-kpi-card kpi-purple ${statusFilter === "all" ? "active-kpi" : ""}`}
+                onClick={() => {
+                  setStatusFilter("all");
+                  setPage(1);
+                }}
+                title="Nhấp để hiển thị toàn bộ nhà cung cấp"
               >
-                <X size={14} />
-              </button>
-            </div>
-          )}
+                <div className="supplier-kpi-content">
+                  <span className="supplier-kpi-label">Tổng nhà cung cấp</span>
+                  <strong className="supplier-kpi-value">
+                    {String(kpis.total).padStart(2, "0")}
+                  </strong>
+                  <span className="supplier-kpi-badge kpi-badge-purple">
+                    Toàn bộ danh bạ
+                  </span>
+                </div>
+                <div className="supplier-kpi-icon">
+                  <Building2 size={24} strokeWidth={2} />
+                </div>
+              </article>
 
-          {/* Error Alert */}
-          {error && (
-            <div className="personnel-form-error" style={{ marginBottom: 16 }}>
-              <AlertCircle size={18} />
-              <span>{error}</span>
-              <button
-                type="button"
-                className="personnel-modal-close"
-                style={{ marginLeft: "auto", width: 24, height: 24 }}
-                onClick={() => setError("")}
+              <article
+                className={`supplier-kpi-card kpi-green ${statusFilter === "Active" ? "active-kpi" : ""}`}
+                onClick={() => {
+                  setStatusFilter("Active");
+                  setPage(1);
+                }}
+                title="Nhấp để lọc danh sách Đang hợp tác"
               >
-                <X size={14} />
-              </button>
-            </div>
-          )}
+                <div className="supplier-kpi-content">
+                  <span className="supplier-kpi-label">Đang hợp tác</span>
+                  <strong className="supplier-kpi-value">
+                    {String(kpis.active).padStart(2, "0")}
+                  </strong>
+                  <span className="supplier-kpi-badge kpi-badge-green">
+                    Sẵn sàng đặt hàng
+                  </span>
+                </div>
+                <div className="supplier-kpi-icon">
+                  <CheckCircle2 size={24} strokeWidth={2} />
+                </div>
+              </article>
 
-          {/* Top Page Header */}
-          <section className="personnel-header">
-            <div className="personnel-title">
-              <span className="personnel-title-mark" />
-              <div>
-                <h1>Quản Lý Nhà Cung Cấp</h1>
-                <p>Hệ thống PianoBeauty / Quản lý nhập hàng / Danh bạ đối tác cung ứng</p>
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: "10px" }}>
-              <button
-                type="button"
-                className="personnel-secondary-button"
-                onClick={loadSuppliers}
-                disabled={loading}
-                title="Làm mới dữ liệu"
+              <article
+                className={`supplier-kpi-card kpi-orange ${statusFilter === "Inactive" ? "active-kpi" : ""}`}
+                onClick={() => {
+                  setStatusFilter("Inactive");
+                  setPage(1);
+                }}
+                title="Nhấp để lọc danh sách Tạm ngừng"
               >
-                <RefreshCw size={16} className={loading ? "wl-spin" : ""} />
-                <span>Làm mới</span>
-              </button>
+                <div className="supplier-kpi-content">
+                  <span className="supplier-kpi-label">Tạm ngừng hợp tác</span>
+                  <strong className="supplier-kpi-value">
+                    {String(kpis.inactive).padStart(2, "0")}
+                  </strong>
+                  <span className="supplier-kpi-badge kpi-badge-orange">
+                    Đang tạm dừng
+                  </span>
+                </div>
+                <div className="supplier-kpi-icon">
+                  <Clock3 size={24} strokeWidth={2} />
+                </div>
+              </article>
 
-              <button
-                type="button"
-                className="personnel-secondary-button"
-                onClick={handleExportCSV}
-                title="Xuất danh sách ra file CSV"
-              >
-                <Download size={16} />
-                <span>Xuất CSV</span>
-              </button>
+              <article className="supplier-kpi-card kpi-blue">
+                <div className="supplier-kpi-content">
+                  <span className="supplier-kpi-label">Đầy đủ liên hệ</span>
+                  <strong className="supplier-kpi-value">
+                    {String(kpis.hasContact).padStart(2, "0")}
+                  </strong>
+                  <span className="supplier-kpi-badge kpi-badge-blue">
+                    {kpis.contactRate}% có SĐT/Email
+                  </span>
+                </div>
+                <div className="supplier-kpi-icon">
+                  <Phone size={24} strokeWidth={2} />
+                </div>
+              </article>
+            </section>
 
-              <button
-                type="button"
-                className="personnel-primary-button"
-                onClick={handleOpenAdd}
-              >
-                <Plus size={17} />
-                <span>Thêm Nhà Cung Cấp</span>
-              </button>
-            </div>
-          </section>
-
-          {/* KPI Stats Cards */}
-          <section className="personnel-stats">
-            <article className="personnel-stat-card stat-purple">
-              <div className="personnel-stat-info">
-                <span>Tổng nhà cung cấp</span>
-                <strong>{String(kpis.total).padStart(2, "0")}</strong>
-              </div>
-              <div className="personnel-stat-icon">
-                <Building2 size={21} strokeWidth={2.1} />
-              </div>
-            </article>
-
-            <article className="personnel-stat-card stat-green">
-              <div className="personnel-stat-info">
-                <span>Đang hợp tác</span>
-                <strong>{String(kpis.active).padStart(2, "0")}</strong>
-              </div>
-              <div className="personnel-stat-icon">
-                <CheckCircle2 size={21} strokeWidth={2.1} />
-              </div>
-            </article>
-
-            <article className="personnel-stat-card stat-orange">
-              <div className="personnel-stat-info">
-                <span>Tạm ngừng hợp tác</span>
-                <strong>{String(kpis.inactive).padStart(2, "0")}</strong>
-              </div>
-              <div className="personnel-stat-icon">
-                <Clock3 size={21} strokeWidth={2.1} />
-              </div>
-            </article>
-
-            <article className="personnel-stat-card stat-blue">
-              <div className="personnel-stat-info">
-                <span>Có thông tin liên hệ</span>
-                <strong>{String(kpis.hasContact).padStart(2, "0")}</strong>
-              </div>
-              <div className="personnel-stat-icon">
-                <Truck size={21} strokeWidth={2.1} />
-              </div>
-            </article>
-          </section>
-
-          {/* Filter Bar */}
-          <section className="personnel-filters">
-            <div className="personnel-filter-row personnel-filter-top">
-              <label className="personnel-field" style={{ flex: 2 }}>
-                <span>Tìm kiếm nhà cung cấp</span>
-                <div className="personnel-input-wrapper">
-                  <Search size={17} />
-                  <input
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.target.value);
+            {/* Filter and Search Bar */}
+            <section className="supplier-filter-container">
+              <div className="supplier-search-wrapper">
+                <Search size={18} className="supplier-search-icon" />
+                <input
+                  type="text"
+                  className="supplier-search-input"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Tìm theo tên nhà cung cấp, mã NCC, số điện thoại, email, địa chỉ..."
+                />
+                {search && (
+                  <button
+                    type="button"
+                    className="supplier-search-clear"
+                    onClick={() => {
+                      setSearch("");
                       setPage(1);
                     }}
-                    placeholder="Tìm theo tên, mã NCC, số điện thoại, email, địa chỉ..."
-                  />
-                  {search && (
-                    <button
-                      type="button"
-                      onClick={() => setSearch("")}
-                      style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8" }}
-                    >
-                      <X size={15} />
-                    </button>
-                  )}
-                </div>
-              </label>
+                    title="Xóa tìm kiếm"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
 
-              <label className="personnel-field" style={{ flex: 1 }}>
-                <span>Trạng thái hoạt động</span>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => {
-                    setStatusFilter(e.target.value);
+              <div className="supplier-filter-tabs">
+                <button
+                  type="button"
+                  className={`supplier-filter-tab ${statusFilter === "all" ? "active" : ""}`}
+                  onClick={() => {
+                    setStatusFilter("all");
                     setPage(1);
                   }}
                 >
-                  <option value="all">Tất cả trạng thái</option>
-                  <option value="Active">Đang hợp tác (Active)</option>
-                  <option value="Inactive">Tạm ngừng (Inactive)</option>
-                </select>
-              </label>
-            </div>
-          </section>
+                  <span>Tất cả</span>
+                  <span className="supplier-tab-count">{kpis.total}</span>
+                </button>
 
-          {/* Main Data Table Card */}
-          <section className="personnel-table-card">
-            <div className="personnel-table-heading">
-              <div className="personnel-table-title">
-                <div className="personnel-table-title-icon">
-                  <Truck size={19} />
-                </div>
-                <div>
-                  <h2>Danh sách nhà cung cấp ({filteredSuppliers.length})</h2>
-                  <p>Quản lý hồ sơ đối tác nhập đàn, phụ kiện và linh kiện</p>
-                </div>
+                <button
+                  type="button"
+                  className={`supplier-filter-tab ${statusFilter === "Active" ? "active" : ""}`}
+                  onClick={() => {
+                    setStatusFilter("Active");
+                    setPage(1);
+                  }}
+                >
+                  <span>Đang hợp tác</span>
+                  <span className="supplier-tab-count">{kpis.active}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`supplier-filter-tab ${statusFilter === "Inactive" ? "active" : ""}`}
+                  onClick={() => {
+                    setStatusFilter("Inactive");
+                    setPage(1);
+                  }}
+                >
+                  <span>Tạm ngừng</span>
+                  <span className="supplier-tab-count">{kpis.inactive}</span>
+                </button>
               </div>
-            </div>
+            </section>
 
-            <div className="personnel-table-wrapper">
-              <table className="personnel-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: 50, textAlign: "center" }}>STT</th>
-                    <th style={{ width: 140 }}>Mã NCC</th>
-                    <th>Tên Nhà Cung Cấp</th>
-                    <th style={{ width: 150 }}>Số Điện Thoại</th>
-                    <th style={{ width: 220 }}>Email</th>
-                    <th>Địa Chỉ</th>
-                    <th style={{ width: 140, textAlign: "center" }}>Trạng Thái</th>
-                    <th style={{ width: 120 }}>Ngày Tạo</th>
-                    <th style={{ width: 130, textAlign: "center" }}>Thao Tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    <tr>
-                      <td colSpan={9} style={{ textAlign: "center", padding: "40px" }}>
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: 10, color: "#64748b" }}>
-                          <RefreshCw size={20} className="wl-spin" />
-                          <span>Đang tải danh sách nhà cung cấp...</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : paginatedSuppliers.length === 0 ? (
-                    <tr>
-                      <td colSpan={9}>
-                        <div className="supplier-empty-state">
-                          <Building2 size={44} className="supplier-empty-icon" />
-                          <h3>Không tìm thấy nhà cung cấp nào</h3>
-                          <p>
-                            {search || statusFilter !== "all"
-                              ? "Không có kết quả phù hợp với điều kiện tìm kiếm. Hãy thử bỏ bớt bộ lọc."
-                              : "Hệ thống chưa có nhà cung cấp nào. Nhấp vào nút 'Thêm Nhà Cung Cấp' để tạo mới."}
-                          </p>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : (
-                    paginatedSuppliers.map((item, index) => {
-                      const rowNumber = (page - 1) * PAGE_SIZE + index + 1;
-                      const isActive = item.status === "Active";
-
-                      return (
-                        <tr key={item.supplierId}>
-                          <td style={{ textAlign: "center", color: "#64748b", fontWeight: 600 }}>
-                            {rowNumber}
-                          </td>
-
-                          <td>
-                            {item.supplierCode ? (
-                              <span className="supplier-code-badge">{item.supplierCode}</span>
-                            ) : (
-                              <span style={{ color: "#94a3b8" }}>—</span>
-                            )}
-                          </td>
-
-                          <td>
-                            <div className="supplier-name-cell">
-                              <span className="supplier-name-main">{item.supplierName}</span>
-                              <span className="supplier-meta-sub">ID: #{item.supplierId}</span>
-                            </div>
-                          </td>
-
-                          <td>
-                            {item.phone ? (
-                              <a href={`tel:${item.phone}`} className="supplier-contact-link">
-                                <Phone size={13} />
-                                <span>{item.phone}</span>
-                              </a>
-                            ) : (
-                              <span className="supplier-contact-empty">Chưa có</span>
-                            )}
-                          </td>
-
-                          <td>
-                            {item.email ? (
-                              <a href={`mailto:${item.email}`} className="supplier-contact-link">
-                                <Mail size={13} />
-                                <span title={item.email}>{item.email}</span>
-                              </a>
-                            ) : (
-                              <span className="supplier-contact-empty">Chưa có</span>
-                            )}
-                          </td>
-
-                          <td>
-                            {item.address ? (
-                              <div className="supplier-address-cell" title={item.address}>
-                                <MapPin size={14} className="supplier-address-icon" />
-                                <span>{item.address}</span>
-                              </div>
-                            ) : (
-                              <span className="supplier-contact-empty">Chưa có</span>
-                            )}
-                          </td>
-
-                          <td style={{ textAlign: "center" }}>
-                            <span
-                              className={`personnel-status-badge ${
-                                isActive ? "status-active" : "status-inactive"
-                              }`}
-                              style={{ cursor: "pointer" }}
-                              onClick={() => handleToggleStatus(item)}
-                              title="Nhấp để đổi trạng thái"
-                            >
-                              {isActive ? "Đang hợp tác" : "Ngừng hợp tác"}
-                            </span>
-                          </td>
-
-                          <td style={{ fontSize: 13, color: "#64748b" }}>
-                            {item.createdAt
-                              ? new Date(item.createdAt).toLocaleDateString("vi-VN")
-                              : "—"}
-                          </td>
-
-                          <td>
-                            <div className="supplier-actions-group" style={{ justifyContent: "center" }}>
-                              <button
-                                type="button"
-                                className="supplier-action-btn btn-view"
-                                onClick={() => handleOpenDetail(item)}
-                                title="Xem chi tiết"
-                              >
-                                <Eye size={15} />
-                              </button>
-
-                              <button
-                                type="button"
-                                className="supplier-action-btn btn-edit"
-                                onClick={() => handleOpenEdit(item)}
-                                title="Chỉnh sửa thông tin"
-                              >
-                                <Pencil size={15} />
-                              </button>
-
-                              {isActive ? (
-                                <button
-                                  type="button"
-                                  className="supplier-action-btn btn-delete"
-                                  onClick={() => handleDelete(item)}
-                                  title="Ngừng hợp tác / Xóa"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="supplier-action-btn btn-restore"
-                                  onClick={() => handleToggleStatus(item)}
-                                  title="Kích hoạt lại"
-                                >
-                                  <RotateCcw size={15} />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination */}
-            {filteredSuppliers.length > 0 && (
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "16px 20px",
-                  borderTop: "1px solid #e2e8f0",
-                }}
-              >
-                <div style={{ fontSize: 13, color: "#64748b" }}>
-                  Hiển thị {(page - 1) * PAGE_SIZE + 1} -{" "}
-                  {Math.min(page * PAGE_SIZE, filteredSuppliers.length)} trong tổng số{" "}
-                  <strong>{filteredSuppliers.length}</strong> nhà cung cấp
+            {/* Main Data Table Card */}
+            <section className="supplier-table-card">
+              <div className="supplier-table-header">
+                <div className="supplier-table-title">
+                  <h2>Danh sách đối tác cung ứng</h2>
+                  <span className="supplier-table-counter">
+                    {filteredSuppliers.length} nhà cung cấp
+                  </span>
                 </div>
 
-                <div style={{ display: "flex", gap: "6px" }}>
+                {(search || statusFilter !== "all") && (
                   <button
                     type="button"
-                    className="personnel-secondary-button"
-                    style={{ padding: "6px 12px", fontSize: 13 }}
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  >
-                    Trang trước
-                  </button>
-
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      padding: "0 10px",
-                      fontSize: 13,
-                      fontWeight: 600,
-                      color: "#334155",
+                    className="sup-btn sup-btn-secondary"
+                    style={{ height: 32, padding: "0 12px", fontSize: 12.5 }}
+                    onClick={() => {
+                      setSearch("");
+                      setStatusFilter("all");
+                      setPage(1);
                     }}
                   >
-                    {page} / {totalPages}
-                  </span>
-
-                  <button
-                    type="button"
-                    className="personnel-secondary-button"
-                    style={{ padding: "6px 12px", fontSize: 13 }}
-                    disabled={page >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  >
-                    Trang sau
+                    <RotateCcw size={13} />
+                    <span>Đặt lại bộ lọc</span>
                   </button>
-                </div>
+                )}
               </div>
-            )}
-          </section>
+
+              <div className="supplier-table-responsive">
+                <table className="supplier-modern-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 60, textAlign: "center" }}>STT</th>
+                      <th style={{ width: 140 }}>Mã NCC</th>
+                      <th style={{ minWidth: 260 }}>Nhà Cung Cấp</th>
+                      <th style={{ width: 160 }}>Số Điện Thoại</th>
+                      <th style={{ width: 220 }}>Email</th>
+                      <th style={{ minWidth: 220 }}>Địa Chỉ Trụ Sở</th>
+                      <th style={{ width: 150, textAlign: "center" }}>Trạng Thái</th>
+                      <th style={{ width: 120 }}>Ngày Tạo</th>
+                      <th style={{ width: 150, textAlign: "center" }}>Thao Tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {loading ? (
+                      <tr>
+                        <td colSpan={9}>
+                          <div className="supplier-loading-wrap">
+                            <RefreshCw size={26} className="sup-spin-icon" style={{ color: "#7c3aed" }} />
+                            <span>Đang nạp dữ liệu nhà cung cấp...</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : paginatedSuppliers.length === 0 ? (
+                      <tr>
+                        <td colSpan={9}>
+                          <div className="supplier-state-empty">
+                            <div className="supplier-empty-graphic">
+                              <Building2 size={36} />
+                            </div>
+                            <h3>Không tìm thấy nhà cung cấp nào</h3>
+                            <p>
+                              {search || statusFilter !== "all"
+                                ? "Không có kết quả nào phù hợp với bộ lọc hiện tại. Vui lòng thử tìm từ khóa khác hoặc bỏ bộ lọc."
+                                : "Hệ thống chưa có hồ sơ nhà cung cấp nào. Nhấp 'Thêm Nhà Cung Cấp' để thiết lập đối tác đầu tiên."}
+                            </p>
+                            {search || statusFilter !== "all" ? (
+                              <button
+                                type="button"
+                                className="sup-btn sup-btn-secondary"
+                                onClick={() => {
+                                  setSearch("");
+                                  setStatusFilter("all");
+                                  setPage(1);
+                                }}
+                              >
+                                Xóa bộ lọc tìm kiếm
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="sup-btn sup-btn-primary"
+                                onClick={handleOpenAdd}
+                              >
+                                <Plus size={16} /> Thêm nhà cung cấp mới
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                      paginatedSuppliers.map((item, index) => {
+                        const rowNumber = (page - 1) * PAGE_SIZE + index + 1;
+                        const isActive = item.status === "Active";
+                        const initials = getInitials(item.supplierName);
+                        const avatarGrad = getAvatarGradient(item.supplierName || String(item.supplierId));
+
+                        return (
+                          <tr key={item.supplierId}>
+                            <td className="supplier-cell-stt">
+                              {rowNumber}
+                            </td>
+
+                            <td>
+                              {item.supplierCode ? (
+                                <span className="supplier-cell-code">{item.supplierCode}</span>
+                              ) : (
+                                <span style={{ color: "#94a3b8" }}>—</span>
+                              )}
+                            </td>
+
+                            <td>
+                              <div className="supplier-info-cell">
+                                <div
+                                  className="supplier-avatar-badge"
+                                  style={{ background: avatarGrad }}
+                                >
+                                  {initials}
+                                </div>
+                                <div className="supplier-name-container">
+                                  <span className="supplier-primary-name">{item.supplierName}</span>
+                                  <span className="supplier-sub-meta">
+                                    ID: #{item.supplierId}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td>
+                              {item.phone ? (
+                                <a href={`tel:${item.phone}`} className="supplier-link-contact" title="Gọi điện">
+                                  <Phone size={13} />
+                                  <span>{item.phone}</span>
+                                </a>
+                              ) : (
+                                <span className="supplier-empty-contact">Chưa có</span>
+                              )}
+                            </td>
+
+                            <td>
+                              {item.email ? (
+                                <a href={`mailto:${item.email}`} className="supplier-link-contact" title={`Gửi email đến ${item.email}`}>
+                                  <Mail size={13} />
+                                  <span>{item.email}</span>
+                                </a>
+                              ) : (
+                                <span className="supplier-empty-contact">Chưa có</span>
+                              )}
+                            </td>
+
+                            <td>
+                              {item.address ? (
+                                <div className="supplier-address-box" title={item.address}>
+                                  <MapPin size={14} className="supplier-address-icon" />
+                                  <span>{item.address}</span>
+                                </div>
+                              ) : (
+                                <span className="supplier-empty-contact">Chưa có</span>
+                              )}
+                            </td>
+
+                            <td style={{ textAlign: "center" }}>
+                              <span
+                                className={`supplier-pill-badge ${isActive ? "supplier-badge-active" : "supplier-badge-inactive"}`}
+                                onClick={() => handleToggleStatus(item)}
+                                title="Nhấp để chuyển đổi trạng thái hoạt động"
+                              >
+                                <span className="supplier-badge-dot" />
+                                <span>{isActive ? "Đang hợp tác" : "Tạm ngừng"}</span>
+                              </span>
+                            </td>
+
+                            <td style={{ fontSize: 13, color: "#64748b" }}>
+                              {item.createdAt
+                                ? new Date(item.createdAt).toLocaleDateString("vi-VN")
+                                : "—"}
+                            </td>
+
+                            <td>
+                              <div className="supplier-actions-cluster">
+                                <button
+                                  type="button"
+                                  className="sup-action-icon-btn sup-action-view"
+                                  onClick={() => handleOpenDetail(item)}
+                                  title="Xem hồ sơ chi tiết"
+                                >
+                                  <Eye size={15} />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="sup-action-icon-btn sup-action-edit"
+                                  onClick={() => handleOpenEdit(item)}
+                                  title="Chỉnh sửa thông tin"
+                                >
+                                  <Pencil size={15} />
+                                </button>
+
+                                {isActive ? (
+                                  <button
+                                    type="button"
+                                    className="sup-action-icon-btn sup-action-delete"
+                                    onClick={() => handleDelete(item)}
+                                    title="Ngừng hợp tác / Vô hiệu hóa"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="sup-action-icon-btn sup-action-restore"
+                                    onClick={() => handleToggleStatus(item)}
+                                    title="Khôi phục trạng thái hợp tác"
+                                  >
+                                    <RotateCcw size={15} />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination controls */}
+              {filteredSuppliers.length > 0 && (
+                <div className="supplier-pagination-bar">
+                  <div className="supplier-pagination-info">
+                    Đang xem từ <strong>{(page - 1) * PAGE_SIZE + 1}</strong> đến{" "}
+                    <strong>{Math.min(page * PAGE_SIZE, filteredSuppliers.length)}</strong> trong tổng số{" "}
+                    <strong>{filteredSuppliers.length}</strong> nhà cung cấp
+                  </div>
+
+                  <div className="supplier-pagination-controls">
+                    <button
+                      type="button"
+                      className="sup-btn sup-btn-secondary"
+                      style={{ height: 34, padding: "0 12px", fontSize: 13 }}
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      Trang trước
+                    </button>
+
+                    <span className="supplier-page-pill">
+                      Trang {page} / {totalPages}
+                    </span>
+
+                    <button
+                      type="button"
+                      className="sup-btn sup-btn-secondary"
+                      style={{ height: 34, padding: "0 12px", fontSize: 13 }}
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      Trang sau
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       </main>
 
       {/* Modal: Thêm Mới / Chỉnh Sửa Nhà Cung Cấp */}
       {isFormOpen && (
-        <div className="personnel-modal-backdrop">
-          <form className="personnel-modal" onSubmit={handleSubmitForm} style={{ maxWidth: 640 }}>
-            <div className="personnel-modal-header">
-              <div>
-                <span className="personnel-modal-eyebrow">
-                  {modalMode === "add" ? "THÊM MỚI ĐỐI TÁC" : "CẬP NHẬT ĐỐI TÁC"}
-                </span>
-                <h2>{modalMode === "add" ? "Thêm Nhà Cung Cấp Mới" : "Chỉnh Sửa Nhà Cung Cấp"}</h2>
-                <p>
-                  {modalMode === "add"
-                    ? "Nhập các thông tin nhà cung cấp để kết nối hồ sơ lô hàng và nhập kho."
-                    : `Cập nhật thông tin cho nhà cung cấp: ${formData.supplierName}`}
-                </p>
+        <div className="supplier-modal-backdrop">
+          <form className="supplier-modal-card" onSubmit={handleSubmitForm}>
+            <div className="supplier-modal-header">
+              <div className="supplier-modal-header-info">
+                <div className="supplier-modal-icon-badge">
+                  {modalMode === "add" ? <Plus size={22} /> : <Pencil size={20} />}
+                </div>
+                <div className="supplier-modal-title-group">
+                  <h2>{modalMode === "add" ? "Thêm Nhà Cung Cấp Mới" : "Cập Nhật Nhà Cung Cấp"}</h2>
+                  <p>
+                    {modalMode === "add"
+                      ? "Thiết lập đối tác cung cấp nhạc cụ, linh kiện cho hệ thống PianoBeauty"
+                      : `Chỉnh sửa thông tin đối tác: ${formData.supplierName}`}
+                  </p>
+                </div>
               </div>
 
               <button
                 type="button"
-                className="personnel-modal-close"
+                className="supplier-modal-close-btn"
                 onClick={() => setIsFormOpen(false)}
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="personnel-modal-body">
+            <div className="supplier-modal-body">
               {formError && (
-                <div className="personnel-form-error" style={{ marginBottom: 14 }}>
+                <div className="supplier-banner-alert sup-alert-error" style={{ marginBottom: 18 }}>
                   <AlertCircle size={16} />
                   <span>{formError}</span>
                 </div>
               )}
 
-              <div className="supplier-modal-grid">
+              <div className="supplier-form-grid">
                 {/* Tên nhà cung cấp */}
-                <div className="supplier-modal-grid-full">
-                  <label className="personnel-modal-label">
-                    Tên nhà cung cấp <span style={{ color: "#dc2626" }}>*</span>
+                <div className="supplier-form-col-full sup-field-group">
+                  <label className="sup-field-label">
+                    Tên nhà cung cấp <span className="sup-req">*</span>
                   </label>
-                  <input
-                    required
-                    className="personnel-modal-input"
-                    value={formData.supplierName}
-                    onChange={(e) => setFormData({ ...formData, supplierName: e.target.value })}
-                    placeholder="VD: Yamaha Corporation, Kawai Musical Instruments..."
-                  />
+                  <div className="sup-input-box">
+                    <Building2 size={16} className="sup-input-box-icon" />
+                    <input
+                      required
+                      autoFocus
+                      value={formData.supplierName}
+                      onChange={(e) => setFormData({ ...formData, supplierName: e.target.value })}
+                      placeholder="VD: Yamaha Corporation, Kawai Musical Instruments..."
+                    />
+                  </div>
                 </div>
 
                 {/* Mã nhà cung cấp */}
-                <div>
-                  <label className="personnel-modal-label">Mã nhà cung cấp</label>
-                  <div className="supplier-code-input-wrapper">
+                <div className="sup-field-group">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <label className="sup-field-label">Mã nhà cung cấp</label>
+                    <button
+                      type="button"
+                      className="sup-btn-gen-code"
+                      onClick={handleAutoGenerateCode}
+                      title="Tự động tạo mã dựa theo tên"
+                    >
+                      <Sparkles size={12} />
+                      <span>Gợi ý mã</span>
+                    </button>
+                  </div>
+                  <div className="sup-input-box">
                     <input
-                      className="personnel-modal-input"
                       value={formData.supplierCode}
                       onChange={(e) => setFormData({ ...formData, supplierCode: e.target.value })}
                       placeholder="VD: NCC-YAMAHA, NCC-KAWAI..."
                     />
-                    <button
-                      type="button"
-                      className="supplier-btn-autocode"
-                      onClick={handleAutoGenerateCode}
-                      title="Tự động tạo mã dựa trên tên"
-                    >
-                      <Sparkles size={14} /> Gợi ý mã
-                    </button>
                   </div>
                 </div>
 
-                {/* Trạng thái */}
-                <div>
-                  <label className="personnel-modal-label">Trạng thái hợp tác</label>
-                  <div className="supplier-status-toggle">
-                    <label
-                      className={`supplier-status-option ${formData.status === "Active" ? "selected active" : ""}`}
+                {/* Trạng thái hợp tác */}
+                <div className="sup-field-group">
+                  <label className="sup-field-label">Trạng thái hợp tác</label>
+                  <div className="sup-radio-cards-row">
+                    <div
+                      className={`sup-radio-card ${formData.status === "Active" ? "selected card-active" : ""}`}
+                      onClick={() => setFormData({ ...formData, status: "Active" })}
                     >
-                      <input
-                        type="radio"
-                        name="supplierStatus"
-                        value="Active"
-                        checked={formData.status === "Active"}
-                        onChange={() => setFormData({ ...formData, status: "Active" })}
-                        style={{ display: "none" }}
-                      />
                       <CheckCircle2 size={16} />
                       <span>Đang hợp tác</span>
-                    </label>
+                    </div>
 
-                    <label
-                      className={`supplier-status-option ${formData.status === "Inactive" ? "selected inactive" : ""}`}
+                    <div
+                      className={`sup-radio-card ${formData.status === "Inactive" ? "selected card-inactive" : ""}`}
+                      onClick={() => setFormData({ ...formData, status: "Inactive" })}
                     >
-                      <input
-                        type="radio"
-                        name="supplierStatus"
-                        value="Inactive"
-                        checked={formData.status === "Inactive"}
-                        onChange={() => setFormData({ ...formData, status: "Inactive" })}
-                        style={{ display: "none" }}
-                      />
                       <Clock3 size={16} />
                       <span>Tạm ngừng</span>
-                    </label>
+                    </div>
                   </div>
                 </div>
 
                 {/* Số điện thoại */}
-                <div>
-                  <label className="personnel-modal-label">Số điện thoại</label>
-                  <input
-                    className="personnel-modal-input"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="VD: +81-53-460-1111, 0901234567..."
-                  />
+                <div className="sup-field-group">
+                  <label className="sup-field-label">Số điện thoại liên hệ</label>
+                  <div className="sup-input-box">
+                    <Phone size={16} className="sup-input-box-icon" />
+                    <input
+                      value={formData.phone}
+                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      placeholder="VD: +81-53-460-1111, 0901234567..."
+                    />
+                  </div>
                 </div>
 
                 {/* Email */}
-                <div>
-                  <label className="personnel-modal-label">Email liên hệ</label>
-                  <input
-                    type="email"
-                    className="personnel-modal-input"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="VD: contact@yamaha.jp, export@kawai.com..."
-                  />
+                <div className="sup-field-group">
+                  <label className="sup-field-label">Email liên hệ</label>
+                  <div className="sup-input-box">
+                    <Mail size={16} className="sup-input-box-icon" />
+                    <input
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      placeholder="VD: contact@yamaha.jp, partner@kawai.com..."
+                    />
+                  </div>
                 </div>
 
-                {/* Địa chỉ */}
-                <div className="supplier-modal-grid-full">
-                  <label className="personnel-modal-label">Địa chỉ trụ sở / kho bãi</label>
+                {/* Địa chỉ trụ sở */}
+                <div className="supplier-form-col-full sup-field-group">
+                  <label className="sup-field-label">Địa chỉ trụ sở / kho đối tác</label>
                   <textarea
-                    className="personnel-modal-input"
+                    className="sup-textarea"
                     rows={2}
                     value={formData.address}
                     onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                    placeholder="VD: Hamamatsu, Shizuoka, Japan..."
+                    placeholder="VD: 10-1, Nakazawa-cho, Naka-ku, Hamamatsu, Shizuoka 430-8650, Japan..."
                   />
                 </div>
               </div>
             </div>
 
-            <div className="personnel-modal-footer">
+            <div className="supplier-modal-footer">
               <button
                 type="button"
-                className="personnel-secondary-button"
+                className="sup-btn sup-btn-secondary"
                 onClick={() => setIsFormOpen(false)}
                 disabled={submitting}
               >
@@ -860,132 +968,147 @@ export default function SupplierManagement() {
 
               <button
                 type="submit"
-                className="personnel-primary-button"
+                className="sup-btn sup-btn-primary"
                 disabled={submitting}
               >
-                {submitting ? "Đang lưu..." : modalMode === "add" ? "Tạo Nhà Cung Cấp" : "Lưu Thay Đổi"}
+                {submitting
+                  ? "Đang lưu..."
+                  : modalMode === "add"
+                  ? "Tạo Nhà Cung Cấp"
+                  : "Lưu Thay Đổi"}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Modal: Xem Chi Tiết Nhà Cung Cấp */}
+      {/* Modal: Xem Chi Tiết Hồ Sơ Nhà Cung Cấp */}
       {isDetailOpen && detailItem && (
-        <div className="personnel-modal-backdrop">
-          <div className="personnel-modal" style={{ maxWidth: 600 }}>
-            <div className="personnel-modal-header">
-              <div>
-                <span className="personnel-modal-eyebrow">HỒ SƠ NHÀ CUNG CẤP</span>
-                <h2>Chi Tiết Nhà Cung Cấp</h2>
-                <p>Thông tin toàn diện và lịch sử cập nhật của đối tác</p>
+        <div className="supplier-modal-backdrop">
+          <div className="supplier-modal-card" style={{ maxWidth: 620 }}>
+            <div className="supplier-modal-header">
+              <div className="supplier-modal-header-info">
+                <div className="supplier-modal-icon-badge">
+                  <Building2 size={22} />
+                </div>
+                <div className="supplier-modal-title-group">
+                  <h2>Hồ Sơ Nhà Cung Cấp</h2>
+                  <p>Thông tin định danh và liên hệ chính thức của đối tác</p>
+                </div>
               </div>
 
               <button
                 type="button"
-                className="personnel-modal-close"
+                className="supplier-modal-close-btn"
                 onClick={() => setIsDetailOpen(false)}
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="personnel-modal-body">
-              {/* Header Hero Box */}
-              <div className="supplier-detail-header-card">
-                <div className="supplier-detail-avatar">
-                  {detailItem.supplierName ? detailItem.supplierName.charAt(0).toUpperCase() : "S"}
+            <div className="supplier-modal-body">
+              {/* Profile Hero Box */}
+              <div className="supplier-detail-profile-hero">
+                <div
+                  className="supplier-detail-large-avatar"
+                  style={{ background: getAvatarGradient(detailItem.supplierName || String(detailItem.supplierId)) }}
+                >
+                  {getInitials(detailItem.supplierName)}
                 </div>
-                <div className="supplier-detail-header-info">
-                  <h3 className="supplier-detail-header-title">{detailItem.supplierName}</h3>
-                  <div className="supplier-detail-header-meta">
+                <div className="supplier-detail-main-info">
+                  <h3 className="supplier-detail-title-large">{detailItem.supplierName}</h3>
+                  <div className="supplier-detail-badges-row">
                     {detailItem.supplierCode && (
-                      <span className="supplier-code-badge">{detailItem.supplierCode}</span>
+                      <span className="supplier-cell-code">{detailItem.supplierCode}</span>
                     )}
                     <span
-                      className={`personnel-status-badge ${
-                        detailItem.status === "Active" ? "status-active" : "status-inactive"
+                      className={`supplier-pill-badge ${
+                        detailItem.status === "Active" ? "supplier-badge-active" : "supplier-badge-inactive"
                       }`}
                     >
-                      {detailItem.status === "Active" ? "Đang hợp tác" : "Ngừng hợp tác"}
+                      <span className="supplier-badge-dot" />
+                      <span>{detailItem.status === "Active" ? "Đang hợp tác" : "Tạm ngừng"}</span>
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Detail Info Grid */}
-              <div className="supplier-detail-sections">
-                <div className="supplier-detail-card-row">
-                  <div className="supplier-detail-box">
-                    <span className="supplier-detail-box-label">
-                      <Phone size={14} /> Số điện thoại
-                    </span>
-                    <span className="supplier-detail-box-value">
-                      {detailItem.phone ? (
-                        <a href={`tel:${detailItem.phone}`} className="supplier-contact-link">
-                          {detailItem.phone}
-                        </a>
-                      ) : (
-                        <span className="supplier-contact-empty">Chưa thiết lập</span>
-                      )}
-                    </span>
+              {/* Contact Information */}
+              <div className="supplier-detail-section-title">Thông tin liên lạc</div>
+              <div className="supplier-detail-grid-cards">
+                <div className="supplier-detail-info-box">
+                  <div className="supplier-detail-info-label">
+                    <Phone size={14} /> Số điện thoại
                   </div>
-
-                  <div className="supplier-detail-box">
-                    <span className="supplier-detail-box-label">
-                      <Mail size={14} /> Email
-                    </span>
-                    <span className="supplier-detail-box-value">
-                      {detailItem.email ? (
-                        <a href={`mailto:${detailItem.email}`} className="supplier-contact-link">
-                          {detailItem.email}
-                        </a>
-                      ) : (
-                        <span className="supplier-contact-empty">Chưa thiết lập</span>
-                      )}
-                    </span>
+                  <div className="supplier-detail-info-val">
+                    {detailItem.phone ? (
+                      <a href={`tel:${detailItem.phone}`} className="supplier-link-contact" style={{ padding: 0 }}>
+                        {detailItem.phone}
+                      </a>
+                    ) : (
+                      <span className="supplier-empty-contact">Chưa cập nhật</span>
+                    )}
                   </div>
                 </div>
 
-                <div className="supplier-detail-box supplier-detail-box-full">
-                  <span className="supplier-detail-box-label">
-                    <MapPin size={14} /> Địa chỉ
-                  </span>
-                  <span className="supplier-detail-box-value">
-                    {detailItem.address || <span className="supplier-contact-empty">Chưa thiết lập địa chỉ</span>}
-                  </span>
+                <div className="supplier-detail-info-box">
+                  <div className="supplier-detail-info-label">
+                    <Mail size={14} /> Hòm thư điện tử
+                  </div>
+                  <div className="supplier-detail-info-val">
+                    {detailItem.email ? (
+                      <a href={`mailto:${detailItem.email}`} className="supplier-link-contact" style={{ padding: 0 }}>
+                        {detailItem.email}
+                      </a>
+                    ) : (
+                      <span className="supplier-empty-contact">Chưa cập nhật</span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="supplier-detail-card-row">
-                  <div className="supplier-detail-box">
-                    <span className="supplier-detail-box-label">
-                      <Calendar size={14} /> Ngày tạo
-                    </span>
-                    <span className="supplier-detail-box-value" style={{ fontWeight: 500, color: "#475569" }}>
-                      {detailItem.createdAt
-                        ? new Date(detailItem.createdAt).toLocaleString("vi-VN")
-                        : "—"}
-                    </span>
+                <div className="supplier-detail-info-box" style={{ gridColumn: "1 / -1" }}>
+                  <div className="supplier-detail-info-label">
+                    <MapPin size={14} /> Địa chỉ trụ sở / kho bãi
                   </div>
+                  <div className="supplier-detail-info-val">
+                    {detailItem.address || (
+                      <span className="supplier-empty-contact">Chưa cập nhật địa chỉ trụ sở</span>
+                    )}
+                  </div>
+                </div>
+              </div>
 
-                  <div className="supplier-detail-box">
-                    <span className="supplier-detail-box-label">
-                      <Clock3 size={14} /> Cập nhật lần cuối
-                    </span>
-                    <span className="supplier-detail-box-value" style={{ fontWeight: 500, color: "#475569" }}>
-                      {detailItem.updatedAt
-                        ? new Date(detailItem.updatedAt).toLocaleString("vi-VN")
-                        : "—"}
-                    </span>
+              {/* System Audit Information */}
+              <div className="supplier-detail-section-title">Thông tin hệ thống</div>
+              <div className="supplier-detail-grid-cards">
+                <div className="supplier-detail-info-box">
+                  <div className="supplier-detail-info-label">
+                    <Calendar size={14} /> Ngày tạo hồ sơ
+                  </div>
+                  <div className="supplier-detail-info-val" style={{ fontWeight: 500, color: "#334155" }}>
+                    {detailItem.createdAt
+                      ? new Date(detailItem.createdAt).toLocaleString("vi-VN")
+                      : "—"}
+                  </div>
+                </div>
+
+                <div className="supplier-detail-info-box">
+                  <div className="supplier-detail-info-label">
+                    <Clock3 size={14} /> Lần cập nhật cuối
+                  </div>
+                  <div className="supplier-detail-info-val" style={{ fontWeight: 500, color: "#334155" }}>
+                    {detailItem.updatedAt
+                      ? new Date(detailItem.updatedAt).toLocaleString("vi-VN")
+                      : "—"}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="personnel-modal-footer">
+            <div className="supplier-modal-footer">
               <button
                 type="button"
-                className="personnel-secondary-button"
+                className="sup-btn sup-btn-secondary"
                 onClick={() => setIsDetailOpen(false)}
               >
                 Đóng
@@ -993,14 +1116,14 @@ export default function SupplierManagement() {
 
               <button
                 type="button"
-                className="personnel-primary-button"
+                className="sup-btn sup-btn-primary"
                 onClick={() => {
                   setIsDetailOpen(false);
                   handleOpenEdit(detailItem);
                 }}
               >
                 <Pencil size={15} />
-                <span>Chỉnh Sửa</span>
+                <span>Chỉnh Sửa Hồ Sơ</span>
               </button>
             </div>
           </div>
@@ -1009,4 +1132,3 @@ export default function SupplierManagement() {
     </div>
   );
 }
-

@@ -53,6 +53,9 @@ export default function Login() {
 
       // Redirect according to role
       switch (user.role) {
+  case "ACCOUNTANT":
+    navigate("/accounting");
+    break;
   case "ADMIN":
     navigate("/admin-dashboard");
     break;
@@ -68,8 +71,11 @@ export default function Login() {
 
   case "STAFF":
   case "WAREHOUSE_STAFF":
-  case "REPAIR_TECHNICIAN":
     navigate("/staff/inventory-stocktake");
+    break;
+
+  case "REPAIR_TECHNICIAN":
+    navigate("/staff/repair-tasks");
     break;
 
   default:

@@ -61,13 +61,8 @@ public sealed class CompleteRepairCommandHandler
         var instrument = await _instrumentRepository.GetByIdAsync(repairOrder.InstrumentId);
         if (instrument != null)
         {
-            // Đàn cũ sau khi đơn sửa chữa thành công Phân loại vẫn là đàn cũ (Condition = Used)
-            // và Trạng thái chuyển sang Đã sửa chữa (Status = Repaired)
-            if (!string.Equals(instrument.Condition, "New", StringComparison.OrdinalIgnoreCase))
-            {
-                instrument.Condition = "Used";
-            }
-            instrument.Status = "Repaired";
+            instrument.Condition = "Repaired";
+            instrument.Status = "Available";
             instrument.UpdatedAt = DateTime.UtcNow;
             await _instrumentRepository.UpdateAsync(instrument, cancellationToken);
         }

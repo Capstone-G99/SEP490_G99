@@ -1,6 +1,8 @@
+using System.Text.RegularExpressions;
 using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
+using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Receiving.Commands;
 
@@ -118,13 +120,16 @@ public sealed class ConfirmSparePartReceivingCommandHandler
             .Select(bi => bi.SparePartId)
             .Where(id => id.HasValue)
             .Select(id => id!.Value)
-            .ToList();
+            .Distinct().ToList();
 
         // Load SpareParts
-        var spareParts = (await Task.WhenAll(
-            sparePartIds.Select(id => _uow.SpareParts.GetByIdAsync(id, cancellationToken))))
-            .Where(sp => sp is not null)
-            .ToDictionary(sp => sp!.SparePartId, sp => sp!);
+        var spareParts = new Dictionary<long, PianoBeauty.Domain.Entities.SparePart>();
+        foreach (var id in sparePartIds.Distinct())
+        {
+            var part = await _uow.SpareParts.GetByIdAsync(id, cancellationToken);
+            if (part is null) return Result<ConfirmSparePartReceivingResultDto>.Failure("Linh kiện trong PO không còn tồn tại", 409);
+            spareParts[id] = part;
+        }
 
         var updatedParts = new List<SparePartStockUpdateDto>();
 
@@ -174,6 +179,52 @@ public sealed class ConfirmSparePartReceivingCommandHandler
                     ReceivedQuantity = receivedQty,
                     NewStockQuantity = newStock
                 });
+            }
+
+            // Xử lý các linh kiện ngoài PO (nếu có thùng thừa/ngoài PO được nhận)
+            await _uow.RecordSparePartLotsAsync(record, ct);
+            var allParts = await _uow.SpareParts.GetAllAsync(cancellationToken: ct);
+            var allPartsList = (allParts ?? Enumerable.Empty<SparePart>()).ToList();
+            var outsidePoPartEntries = (record.QuantityEntries != null ? record.QuantityEntries : Enumerable.Empty<ReceivingQuantityEntry>())
+                .Where(qe => !qe.BatchItemId.HasValue && (
+                    (qe.Notes != null && (qe.Notes.Contains("linh kiện", StringComparison.OrdinalIgnoreCase) || qe.Notes.Contains("spare part", StringComparison.OrdinalIgnoreCase))) ||
+                    (qe.InstrumentName != null && allPartsList.Any(p => string.Equals(p.PartName, qe.InstrumentName, StringComparison.OrdinalIgnoreCase) || string.Equals(p.PartCode, qe.InstrumentName, StringComparison.OrdinalIgnoreCase)))
+                ))
+                .ToList();
+
+            foreach (var unexpEntry in outsidePoPartEntries)
+            {
+                var matchingPart = allPartsList.FirstOrDefault(p =>
+                    string.Equals(p.PartName, unexpEntry.InstrumentName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(p.PartCode, unexpEntry.InstrumentName, StringComparison.OrdinalIgnoreCase) ||
+                    (unexpEntry.Notes != null && (
+                        unexpEntry.Notes.Contains(p.PartName, StringComparison.OrdinalIgnoreCase) ||
+                        Regex.IsMatch(unexpEntry.Notes, $@"\b{Regex.Escape(p.PartCode)}\b", RegexOptions.IgnoreCase)
+                    )));
+
+                if (matchingPart != null)
+                {
+                    matchingPart.StockQuantity += unexpEntry.Quantity;
+                    if (unexpEntry.LocationId.HasValue)
+                    {
+                        matchingPart.LocationId = unexpEntry.LocationId.Value;
+                    }
+                    matchingPart.UpdatedAt = now;
+                    await _uow.SpareParts.UpdateAsync(matchingPart, ct);
+
+                    if (!updatedParts.Any(u => u.SparePartId == matchingPart.SparePartId))
+                    {
+                        updatedParts.Add(new SparePartStockUpdateDto
+                        {
+                            SparePartId = matchingPart.SparePartId,
+                            PartCode = matchingPart.PartCode,
+                            PartName = matchingPart.PartName,
+                            OrderedQuantity = 0,
+                            ReceivedQuantity = unexpEntry.Quantity,
+                            NewStockQuantity = matchingPart.StockQuantity
+                        });
+                    }
+                }
             }
 
             record.Status = "Completed";

@@ -140,6 +140,7 @@ public class ReceivingQuantityComparisonDto
 
 public class ReceivingQuantityEntryDto
 {
+    public decimal? UnitPrice { get; set; }
     public long ReceivingQuantityEntryId { get; set; }
     public long ReceivingRecordId { get; set; }
     public long? BatchItemId { get; set; }
@@ -182,6 +183,7 @@ public class ReceivingRecordSummaryDto
 /// <summary>Outbound view of a single instrument line within a receiving record.</summary>
 public class ReceivingInstrumentDto
 {
+    public bool IsSurplus { get; set; }
     public long ReceivingInstrumentId { get; set; }
     public long ReceivingRecordId { get; set; }
     public long InstrumentTypeId { get; set; }

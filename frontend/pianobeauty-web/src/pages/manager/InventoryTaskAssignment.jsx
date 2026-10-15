@@ -28,7 +28,7 @@ import {
   ArrowRight,
   TrendingUp,
 } from "lucide-react";
-import Sidebar from "../../components/sidebar/Sidebar.jsx";
+import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import inventoryAuditService from "../../api/inventoryAuditService.js";
 import { warehouseLocationService } from "../../api/masterDataService.js";

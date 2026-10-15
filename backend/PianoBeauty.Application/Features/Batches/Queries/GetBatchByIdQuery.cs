@@ -60,6 +60,8 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
                 Condition = string.IsNullOrWhiteSpace(i.Condition) ? (parentItem?.Condition ?? "Normal") : i.Condition,
                 InstrumentTypeId = isSparePart ? 0 : (i.InstrumentTypeId != 0 ? i.InstrumentTypeId : (parentItem?.InstrumentTypeId ?? 0)),
                 InstrumentTypeName = isSparePart ? null : instrumentType?.TypeName,
+                BrandId = isSparePart ? null : instrumentModel?.BrandId,
+                BrandName = isSparePart ? null : instrumentModel?.Brand?.BrandName,
                 ModelId = isSparePart ? 0 : (i.ModelId != 0 ? i.ModelId : (parentItem?.ModelId ?? 0)),
                 ModelName = isSparePart ? null : instrumentModel?.ModelName,
                 InstrumentName = instrumentName,

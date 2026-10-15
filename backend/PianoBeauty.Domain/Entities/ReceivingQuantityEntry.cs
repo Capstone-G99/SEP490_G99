@@ -15,6 +15,7 @@ public class ReceivingQuantityEntry
     public string InstrumentName { get; set; } = null!;
     public string ContainerName { get; set; } = null!;
     public int Quantity { get; set; }
+    public decimal? PurchaseUnitPrice { get; set; }
     public string? Notes { get; set; }
     public DateTime ReceivedAt { get; set; }
     public long CreatedBy { get; set; }

@@ -45,14 +45,10 @@ public sealed class CreateQuantityDiscrepancyCommandHandler
             return Result<DiscrepancyReportDto>.Failure("Phiếu nhập đã có báo cáo sai lệch đang chờ duyệt", 409);
 
         var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record);
-        var hasQuantityDifference = comparisons.Count > 0 && comparisons.Any(item => item.Difference != 0);
-        var hasPackagingDiscrepancy = record.QuantityEntries.Any(entry =>
-            !string.IsNullOrWhiteSpace(entry.Notes) &&
-            (entry.Notes.Contains("sai lệch quy cách", StringComparison.OrdinalIgnoreCase) ||
-             entry.Notes.Contains("Quy cách:", StringComparison.OrdinalIgnoreCase)));
+        var hasShortage = comparisons.Any(item => item.BatchItemId.HasValue && item.Difference < 0);
 
-        if (!hasQuantityDifference && !hasPackagingDiscrepancy && !request.Notes.Contains("quy cách", StringComparison.OrdinalIgnoreCase))
-            return Result<DiscrepancyReportDto>.Failure("Số lượng thực tế đang khớp với PO", 409);
+        if (!hasShortage)
+            return Result<DiscrepancyReportDto>.Failure("Chỉ có thể gửi báo cáo sai lệch khi phiếu nhập bị thiếu sản phẩm trong PO", 400);
 
         var now = DateTime.UtcNow;
         var report = await _reports.AddAsync(new DiscrepancyReport
