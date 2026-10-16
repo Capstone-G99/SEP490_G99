@@ -69,14 +69,14 @@
 .dashboard-breadcrumb {
   margin-bottom: 10px;
   color: #9299aa;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
 }
 
 .dashboard-title {
   margin: 0;
   color: #20243a;
-  font-size: 26px;
+  font-size: 28px;
   font-weight: 800;
   line-height: 1.35;
   letter-spacing: -0.6px;
@@ -85,7 +85,7 @@
 .dashboard-subtitle {
   margin: 8px 0 0;
   color: #858ca0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.6;
 }
 
@@ -121,7 +121,7 @@
   background: transparent;
   color: #3e455a;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -137,7 +137,7 @@
   background: #6366f1;
   color: #fff;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s ease, transform 0.2s ease;
@@ -161,7 +161,8 @@
 
 .stat-card {
   min-width: 0;
-  padding: 20px;
+  min-height: 168px;
+  padding: 22px 24px;
   border: 1px solid #edf0f6;
   border-radius: 14px;
   background: #fff;
@@ -184,8 +185,8 @@
 
 .stat-icon {
   display: flex;
-  width: 43px;
-  height: 43px;
+  width: 48px;
+  height: 48px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -227,7 +228,7 @@
   align-items: center;
   gap: 2px;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -240,25 +241,27 @@
 }
 
 .stat-title {
-  margin: 0 0 9px;
+  margin: 0 0 10px;
   color: #81889b;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 .stat-value {
   overflow-wrap: anywhere;
   margin: 0;
   color: #20243a;
-  font-size: clamp(19px, 1.8vw, 25px);
+  font-size: clamp(28px, 2.2vw, 34px);
   font-weight: 800;
   letter-spacing: -0.5px;
 }
 
 .stat-description {
-  margin: 10px 0 0;
+  margin: 11px 0 0;
   color: #a0a6b5;
-  font-size: 11px;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 /* =========================
@@ -291,7 +294,7 @@
 .panel-heading h2 {
   margin: 0;
   color: #24283d;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 750;
   line-height: 1.5;
 }
@@ -299,7 +302,7 @@
 .panel-heading p {
   margin: 6px 0 0;
   color: #9299aa;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -327,7 +330,7 @@
   background: transparent;
   color: #858ca0;
   font-family: inherit;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -348,7 +351,7 @@
 
 .revenue-summary > strong {
   color: #24283d;
-  font-size: 25px;
+  font-size: 28px;
   font-weight: 800;
   letter-spacing: -0.6px;
 }
@@ -358,7 +361,7 @@
   align-items: center;
   gap: 3px;
   color: #12a66a;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -377,7 +380,7 @@
 .chart-unit {
   margin-top: 3px;
   color: #a0a6b5;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 /* =========================
@@ -417,13 +420,13 @@
 
 .cost-donut-center span {
   color: #9299aa;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .cost-donut-center strong {
   margin-top: 5px;
   color: #24283d;
-  font-size: 23px;
+  font-size: 26px;
   font-weight: 800;
 }
 
@@ -438,7 +441,7 @@
   align-items: center;
   gap: 9px;
   color: #697086;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .cost-legend-dot {
@@ -454,7 +457,7 @@
 
 .cost-legend-item strong {
   color: #353a50;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .cost-note {
@@ -465,7 +468,7 @@
   border-radius: 8px;
   background: #fff8e8;
   color: #a87923;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.6;
 }
 
@@ -553,7 +556,7 @@
 .operation-info strong {
   overflow: hidden;
   color: #34394e;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -562,7 +565,7 @@
 .operation-info span {
   overflow: hidden;
   color: #969cad;
-  font-size: 10px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -575,7 +578,7 @@
   justify-content: center;
   padding: 0 8px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750;
 }
 
@@ -609,7 +612,7 @@
   background: transparent;
   color: #6366f1;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   text-decoration: none;
   cursor: pointer;
@@ -646,7 +649,7 @@
   background: #fbfcfe;
   color: #34394e;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 13px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -676,7 +679,7 @@
   border-bottom: 1px solid #edf0f6;
   background: #fafbfe;
   color: #9299aa;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 650;
 }
 
@@ -684,7 +687,7 @@
   padding: 14px 10px;
   border-bottom: 1px solid #f0f1f6;
   color: #60677c;
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .piano-table tbody tr:last-child td {
@@ -697,14 +700,14 @@
 
 .piano-name {
   color: #34394e;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .piano-meta {
   margin-top: 5px;
   color: #9ba1af;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .piano-revenue {
@@ -717,7 +720,7 @@
   align-items: center;
   padding: 5px 8px;
   border-radius: 6px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
 }
 
@@ -747,7 +750,7 @@
   }
 
   .stats-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -804,11 +807,11 @@
   }
 
   .dashboard-title {
-    font-size: 22px;
+    font-size: 24px;
   }
 
   .dashboard-subtitle {
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .dashboard-toolbar-actions {
@@ -832,7 +835,8 @@
   }
 
   .stat-card {
-    padding: 14px;
+    min-height: 150px;
+    padding: 18px;
   }
 
   .stat-card-top {
@@ -847,15 +851,16 @@
   }
 
   .stat-change {
-    font-size: 10px;
+    font-size: 11px;
   }
 
   .stat-value {
-    font-size: 19px;
+    font-size: 24px;
   }
 
   .stat-title {
     min-height: 30px;
+    font-size: 13px;
     line-height: 1.5;
   }
 

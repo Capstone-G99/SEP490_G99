@@ -100,10 +100,10 @@ public sealed class PermissionRepository : IPermissionRepository
             return true;
         }
 
-        var distinctIds = permissionIds.Distinct().ToArray();
+        var distinctIds = permissionIds.Distinct().ToList();
         var existingCount = await _context.Permissions
             .CountAsync(permission => distinctIds.Contains(permission.PermissionId), cancellationToken);
 
-        return existingCount == distinctIds.Length;
+        return existingCount == distinctIds.Count;
     }
 }

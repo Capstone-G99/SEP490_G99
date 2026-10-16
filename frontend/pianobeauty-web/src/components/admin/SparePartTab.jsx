@@ -69,7 +69,6 @@ export default function SparePartTab({ onCreateProposal }) {
 
   useEffect(() => {
     loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterCategory, onlyBelowThreshold]);
 
   const handleSearchKey = (e) => {

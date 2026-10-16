@@ -209,6 +209,7 @@ export default function ReceivingRecordDetail() {
   const [expandedItems, setExpandedItems] = useState({});
   const [openFormItems, setOpenFormItems] = useState({});
   const [entryPages, setEntryPages] = useState({});
+  const [quantityDrafts, setQuantityDrafts] = useState({});
   const [sortDirections, setSortDirections] = useState({});
   const [editingEntryId, setEditingEntryId] = useState(null);
   const [editingForm, setEditingForm] = useState({ containerName: "", quantity: "", locationId: "", notes: "" });
@@ -1807,10 +1808,8 @@ export default function ReceivingRecordDetail() {
     } catch (cause) {
       const apiMsg = cause.response?.data?.error?.message || apiErrorMessage(cause, "Không thể lưu container.");
       setError(`[Lưu container thất bại] ${apiMsg}`);
-      // eslint-disable-next-line no-console
       console.error("saveContainer failed:", cause.response?.data || cause);
       if (cause.response?.data?.errors) {
-        // eslint-disable-next-line no-console
         console.error("saveContainer validation errors:", cause.response.data.errors);
       }
     } finally {
@@ -3677,6 +3676,7 @@ export default function ReceivingRecordDetail() {
     const { entry, product, containerName, isSparePart, totalOrdered, maxQuotaForThisEntry, isAlreadyUnexpected, notes, items, quantity, locationId } = editingEntryModal;
     const currentCount = isSparePart ? Number(quantity || 0) : (items?.length || 0);
     const isExceeding = !isAlreadyUnexpected && currentCount > maxQuotaForThisEntry;
+    const excessAmount = Math.max(0, currentCount - maxQuotaForThisEntry);
     const editingSparePart = isSparePart ? (
       spareParts.find((s) => Number(s.sparePartId) === Number(product.sparePartId))
       || spareParts.find((s) => normalize(s.partName) === normalize(product.instrumentName))

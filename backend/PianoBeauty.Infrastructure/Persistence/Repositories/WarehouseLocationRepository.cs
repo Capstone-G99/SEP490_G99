@@ -17,13 +17,13 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
 
     public async Task<IReadOnlyList<LocationPartStockDto>> GetPartStockAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default)
     {
-        var ids = locationIds.Distinct().ToArray();
+        var ids = locationIds.Distinct().ToList();
         var lots = await _context.SparePartLots.AsNoTracking().Include(l => l.SparePart)
             .Where(l => l.LocationId.HasValue && ids.Contains(l.LocationId.Value)).ToListAsync(cancellationToken);
-        var entryIds = lots.Where(l => l.ReceivingQuantityEntryId.HasValue).Select(l => l.ReceivingQuantityEntryId!.Value).ToArray();
+        var entryIds = lots.Where(l => l.ReceivingQuantityEntryId.HasValue).Select(l => l.ReceivingQuantityEntryId!.Value).ToList();
         var entries = await _context.ReceivingQuantityEntries.AsNoTracking().Include(e => e.ReceivingRecord)
             .Where(e => entryIds.Contains(e.ReceivingQuantityEntryId)).ToDictionaryAsync(e => e.ReceivingQuantityEntryId, cancellationToken);
-        var lotIds = lots.Select(l => l.SparePartLotId).ToArray();
+        var lotIds = lots.Select(l => l.SparePartLotId).ToList();
         var withdrawals = await _context.RepairMaterialAllocations.AsNoTracking().Where(a => lotIds.Contains(a.SparePartLotId))
             .Select(a => new { a.SparePartLotId, Value = new PartWithdrawalDto
             {
@@ -60,7 +60,7 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             };
         }).ToList();
         var legacyParts = await _context.SpareParts.AsNoTracking().Where(p => p.LocationId.HasValue && ids.Contains(p.LocationId.Value)).ToListAsync(cancellationToken);
-        var partIds = legacyParts.Select(p => p.SparePartId).ToArray();
+        var partIds = legacyParts.Select(p => p.SparePartId).ToList();
         var lotTotals = await _context.SparePartLots.Where(l => partIds.Contains(l.SparePartId)).GroupBy(l => l.SparePartId)
             .Select(g => new { Id = g.Key, Quantity = g.Sum(l => l.RemainingQuantity) }).ToDictionaryAsync(g => g.Id, g => g.Quantity, cancellationToken);
         foreach (var part in legacyParts)

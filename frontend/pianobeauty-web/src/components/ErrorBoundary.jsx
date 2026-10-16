@@ -17,7 +17,6 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     // Log đầy đủ ra console cho dev
-    // eslint-disable-next-line no-console
     console.error("[ErrorBoundary] Caught error:", error, info);
     this.setState({ info });
   }

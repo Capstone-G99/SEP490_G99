@@ -128,7 +128,7 @@ public sealed class SparePartRepository : ISparePartRepository
     public async Task<Dictionary<long, List<SparePartPriceBranchDto>>> GetPriceBranchesAsync(
         IEnumerable<long> sparePartIds, CancellationToken cancellationToken = default)
     {
-        var ids = sparePartIds.Distinct().ToArray();
+        var ids = sparePartIds.Distinct().ToList();
         var lots = await _context.SparePartLots.AsNoTracking()
             .Where(l => ids.Contains(l.SparePartId)).ToListAsync(cancellationToken);
         var parts = await _context.SpareParts.AsNoTracking()

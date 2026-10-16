@@ -9,7 +9,6 @@ export function useBusinessLoad(loader, deps = []) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   // The caller supplies stable primitives in deps, like a selected tab or period.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const load = useCallback(async () => { setBusy(true); setError(''); try { setData(await loader()); } catch (e) { setError(businessError(e)); } finally { setBusy(false); } }, deps);
   useEffect(() => { load(); }, [load]);
   const run = async (action) => { setBusy(true); setError(''); try { await action(); await load(); } catch (e) { setError(businessError(e)); } finally { setBusy(false); } };

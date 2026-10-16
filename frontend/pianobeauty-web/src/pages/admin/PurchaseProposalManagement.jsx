@@ -320,7 +320,7 @@ export default function PurchaseProposalManagement() {
           </div>
           <footer><button type="button" className="ppm-cancel" onClick={() => setShowModal(false)} disabled={saving}>Hủy bỏ</button><button type="submit" className="ppm-submit" disabled={saving}>{saving ? <RefreshCw size={17} className="ppm-spin" /> : <Send size={17} />}{saving ? "Đang tạo..." : "Tạo Proposal Draft"}</button></footer>
         </form>
-      </>}
+      </div>}
     </div>
   );
 }

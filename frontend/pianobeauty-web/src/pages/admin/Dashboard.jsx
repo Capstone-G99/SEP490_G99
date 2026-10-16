@@ -10,6 +10,7 @@ import {
   Package,
   Clock3,
   ArrowUpRight,
+  ArrowDownRight,
   CheckCircle2,
   Truck,
 } from "lucide-react";
@@ -170,7 +171,7 @@ export default function Dashboard() {
                 <article className="stat-card" key={stat.title}>
                   <div className="stat-card-top">
                     <div className={`stat-icon stat-icon-${stat.color}`}>
-                      <Icon size={21} />
+                      <Icon size={24} />
                     </div>
 
                     {stat.change && <span
