@@ -10,6 +10,12 @@ import { apiErrorMessage } from "../../api/apiError";
 import { getCurrentUser } from "../../api/authService";
 import { brandService, instrumentTypeService, instrumentModelService, warehouseService } from "../../api/masterDataService";
 import { Header } from "../../components/header/Header";
+import SalesContractManagement from "../../components/admin/SalesContractManagement";
+import { salesContractService } from "../../services/salesContractService";
+import InvoiceManagement from "../../components/admin/InvoiceManagement";
+import { invoiceService } from "../../services/invoiceService";
+import "./PersonnelManagement.css";
+import "./SupplierBatchManagement.css";
 import {
   Download,
   Table,
@@ -38,6 +44,9 @@ import {
   RotateCcw,
   Package,
   ShoppingCart,
+  FileText,
+  AlertTriangle,
+  Receipt,
 } from "lucide-react";
 const normalize = (value) => String(value || "").trim().toLocaleLowerCase("vi");
 
@@ -439,15 +448,22 @@ export default function SupplierBatchManagement() {
   };
   const [activeTab, setActiveTab] = useState(() => {
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
-    return ["orders", "receiving", "discrepancies"].includes(requestedTab) ? requestedTab : "orders";
+    return ["invoices", "orders", "receiving", "discrepancies", "contracts"].includes(requestedTab) ? (requestedTab === "orders" ? "invoices" : requestedTab) : "contracts";
   });
+  const [salesContractCount, setSalesContractCount] = useState(() => {
+    return salesContractService.getAll().length;
+  });
+  const [invoiceCount, setInvoiceCount] = useState(() => {
+    return invoiceService.getAll().length;
+  });
+  const [selectedContractForInvoice, setSelectedContractForInvoice] = useState(null);
   const [successMessage, setSuccessMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const tabParam = new URLSearchParams(location.search).get("tab");
-    if (["orders", "receiving", "discrepancies"].includes(tabParam)) {
+    if (["invoices", "orders", "receiving", "discrepancies", "contracts"].includes(tabParam)) {
       setActiveTab(tabParam);
     } else if (tabParam === "proposals") {
       setActiveTab("orders");
@@ -1578,7 +1594,7 @@ export default function SupplierBatchManagement() {
   return (
     <div className="personnel-layout">
       <Sidebar />
-      <main className="personnel-main">
+      <main className="personnel-main sbm-main-wrapper">
         <Header />
 
         {/* Floating Toast Notifications */}
@@ -1685,7 +1701,7 @@ export default function SupplierBatchManagement() {
           </div>
         )}
 
-        <div className="sbm-container" style={{ overflowY: 'auto' }}>
+        <div className="sbm-container">
           {loading && <p>Đang tải dữ liệu...</p>}
           
           <div className="sbm-header">
@@ -1695,74 +1711,76 @@ export default function SupplierBatchManagement() {
                 Quản Lý Đơn Đặt Hàng &amp; Nhập Kho
               </h1>
             </div>
-            <div className="sbm-header-actions">
-              <button className="sbm-btn sbm-btn-outline" type="button">
-                <Download size={18} color="#475569" />
-                <span>Xuất Dữ Liệu Lô Hàng (CSV)</span>
-              </button>
-              <button
-                className="sbm-btn sbm-btn-primary"
-                type="button"
-                onClick={() => navigate("/supplier-batch-management/create")}
-              >
-                <PlusCircle size={18} color="#ffffff" />
-                <span>Tạo Đơn Đặt Hàng</span>
-              </button>
-            </div>
           </div>
 
-
-          <div className="sbm-kpi-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-            <div className="sbm-kpi-card">
-              <div className="sbm-kpi-top">
-                <div>
-                  <span className="sbm-kpi-label">Đối Tác</span>
-                  <div className="sbm-kpi-value">{suppliers.length}</div>
-                </div>
-                <div className="sbm-kpi-icon blue"><Building2 size={22} /></div>
-              </div>
-            </div>
-            <div className="sbm-kpi-card">
-              <div className="sbm-kpi-top">
-                <div>
-                  <span className="sbm-kpi-label">Đơn Hàng Ghi Nhận</span>
-                  <div className="sbm-kpi-value">{batches.length}</div>
-                </div>
-                <div className="sbm-kpi-icon blue"><Warehouse size={22} /></div>
-              </div>
-            </div>
-            <div className="sbm-kpi-card">
-              <div className="sbm-kpi-top">
-                <div>
-                  <span className="sbm-kpi-label">Tổng Sản Phẩm Đặt</span>
-                  <div className="sbm-kpi-value" style={{ fontSize: "16px" }}>
-                    <span style={{ color: '#0f172a' }}>{instrumentCount} đàn</span>
-                    <span style={{ color: '#94a3b8', margin: '0 4px', fontSize: '14px' }}>&amp;</span>
-                    <span style={{ color: '#0f172a' }}>{partCount} linh kiện</span>
-                  </div>
-                </div>
-                <div className="sbm-kpi-icon blue"><Music size={22} /></div>
-              </div>
-            </div>
-          </div>
 
           <div className="sbm-workflow-tabs" role="tablist" aria-label="Luồng nhập kho">
+            {/* Step 1: Sales Contract */}
             <button
               type="button"
-              className={activeTab === "orders" ? "active" : ""}
+              role="tab"
+              aria-selected={activeTab === "contracts"}
+              className={`sbm-workflow-tab tab-contracts ${activeTab === "contracts" ? "active" : ""}`}
               onClick={() => {
-                setActiveTab("orders");
+                setActiveTab("contracts");
                 setQuery("");
                 setSupplierFilter("");
                 setStatusFilter("");
-                navigate("?tab=orders", { replace: true });
+                setSalesContractCount(salesContractService.getAll().length);
+                navigate("?tab=contracts", { replace: true });
               }}
             >
-              Đơn nhập hàng<span>{filteredBatches.length}</span>
+              <div className="sbm-workflow-tab-header">
+                <span className="sbm-workflow-step-tag">BƯỚC 1</span>
+                <span className="sbm-workflow-badge">{salesContractCount}</span>
+              </div>
+              <div className="sbm-workflow-tab-body">
+                <div className="sbm-workflow-icon-wrap">
+                  <FileText size={18} />
+                </div>
+                <div className="sbm-workflow-text">
+                  <div className="sbm-workflow-title">Hợp đồng ngoại thương</div>
+                  <div className="sbm-workflow-subtitle">Sales Contract</div>
+                </div>
+              </div>
             </button>
+
+            {/* Step 2: Purchase Orders */}
             <button
               type="button"
-              className={activeTab === "receiving" ? "active" : ""}
+              role="tab"
+              aria-selected={activeTab === "invoices" || activeTab === "orders"}
+              className={`sbm-workflow-tab tab-orders ${activeTab === "invoices" || activeTab === "orders" ? "active" : ""}`}
+              onClick={() => {
+                setActiveTab("invoices");
+                setInvoiceCount(invoiceService.getAll().length);
+                setQuery("");
+                setSupplierFilter("");
+                setStatusFilter("");
+                navigate("?tab=invoices", { replace: true });
+              }}
+            >
+              <div className="sbm-workflow-tab-header">
+                <span className="sbm-workflow-step-tag">BƯỚC 2</span>
+                <span className="sbm-workflow-badge">{invoiceCount}</span>
+              </div>
+              <div className="sbm-workflow-tab-body">
+                <div className="sbm-workflow-icon-wrap">
+                  <Receipt size={18} />
+                </div>
+                <div className="sbm-workflow-text">
+                  <div className="sbm-workflow-title">Hóa đơn thương mại</div>
+                  <div className="sbm-workflow-subtitle">Commercial Invoice</div>
+                </div>
+              </div>
+            </button>
+
+            {/* Step 3: Receiving Records */}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "receiving"}
+              className={`sbm-workflow-tab tab-receiving ${activeTab === "receiving" ? "active" : ""}`}
               onClick={() => {
                 setActiveTab("receiving");
                 setQuery("");
@@ -1771,11 +1789,27 @@ export default function SupplierBatchManagement() {
                 navigate("?tab=receiving", { replace: true });
               }}
             >
-              Phiếu nhập kho <span>{filteredReceivingRecords.length}</span>
+              <div className="sbm-workflow-tab-header">
+                <span className="sbm-workflow-step-tag">BƯỚC 3</span>
+                <span className="sbm-workflow-badge">{filteredReceivingRecords.length}</span>
+              </div>
+              <div className="sbm-workflow-tab-body">
+                <div className="sbm-workflow-icon-wrap">
+                  <Warehouse size={18} />
+                </div>
+                <div className="sbm-workflow-text">
+                  <div className="sbm-workflow-title">Phiếu nhập kho</div>
+                  <div className="sbm-workflow-subtitle">Receiving Records</div>
+                </div>
+              </div>
             </button>
+
+            {/* Step 4: Discrepancies */}
             <button
               type="button"
-              className={activeTab === "discrepancies" ? "active" : ""}
+              role="tab"
+              aria-selected={activeTab === "discrepancies"}
+              className={`sbm-workflow-tab tab-discrepancies ${activeTab === "discrepancies" ? "active" : ""}`}
               onClick={() => {
                 setActiveTab("discrepancies");
                 setQuery("");
@@ -1784,10 +1818,23 @@ export default function SupplierBatchManagement() {
                 navigate("?tab=discrepancies", { replace: true });
               }}
             >
-              Báo cáo sai lệch <span>{filteredDiscrepancies.length}</span>
+              <div className="sbm-workflow-tab-header">
+                <span className="sbm-workflow-step-tag">BƯỚC 4</span>
+                <span className="sbm-workflow-badge">{filteredDiscrepancies.length}</span>
+              </div>
+              <div className="sbm-workflow-tab-body">
+                <div className="sbm-workflow-icon-wrap">
+                  <AlertTriangle size={18} />
+                </div>
+                <div className="sbm-workflow-text">
+                  <div className="sbm-workflow-title">Báo cáo sai lệch</div>
+                  <div className="sbm-workflow-subtitle">Discrepancy Check</div>
+                </div>
+              </div>
             </button>
           </div>
 
+          {activeTab !== "contracts" && activeTab !== "invoices" && activeTab !== "orders" && (
           <div className="sbm-filter-bar">
             <div className="sbm-filter-grid">
               <div className="sbm-filter-item" style={{ gridColumn: "span 2" }}>
@@ -1909,268 +1956,47 @@ export default function SupplierBatchManagement() {
               </button>
             </div>
           </div>
+          )}
 
-          <div className="sbm-split-view">
-            {/* Orders Panel */}
-            {activeTab === "orders" && (
-            <div className="sbm-panel" style={{ flex: 1 }}>
-              <div className="sbm-panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                <div className="sbm-panel-title">
-                  <Database color="#8f55d9" size={20} />
-                  <span>Danh Sách Đơn Nhập Hàng</span>
-                </div>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                    style={{ fontSize: '12px', padding: '4px 10px' }}
-                    onClick={collapseAllBatches}
-                    title="Chỉ hiển thị đơn PO mẹ, ẩn tất cả đơn PO con"
-                  >
-                    Thu gọn
-                  </button>
-                  <button
-                    type="button"
-                    className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                    style={{ fontSize: '12px', padding: '4px 10px' }}
-                    onClick={expandAllBatches}
-                    title="Mở rộng tất cả đơn PO con"
-                  >
-                    Mở rộng tất cả
-                  </button>
-                </div>
-              </div>
-              <div className="sbm-table-wrapper">
-                <table className="sbm-table sbm-po-table">
-                  <colgroup>
-                    <col className="sbm-col-stt" style={{ width: "50px" }} />
-                    <col className="sbm-col-code" />
-                    <col className="sbm-col-supplier" />
-                    <col className="sbm-col-quantity" />
-                    <col className="sbm-col-status" />
-                    <col className="sbm-col-created" />
-                    <col className="sbm-col-updated" />
-                    <col className="sbm-col-actions" />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th>STT</th>
-                      <th>Mã Đơn Nhập Hàng</th>
-                      <th>Nhà Cung Cấp</th>
-                      <th>TỔNG Số Lượng</th>
-                      <th>Trạng Thái</th>
-                      <th>Ngày Tạo</th>
-                      <th>Ngày Cập Nhật</th>
-                      <th style={{ textAlign: 'right' }}>Thao Tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {paginatedList.length === 0 ? (
-                      <tr><td colSpan="8" className="sbm-empty-cell">{hasActiveFilter ? "Không tìm thấy đơn hàng nào phù hợp với bộ lọc." : "Chưa có đơn nhập hàng nào."}</td></tr>
-                    ) : (
-                      paginatedList.map((batch, index) =>
-                        renderBatchTree(batch, 0, (currentPage - 1) * PAGE_SIZE + index + 1)
-                      )
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', background: '#ffffff', borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '10px' }}>
-                <span style={{ color: '#64748b', fontSize: '13px', fontWeight: '500' }}>
-                  Hiển thị {currentList.length === 0 ? 0 : ((currentPage - 1) * PAGE_SIZE) + 1} - {Math.min(currentPage * PAGE_SIZE, currentList.length)} trên {currentList.length} dòng
-                </span>
-                {totalPages > 1 && (
-                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                      disabled={currentPage <= 1}
-                      onClick={() => setCurrentPage((p) => p - 1)}
-                    >
-                      Trang trước
-                    </button>
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                      <button
-                        key={pageNum}
-                        type="button"
-                        className={`sbm-btn sbm-btn-sm ${pageNum === currentPage ? 'sbm-btn-primary' : 'sbm-btn-outline'}`}
-                        style={{ padding: '4px 10px', fontSize: '13px', minWidth: '32px' }}
-                        onClick={() => setCurrentPage(pageNum)}
-                      >
-                        {pageNum}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                      disabled={currentPage >= totalPages}
-                      onClick={() => setCurrentPage((p) => p + 1)}
-                    >
-                      Trang sau
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-            )}
-
-            {/* Receiving Records Panel */}
-            {activeTab === "receiving" && (
-              <div className="sbm-panel sbm-receiving-list-panel" style={{ flex: 1 }}>
-                <div className="sbm-panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                  <div className="sbm-panel-title">
-                    <Archive color="#7c3aed" size={20} />
-                    <span>Danh sách phiếu nhập kho</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                      style={{ fontSize: '12px', padding: '4px 10px' }}
-                      onClick={collapseAllReceivings}
-                      title="Chỉ hiển thị phiếu nhập kho mẹ, ẩn tất cả phiếu con"
-                    >
-                      Thu gọn
-                    </button>
-                    <button
-                      type="button"
-                      className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                      style={{ fontSize: '12px', padding: '4px 10px' }}
-                      onClick={expandAllReceivings}
-                      title="Mở rộng tất cả phiếu nhập con"
-                    >
-                      Mở rộng tất cả
-                    </button>
-                  </div>
-                </div>
-                <div className="sbm-table-wrapper"><table className="sbm-table"><thead><tr><th>STT</th><th>Mã phiếu</th><th>Ngày nhận</th><th>Trạng thái</th><th>Ngày Tạo</th><th>Ngày Cập Nhật</th><th>Thao tác</th></tr></thead><tbody>
-                  {paginatedList.length === 0 ? (
-                    <tr><td colSpan="7" className="sbm-empty-cell">{hasActiveFilter ? "Không tìm thấy phiếu nhập kho nào phù hợp với bộ lọc." : "Chưa có phiếu nhập kho."}</td></tr>
-                  ) : (
-                    paginatedList.map((record, index) =>
-                      renderReceivingTree(record, 0, (currentPage - 1) * PAGE_SIZE + index + 1)
-                    )
-                  )}
-                </tbody></table></div>
-
-                <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', background: '#ffffff', borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '10px' }}>
-                  <span style={{ color: '#64748b', fontSize: '13px', fontWeight: '500' }}>
-                    Hiển thị {currentList.length === 0 ? 0 : ((currentPage - 1) * PAGE_SIZE) + 1} - {Math.min(currentPage * PAGE_SIZE, currentList.length)} trên {currentList.length} dòng
-                  </span>
-                  {totalPages > 1 && (
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        disabled={currentPage <= 1}
-                        onClick={() => setCurrentPage((p) => p - 1)}
-                      >
-                        Trang trước
-                      </button>
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                        <button
-                          key={pageNum}
-                          type="button"
-                          className={`sbm-btn sbm-btn-sm ${pageNum === currentPage ? 'sbm-btn-primary' : 'sbm-btn-outline'}`}
-                          style={{ padding: '4px 10px', fontSize: '13px', minWidth: '32px' }}
-                          onClick={() => setCurrentPage(pageNum)}
-                        >
-                          {pageNum}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        disabled={currentPage >= totalPages}
-                        onClick={() => setCurrentPage((p) => p + 1)}
-                      >
-                        Trang sau
-                      </button>
-                    </div>
-                  )}
-                </div>
+          <div className="sbm-split-view" style={{ overflow: "visible" }}>
+            {/* Step 2: Commercial Invoice Panel (Replaces Đơn nhập hàng) */}
+            {(activeTab === "invoices" || activeTab === "orders") && (
+              <div className="sbm-panel" style={{ flex: 1, border: "none", background: "transparent", boxShadow: "none", padding: 0, overflow: "visible" }}>
+                <InvoiceManagement
+                  initialContractForImport={selectedContractForInvoice}
+                  onImportComplete={() => {
+                    setInvoiceCount(invoiceService.getAll().length);
+                  }}
+                  onSelectReceiving={() => {
+                    setActiveTab("receiving");
+                    navigate("?tab=receiving", { replace: true });
+                  }}
+                />
               </div>
             )}
 
-            {/* Discrepancies Panel */}
-            {activeTab === "discrepancies" && (
-              <div className="sbm-panel sbm-discrepancy-panel" style={{ flex: 1 }}>
-                <div className="sbm-panel-header"><div className="sbm-panel-title"><ShieldCheck color="#dc2626" size={20} /><span>Danh Sách Báo Cáo Sai Lệch</span></div></div>
-                <div className="sbm-table-wrapper"><table className="sbm-table"><thead><tr><th>STT</th><th>Phiếu nhập</th><th>PO gốc</th><th>Trạng thái</th><th>Ngày Tạo</th><th>Ngày Cập Nhật</th><th>Thao tác</th></tr></thead><tbody>
-                  {paginatedList.length === 0 ? (
-                    <tr><td colSpan="7" className="sbm-empty-cell">{hasActiveFilter ? "Không tìm thấy báo cáo sai lệch nào phù hợp với bộ lọc." : "Chưa có báo cáo sai lệch."}</td></tr>
-                  ) : (
-                    paginatedList.map((report, index) => {
-                      const isPendingDisc = report.status === "PendingManager" || report.status === "Pending" || report.status === "AwaitingManager";
-                      const isSuppDisc = report.status === "SupplementRequired" || report.status === "RequestSupplement";
-                      const isRejectDisc = report.status === "AcceptedActual" || report.status === "AcceptActual";
-
-                      const rowBg = isPendingDisc ? "#fffbeb" : isSuppDisc ? "#f0fdf4" : isRejectDisc ? "#fef2f2" : undefined;
-                      const badgeClass = isSuppDisc ? "sbm-badge-green" : isRejectDisc ? "sbm-badge-red" : "sbm-badge-yellow";
-
-                      return (
-                        <tr key={report.discrepancyReportId} style={{ background: rowBg }}>
-                          <td className="sbm-text-muted">{(currentPage - 1) * PAGE_SIZE + index + 1}</td>
-                          <td><b>{report.receivingCode}</b></td>
-                          <td>{report.batchCode}</td>
-                          <td>
-                            <span className={`sbm-badge ${badgeClass}`}>
-                              {formatReceivingStatus(report.status)}
-                            </span>
-                            {report.supplementalBatchCode && <small className="sbm-receiving-code"> → {report.supplementalBatchCode}</small>}
-                          </td>
-                          <td>{formatDate(getItemCreatedDate(report, "discrepancy"))}</td>
-                          <td>{formatDate(getItemUpdatedDate(report, "discrepancy"))}</td>
-                          <td>
-                            <div className="sbm-table-actions">
-                              <button type="button" className="sbm-btn sbm-btn-outline sbm-table-btn" onClick={() => navigate(`/supplier-batch-management/receiving/${report.receivingRecordId}`)}>
-                                Xem chi tiết
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody></table></div>
-
-                <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', background: '#ffffff', borderTop: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '10px' }}>
-                  <span style={{ color: '#64748b', fontSize: '13px', fontWeight: '500' }}>
-                    Hiển thị {currentList.length === 0 ? 0 : ((currentPage - 1) * PAGE_SIZE) + 1} - {Math.min(currentPage * PAGE_SIZE, currentList.length)} trên {currentList.length} dòng
-                  </span>
-                  {totalPages > 1 && (
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        disabled={currentPage <= 1}
-                        onClick={() => setCurrentPage((p) => p - 1)}
-                      >
-                        Trang trước
-                      </button>
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                        <button
-                          key={pageNum}
-                          type="button"
-                          className={`sbm-btn sbm-btn-sm ${pageNum === currentPage ? 'sbm-btn-primary' : 'sbm-btn-outline'}`}
-                          style={{ padding: '4px 10px', fontSize: '13px', minWidth: '32px' }}
-                          onClick={() => setCurrentPage(pageNum)}
-                        >
-                          {pageNum}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        disabled={currentPage >= totalPages}
-                        onClick={() => setCurrentPage((p) => p + 1)}
-                      >
-                        Trang sau
-                      </button>
-                    </div>
-                  )}
-                </div>
+            {/* Sales Contract Panel */}
+            {activeTab === "contracts" && (
+              <div className="sbm-panel" style={{ flex: 1, border: "none", background: "transparent", boxShadow: "none", padding: 0, overflow: "visible" }}>
+                <SalesContractManagement
+                  suppliers={suppliers}
+                  warehouses={warehouses}
+                  brands={brands}
+                  types={types}
+                  models={models}
+                  onConvertToBatchSuccess={() => {
+                    loadData();
+                    setActiveTab("invoices");
+                    setInvoiceCount(invoiceService.getAll().length);
+                    navigate("?tab=invoices", { replace: true });
+                  }}
+                  onNavigateToInvoices={(contract) => {
+                    setSelectedContractForInvoice(contract);
+                    setActiveTab("invoices");
+                    setInvoiceCount(invoiceService.getAll().length);
+                    navigate("?tab=invoices", { replace: true });
+                  }}
+                />
               </div>
             )}
 
@@ -4243,7 +4069,7 @@ export function PurchaseOrderCreate() {
   return (
     <div className="personnel-layout">
       <Sidebar />
-      <main className="personnel-main">
+      <main className="personnel-main sbm-main-wrapper">
         <Header />
         <form
           className="sbm-container sbm-detail-page sbm-create-page"

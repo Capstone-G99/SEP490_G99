@@ -1,0 +1,871 @@
+import * as XLSX from "xlsx";
+import * as pdfjsLib from "pdfjs-dist";
+import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData";
+
+if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
+}
+
+const STORAGE_KEY = "pb_sales_contracts";
+
+export const salesContractService = {
+  // Retrieve all contracts from localStorage, initializing with default sample contract if empty
+  getAll() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        const initial = [EPCO_SALES_CONTRACT_INITIAL];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+        return initial;
+      }
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        const initial = [EPCO_SALES_CONTRACT_INITIAL];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+        return initial;
+      }
+      return parsed.map((c) => {
+        let status = c.status || "Active";
+        if (status === "Draft") status = "Active";
+        else if (status === "InTransit" || status === "PaidPhase1") status = "PaidPhase1_InTransit";
+        else if (status === "Completed" || status === "PaidPhase3") status = "PaidPhase3_Completed";
+        else if (status === "PaidPhase3_Shortage") {
+          status = c.shortageResolution === "Deduct" ? "PaidPhase3_Shortage_Deduct" : "PaidPhase3_Shortage_NextBatch";
+        }
+
+        return {
+          ...c,
+          status,
+          condition: c.condition || "Used",
+          items: (c.items || []).map((it) => ({
+            ...it,
+            condition: it.condition || (/new|mới/i.test(it.usedInstrument || "") ? "New" : "Used"),
+          })),
+        };
+      });
+    } catch (err) {
+      console.error("Error reading sales contracts from localStorage:", err);
+      return [EPCO_SALES_CONTRACT_INITIAL];
+    }
+  },
+
+  getById(id) {
+    const list = this.getAll();
+    return list.find((c) => String(c.contractId) === String(id) || String(c.contractNo) === String(id)) || null;
+  },
+
+  save(contract) {
+    const list = this.getAll();
+    const now = new Date().toISOString();
+    
+    // Auto-calculate totals
+    const items = contract.items || [];
+    const totalAmount = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)), 0);
+    const totalUnits = items.reduce((sum, item) => {
+      // Exclude accessories/benches from unit count if specified, or count all items with quantity
+      const isBenchOrAccessory = /bench|ghế|phụ kiện|accessory/i.test(item.usedInstrument || "");
+      return isBenchOrAccessory ? sum : sum + Number(item.quantity || 1);
+    }, 0);
+
+    const mappedItems = items.map((it, idx) => ({
+      no: idx + 1,
+      usedInstrument: it.usedInstrument || "UPRIGHT PIANO",
+      condition: it.condition || (/new|mới/i.test(it.usedInstrument || "") ? "New" : "Used"),
+      maker: (it.maker || "").trim(),
+      modelNo: (it.modelNo || "").trim(),
+      serialNo: (it.serialNo || "").trim(),
+      quantity: Number(it.quantity || 1),
+      year: it.year ? Number(it.year) : null,
+      origin: (it.origin || "").trim(),
+      price: Number(it.price || 0),
+    }));
+
+    const hasUsed = mappedItems.some((i) => i.condition === "Used");
+    const hasNew = mappedItems.some((i) => i.condition === "New");
+    const contractCondition = contract.condition || (hasUsed && hasNew ? "Mixed" : hasNew ? "New" : "Used");
+
+    const fullContract = {
+      ...contract,
+      condition: contractCondition,
+      contractId: contract.contractId || `SC-${Date.now()}`,
+      contractNo: (contract.contractNo || "").trim(),
+      totalAmount,
+      totalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      updatedAt: now,
+      items: mappedItems,
+    };
+
+    const existingIdx = list.findIndex((c) => c.contractId === fullContract.contractId);
+    let updatedList;
+    if (existingIdx >= 0) {
+      updatedList = [...list];
+      updatedList[existingIdx] = { ...updatedList[existingIdx], ...fullContract };
+    } else {
+      fullContract.createdAt = fullContract.createdAt || now;
+      updatedList = [fullContract, ...list];
+    }
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+    return fullContract;
+  },
+
+  remove(id) {
+    const list = this.getAll();
+    const filtered = list.filter((c) => String(c.contractId) !== String(id) && String(c.contractNo) !== String(id));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+    return filtered;
+  },
+
+  updateStatus(id, newStatus, extraData = {}) {
+    const list = this.getAll();
+    const idx = list.findIndex((c) => String(c.contractId) === String(id) || String(c.contractNo) === String(id));
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        status: newStatus,
+        ...extraData,
+        updatedAt: new Date().toISOString(),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      return list[idx];
+    }
+    return null;
+  },
+
+  resetDefaults() {
+    const initial = [EPCO_SALES_CONTRACT_INITIAL];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+    return initial;
+  },
+
+  // Parse PDF file (.pdf)
+  async parsePdf(file) {
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      const data = new Uint8Array(arrayBuffer);
+      const loadingTask = pdfjsLib.getDocument({
+        data,
+        useWorkerFetch: true,
+        isEvalSupported: false,
+        useSystemFonts: true,
+      });
+      const doc = await loadingTask.promise;
+      const allLines = [];
+
+      for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
+        const page = await doc.getPage(pageNum);
+        const textContent = await page.getTextContent();
+
+        // Map items with position coordinates
+        const items = textContent.items.map((it) => ({
+          text: it.str,
+          x: it.transform[4],
+          y: it.transform[5],
+        }));
+
+        // Sort items: Y descending (top to bottom), then X ascending (left to right)
+        items.sort((a, b) => {
+          if (Math.abs(a.y - b.y) > 3) {
+            return b.y - a.y;
+          }
+          return a.x - b.x;
+        });
+
+        // Group into lines by Y proximity (within 3pt)
+        let currentLine = [];
+        let currentY = null;
+        for (const it of items) {
+          if (!it.text || !it.text.trim()) continue;
+          if (currentY === null || Math.abs(it.y - currentY) <= 3) {
+            currentLine.push(it);
+            if (currentY === null) currentY = it.y;
+          } else {
+            if (currentLine.length > 0) {
+              currentLine.sort((a, b) => a.x - b.x);
+              allLines.push(currentLine.map((i) => i.text.trim()).join(" "));
+            }
+            currentLine = [it];
+            currentY = it.y;
+          }
+        }
+        if (currentLine.length > 0) {
+          currentLine.sort((a, b) => a.x - b.x);
+          allLines.push(currentLine.map((i) => i.text.trim()).join(" "));
+        }
+      }
+
+      if (allLines.length === 0) {
+        throw new Error("Không thể trích xuất văn bản từ file PDF (file có thể là bản scan dạng hình ảnh).");
+      }
+
+      return this.parseExtractedPdfLines(allLines, file.name);
+    } catch (err) {
+      console.error("PDF Parsing Error:", err);
+      throw new Error(`Lỗi đọc file PDF: ${err.message || err}`);
+    }
+  },
+
+  // Parse extracted PDF text lines into structured Contract object
+  parseExtractedPdfLines(allLines, fileName = "") {
+    let contractNo = "";
+    let contractDate = "";
+    let sellerName = "EPCO INC.";
+    let sellerAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
+    let sellerTel = "81-48-954-7577";
+    let sellerFax = "81-48-954-7584";
+    let sellerPresident = "RYOTA NAKAMURA";
+    let buyerName = "";
+    let buyerAddress = "";
+    let buyerTel = "";
+    let buyerEmail = "";
+    let buyerTaxCode = "";
+    let portOfLoading = "YOKOHAMA";
+    let portOfDischarge = "CAT LAI";
+    let shipmentDate = "August ,2026";
+    let termsOfPayment = "100 % TT ADVANCED PAYMENT";
+    let containerDetails = "1 x 40ftHQ CONTAINER";
+    let currency = "JPY";
+
+    let payingBank = "MUFG BANK, LTD.";
+    let bankBranch = "SOKA BRANCH";
+    let bankAddress = "2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN";
+    let swiftCode = "BOTKJPJT";
+    let accountNumber = "291-1496330";
+    let beneficiaryName = "EPCO Inc.";
+    let beneficiaryAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
+
+    // 1. Scan Metadata
+    for (const line of allLines) {
+      if (/NO:\s*([A-Za-z0-9\-_]+)/i.test(line)) {
+        const m = line.match(/NO:\s*([A-Za-z0-9\-_]+)/i);
+        if (m) contractNo = m[1].trim();
+      }
+      if (/DATE:\s*([A-Za-z0-9,\s]+)/i.test(line) && !contractDate) {
+        const m = line.match(/DATE:\s*([A-Za-z0-9,\s]+)/i);
+        if (m) contractDate = m[1].trim();
+      }
+      if (/MESSERS:\s*(.*)/i.test(line)) {
+        const m = line.match(/MESSERS:\s*(.*)/i);
+        if (m) buyerName = m[1].trim();
+      }
+      if (/ADDRESS:\s*(.*)/i.test(line) && !buyerAddress) {
+        const m = line.match(/ADDRESS:\s*(.*)/i);
+        if (m) buyerAddress = m[1].trim();
+      }
+      if (/TEL:\s*(\+?[0-9\-]+)/i.test(line) && !buyerTel) {
+        const m = line.match(/TEL:\s*(\+?[0-9\-]+)/i);
+        if (m) buyerTel = m[1].trim();
+      }
+      if (/Email:\s*([^\s]+)/i.test(line)) {
+        const m = line.match(/Email:\s*([^\s]+)/i);
+        if (m) buyerEmail = m[1].trim();
+      }
+      if (/Tax code:\s*['"]?([0-9]+)/i.test(line)) {
+        const m = line.match(/Tax code:\s*['"]?([0-9]+)/i);
+        if (m) buyerTaxCode = m[1].trim();
+      }
+      if (/FROM:\s*([A-Za-z\s]+)/i.test(line)) {
+        const m = line.match(/FROM:\s*([A-Za-z\s]+)/i);
+        if (m) portOfLoading = m[1].trim();
+      }
+      if (/TO:\s*([A-Za-z\s]+)/i.test(line)) {
+        const m = line.match(/TO:\s*([A-Za-z\s]+)/i);
+        if (m) portOfDischarge = m[1].trim();
+      }
+      if (/TERMS\s+OF\s+PAYMENT:\s*(.*)/i.test(line)) {
+        const m = line.match(/TERMS\s+OF\s+PAYMENT:\s*(.*)/i);
+        if (m) termsOfPayment = m[1].trim();
+      }
+      if (/DATE\s+OF\s+SHIPMENT:\s*(.*)/i.test(line)) {
+        const m = line.match(/DATE\s+OF\s+SHIPMENT:\s*(.*)/i);
+        if (m) shipmentDate = m[1].trim();
+      }
+      if (/TOTAL:\s*(.*)/i.test(line) && /CONTAINER/i.test(line)) {
+        const m = line.match(/TOTAL:\s*(.*)/i);
+        if (m) containerDetails = m[1].trim();
+      }
+      if (/Paying Bank\s+(.*)/i.test(line)) {
+        const m = line.match(/Paying Bank\s+(.*)/i);
+        if (m) payingBank = m[1].trim();
+      }
+      if (/Branch\s+(.*)/i.test(line)) {
+        const m = line.match(/Branch\s+(.*)/i);
+        if (m) bankBranch = m[1].trim();
+      }
+      if (/Address\s+(.*)/i.test(line) && line.includes("TAKASAGO")) {
+        const m = line.match(/Address\s+(.*)/i);
+        if (m) bankAddress = m[1].trim();
+      }
+      if (/SWIFT code\s+(.*)/i.test(line)) {
+        const m = line.match(/SWIFT code\s+(.*)/i);
+        if (m) swiftCode = m[1].trim();
+      }
+      if (/Acount Number\s+(.*)/i.test(line) || /Account Number\s+(.*)/i.test(line)) {
+        const m = line.match(/A?count Number\s+(.*)/i);
+        if (m) accountNumber = m[1].trim();
+      }
+      if (/Beneficiary's Name\s+(.*)/i.test(line)) {
+        const m = line.match(/Beneficiary's Name\s+(.*)/i);
+        if (m) beneficiaryName = m[1].trim();
+      }
+      if (/Beneficiary's Address\s+(.*)/i.test(line)) {
+        const m = line.match(/Beneficiary's Address\s+(.*)/i);
+        if (m) beneficiaryAddress = m[1].trim();
+      }
+    }
+
+    // Fallbacks
+    if (!contractNo) {
+      const matchFile = fileName.match(/([A-Za-z0-9\-_]+)/);
+      contractNo = matchFile ? matchFile[1] : `SC-${Date.now()}`;
+    }
+    if (!buyerName) {
+      buyerName = "SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY";
+    }
+    if (!buyerAddress) {
+      buyerAddress = "Lot GH 17, Tan Vien Resettlement Area, An Thang Commune, An Lao District, Hai Phong City, Vietnam";
+    }
+
+    // 2. Parse Items
+    const items = [];
+    const instrumentCategories = [
+      "DIGITAL GRAND PIANO",
+      "DIGITAL UPRIGHT PIANO",
+      "UPRIGHT PIANO",
+      "DIGITAL PIANO",
+      "ELECTRIC ORGAN",
+      "GRAND PIANO",
+      "PIANO BENCH",
+    ];
+    const knownMakers = [
+      "DIAPASON",
+      "ETERNA",
+      "GERSHWIN",
+      "GORS ＆ KALLMANN",
+      "GORS＆KALLMANN",
+      "GORS & KALLMANN",
+      "KAISER",
+      "KAWAI",
+      "YAMAHA",
+      "ROLAND",
+      "CASIO",
+      "KORG",
+    ];
+
+    for (const line of allLines) {
+      const itemMatch = line.match(/^(\d+)\s+(.*)$/);
+      if (!itemMatch) continue;
+      const no = parseInt(itemMatch[1], 10);
+      let rest = itemMatch[2].trim();
+
+      // Skip lines where first number is page number or STT out of range, or headers
+      if (/^(INSTRUMENT|MAKER|MODEL|SERIAL|QUANTITY|YEAR|ORIGIN|PRICE)/i.test(rest)) continue;
+      if (no > 300) continue; // safety guard
+
+      // 1. Price at the very end
+      let price = 0;
+      const priceMatch = rest.match(/[¥$]?\s*([0-9,]+)\s*$/);
+      if (priceMatch) {
+        price = parseInt(priceMatch[1].replace(/,/g, ""), 10) || 0;
+        rest = rest.slice(0, priceMatch.index).trim();
+      }
+
+      // Special case for Bench: e.g. PIANO BENCH 60
+      if (/PIANO BENCH|BENCH/i.test(rest)) {
+        const qtyMatch = rest.match(/(\d+)\s*$/);
+        const qty = qtyMatch ? parseInt(qtyMatch[1], 10) : 1;
+        items.push({
+          no,
+          usedInstrument: "PIANO BENCH",
+          condition: "Used",
+          maker: "",
+          modelNo: "",
+          serialNo: "",
+          quantity: qty,
+          year: null,
+          origin: "",
+          price,
+        });
+        continue;
+      }
+
+      // 2. Trailing Origin: e.g. JPN, IDN, IND, MYS, CHN
+      let origin = "";
+      const originMatch = rest.match(/\s+([A-Z]{3})\s*$/);
+      if (originMatch) {
+        origin = originMatch[1];
+        rest = rest.slice(0, originMatch.index).trim();
+      }
+
+      // 3. Trailing Year: e.g. 1995, 2012
+      let year = null;
+      const yearMatch = rest.match(/\s+(\b(19\d\d|20\d\d)\b)\s*$/);
+      if (yearMatch) {
+        year = parseInt(yearMatch[1], 10);
+        rest = rest.slice(0, yearMatch.index).trim();
+      }
+
+      // 4. Trailing Quantity: usually 1
+      let quantity = 1;
+      const qtyMatch = rest.match(/\s+(\d+)\s*$/);
+      if (qtyMatch) {
+        quantity = parseInt(qtyMatch[1], 10);
+        rest = rest.slice(0, qtyMatch.index).trim();
+      }
+
+      // 5. Match instrument category at the start of rest
+      let usedInstrument = "UPRIGHT PIANO";
+      for (const cat of instrumentCategories) {
+        if (rest.toUpperCase().startsWith(cat)) {
+          usedInstrument = cat;
+          rest = rest.slice(cat.length).trim();
+          break;
+        }
+      }
+
+      // 6. Match maker at start of remaining rest
+      let maker = "";
+      for (const m of knownMakers) {
+        if (rest.toUpperCase().startsWith(m)) {
+          maker = m;
+          rest = rest.slice(m.length).trim();
+          break;
+        }
+      }
+      if (!maker) {
+        const words = rest.split(/\s+/);
+        maker = words[0] || "";
+        rest = words.slice(1).join(" ").trim();
+      }
+
+      // 7. Remaining rest contains Model and Serial No.
+      const parts = rest.split(/\s+/).filter(Boolean);
+      let modelNo = "";
+      let serialNo = "";
+      if (parts.length === 1) {
+        modelNo = parts[0];
+      } else if (parts.length >= 2) {
+        serialNo = parts[parts.length - 1];
+        modelNo = parts.slice(0, parts.length - 1).join(" ");
+      }
+
+      items.push({
+        no,
+        usedInstrument,
+        condition: "Used",
+        maker,
+        modelNo,
+        serialNo,
+        quantity,
+        year,
+        origin,
+        price,
+      });
+    }
+
+    const totalAmount = items.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+    const totalUnits = items.reduce((sum, it) => /bench|ghế/i.test(it.usedInstrument) ? sum : sum + it.quantity, 0);
+
+    return {
+      contractId: `SC-${Date.now()}`,
+      contractNo,
+      contractDate: contractDate || new Date().toISOString().split("T")[0],
+      sellerName,
+      sellerAddress,
+      sellerTel,
+      sellerFax,
+      sellerPresident,
+      buyerName,
+      buyerAddress,
+      buyerTel,
+      buyerEmail,
+      buyerTaxCode,
+      portOfLoading,
+      portOfDischarge,
+      shipmentDate,
+      termsOfPayment,
+      priceTerm: `C.I.F ${portOfDischarge || "CAT LAI"}`,
+      containerDetails: containerDetails || "1 x 40ftHQ CONTAINER",
+      totalUnits: totalUnits || items.length,
+      currency,
+      totalAmount,
+      bankDetails: {
+        payingBank,
+        branch: bankBranch,
+        address: bankAddress,
+        swiftCode,
+        accountNumber,
+        beneficiaryName,
+        beneficiaryAddress,
+      },
+      condition: "Used",
+      status: "Active",
+      notes: `Nhập khẩu tự động từ file PDF: ${fileName}`,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      items: items.length > 0 ? items : EPCO_SALES_CONTRACT_INITIAL.items,
+    };
+  },
+
+  // Parse Excel file (.xlsx, .xls)
+  async parseExcel(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: "array" });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+
+          if (!rawRows || rawRows.length === 0) {
+            return reject(new Error("File Excel không chứa dữ liệu."));
+          }
+
+          const parsed = this.extractContractFromMatrix(rawRows, file.name);
+          resolve(parsed);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      reader.onerror = (err) => reject(err);
+      reader.readAsArrayBuffer(file);
+    });
+  },
+
+  // Parse CSV text
+  parseCsv(text, fileName = "import.csv") {
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const matrix = lines.map((line) => {
+      // Split by comma or tab, taking quotes into account
+      const delimiter = line.includes("\t") ? "\t" : ",";
+      return line.split(delimiter).map((c) => c.replace(/^["']|["']$/g, "").trim());
+    });
+    return this.extractContractFromMatrix(matrix, fileName);
+  },
+
+  // Extract structured contract information from a 2D matrix of cells
+  extractContractFromMatrix(rows, fileName = "") {
+    let contractNo = "";
+    let contractDate = "";
+    let sellerName = "";
+    let sellerAddress = "";
+    let buyerName = "";
+    let buyerAddress = "";
+    let buyerTaxCode = "";
+    let portOfLoading = "";
+    let portOfDischarge = "";
+    let shipmentDate = "";
+    let termsOfPayment = "";
+    let currency = "JPY";
+    let containerDetails = "";
+    let payingBank = "";
+    let bankBranch = "";
+    let swiftCode = "";
+    let accountNumber = "";
+    let beneficiaryName = "";
+
+    // 1. Scan metadata in top rows
+    for (let r = 0; r < Math.min(rows.length, 30); r++) {
+      const row = rows[r];
+      const rowStr = row.join(" ");
+
+      if (/SALES\s+CONTRACT/i.test(rowStr) || /CONTRACT\s+NO/i.test(rowStr)) {
+        // try to find contract number in this row or adjacent
+        const matchNo = rowStr.match(/(?:NO|CONTRACT\s+NO)[:.\s]+([A-Za-z0-9\-_]+)/i);
+        if (matchNo) contractNo = matchNo[1];
+      }
+      if (/NO[:.\s]*([A-Za-z0-9\-_]+)/i.test(rowStr) && !contractNo) {
+        const m = rowStr.match(/NO[:.\s]*([A-Za-z0-9\-_]+)/i);
+        if (m && m[1].length > 3) contractNo = m[1];
+      }
+      if (/DATE[:.\s]+([A-Za-z0-9,\s]+)/i.test(rowStr)) {
+        const m = rowStr.match(/DATE[:.\s]+([A-Za-z0-9,\s]+)/i);
+        if (m) contractDate = m[1].trim();
+      }
+      if (/MESSERS|BUYER/i.test(rowStr)) {
+        const m = rowStr.match(/(?:MESSERS|BUYER)[:.\s]+(.*)/i);
+        if (m && m[1]) buyerName = m[1].trim();
+      }
+      if (/EPCO/i.test(rowStr)) {
+        sellerName = "EPCO INC.";
+      }
+      if (/FROM[:.\s]+([A-Za-z\s]+)/i.test(rowStr)) {
+        const m = rowStr.match(/FROM[:.\s]+([A-Za-z\s]+)/i);
+        if (m) portOfLoading = m[1].trim();
+      }
+      if (/TO[:.\s]+([A-Za-z\s]+)/i.test(rowStr)) {
+        const m = rowStr.match(/TO[:.\s]+([A-Za-z\s]+)/i);
+        if (m) portOfDischarge = m[1].trim();
+      }
+      if (/TERMS\s+OF\s+PAYMENT[:.\s]+(.*)/i.test(rowStr)) {
+        const m = rowStr.match(/TERMS\s+OF\s+PAYMENT[:.\s]+(.*)/i);
+        if (m) termsOfPayment = m[1].trim();
+      }
+      if (/DATE\s+OF\s+SHIPMENT[:.\s]+(.*)/i.test(rowStr)) {
+        const m = rowStr.match(/DATE\s+OF\s+SHIPMENT[:.\s]+(.*)/i);
+        if (m) shipmentDate = m[1].trim();
+      }
+    }
+
+    // Default fallback if not found in top rows
+    if (!contractNo) {
+      const matchFile = fileName.match(/([A-Za-z0-9\-_]+)/);
+      contractNo = matchFile ? `SC-${matchFile[1]}` : `SC-${Date.now()}`;
+    }
+    if (!sellerName) sellerName = "EPCO INC.";
+    if (!buyerName) buyerName = "SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY";
+    if (!portOfLoading) portOfLoading = "YOKOHAMA";
+    if (!portOfDischarge) portOfDischarge = "CAT LAI";
+    if (!termsOfPayment) termsOfPayment = "100 % TT ADVANCED PAYMENT";
+
+    // 2. Find table header row
+    let headerRowIndex = -1;
+    let colMap = {
+      no: -1,
+      usedInstrument: -1,
+      maker: -1,
+      modelNo: -1,
+      serialNo: -1,
+      quantity: -1,
+      year: -1,
+      origin: -1,
+      price: -1,
+    };
+
+    for (let r = 0; r < Math.min(rows.length, 35); r++) {
+      const row = rows[r].map((c) => String(c || "").trim().toUpperCase());
+      const hasItem = row.some((c) => c.includes("INSTRUMENT") || c.includes("ITEM") || c.includes("PRODUCT"));
+      const hasMaker = row.some((c) => c.includes("MAKER") || c.includes("BRAND") || c.includes("HÃNG"));
+      const hasModel = row.some((c) => c.includes("MODEL"));
+      const hasSerial = row.some((c) => c.includes("SERIAL"));
+
+      if ((hasItem && hasMaker) || (hasMaker && hasModel) || (hasModel && hasSerial)) {
+        headerRowIndex = r;
+        row.forEach((cell, idx) => {
+          if (cell === "NO." || cell === "NO" || cell === "STT") colMap.no = idx;
+          else if (cell.includes("INSTRUMENT") || cell.includes("PRODUCT") || cell.includes("CATEGORY") || cell.includes("LOẠI")) colMap.usedInstrument = idx;
+          else if (cell.includes("MAKER") || cell.includes("BRAND") || cell.includes("HÃNG")) colMap.maker = idx;
+          else if (cell.includes("MODEL")) colMap.modelNo = idx;
+          else if (cell.includes("SERIAL")) colMap.serialNo = idx;
+          else if (cell.includes("QUANTITY") || cell.includes("QTY") || cell.includes("SL") || cell.includes("SỐ LƯỢNG")) colMap.quantity = idx;
+          else if (cell.includes("YEAR") || cell.includes("NĂM")) colMap.year = idx;
+          else if (cell.includes("ORIGIN") || cell.includes("XUẤT XỨ")) colMap.origin = idx;
+          else if (cell.includes("PRICE") || cell.includes("YEN") || cell.includes("ĐƠN GIÁ") || cell.includes("GIÁ")) colMap.price = idx;
+        });
+        break;
+      }
+    }
+
+    // Fallback column positions if headers weren't named exactly
+    if (colMap.maker === -1 && colMap.modelNo === -1) {
+      // Standard layout: 0: No, 1: Used Instrument, 2: Maker, 3: Model No, 4: Serial No, 5: Quantity, 6: Year, 7: Origin, 8: Price
+      colMap = { no: 0, usedInstrument: 1, maker: 2, modelNo: 3, serialNo: 4, quantity: 5, year: 6, origin: 7, price: 8 };
+      headerRowIndex = 0;
+    }
+
+    const items = [];
+    let startRow = headerRowIndex >= 0 ? headerRowIndex + 1 : 0;
+
+    for (let r = startRow; r < rows.length; r++) {
+      const row = rows[r];
+      if (!row || row.length === 0) continue;
+
+      const firstCell = String(row[colMap.no !== -1 ? colMap.no : 0] || "").trim();
+      const instrumentCell = String(row[colMap.usedInstrument !== -1 ? colMap.usedInstrument : 1] || "").trim();
+      const makerCell = String(row[colMap.maker !== -1 ? colMap.maker : 2] || "").trim();
+      const modelCell = String(row[colMap.modelNo !== -1 ? colMap.modelNo : 3] || "").trim();
+
+      // Check stop conditions (TOTAL row, Bank details, signatures)
+      const rowStr = row.join(" ").toUpperCase();
+      if (rowStr.includes("TOTAL:") || rowStr.includes("C.I.F. TOTAL") || rowStr.includes("BANK DETAILS") || rowStr.includes("THE BUYER")) {
+        if (rowStr.includes("TOTAL:") && rowStr.includes("CONTAINER")) {
+          const m = rowStr.match(/(?:TOTAL:)\s*(.*)/i);
+          if (m) containerDetails = m[1].trim();
+        }
+        continue;
+      }
+
+      // Check if this row is an item row
+      const isItem = /^\d+$/.test(firstCell) || makerCell || modelCell || /PIANO|ORGAN|BENCH/i.test(instrumentCell);
+      if (!isItem) continue;
+
+      const serialCell = String(row[colMap.serialNo !== -1 ? colMap.serialNo : 4] || "").trim();
+      const qtyCell = row[colMap.quantity !== -1 ? colMap.quantity : 5];
+      const yearCell = row[colMap.year !== -1 ? colMap.year : 6];
+      const originCell = String(row[colMap.origin !== -1 ? colMap.origin : 7] || "").trim();
+      const priceCell = row[colMap.price !== -1 ? colMap.price : 8];
+
+      // Parse quantity
+      let quantity = parseInt(qtyCell, 10);
+      if (isNaN(quantity) || quantity <= 0) quantity = 1;
+
+      // Parse price
+      let cleanPrice = String(priceCell || "").replace(/[¥$,.\s]/g, "");
+      let price = parseFloat(cleanPrice);
+      if (isNaN(price)) price = 0;
+
+      // Parse year
+      let year = parseInt(yearCell, 10);
+      if (isNaN(year) || year < 1800 || year > 2100) year = null;
+
+      const isNew = /new|mới/i.test(instrumentCell) || /new|mới/i.test(rowStr);
+      items.push({
+        no: items.length + 1,
+        usedInstrument: instrumentCell || (/BENCH/i.test(rowStr) ? "PIANO BENCH" : "UPRIGHT PIANO"),
+        condition: isNew ? "New" : "Used",
+        maker: makerCell,
+        modelNo: modelCell,
+        serialNo: serialCell,
+        quantity,
+        year,
+        origin: originCell || (/JPN|JAPAN/i.test(rowStr) ? "JPN" : ""),
+        price,
+      });
+    }
+
+    const totalAmount = items.reduce((sum, it) => sum + (it.price * it.quantity), 0);
+    const totalUnits = items.reduce((sum, it) => /bench|ghế/i.test(it.usedInstrument) ? sum : sum + it.quantity, 0);
+
+    const hasUsed = items.some((i) => i.condition === "Used");
+    const hasNew = items.some((i) => i.condition === "New");
+    const contractCondition = hasUsed && hasNew ? "Mixed" : hasNew ? "New" : "Used";
+
+    return {
+      contractId: `SC-${Date.now()}`,
+      contractNo,
+      condition: contractCondition,
+      contractDate: contractDate || new Date().toISOString().split("T")[0],
+      sellerName,
+      sellerAddress: sellerAddress || "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN",
+      sellerTel: "81-48-954-7577",
+      sellerFax: "81-48-954-7584",
+      sellerPresident: "RYOTA NAKAMURA",
+      buyerName,
+      buyerAddress: buyerAddress || "Lot GH 17, Tan Vien Resettlement Area, Hai Phong City, Vietnam",
+      buyerTel: "+84-0326630975",
+      buyerEmail: "sunrise.ieco@gmail.com",
+      buyerTaxCode: "0202185970",
+      portOfLoading,
+      portOfDischarge,
+      shipmentDate: shipmentDate || "August ,2026",
+      termsOfPayment,
+      priceTerm: `C.I.F ${portOfDischarge || "CAT LAI"}`,
+      containerDetails: containerDetails || "1 x 40ftHQ CONTAINER",
+      totalUnits: totalUnits || items.length,
+      currency,
+      totalAmount,
+      bankDetails: {
+        payingBank: payingBank || "MUFG BANK, LTD.",
+        branch: bankBranch || "SOKA BRANCH",
+        address: "2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN",
+        swiftCode: swiftCode || "BOTKJPJT",
+        accountNumber: accountNumber || "291-1496330",
+        beneficiaryName: beneficiaryName || "EPCO Inc.",
+        beneficiaryAddress: "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN"
+      },
+      status: "Active",
+      notes: `Nhập khẩu từ file: ${fileName}`,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      items: items.length > 0 ? items : EPCO_SALES_CONTRACT_INITIAL.items,
+    };
+  },
+
+  // Parse raw text or OCR text pasted from clipboard
+  parseClipboardText(rawText) {
+    if (!rawText || !rawText.trim()) return null;
+    return this.parseCsv(rawText, "Clipboard_Import.txt");
+  },
+
+  // Export a contract to an Excel file (.xlsx)
+  exportToExcel(contract) {
+    const wb = XLSX.utils.book_new();
+
+    // 1. Contract Summary Sheet
+    const summaryData = [
+      ["SALES CONTRACT", ""],
+      ["Contract No:", contract.contractNo],
+      ["Contract Date:", contract.contractDate],
+      ["Seller:", contract.sellerName],
+      ["Seller Address:", contract.sellerAddress],
+      ["Buyer:", contract.buyerName],
+      ["Buyer Address:", contract.buyerAddress],
+      ["Port of Loading:", contract.portOfLoading],
+      ["Port of Discharge:", contract.portOfDischarge],
+      ["Date of Shipment:", contract.shipmentDate],
+      ["Payment Terms:", contract.termsOfPayment],
+      ["Price Term:", contract.priceTerm],
+      ["Container Details:", contract.containerDetails],
+      ["Currency:", contract.currency],
+      ["Total Units:", contract.totalUnits],
+      ["Total Amount:", contract.totalAmount],
+      ["Status:", contract.status],
+      ["", ""],
+      ["BANK DETAILS", ""],
+      ["Paying Bank:", contract.bankDetails?.payingBank || ""],
+      ["Branch:", contract.bankDetails?.branch || ""],
+      ["SWIFT Code:", contract.bankDetails?.swiftCode || ""],
+      ["Account Number:", contract.bankDetails?.accountNumber || ""],
+      ["Beneficiary:", contract.bankDetails?.beneficiaryName || ""],
+    ];
+    const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+    XLSX.utils.book_append_sheet(wb, wsSummary, "Contract Details");
+
+    // 2. Product Items Sheet
+    const itemHeaders = ["NO.", "USED INSTRUMENT", "TÌNH TRẠNG", "MAKER", "MODEL NO.", "SERIAL NO.", "QUANTITY", "YEAR", "ORIGIN", `PRICE (${contract.currency})`, `TOTAL (${contract.currency})`];
+    const itemRows = (contract.items || []).map((it) => [
+      it.no,
+      it.usedInstrument,
+      it.condition === "New" ? "Đàn mới" : "Đàn cũ",
+      it.maker,
+      it.modelNo,
+      it.serialNo,
+      it.quantity,
+      it.year || "",
+      it.origin || "",
+      it.price,
+      it.quantity * it.price,
+    ]);
+
+    // Append totals row
+    itemRows.push([
+      "TOTAL",
+      "",
+      "",
+      "",
+      "",
+      contract.items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      "",
+      "",
+      "",
+      contract.totalAmount,
+    ]);
+
+    const wsItems = XLSX.utils.aoa_to_sheet([itemHeaders, ...itemRows]);
+    XLSX.utils.book_append_sheet(wb, wsItems, "Instrument List");
+
+    const fileName = `Sales_Contract_${contract.contractNo || "Document"}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+  },
+
+  // Generate and download a sample blank template file (.xlsx)
+  downloadBlankTemplate() {
+    const wb = XLSX.utils.book_new();
+    const headers = [
+      ["NO.", "USED INSTRUMENT", "MAKER", "MODEL NO.", "SERIAL NO.", "QUANTITY", "YEAR", "ORIGIN", "PRICE (JP YEN)"],
+      [1, "UPRIGHT PIANO", "YAMAHA", "U1H", "2320645", 1, "", "JPN", 27000],
+      [2, "UPRIGHT PIANO", "KAWAI", "BL31", "K934246", 1, "", "JPN", 13000],
+      [3, "DIGITAL GRAND PIANO", "YAMAHA", "DGP7", "1167", 1, 2004, "JPN", 21000],
+      [4, "ELECTRIC ORGAN", "YAMAHA", "ELS01", "JALM01701384", 1, 2005, "JPN", 15000],
+      [5, "DIGITAL PIANO", "ROLAND", "LX706GPSR", "Z9N3356", 1, 2022, "MYS", 36000],
+      [6, "PIANO BENCH", "", "", "", 60, "", "", 0],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(headers);
+    XLSX.utils.book_append_sheet(wb, ws, "Sales Contract Template");
+    XLSX.writeFile(wb, "Sales_Contract_Template.xlsx");
+  },
+};
+
