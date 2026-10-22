@@ -200,16 +200,37 @@ export default function WarehouseLocation() {
   const getRackContainerDetails = useCallback((locId, rawContainers) => {
     const liveLocation = locations.find(l => Number(l.locationId) === Number(locId));
     if (Array.isArray(liveLocation?.partStock)) {
-      return getPartStockContainers(liveLocation).map(c => ({
-        ...c, initialQty: c.receivedQuantity, remainingQty: c.quantity,
-        consumedQty: Math.max(0, c.receivedQuantity - c.quantity), isDepleted: c.quantity <= 0,
-        isManuallyDepleted: false, depletedAt: c.quantity <= 0 ? c.withdrawals?.at(-1)?.issuedAt : null,
-        consumptions: (c.withdrawals || []).map(w => ({ ...w, repairOrderId: w.repairOrderId,
-          slipCode: `XK-LK-${w.repairOrderId}`, technician: w.technicianName,
-          pickedQty: w.quantity - w.returnedQuantity, date: w.issuedAt,
+      return getPartStockContainers(liveLocation).map(c => {
+        const rawWithdrawals = c.withdrawals || [];
+        const totalPicked = rawWithdrawals.reduce((sum, w) => sum + (Number(w.quantity) || 0), 0);
+        const totalReturned = rawWithdrawals.reduce((sum, w) => sum + (Number(w.returnedQuantity) || 0), 0);
+        const totalNetUsed = rawWithdrawals.reduce((sum, w) => sum + (w.usedQuantity != null ? Number(w.usedQuantity) : Number(w.quantity)), 0);
+
+        return {
+          ...c,
+          initialQty: c.receivedQuantity,
+          remainingQty: c.quantity,
+          consumedQty: totalNetUsed || Math.max(0, c.receivedQuantity - c.quantity),
+          totalPicked,
+          totalReturned,
           isDepleted: c.quantity <= 0,
-        })),
-      }));
+          isManuallyDepleted: false,
+          depletedAt: c.quantity <= 0 ? (rawWithdrawals.at(-1)?.returnedAt || rawWithdrawals.at(-1)?.issuedAt) : null,
+          consumptions: rawWithdrawals.map(w => ({
+            ...w,
+            repairOrderId: w.repairOrderId,
+            slipCode: `XK-LK-${w.repairOrderId}`,
+            technician: w.technicianName,
+            initialPickedQty: Number(w.quantity) || 0,
+            usedQuantity: w.usedQuantity,
+            returnedQuantity: Number(w.returnedQuantity) || 0,
+            pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : Number(w.quantity),
+            date: w.issuedAt,
+            returnedAt: w.returnedAt,
+            isDepleted: c.quantity <= 0,
+          })),
+        };
+      });
     }
     if (!Array.isArray(rawContainers) || rawContainers.length === 0) return [];
 
@@ -230,7 +251,7 @@ export default function WarehouseLocation() {
       const manualDepletedAt = manualDepletedMap[manualKey]?.depletedAt || manualDepletedMap[manualFallbackKey]?.depletedAt;
 
       const matchingPart = spareParts.find(sp => 
-        sp.locationId === locId && 
+        Number(sp.locationId) === Number(locId) && 
         (c.itemName && (sp.partName?.toLowerCase().includes(c.itemName.toLowerCase()) || c.itemName.toLowerCase().includes(sp.partName?.toLowerCase())))
       );
       const isSparePartZeroStock = matchingPart && matchingPart.stockQuantity === 0;
@@ -299,8 +320,12 @@ export default function WarehouseLocation() {
           slipCode: w.slipCode,
           technician: w.technician,
           partName: w.partName,
-          pickedQty: recordedQty,
+          initialPickedQty: Number(w.pickedQty) || recordedQty,
+          pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : recordedQty,
+          usedQuantity: w.usedQuantity,
+          returnedQuantity: Number(w.returnedQuantity) || 0,
           date: w.date,
+          returnedAt: w.returnedAt,
           isDepleted: w.isDepleted,
           status: w.status
         });
@@ -332,8 +357,12 @@ export default function WarehouseLocation() {
           slipCode: w.slipCode,
           technician: w.technician,
           partName: w.partName,
-          pickedQty: take,
+          initialPickedQty: Number(w.pickedQty) || take,
+          pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : take,
+          usedQuantity: w.usedQuantity,
+          returnedQuantity: Number(w.returnedQuantity) || 0,
           date: w.date,
+          returnedAt: w.returnedAt,
           isDepleted: take === b.remainingQty || w.isDepleted,
           status: w.status
         });
@@ -348,8 +377,12 @@ export default function WarehouseLocation() {
           slipCode: w.slipCode,
           technician: w.technician,
           partName: w.partName,
-          pickedQty: w.remainingNeed,
+          initialPickedQty: Number(w.pickedQty) || w.remainingNeed,
+          pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : w.remainingNeed,
+          usedQuantity: w.usedQuantity,
+          returnedQuantity: Number(w.returnedQuantity) || 0,
           date: w.date,
+          returnedAt: w.returnedAt,
           isDepleted: true,
           status: w.status
         });
@@ -367,6 +400,8 @@ export default function WarehouseLocation() {
       finalRemaining = Math.max(0, finalRemaining);
 
       const totalConsumed = b.consumptions.reduce((sum, u) => sum + (Number(u.pickedQty) || 0), 0);
+      const totalPicked = b.consumptions.reduce((sum, u) => sum + (Number(u.initialPickedQty ?? u.pickedQty) || 0), 0);
+      const totalReturned = b.consumptions.reduce((sum, u) => sum + (Number(u.returnedQuantity) || 0), 0);
       const hasDepletedFlag = b.consumptions.some(u => u.isDepleted);
       const isDepleted = finalRemaining <= 0 || b.isManuallyDepleted || (hasDepletedFlag && finalRemaining <= 0);
 
@@ -390,6 +425,8 @@ export default function WarehouseLocation() {
         receivedAt: b.receivedAt,
         initialQty: b.initialQty,
         consumedQty: isDepleted ? Math.max(b.initialQty, totalConsumed) : totalConsumed,
+        totalPicked,
+        totalReturned,
         remainingQty: finalRemaining,
         isDepleted,
         depletedAt,
@@ -447,25 +484,32 @@ export default function WarehouseLocation() {
 
   // Helpers to get items associated with a location
   const getInstrumentsAtLocation = (locId) => {
-    return instruments.filter(i => i.locationId === locId);
+    return instruments.filter(i => Number(i.locationId) === Number(locId));
   };
 
   const getSparePartsAtLocation = (locId) => {
     const location = locations.find(l => Number(l.locationId) === Number(locId));
-    if (Array.isArray(location?.partStock)) {
+    const directParts = spareParts.filter(sp => Number(sp.locationId) === Number(locId));
+
+    if (Array.isArray(location?.partStock) && location.partStock.length > 0) {
       const quantities = new Map();
       location.partStock.forEach(s => quantities.set(s.sparePartId, (quantities.get(s.sparePartId) || 0) + s.remainingQuantity));
-      return [...quantities].filter(([, quantity]) => quantity > 0).map(([id, quantity]) => ({
+      const fromPartStock = [...quantities].filter(([, quantity]) => quantity > 0).map(([id, quantity]) => ({
         ...spareParts.find(p => p.sparePartId === id), sparePartId: id, stockQuantity: quantity,
       }));
+      const mergedMap = new Map();
+      directParts.forEach(p => mergedMap.set(p.sparePartId, p));
+      fromPartStock.forEach(p => mergedMap.set(p.sparePartId, p));
+      return Array.from(mergedMap.values());
     }
-    return spareParts.filter(sp => sp.locationId === locId);
+
+    return directParts;
   };
 
   // Selected Location & its stored items
   const selectedLocation = useMemo(() => {
     if (!selectedLocationId) return null;
-    return locations.find(l => l.locationId === selectedLocationId) || null;
+    return locations.find(l => Number(l.locationId) === Number(selectedLocationId)) || null;
   }, [selectedLocationId, locations]);
 
   const selectedLocationInstruments = useMemo(() => {
@@ -584,6 +628,10 @@ export default function WarehouseLocation() {
 
   const modalTotalConsumed = useMemo(() => {
     return modalContainerList.reduce((sum, c) => sum + (c.consumedQty || 0), 0);
+  }, [modalContainerList]);
+
+  const modalTotalReturned = useMemo(() => {
+    return modalContainerList.reduce((sum, c) => sum + (c.totalReturned || 0), 0);
   }, [modalContainerList]);
 
   const modalFilteredList = useMemo(() => {
@@ -919,7 +967,7 @@ export default function WarehouseLocation() {
                             {zoneLocs.map(loc => {
                               const items = getInstrumentsAtLocation(loc.locationId);
                               const isOccupied = items.length > 0;
-                              const isSelected = selectedLocationId === loc.locationId;
+                              const isSelected = Number(selectedLocationId) === Number(loc.locationId);
 
                               return (
                                 <div
@@ -990,7 +1038,7 @@ export default function WarehouseLocation() {
                                   const activeContainers = containerDetails.filter(c => !c.isDepleted);
                                   const depletedContainers = containerDetails.filter(c => c.isDepleted);
                                   const isOccupied = parts.length > 0 || activeContainers.length > 0;
-                                  const isSelected = selectedLocationId === rackLoc.locationId;
+                                  const isSelected = Number(selectedLocationId) === Number(rackLoc.locationId);
                                   const totalQty = parts.reduce((s, p) => s + (p.stockQuantity || 0), 0);
 
                                   return (
@@ -1043,8 +1091,15 @@ export default function WarehouseLocation() {
                                               {activeContainers.map((c, idx) => (
                                                 <div 
                                                   key={idx} 
-                                                  className="wl-rack-box-chip" 
-                                                  title={`Thùng ${c.boxCode || c.containerName} (Còn ${c.remainingQty} cái) - Từ phiếu ${c.receivingCode}`}
+                                                  className="wl-rack-box-chip clickable" 
+                                                  title={`Thùng ${c.boxCode || c.containerName} (Còn ${c.remainingQty} cái) - Nhấp để xem lịch sử`}
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setHistoryModalRack(rackLoc);
+                                                    setHistoryFilterTab('ALL');
+                                                    setHistorySearchTerm(c.boxCode || c.containerName);
+                                                  }}
+                                                  style={{ cursor: 'pointer' }}
                                                 >
                                                   <Package size={13} />
                                                   <span className="wl-box-chip-name">{c.boxCode || c.containerName}</span>
@@ -1245,7 +1300,16 @@ export default function WarehouseLocation() {
                                     </thead>
                                     <tbody>
                                       {selectedLocationActiveContainers.map((c, i) => (
-                                        <tr key={i}>
+                                        <tr 
+                                          key={i}
+                                          onClick={() => {
+                                            setHistoryModalRack(selectedLocation);
+                                            setHistoryFilterTab('ALL');
+                                            setHistorySearchTerm(c.boxCode || c.containerName);
+                                          }}
+                                          style={{ cursor: 'pointer' }}
+                                          title="Nhấp để xem chi tiết lịch sử thùng"
+                                        >
                                           <td className="wl-code-col">{c.boxCode || c.containerName}</td>
                                           <td>
                                             <span className="wl-rec-code-tag">{c.receivingCode}</span>
@@ -1826,7 +1890,9 @@ export default function WarehouseLocation() {
                   <div className="wl-hk-value" style={{ color: '#2563eb' }}>
                     {modalTotalRemaining} / {modalTotalInitial}
                   </div>
-                  <span className="wl-hk-sub">Đã dùng {modalTotalConsumed} linh kiện</span>
+                  <span className="wl-hk-sub">
+                    Đã dùng {modalTotalConsumed} cái{modalTotalReturned > 0 ? ` • Hoàn lại +${modalTotalReturned} cái` : ''}
+                  </span>
                 </div>
               </div>
 
@@ -1909,15 +1975,23 @@ export default function WarehouseLocation() {
                       {/* Meta details */}
                       <div className="wl-hic-meta-grid">
                         <div>
-                          <span>Phiếu nhập ("Vào"):</span>
-                          <strong>{c.receivingCode}</strong>
+                          <span>Phiếu nhập:</span>
+                          <strong>{c.receivingCode || '—'}</strong>
                         </div>
                         <div>
                           <span>SL ban đầu:</span>
                           <strong>{c.initialQty} cái</strong>
                         </div>
                         <div>
-                          <span>Đã xuất / dùng:</span>
+                          <span>Đã xuất (KTV lấy):</span>
+                          <strong style={{ color: '#d97706' }}>{c.totalPicked || (c.consumedQty + (c.totalReturned || 0))} cái</strong>
+                        </div>
+                        <div>
+                          <span>Hoàn lại thùng:</span>
+                          <strong style={{ color: '#059669' }}>+{c.totalReturned || 0} cái</strong>
+                        </div>
+                        <div>
+                          <span>Thực dùng:</span>
                           <strong style={{ color: '#dc2626' }}>{c.consumedQty} cái</strong>
                         </div>
                         <div>
@@ -1945,7 +2019,7 @@ export default function WarehouseLocation() {
                         </span>
                       </div>
 
-                      {/* Timeline: Vào & Hết */}
+                      {/* Timeline: Vào, Lấy, Hoàn & Hết */}
                       <div className="wl-hic-timeline">
                         <div className="wl-hic-timeline-item in">
                           <div className="wl-ht-dot in" />
@@ -1954,24 +2028,69 @@ export default function WarehouseLocation() {
                               📥 <strong>VÀO KỆ:</strong> {c.receivedAt ? new Date(c.receivedAt).toLocaleString('vi-VN') : 'Khi nhập kho'}
                             </div>
                             <div className="wl-ht-desc">
-                              Nhập <strong>{c.initialQty} cái</strong> {c.itemName} từ phiếu nhập <code>{c.receivingCode}</code>.
+                              Nhập <strong>{c.initialQty} cái</strong> {c.itemName} từ phiếu nhập <code>{c.receivingCode || '—'}</code>.
                             </div>
                           </div>
                         </div>
 
-                        {c.consumptions && c.consumptions.map((u, uIdx) => (
-                          <div key={uIdx} className="wl-hic-timeline-item out">
-                            <div className="wl-ht-dot out" />
-                            <div className="wl-ht-content">
-                              <div className="wl-ht-time">
-                                📤 <strong>XUẤT / LẤY:</strong> {u.date ? new Date(u.date).toLocaleString('vi-VN') : '—'}
+                        {c.consumptions && c.consumptions.map((u, uIdx) => {
+                          const initialQty = u.initialPickedQty ?? u.quantity ?? u.pickedQty;
+                          const hasFinalized = u.usedQuantity != null;
+                          const usedQty = hasFinalized ? Number(u.usedQuantity) : null;
+                          const returnedQty = Number(u.returnedQuantity) || 0;
+
+                          return (
+                            <React.Fragment key={uIdx}>
+                              {/* Lần 1: KTV xác nhận lấy linh kiện */}
+                              <div className="wl-hic-timeline-item out">
+                                <div className="wl-ht-dot out" />
+                                <div className="wl-ht-content">
+                                  <div className="wl-ht-time">
+                                    📤 <strong>XUẤT KHO / KTV XÁC NHẬN LẤY:</strong> {u.date ? new Date(u.date).toLocaleString('vi-VN') : '—'}
+                                  </div>
+                                  <div className="wl-ht-desc">
+                                    Kỹ thuật viên <strong>{u.technician}</strong> đã xác nhận lấy <strong>{initialQty} cái</strong> cho Đơn sửa chữa <strong>#{u.repairOrderId}</strong> {u.slipCode ? <code>({u.slipCode})</code> : ''}.
+                                    {!hasFinalized && (
+                                      <span className="wl-ht-pill pending">⏳ Đang sửa chữa (chưa chốt thực dùng)</span>
+                                    )}
+                                  </div>
+                                </div>
                               </div>
-                              <div className="wl-ht-desc">
-                                Lấy <strong>{u.pickedQty} cái</strong> cho Đơn sửa chữa <strong>#{u.repairOrderId}</strong> ({u.technician}).
-                              </div>
-                            </div>
-                          </div>
-                        ))}
+
+                              {/* Lần 2: Hoàn linh kiện thừa về thùng (nếu có hoàn trả > 0) */}
+                              {hasFinalized && returnedQty > 0 && (
+                                <div className="wl-hic-timeline-item return">
+                                  <div className="wl-ht-dot return" />
+                                  <div className="wl-ht-content">
+                                    <div className="wl-ht-time">
+                                      ↩️ <strong>HOÀN LINH KIỆN THỪA VỀ THÙNG:</strong> {u.returnedAt ? new Date(u.returnedAt).toLocaleString('vi-VN') : (u.date ? new Date(u.date).toLocaleString('vi-VN') : '—')}
+                                    </div>
+                                    <div className="wl-ht-desc">
+                                      Kỹ thuật viên <strong>{u.technician}</strong> hoàn trả <strong style={{ color: '#059669' }}>+{returnedQty} cái</strong> linh kiện thừa vào thùng (Đơn sửa chữa <strong>#{u.repairOrderId}</strong> chốt thực tế dùng <strong>{usedQty} cái</strong> / {initialQty} cái đã lấy).
+                                      <span className="wl-ht-pill return">+{returnedQty} cái hoàn kho</span>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Lần 2 (trường hợp dùng hết trọn vẹn, không có linh kiện thừa) */}
+                              {hasFinalized && returnedQty === 0 && (
+                                <div className="wl-hic-timeline-item finalized">
+                                  <div className="wl-ht-dot finalized" />
+                                  <div className="wl-ht-content">
+                                    <div className="wl-ht-time">
+                                      ✅ <strong>CHỐT TIÊU HAO TOÀN BỘ:</strong> {u.returnedAt ? new Date(u.returnedAt).toLocaleString('vi-VN') : (u.date ? new Date(u.date).toLocaleString('vi-VN') : '—')}
+                                    </div>
+                                    <div className="wl-ht-desc">
+                                      Kỹ thuật viên <strong>{u.technician}</strong> đã sử dụng toàn bộ <strong>{usedQty} cái</strong> cho Đơn sửa chữa <strong>#{u.repairOrderId}</strong>. Không có linh kiện thừa hoàn lại.
+                                      <span className="wl-ht-pill finalized">Đã dùng hết 100%</span>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
 
                         {c.isDepleted && (
                           <div className="wl-hic-timeline-item depleted">

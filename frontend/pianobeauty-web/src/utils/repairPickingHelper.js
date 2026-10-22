@@ -14,11 +14,30 @@ export function getPartStockContainers(location) {
   if (!Array.isArray(location?.partStock)) return location?.containers || [];
   return location.partStock.map(stock => {
     const original = (location.containers || []).find(c => c.receivingQuantityEntryId === stock.receivingQuantityEntryId);
-    const boxCode = stock.boxCode || original?.boxCode || extractBoxCode(stock.notes || original?.notes) || stock.containerName;
+    let boxCode = stock.boxCode || original?.boxCode || extractBoxCode(stock.notes || original?.notes);
+
+    // Xử lý làm sạch tên thùng / mã thùng nếu chưa có hoặc là "Kệ lưu trữ chung"
+    if (!boxCode || boxCode === 'Kệ lưu trữ chung' || stock.containerName === 'Kệ lưu trữ chung') {
+      const matchThung = String(stock.notes || '').match(/Thùng\s*#?\d+/i);
+      if (matchThung) {
+        boxCode = matchThung[0];
+      } else if (stock.partCode) {
+        boxCode = `Thùng ${stock.partCode}`;
+      } else if (location.locationCode) {
+        boxCode = `Kệ ${location.locationCode}`;
+      }
+    }
+
+    let containerName = stock.containerName;
+    if (!containerName || containerName === 'Kệ lưu trữ chung') {
+      containerName = boxCode ? `${boxCode}${stock.partCode && !boxCode.includes(stock.partCode) ? ` (${stock.partCode})` : ''}` : `Kệ ${location.locationCode || 'Chưa gán'}`;
+    }
+
     return {
       ...original,
       ...stock,
-      boxCode,
+      boxCode: boxCode || containerName,
+      containerName: containerName || boxCode,
       partCode: stock.partCode || original?.partCode || '',
       itemName: stock.partName,
       unitCost: Number(stock.unitCost) || 0,
@@ -208,6 +227,18 @@ export function issueMaterialsPayload(slip) {
 export function parsePickingSlip(order) {
   if (!order) return null;
 
+  // Đơn hàng chưa duyệt (PENDING, INSPECTING, PENDING_REVIEW, REJECTED) và chưa xuất linh kiện
+  // tuyệt đối không có phiếu xuất kho hiệu lực
+  const unapprovedStatuses = ['PENDING', 'INSPECTING', 'PENDING_REVIEW', 'REJECTED'];
+  if (unapprovedStatuses.includes(order.status) && !order.isMaterialsIssued) {
+    try {
+      localStorage.removeItem(`repair_picking_slip_${order.repairOrderId}`);
+    } catch (e) {
+      // ignore
+    }
+    return null;
+  }
+
   // 1. Ưu tiên parse từ notes <!--PICKING_SLIP_JSON:...--> vì notes được đồng bộ trực tiếp từ DB
   if (order.notes) {
     const match = order.notes.match(/<!--PICKING_SLIP_JSON:(.*?)-->/);
@@ -215,7 +246,9 @@ export function parsePickingSlip(order) {
       try {
         const parsed = JSON.parse(match[1]);
         if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0) {
-          return parsed;
+          if (!parsed.repairOrderId || Number(parsed.repairOrderId) === Number(order.repairOrderId)) {
+            return parsed;
+          }
         }
       } catch (e) {
         // ignore
@@ -223,12 +256,30 @@ export function parsePickingSlip(order) {
     }
   }
 
-  // 2. Fallback đọc từ localStorage
+  // 2. Fallback đọc từ localStorage (kiểm tra chặt chẽ đúng mã đơn và nhạc cụ)
   try {
     const cached = localStorage.getItem(`repair_picking_slip_${order.repairOrderId}`);
     if (cached) {
       const parsed = JSON.parse(cached);
       if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0) {
+        // Kiểm tra khớp repairOrderId
+        if (parsed.repairOrderId && Number(parsed.repairOrderId) !== Number(order.repairOrderId)) {
+          localStorage.removeItem(`repair_picking_slip_${order.repairOrderId}`);
+          return null;
+        }
+        // Kiểm tra khớp nhạc cụ / serial để tránh rác từ DB cũ
+        if (parsed.instrumentId && order.instrumentId && Number(parsed.instrumentId) !== Number(order.instrumentId)) {
+          localStorage.removeItem(`repair_picking_slip_${order.repairOrderId}`);
+          return null;
+        }
+        if ((order.inventoryNumber || order.serialNumber) && parsed.instrumentSerial) {
+          const curSerial = (order.inventoryNumber || order.serialNumber).trim();
+          const parsedSerial = String(parsed.instrumentSerial).trim();
+          if (curSerial && parsedSerial && curSerial !== parsedSerial && !parsedSerial.startsWith('#') && !curSerial.startsWith('#')) {
+            localStorage.removeItem(`repair_picking_slip_${order.repairOrderId}`);
+            return null;
+          }
+        }
         return parsed;
       }
     }
@@ -287,28 +338,104 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
     });
   });
 
+  // Bổ sung các phụ tùng từ sparePartsDb nếu chưa có trong allAvailableBoxes (đảm bảo vị trí kệ đầy đủ)
+  (sparePartsDb || []).forEach(sp => {
+    if (sp.locationId && Number(sp.stockQuantity) > 0) {
+      const alreadyIncluded = allAvailableBoxes.some(b => Number(b.sparePartId) === Number(sp.sparePartId));
+      if (!alreadyIncluded) {
+        const loc = (warehouseLocations || []).find(l => Number(l.locationId) === Number(sp.locationId));
+        let boxCode = null;
+        if (sp.description) {
+          const matchThung = String(sp.description).match(/Thùng\s*#?\d+/i);
+          if (matchThung) boxCode = matchThung[0];
+          else {
+            const m = String(sp.description).match(/Mã thùng:\s*([^;\n\r|]+)/i);
+            if (m) boxCode = m[1].trim();
+          }
+        }
+        if (!boxCode && sp.partCode) boxCode = `Thùng ${sp.partCode}`;
+        if (!boxCode && loc?.locationCode) boxCode = `Kệ ${loc.locationCode}`;
+
+        const containerName = boxCode
+          ? `${boxCode}${sp.partCode && !boxCode.includes(sp.partCode) ? ` (${sp.partCode})` : ''}`
+          : `Kệ ${loc?.locationCode || 'Chưa gán'}`;
+
+        allAvailableBoxes.push({
+          sparePartId: sp.sparePartId,
+          boxId: `sp-${sp.sparePartId}-${sp.locationId}`,
+          partCode: sp.partCode || '',
+          containerName,
+          boxCode: boxCode || containerName,
+          unitCost: Number(sp.unitPrice) || 0,
+          quantity: Number(sp.stockQuantity) || 0,
+          itemName: sp.partName,
+          receivedAt: sp.createdAt,
+          locationId: sp.locationId,
+          locationCode: loc?.locationCode || `Kệ #${sp.locationId}`,
+          locationName: loc?.locationName || '',
+          zone: loc?.zone || '',
+          aisle: loc?.aisle || '',
+          rack: loc?.rack || '',
+          locationFull: loc ? [loc.zone, loc.aisle, loc.rack].filter(Boolean).join(' - ') || loc.locationName || loc.locationCode : `Kệ #${sp.locationId}`
+        });
+      }
+    }
+  });
+
   const allocationsByPart = [];
 
   (parts || []).forEach(part => {
     const partNameLower = (part.partName || '').trim().toLowerCase();
-    const sp = (sparePartsDb || []).find(s =>
+    const cleanPartName = partNameLower.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const spCode = (part.partCode || '').trim().toLowerCase();
+    const spCodePrefix = spCode.split('-')[0].trim();
+
+    // Tìm spare part tương ứng theo sparePartId hoặc tên
+    let sp = (sparePartsDb || []).find(s =>
       (part.sparePartId && Number(s.sparePartId) === Number(part.sparePartId)) ||
       (s.partName && s.partName.trim().toLowerCase() === partNameLower)
     );
+    if (!sp && cleanPartName) {
+      sp = (sparePartsDb || []).find(s => {
+        const sName = (s.partName || '').trim().toLowerCase();
+        return sName === cleanPartName || sName.includes(cleanPartName) || cleanPartName.includes(sName);
+      });
+    }
+
+    const currentSpCode = (sp?.partCode || part.partCode || '').trim().toLowerCase();
+    const currentSpCodePrefix = currentSpCode.split('-')[0].trim();
 
     const requiredQty = Number(part.quantity) || 0;
     let remainingNeed = requiredQty;
 
-    // Tìm các thùng chứa linh kiện này
+    // Tìm các thùng chứa linh kiện này across all available shelves
     const matchingBoxes = allAvailableBoxes.filter(box => {
       if (Number(box.quantity) <= 0) return false;
-      if (box.sparePartId != null && sp?.sparePartId != null) return Number(box.sparePartId) === Number(sp.sparePartId);
+
+      // 1. Khớp chính xác theo sparePartId
+      if (box.sparePartId != null && sp?.sparePartId != null && Number(box.sparePartId) === Number(sp.sparePartId)) {
+        return true;
+      }
+
+      // 2. Khớp theo mã linh kiện hoặc tiền tố mã (Ví dụ: BD-01, BD-02, BD-03 cùng gốc BD)
+      const boxPartCode = (box.partCode || '').trim().toLowerCase();
+      if (boxPartCode && currentSpCode && (boxPartCode === currentSpCode || (currentSpCodePrefix && boxPartCode.startsWith(currentSpCodePrefix)))) {
+        return true;
+      }
+
+      // 3. Khớp theo tên linh kiện sạch
       const boxItemLower = (box.itemName || '').trim().toLowerCase();
-      if (!boxItemLower) return false;
-      return boxItemLower === partNameLower ||
-        boxItemLower.includes(partNameLower) ||
-        partNameLower.includes(boxItemLower) ||
-        (sp?.partCode && boxItemLower.includes(sp.partCode.toLowerCase()));
+      const cleanBoxItem = boxItemLower.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      if (cleanBoxItem && cleanPartName && (cleanBoxItem === cleanPartName || cleanBoxItem.includes(cleanPartName) || cleanPartName.includes(cleanBoxItem))) {
+        return true;
+      }
+
+      // 4. Khớp fallback theo tên gốc
+      if (boxItemLower && (boxItemLower === partNameLower || boxItemLower.includes(partNameLower) || partNameLower.includes(boxItemLower))) {
+        return true;
+      }
+
+      return false;
     });
 
     // Ưu tiên thùng giá rẻ hơn trước (0 VNĐ ngoài PO trước, rồi tới giá thấp dần).
@@ -342,7 +469,7 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
         allocationId: `${part.repairPartId || part.partName}-box-${b.boxId}-${partAllocations.length + 1}`,
         partName: part.partName,
         sparePartId: sp?.sparePartId,
-        partCode: sp?.partCode,
+        partCode: sp?.partCode || part.partCode,
         containerName: b.containerName,
         boxCode: b.boxCode || b.containerName,
         boxId: b.boxId,
@@ -398,13 +525,17 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
       });
     }
 
+    // Tính tổng tồn kho khả dụng từ các thùng khớp
+    const totalMatchingStock = matchingBoxes.reduce((sum, b) => sum + (Number(b.quantity) || 0), 0)
+      || (sp ? Number(sp.stockQuantity) || 0 : 0);
+
     allocationsByPart.push({
       repairPartId: part.repairPartId,
       partName: part.partName,
       sparePartId: sp?.sparePartId,
-      partCode: sp?.partCode,
+      partCode: sp?.partCode || part.partCode,
       requiredQty,
-      stockQuantity: sp ? Number(sp.stockQuantity) || 0 : 0,
+      stockQuantity: totalMatchingStock,
       hasShortage: remainingNeed > 0,
       shortageQty: remainingNeed,
       candidateOptions,

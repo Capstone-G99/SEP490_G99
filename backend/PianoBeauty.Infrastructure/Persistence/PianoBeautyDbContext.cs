@@ -47,6 +47,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<OutboundOrderItem> OutboundOrderItems { get; set; } = null!;
         public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
         public DbSet<CommercialInvoice> CommercialInvoices => Set<CommercialInvoice>();
+        public DbSet<Accessory> Accessories => Set<Accessory>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

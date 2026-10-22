@@ -116,10 +116,17 @@ export default function RepairDetail() {
           : null;
         const actParts = actDetail ? partData.filter(p => p.repairDetailId === actDetail.repairDetailId) : partData;
 
+        // Dọn dẹp các phiếu xuất kho rác / lệch nhạc cụ nếu có
+        repairOutboundService.cleanMismatchedRecords(orderData.repairOrderId, orderData);
+
         // Đọc hoặc tự động tạo phiếu xuất kho linh kiện
-        const slip = !orderData.isMaterialsIssued
-          ? (parsePickingSlip(orderData) || null)
-          : (serverPickingSlip(orderData, locList, actDetail?.repairDetailId) || parsePickingSlip(orderData));
+        const isUnapproved = ['PENDING', 'INSPECTING', 'PENDING_REVIEW', 'REJECTED'].includes(orderData.status);
+        let slip = null;
+        if (!isUnapproved || orderData.isMaterialsIssued || matList.length > 0) {
+          slip = !orderData.isMaterialsIssued
+            ? (parsePickingSlip(orderData) || null)
+            : (serverPickingSlip(orderData, locList, actDetail?.repairDetailId) || parsePickingSlip(orderData));
+        }
 
         if (slip) {
           setPickingSlip(slip);
@@ -131,12 +138,17 @@ export default function RepairDetail() {
               createdAt: orderData.updatedAt || orderData.createdAt,
               approvedBy: 'Manager',
               repairOrderId: orderData.repairOrderId,
+              instrumentId: orderData.instrumentId,
               instrumentSerial: orderData.serialNumber || orderData.inventoryNumber || `#${orderData.instrumentId}`,
               technicianName: orderData.technicianUsername || 'Kỹ thuật viên',
               status: orderData.status === 'APPROVED' ? 'PENDING_PICKING' : 'PICKED',
               items: autoAlloc.flatMap(p => p.allocations)
             });
+          } else {
+            setPickingSlip(null);
           }
+        } else {
+          setPickingSlip(null);
         }
       } catch (cause) {
         if (active) setError(apiErrorMessage(cause, "Không thể tải chi tiết đơn sửa chữa."));
@@ -223,6 +235,15 @@ export default function RepairDetail() {
       || order.details[order.details.length - 1];
   }, [order]);
 
+    // Làm sạch ghi chú, loại bỏ các đoạn JSON kỹ thuật hoặc khối phiếu xuất kho tự sinh
+  const cleanOrderNotes = useMemo(() => {
+    if (!order?.notes) return "";
+    return order.notes
+      .replace(/\[PHIẾU XUẤT KHO LINH KIỆN[\s\S]*?(?:<!--PICKING_SLIP_JSON:[\s\S]*?-->|$)/gi, "")
+      .replace(/<!--PICKING_SLIP_JSON:[\s\S]*?-->/gi, "")
+      .trim();
+  }, [order?.notes]);
+
   const activeParts = useMemo(() => {
     if (!activeDetail) return parts;
     return parts.filter(p => Number(p.repairDetailId) === Number(activeDetail.repairDetailId));
@@ -230,27 +251,43 @@ export default function RepairDetail() {
 
   // Kiểm tra tồn kho của từng phụ tùng
   const getStockStatus = (part) => {
-    // Nếu đơn đã tạo phiếu xuất hoặc đã duyệt/đang sửa thì không báo thiếu nữa
-    if (pickingSlip || order?.isMaterialsIssued || ['APPROVED', 'IN_PROGRESS', 'PENDING_REVIEW', 'COMPLETED'].includes(order?.status)) {
-      return { stock: null, isShortage: false, text: "Đã tạo phiếu xuất kho", sp: null };
-    }
-    const sp = sparePartsDb.find(s => 
-      (part.sparePartId && Number(s.sparePartId) === Number(part.sparePartId)) ||
-      (s.partName && s.partName.trim().toLowerCase() === part.partName?.trim().toLowerCase())
-    );
-    if (!sp) {
-      return { stock: null, isShortage: false, text: "Không rõ tồn kho", sp: null };
-    }
-    const stock = Number(sp.stockQuantity) || 0;
+    const partNameLower = (part.partName || '').trim().toLowerCase();
+    const cleanPartName = partNameLower.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const spCode = (part.partCode || '').trim().toLowerCase();
+    const spCodePrefix = spCode.split('-')[0].trim();
+
+    // Tìm tất cả các spare part khớp trong database (theo sparePartId, tên part, hoặc cùng prefix mã)
+    const matchingSps = (sparePartsDb || []).filter(s => {
+      if (part.sparePartId && Number(s.sparePartId) === Number(part.sparePartId)) return true;
+      const sName = (s.partName || '').trim().toLowerCase();
+      const cleanSName = sName.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      if (sName === partNameLower || (cleanPartName && (cleanSName === cleanPartName || cleanSName.includes(cleanPartName) || cleanPartName.includes(cleanSName)))) {
+        return true;
+      }
+      const sCode = (s.partCode || '').trim().toLowerCase();
+      if (spCode && sCode && (sCode === spCode || (spCodePrefix && sCode.startsWith(spCodePrefix)))) {
+        return true;
+      }
+      return false;
+    });
+
+    const primarySp = matchingSps.find(s => part.sparePartId && Number(s.sparePartId) === Number(part.sparePartId)) || matchingSps[0];
+    const totalStock = matchingSps.reduce((sum, s) => sum + (Number(s.stockQuantity) || 0), 0);
     const required = Number(part.quantity) || 0;
-    const isShortage = required > stock;
+    const isAlreadyIssued = order?.isMaterialsIssued || ['APPROVED', 'IN_PROGRESS', 'COMPLETED'].includes(order?.status);
+    const isShortage = !isAlreadyIssued && required > totalStock;
+
+    if (matchingSps.length === 0 && !primarySp) {
+      return { stock: null, required, deficit: 0, isShortage: false, text: "Không rõ tồn kho", sp: null };
+    }
+
     return {
-      stock,
+      stock: totalStock,
       required,
-      deficit: Math.max(0, required - stock),
+      deficit: Math.max(0, required - totalStock),
       isShortage,
-      text: `Tồn kho: ${stock}`,
-      sp
+      text: `Tồn kho: ${totalStock}`,
+      sp: primarySp
     };
   };
 
@@ -459,7 +496,7 @@ export default function RepairDetail() {
   // Tổng hợp và kiểm tra danh sách phụ tùng thiếu tồn kho (CHỈ TÍNH BÁO CÁO MỚI CỦA LẦN HIỆN TẠI VÀ KHI CHƯA TẠO PHIẾU XUẤT)
   const partsStockCheck = useMemo(() => {
     // Sau khi đã tạo phiếu xuất linh kiện để sửa chữa thì không hiển thị cảnh báo tồn kho nữa
-    if (pickingSlip || order?.isMaterialsIssued || ['APPROVED', 'IN_PROGRESS', 'PENDING_REVIEW', 'COMPLETED'].includes(order?.status)) {
+    if (order?.isMaterialsIssued || ['APPROVED', 'IN_PROGRESS', 'COMPLETED'].includes(order?.status)) {
       return {
         shortages: [],
         hasShortage: false
@@ -504,7 +541,7 @@ export default function RepairDetail() {
 
   // Kiểm tra thiếu tồn kho toàn diện: từ danh mục phụ tùng hoặc từ các dòng phân bổ thiếu
   const hasStockShortage = useMemo(() => {
-    if (pickingSlip || order?.isMaterialsIssued || ['APPROVED', 'IN_PROGRESS', 'PENDING_REVIEW', 'COMPLETED'].includes(order?.status)) {
+    if (order?.isMaterialsIssued || ['APPROVED', 'IN_PROGRESS', 'COMPLETED'].includes(order?.status)) {
       return false;
     }
     if (partsStockCheck.hasShortage) return true;
@@ -515,45 +552,57 @@ export default function RepairDetail() {
   // Danh sách phiếu xuất kho đầy đủ theo tất cả các đợt kiểm định
   const allPickingSlips = useMemo(() => {
     if (!order) return [];
+
+    const unapprovedStatuses = ['PENDING', 'INSPECTING', 'PENDING_REVIEW', 'REJECTED'];
+    const allMaterials = repairMaterials || [];
+
+    // Nếu toàn bộ đơn hàng chưa duyệt và chưa xuất linh kiện và không có vật tư backend:
+    if (unapprovedStatuses.includes(order.status) && !order.isMaterialsIssued && allMaterials.length === 0) {
+      return [];
+    }
+
     const detailList = order.details && order.details.length > 0
       ? [...order.details].sort((a, b) => a.repairDetailId - b.repairDetailId)
-      : [{ repairDetailId: activeDetail?.repairDetailId || 1, roundNumber: 1 }];
+      : [{ repairDetailId: activeDetail?.repairDetailId || 1, roundNumber: 1, status: order.status }];
 
     const totalRounds = detailList.length;
-    const allMaterials = repairMaterials || [];
-    const allOutboundOrders = repairOutboundService.getAllByRepairOrderId(order.repairOrderId);
+    const allOutboundOrders = repairOutboundService.getAllByRepairOrderId(order.repairOrderId, order);
 
-    return detailList.map((d, idx) => {
+    const slips = detailList.map((d, idx) => {
       const roundNum = idx + 1;
       const detailId = d.repairDetailId;
       const isCurrentActive = activeDetail && Number(detailId) === Number(activeDetail.repairDetailId);
+      const isDetailUnapproved = d.status && unapprovedStatuses.includes(d.status);
+      const roundMats = allMaterials.filter(m => Number(m.repairDetailId) === Number(detailId));
+
+      // Nếu đợt kiểm định này chưa duyệt và chưa có vật tư backend: không có phiếu xuất kho
+      if (isDetailUnapproved && roundMats.length === 0 && !order.isMaterialsIssued) {
+        return null;
+      }
 
       let slipItems = serverPickingSlip(order, warehouseLocations, detailId)?.items || [];
 
-      if (!slipItems.length && allMaterials.length > 0) {
-        const roundMats = allMaterials.filter(m => Number(m.repairDetailId) === Number(detailId));
-        if (roundMats.length > 0) {
-          slipItems = roundMats.map(m => ({
-            partName: m.partName,
-            partCode: m.partCode || '',
-            quantity: m.quantity,
-            pickedQty: m.quantity,
-            usedQuantity: m.usedQuantity,
-            returnedQuantity: m.returnedQuantity,
-            containerName: m.containerName || 'Kệ chung',
-            locationCode: m.locationCode || 'Chưa gán kệ',
-            locationName: m.locationName || '',
-            locationFull: m.locationName || m.locationCode || '',
-            unitCost: m.unitCost,
-            repairPartId: m.repairPartId,
-            sparePartLotId: m.sparePartLotId,
-            repairDetailId: detailId,
-            note: m.returnedQuantity > 0 ? `Đã hoàn trả ${m.returnedQuantity} cái` : (m.usedQuantity != null ? 'Đã sử dụng' : 'Lấy từ kho')
-          }));
-        }
+      if (!slipItems.length && roundMats.length > 0) {
+        slipItems = roundMats.map(m => ({
+          partName: m.partName,
+          partCode: m.partCode || '',
+          quantity: m.quantity,
+          pickedQty: m.quantity,
+          usedQuantity: m.usedQuantity,
+          returnedQuantity: m.returnedQuantity,
+          containerName: m.containerName || 'Kệ chung',
+          locationCode: m.locationCode || 'Chưa gán kệ',
+          locationName: m.locationName || '',
+          locationFull: m.locationName || m.locationCode || '',
+          unitCost: m.unitCost,
+          repairPartId: m.repairPartId,
+          sparePartLotId: m.sparePartLotId,
+          repairDetailId: detailId,
+          note: m.returnedQuantity > 0 ? `Đã hoàn trả ${m.returnedQuantity} cái` : (m.usedQuantity != null ? 'Đã sử dụng' : 'Lấy từ kho')
+        }));
       }
 
-      if (!slipItems.length) {
+      if (!slipItems.length && !isDetailUnapproved) {
         const outRecord = allOutboundOrders.find(o => Number(o.repairDetailId) === Number(detailId))
           || (roundNum === 1 ? allOutboundOrders.find(o => !o.repairDetailId) : null);
         if (outRecord && outRecord.items?.length > 0) {
@@ -577,7 +626,7 @@ export default function RepairDetail() {
         }
       }
 
-      if (!slipItems.length && isCurrentActive && !order.isMaterialsIssued) {
+      if (!slipItems.length && isCurrentActive && !order.isMaterialsIssued && !isDetailUnapproved) {
         const parsed = parsePickingSlip(order);
         if (parsed?.items?.length) {
           slipItems = parsed.items;
@@ -585,6 +634,11 @@ export default function RepairDetail() {
           const alloc = autoAllocateContainers(activeParts, sparePartsDb, warehouseLocations);
           slipItems = alloc.flatMap(p => p.allocations);
         }
+      }
+
+      // Nếu không có linh kiện nào trong đợt này -> không tạo phiếu
+      if (!slipItems.length) {
+        return null;
       }
 
       if (allMaterials.length > 0 && slipItems.length > 0) {
@@ -632,6 +686,8 @@ export default function RepairDetail() {
         totalUsed
       };
     });
+
+    return slips.filter(Boolean);
   }, [order, activeDetail, activeParts, sparePartsDb, warehouseLocations, repairMaterials]);
 
   const visiblePickingSlips = useMemo(() => {
@@ -665,6 +721,7 @@ export default function RepairDetail() {
         allocs[allocIndex] = {
           ...allocs[allocIndex],
           containerName: selectedBox.containerName,
+          boxCode: selectedBox.boxCode || selectedBox.containerName,
           boxId: selectedBox.boxId,
           receivingQuantityEntryId: selectedBox.receivingQuantityEntryId,
           sparePartLotId: selectedBox.sparePartLotId,
@@ -803,6 +860,7 @@ export default function RepairDetail() {
         createdAt: new Date().toISOString(),
         approvedBy: currentUser?.fullName || currentUser?.username || "Manager",
         repairOrderId: order.repairOrderId,
+        instrumentId: order.instrumentId,
         repairDetailId: currentDetail?.repairDetailId,
         roundNumber,
         instrumentSerial: order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`,
@@ -816,16 +874,11 @@ export default function RepairDetail() {
 
       // Loại bỏ các khối phiếu cũ nếu có để tránh tràn ký tự
       const baseNotes = (order.notes || '')
-        .replace(/\[PHIẾU XUẤT KHO LINH KIỆN[\s\S]*?(?:<!--PICKING_SLIP_JSON:.*?-->|$)/g, '')
+        .replace(/\[PHIẾU XUẤT KHO LINH KIỆN[\s\S]*?(?:<!--PICKING_SLIP_JSON:.*?-->|$)/gi, '')
+        .replace(/<!--PICKING_SLIP_JSON:.*?-->/gi, '')
         .trim();
 
-      const slipNote = `[PHIẾU XUẤT KHO LINH KIỆN #${newSlip.slipCode}]
-Ngày duyệt: ${new Date().toLocaleDateString('vi-VN')}
-Người duyệt: ${newSlip.approvedBy}
-Vị trí lấy hàng:
-${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùng: ${a.containerName || 'Kệ'} | Kệ: ${a.locationCode || 'Chưa gán'}`).join('\n')}
-<!--PICKING_SLIP_JSON:${JSON.stringify(newSlip)}-->`;
-
+      const slipNote = `<!--PICKING_SLIP_JSON:${JSON.stringify(newSlip)}-->`;
       const finalNotes = baseNotes ? `${baseNotes}\n\n${slipNote}` : slipNote;
 
       await repairService.updateOrder(order.repairOrderId, {
@@ -870,7 +923,7 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
   const executeCancelOrder = async () => {
     setSubmitting(true);
     try {
-      const outbound = repairOutboundService.getByRepairOrderId(order.repairOrderId, activeDetail?.repairDetailId);
+      const outbound = repairOutboundService.getByRepairOrderId(order.repairOrderId, activeDetail?.repairDetailId, order);
       const isPicked = order.isMaterialsIssued || ['IN_PROGRESS', 'PENDING_QA'].includes(order.status);
 
       let cancelTypeNote = "";
@@ -917,6 +970,21 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
   const handleApproveQA = async () => {
     if (!window.confirm("Xác nhận duyệt sửa chữa thành công?")) return;
     try {
+      // Đảm bảo mọi phân bổ vật tư chưa chốt đều được chốt mức sử dụng tối đa
+      try {
+        const mats = await businessGet('business-inventory/repair-materials', { repairOrderId: order.repairOrderId });
+        if (Array.isArray(mats)) {
+          const unfinalized = mats.filter(m => m.usedQuantity == null);
+          for (const m of unfinalized) {
+            await businessPost(`business-inventory/repair-materials/${m.repairMaterialAllocationId}/usage`, {
+              usedQuantity: Number(m.quantity) || 0
+            });
+          }
+        }
+      } catch (matErr) {
+        console.warn("Auto-finalize material usage on QA approve", matErr);
+      }
+
       await repairService.completeOrder(order.repairOrderId, {
         completionDate: new Date().toISOString(),
         notes: order.notes
@@ -1156,12 +1224,12 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
                 <article><ClipboardList size={19} /><span>Số hạng mục</span><strong>{order.details?.length || 0}</strong></article>
               </section>
 
-              {order.notes && (
+              {cleanOrderNotes ? (
                 <section className="repair-note-card">
                   <span>Ghi chú đơn sửa chữa</span>
-                  <p>{order.notes}</p>
+                  <p style={{ whiteSpace: 'pre-line' }}>{cleanOrderNotes}</p>
                 </section>
-              )}
+              ) : null}
 
               {/* Banner cảnh báo nếu thiếu phụ tùng thay thế */}
               {partsStockCheck.hasShortage && (
@@ -1784,15 +1852,6 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
                                 );
                               }
 
-                              const chosenInOtherRows = new Set(
-                                partItem.allocations
-                                    .filter((_, idx) => idx !== aIdx && !_.isShortage)
-                                    .map(a => a.boxId || a.containerName)
-                                    .filter(Boolean)
-                              );
-                              const unselectedOptions = (partItem.candidateOptions || []).filter(
-                                opt => !chosenInOtherRows.has(opt.boxId || opt.containerName)
-                              );
                               const dropdownKey = `${pIdx}-${aIdx}`;
                               const isDropdownOpen = openDropdownId === dropdownKey;
 
@@ -1804,7 +1863,7 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
                                         type="button"
                                         className="repair-box-chip repair-box-chip-clickable"
                                         onClick={() => setOpenDropdownId(isDropdownOpen ? null : dropdownKey)}
-                                        title="Nhấp để hiển thị danh sách thùng chưa chọn"
+                                        title="Nhấp để hiển thị danh sách thùng / vị trí kệ khác"
                                       >
                                         📦 {alloc.boxCode || alloc.containerName || 'Chưa chọn thùng'}
                                         <ChevronDown size={13} className="repair-box-chip-arrow" />
@@ -1813,7 +1872,7 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
                                       {isDropdownOpen && (
                                         <div className="repair-box-popover">
                                           <div className="repair-box-popover-header">
-                                            <span>Thùng chưa chọn:</span>
+                                            <span>Chọn thùng / kệ xuất kho:</span>
                                             <button
                                               type="button"
                                               className="repair-box-popover-close"
@@ -1826,13 +1885,13 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
                                             </button>
                                           </div>
                                           <div className="repair-box-popover-list">
-                                            {unselectedOptions.map(opt => {
-                                              const isCurrentSelected = opt.boxId ? opt.boxId === alloc.boxId : opt.containerName === alloc.containerName;
+                                            {(partItem.candidateOptions || []).map(opt => {
+                                              const isCurrentSelected = opt.boxId ? opt.boxId === alloc.boxId : (opt.containerName === alloc.containerName && opt.locationId === alloc.locationId);
                                               const optCost = Number(opt.unitCost) || 0;
                                               return (
                                                 <button
                                                   type="button"
-                                                  key={opt.boxId || opt.containerName}
+                                                  key={opt.boxId || `${opt.locationId}_${opt.containerName}`}
                                                   className={`repair-box-popover-item ${isCurrentSelected ? 'active' : ''}`}
                                                   onClick={(e) => {
                                                     e.stopPropagation();
@@ -1841,24 +1900,24 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
                                                   }}
                                                 >
                                                   <div className="repair-box-popover-item-main">
-                                                    <strong>📦 {opt.boxCode ? `${opt.boxCode} (${opt.containerName})` : opt.containerName}</strong>
+                                                    <strong>📦 {opt.boxCode || opt.containerName}</strong>
                                                     {isCurrentSelected && (
                                                       <span className="repair-badge-current">Đang chọn</span>
                                                     )}
                                                   </div>
                                                   <div className="repair-box-popover-item-sub">
+                                                    <span>Kệ: <strong style={{ color: '#047857' }}>{opt.locationCode || 'Chưa gán'}</strong></span>
                                                     <span>Tồn: <strong>{opt.quantity}</strong> cái</span>
                                                     <span style={{ color: optCost === 0 ? '#047857' : '#1e293b', fontWeight: 600 }}>
                                                       {optCost === 0 ? '0 ₫ (Ngoài PO)' : formatCurrency(optCost)}
                                                     </span>
-                                                    <span>Kệ: {opt.locationCode || 'Chưa gán'}</span>
                                                   </div>
                                                 </button>
                                               );
                                             })}
-                                            {unselectedOptions.length === 0 && (
+                                            {(!partItem.candidateOptions || partItem.candidateOptions.length === 0) && (
                                               <div className="repair-box-popover-empty">
-                                                Không có thùng nào khác chưa chọn trong kho.
+                                                Không có thùng nào khả dụng trong kho.
                                               </div>
                                             )}
                                           </div>
@@ -1867,8 +1926,50 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
                                     </div>
                                   </td>
                                   <td>
-                                    <span style={{ fontWeight: 600 }}>{alloc.locationCode || 'Chưa gán'}</span>
-                                    {alloc.locationFull && <div style={{ fontSize: '11px', color: '#64748b' }}>{alloc.locationFull}</div>}
+                                    {partItem.candidateOptions && partItem.candidateOptions.length > 1 ? (
+                                      <div>
+                                        <select
+                                          className="repair-shelf-select"
+                                          value={alloc.boxId || alloc.locationId || ''}
+                                          onChange={(e) => {
+                                            const val = e.target.value;
+                                            const selectedBox = (partItem.candidateOptions || []).find(b =>
+                                              String(b.boxId) === val || String(b.locationId) === val
+                                            );
+                                            if (selectedBox) {
+                                              handleContainerChange(pIdx, aIdx, selectedBox.containerName, selectedBox.boxId);
+                                            }
+                                          }}
+                                          style={{
+                                            padding: '6px 10px',
+                                            borderRadius: '6px',
+                                            border: '1px solid #cbd5e1',
+                                            fontWeight: 600,
+                                            color: '#0f172a',
+                                            backgroundColor: '#f8fafc',
+                                            cursor: 'pointer',
+                                            fontSize: '13px'
+                                          }}
+                                          title="Chọn kệ lưu trữ cho thùng linh kiện"
+                                        >
+                                          {partItem.candidateOptions.map(opt => (
+                                            <option key={opt.boxId || `${opt.locationId}_${opt.containerName}`} value={opt.boxId || opt.locationId}>
+                                              {opt.locationCode || `Kệ #${opt.locationId}`} ({opt.boxCode || opt.containerName} - Tồn: {opt.quantity})
+                                            </option>
+                                          ))}
+                                        </select>
+                                        {alloc.locationFull && (
+                                          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                                            {alloc.locationFull}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <div>
+                                        <span style={{ fontWeight: 600, color: '#047857' }}>{alloc.locationCode || 'Chưa gán'}</span>
+                                        {alloc.locationFull && <div style={{ fontSize: '11px', color: '#64748b' }}>{alloc.locationFull}</div>}
+                                      </div>
+                                    )}
                                   </td>
                                   <td>
                                     <input
@@ -1938,7 +2039,7 @@ ${flattenedItems.map((a, i) => `${i + 1}. ${a.partName} x${a.pickedQty} -> Thùn
 
           {/* ================= MODAL XÁC NHẬN HỦY ĐƠN SỬA CHỮA ================= */}
           {showCancelModal && (() => {
-            const outbound = repairOutboundService.getByRepairOrderId(order?.repairOrderId, activeDetail?.repairDetailId);
+            const outbound = repairOutboundService.getByRepairOrderId(order?.repairOrderId, activeDetail?.repairDetailId, order);
             const isPicked = order?.isMaterialsIssued || ['IN_PROGRESS', 'PENDING_QA'].includes(order?.status);
 
             return (

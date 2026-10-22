@@ -34,11 +34,30 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpGet("exchange-rate")]
-    public async Task<IActionResult> GetLiveExchangeRate([FromQuery] string baseCur = "JPY", [FromQuery] string targetCur = "VND")
+    public async Task<IActionResult> GetLiveExchangeRate([FromQuery] string baseCur = "JPY", [FromQuery] string targetCur = "VND", [FromQuery] string? date = null)
     {
         try
         {
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            if (!string.IsNullOrWhiteSpace(date))
+            {
+                var cleanDate = date.Trim();
+                if (cleanDate.Length >= 10) cleanDate = cleanDate[..10];
+                try
+                {
+                    var histUrl = $"https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@{cleanDate}/v1/currencies/{baseCur.ToLower()}.json";
+                    var histRes = await client.GetStringAsync(histUrl);
+                    using var histDoc = System.Text.Json.JsonDocument.Parse(histRes);
+                    if (histDoc.RootElement.TryGetProperty(baseCur.ToLower(), out var baseEl) &&
+                        baseEl.TryGetProperty(targetCur.ToLower(), out var targetEl))
+                    {
+                        var rate = targetEl.GetDecimal();
+                        return Ok(new { baseCurrency = baseCur, targetCurrency = targetCur, rate, source = "jsdelivr-currency-api", date = cleanDate, updatedAt = DateTime.UtcNow });
+                    }
+                }
+                catch { /* fallback to latest */ }
+            }
+
             var res = await client.GetStringAsync($"https://open.er-api.com/v6/latest/{baseCur}");
             using var doc = System.Text.Json.JsonDocument.Parse(res);
             if (doc.RootElement.TryGetProperty("rates", out var rates) &&
@@ -53,7 +72,7 @@ public class InvoicesController : ControllerBase
             // fallback
         }
 
-        return Ok(new { baseCurrency = baseCur, targetCurrency = targetCur, rate = 163.32m, source = "default", updatedAt = DateTime.UtcNow });
+        return Ok(new { baseCurrency = baseCur, targetCurrency = targetCur, rate = 165.0m, source = "default", updatedAt = DateTime.UtcNow });
     }
 
     [HttpGet("{id}")]

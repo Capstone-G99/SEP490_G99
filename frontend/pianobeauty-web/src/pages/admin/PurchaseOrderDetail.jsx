@@ -158,7 +158,7 @@ export default function PurchaseOrderDetail() {
 
   return <div className="personnel-layout"><Sidebar /><main className="personnel-main"><Header /><div className="sbm-container sbm-detail-page">
     <div className="sbm-detail-page-header">
-      <div><button type="button" className="sbm-back-link" onClick={() => navigate("/supplier-batch-management?tab=orders")}><ArrowLeft size={17} /> Quay lại danh sách đơn hàng</button><div className="sbm-detail-page-title"><PackageSearch size={28} /><div><h1>Chi tiết đơn nhập hàng</h1><p>{batch?.batchCode || "Purchase Order"}</p></div></div></div>
+      <div><button type="button" className="sbm-back-link" onClick={() => navigate("/supplier-batch-management?tab=contracts")}><ArrowLeft size={17} /> Quay lại danh sách hợp đồng</button><div className="sbm-detail-page-title"><PackageSearch size={28} /><div><h1>Chi tiết đơn nhập hàng</h1><p>{batch?.batchCode || "Purchase Order"}</p></div></div></div>
       <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
         {["PendingSend", "Draft", "Pending"].includes(batch?.status) && (
           <>

@@ -42,7 +42,7 @@ export default function RepairMaterialLedger({ order, onSaved }) {
         if (active) setError(businessError(cause));
       });
     return () => { active = false; };
-  }, [order.repairOrderId, order.updatedAt]);
+  }, [order.repairOrderId, order.updatedAt, order.status]);
 
   const user = getCurrentUser();
   const role = String(user?.role || user?.roleCode || '').toUpperCase();

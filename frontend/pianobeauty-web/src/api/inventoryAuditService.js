@@ -164,10 +164,12 @@ export const inventoryAuditService = {
 
     Object.entries(instrumentResults || {}).forEach(([instId, res]) => {
       const originalItem = (task.items || []).find((it) => String(it.instrumentId || it.id) === String(instId));
-      const isDamaged = res.conditionStatus === 'damaged';
-      const isLost = res.conditionStatus === 'lost';
       const isNew = String(originalItem?.condition || '').toLowerCase() === 'new' || 
                     String(originalItem?.condition || '').toLowerCase().includes('mới');
+      const isLost = res.conditionStatus === 'lost';
+      // Đàn cũ không có trường hợp bị hỏng
+      const isDamaged = !isLost && isNew && res.conditionStatus === 'damaged';
+      const safeConditionStatus = isLost ? 'lost' : (isDamaged ? 'damaged' : 'normal');
 
       const itemDetail = {
         instrumentId: instId,
@@ -176,7 +178,7 @@ export const inventoryAuditService = {
         name: originalItem?.name || originalItem?.modelName || 'Đàn piano',
         originalCondition: originalItem?.condition || 'New',
         originalStatus: originalItem?.status || 'Available',
-        conditionStatus: res.conditionStatus || 'normal',
+        conditionStatus: safeConditionStatus,
         isNewDamaged: isDamaged && isNew,
         isLost,
         note: res.note || '',

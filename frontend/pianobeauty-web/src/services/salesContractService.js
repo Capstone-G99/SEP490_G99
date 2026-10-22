@@ -905,7 +905,8 @@ export const salesContractService = {
       }
 
       // Check if this row is an item row
-      const isItem = /^\d+$/.test(firstCell) || makerCell || modelCell || /PIANO|ORGAN|BENCH/i.test(instrumentCell);
+      const qtyCheck = parseInt(row[colMap.quantity !== -1 ? colMap.quantity : 5], 10);
+      const isItem = /^\d+$/.test(firstCell) || makerCell || modelCell || /PIANO|ORGAN|BENCH|COVER|HEATER|GHẾ|PHỤ KIỆN/i.test(instrumentCell) || (!makerCell && !modelCell && qtyCheck > 1);
       if (!isItem) continue;
 
       const serialCell = String(row[colMap.serialNo !== -1 ? colMap.serialNo : 4] || "").trim();
@@ -930,7 +931,7 @@ export const salesContractService = {
       const isNew = /new|mới/i.test(instrumentCell) || /new|mới/i.test(rowStr);
       items.push({
         no: items.length + 1,
-        usedInstrument: instrumentCell || (/BENCH/i.test(rowStr) ? "PIANO BENCH" : "UPRIGHT PIANO"),
+        usedInstrument: instrumentCell || (/BENCH|GHẾ/i.test(rowStr) ? "PIANO BENCH" : (!makerCell && !modelCell && !serialCell && quantity > 1 ? "PHỤ KIỆN" : "UPRIGHT PIANO")),
         condition: isNew ? "New" : "Used",
         maker: makerCell,
         modelNo: modelCell,

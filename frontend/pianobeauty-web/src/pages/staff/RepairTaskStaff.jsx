@@ -139,49 +139,58 @@ export default function RepairTaskStaff() {
   const allPickingSlips = useMemo(() => {
     if (!details) return [];
 
+    const unapprovedStatuses = ['PENDING', 'INSPECTING', 'PENDING_REVIEW', 'REJECTED'];
+    const allMaterials = taskMaterials[details.repairOrderId] || [];
+
+    if (unapprovedStatuses.includes(details.status) && !details.isMaterialsIssued && allMaterials.length === 0) {
+      return [];
+    }
+
     // Danh sách các đợt kiểm định sắp xếp theo thứ tự thời gian
     const rawDetails = details.details && details.details.length > 0
       ? [...details.details].sort((a, b) => a.repairDetailId - b.repairDetailId)
-      : [{ repairDetailId: activeDetail?.repairDetailId || 1, roundNumber: 1 }];
+      : [{ repairDetailId: activeDetail?.repairDetailId || 1, roundNumber: 1, status: details.status }];
 
     const totalRounds = rawDetails.length;
-    const allMaterials = taskMaterials[details.repairOrderId] || [];
-    const allOutboundOrders = repairOutboundService.getAllByRepairOrderId(details.repairOrderId);
+    const allOutboundOrders = repairOutboundService.getAllByRepairOrderId(details.repairOrderId, details);
 
-    return rawDetails.map((d, idx) => {
+    const slips = rawDetails.map((d, idx) => {
       const roundNum = idx + 1;
       const detailId = d.repairDetailId;
       const isCurrentActive = activeDetail && Number(detailId) === Number(activeDetail.repairDetailId);
+      const isDetailUnapproved = d.status && unapprovedStatuses.includes(d.status);
+      const roundMats = allMaterials.filter(m => Number(m.repairDetailId) === Number(detailId));
+
+      if (isDetailUnapproved && roundMats.length === 0 && !details.isMaterialsIssued) {
+        return null;
+      }
 
       // Lấy items cho đợt này
       let slipItems = serverPickingSlip(details, warehouseLocations, detailId)?.items || [];
 
       // Nếu serverPickingSlip không có, lấy từ materials của đợt này
-      if (!slipItems.length && allMaterials.length > 0) {
-        const roundMats = allMaterials.filter(m => Number(m.repairDetailId) === Number(detailId));
-        if (roundMats.length > 0) {
-          slipItems = roundMats.map(m => ({
-            partName: m.partName,
-            partCode: m.partCode || '',
-            quantity: m.quantity,
-            pickedQty: m.quantity,
-            usedQuantity: m.usedQuantity,
-            returnedQuantity: m.returnedQuantity,
-            containerName: m.containerName || 'Kệ chung',
-            locationCode: m.locationCode || 'Chưa gán kệ',
-            locationName: m.locationName || '',
-            locationFull: m.locationName || m.locationCode || '',
-            unitCost: m.unitCost,
-            repairPartId: m.repairPartId,
-            sparePartLotId: m.sparePartLotId,
-            repairDetailId: detailId,
-            note: m.returnedQuantity > 0 ? `Đã hoàn trả ${m.returnedQuantity} cái` : (m.usedQuantity != null ? 'Đã sử dụng' : 'Lấy từ kho')
-          }));
-        }
+      if (!slipItems.length && roundMats.length > 0) {
+        slipItems = roundMats.map(m => ({
+          partName: m.partName,
+          partCode: m.partCode || '',
+          quantity: m.quantity,
+          pickedQty: m.quantity,
+          usedQuantity: m.usedQuantity,
+          returnedQuantity: m.returnedQuantity,
+          containerName: m.containerName || 'Kệ chung',
+          locationCode: m.locationCode || 'Chưa gán kệ',
+          locationName: m.locationName || '',
+          locationFull: m.locationName || m.locationCode || '',
+          unitCost: m.unitCost,
+          repairPartId: m.repairPartId,
+          sparePartLotId: m.sparePartLotId,
+          repairDetailId: detailId,
+          note: m.returnedQuantity > 0 ? `Đã hoàn trả ${m.returnedQuantity} cái` : (m.usedQuantity != null ? 'Đã sử dụng' : 'Lấy từ kho')
+        }));
       }
 
       // Nếu vẫn chưa có, đọc từ repairOutboundService
-      if (!slipItems.length) {
+      if (!slipItems.length && !isDetailUnapproved) {
         const outRecord = allOutboundOrders.find(o => Number(o.repairDetailId) === Number(detailId))
           || (roundNum === 1 ? allOutboundOrders.find(o => !o.repairDetailId) : null);
         if (outRecord && outRecord.items?.length > 0) {
@@ -206,7 +215,7 @@ export default function RepairTaskStaff() {
       }
 
       // Nếu là đợt hiện tại, chưa xuất kho và có autoAllocateContainers
-      if (!slipItems.length && isCurrentActive && !details.isMaterialsIssued) {
+      if (!slipItems.length && isCurrentActive && !details.isMaterialsIssued && !isDetailUnapproved) {
         const parsed = parsePickingSlip(details);
         if (parsed?.items?.length) {
           slipItems = parsed.items;
@@ -214,6 +223,10 @@ export default function RepairTaskStaff() {
           const alloc = autoAllocateContainers(activeParts, sparePartsDb, warehouseLocations);
           slipItems = alloc.flatMap(p => p.allocations);
         }
+      }
+
+      if (!slipItems.length) {
+        return null;
       }
 
       // Đồng bộ thông tin used / returned từ allMaterials vào slipItems
@@ -261,6 +274,8 @@ export default function RepairTaskStaff() {
         totalUsed
       };
     });
+
+    return slips.filter(Boolean);
   }, [details, activeDetail, activeParts, sparePartsDb, warehouseLocations, taskMaterials]);
 
   const currentPickingSlip = useMemo(() => {
@@ -276,7 +291,7 @@ export default function RepairTaskStaff() {
   // Check picking status in repairOutboundService
   const outboundRecord = useMemo(() => {
     if (!details?.repairOrderId) return null;
-    return repairOutboundService.getByRepairOrderId(details.repairOrderId, activeDetail?.repairDetailId);
+    return repairOutboundService.getByRepairOrderId(details.repairOrderId, activeDetail?.repairDetailId, details);
   }, [details?.repairOrderId, activeDetail?.repairDetailId, submitting]);
 
   const isTechnicianPicked = details?.isMaterialsIssued || ['IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(details?.status);
@@ -310,6 +325,34 @@ export default function RepairTaskStaff() {
       if (newStatus === "IN_PROGRESS") {
         if (!details?.isMaterialsIssued) await businessPost(`business-inventory/repairs/${selectedTaskId}/issue-materials`, issueMaterialsPayload(currentPickingSlip));
         repairOutboundService.markTechnicianPicked(selectedTaskId, activeDetail?.repairDetailId);
+      }
+
+      if (newStatus === "PENDING_QA") {
+        // Đảm bảo vật tư đã được xuất kho / bàn giao cho KTV nếu chưa bàn giao
+        if (!details?.isMaterialsIssued && currentPickingSlip?.items?.length > 0) {
+          try {
+            await businessPost(`business-inventory/repairs/${selectedTaskId}/issue-materials`, issueMaterialsPayload(currentPickingSlip));
+            repairOutboundService.markTechnicianPicked(selectedTaskId, activeDetail?.repairDetailId);
+          } catch (issueErr) {
+            console.warn("Could not auto-issue materials before QA report", issueErr);
+          }
+        }
+
+        // Tự động chốt số lượng linh kiện thực dùng tối đa (100%) cho các linh kiện chưa chốt
+        try {
+          const mats = await businessGet('business-inventory/repair-materials', { repairOrderId: selectedTaskId });
+          if (Array.isArray(mats)) {
+            const unfinalized = mats.filter(m => m.usedQuantity == null);
+            for (const m of unfinalized) {
+              const maxQty = Number(m.quantity) || 0;
+              await businessPost(`business-inventory/repair-materials/${m.repairMaterialAllocationId}/usage`, {
+                usedQuantity: maxQty
+              });
+            }
+          }
+        } catch (usageErr) {
+          console.warn("Failed to auto-finalize material usage before QA", usageErr);
+        }
       }
 
       if (newStatus === "COMPLETED") {
@@ -368,6 +411,15 @@ export default function RepairTaskStaff() {
     return Boolean(hasUnrepairableDetail || hasUnrepairableNote);
   }, [details]);
 
+  // Làm sạch ghi chú, loại bỏ các khối phiếu xuất kho hoặc JSON kỹ thuật tự sinh
+  const cleanStaffNotes = useMemo(() => {
+    if (!details?.notes) return "";
+    return details.notes
+      .replace(/\[PHIẾU XUẤT KHO LINH KIỆN[\s\S]*?(?:<!--PICKING_SLIP_JSON:[\s\S]*?-->|$)/gi, "")
+      .replace(/<!--PICKING_SLIP_JSON:[\s\S]*?-->/gi, "")
+      .trim();
+  }, [details?.notes]);
+
   const submitReport = async () => {
     if (!reportNote.trim()) {
       alert(
@@ -399,7 +451,14 @@ export default function RepairTaskStaff() {
         }
 
         const noteHeader = "[KẾT LUẬN KIỂM ĐỊNH: KHÔNG THỂ SỬA CHỮA]";
-        const newNotes = (details.notes ? details.notes + "\n\n" : "") + `${noteHeader}\nLý do: ${reportNote.trim()}`;
+        const baseNotes = (details.notes || '')
+          .replace(/\[PHIẾU XUẤT KHO LINH KIỆN[\s\S]*?(?:<!--PICKING_SLIP_JSON:.*?-->|$)/gi, '')
+          .replace(/<!--PICKING_SLIP_JSON:.*?-->/gi, '')
+          .trim();
+        const pickingMatch = (details.notes || '').match(/<!--PICKING_SLIP_JSON:[\s\S]*?-->/i);
+        const pickingTag = pickingMatch ? `\n\n${pickingMatch[0]}` : '';
+        const userNote = `${noteHeader}\nLý do: ${reportNote.trim()}`;
+        const newNotes = (baseNotes ? `${baseNotes}\n\n${userNote}` : userNote) + pickingTag;
 
         await repairService.updateOrder(selectedTaskId, {
           technicianId: details.technicianId,
@@ -803,7 +862,7 @@ export default function RepairTaskStaff() {
                           type="button"
                           className="repair-task-btn warning"
                           onClick={() => {
-                            if (window.confirm("Bạn có chắc chắn muốn gửi báo cáo chất lượng lên Manager?")) {
+                            if (window.confirm("Bạn có chắc chắn muốn gửi báo cáo chất lượng lên Manager? Các linh kiện chưa chốt thực dùng sẽ mặc định tính sử dụng tối đa.")) {
                               handleUpdateStatus("PENDING_QA");
                             }
                           }}
@@ -817,15 +876,17 @@ export default function RepairTaskStaff() {
 
                   <div className="repair-task-workspace-body">
                     
-                    {/* Yêu cầu tiếp nhận ban đầu */}
-                    <div className="repair-section-box">
-                      <h3 className="repair-section-title">
-                        <AlertTriangle size={17} color="#f59e0b" /> Yêu cầu kiểm định / Sửa chữa ban đầu
-                      </h3>
-                      <div style={{ color: "#334155", fontSize: "13px", lineHeight: "1.6", whiteSpace: "pre-wrap", background: "#f8fafc", padding: "12px 14px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-                        {details.notes || "Không có ghi chú nào khi tiếp nhận đơn."}
+                    {/* Yêu cầu tiếp nhận ban đầu - chỉ hiển thị nếu thực sự có ghi chú */}
+                    {cleanStaffNotes ? (
+                      <div className="repair-section-box" style={{ padding: '14px 18px', marginBottom: '16px' }}>
+                        <h3 className="repair-section-title" style={{ fontSize: '14px', marginBottom: '8px' }}>
+                          <AlertTriangle size={16} color="#f59e0b" /> Yêu cầu kiểm định / Ghi chú ban đầu
+                        </h3>
+                        <div style={{ color: "#334155", fontSize: "13px", lineHeight: "1.5", whiteSpace: "pre-wrap" }}>
+                          {cleanStaffNotes}
+                        </div>
                       </div>
-                    </div>
+                    ) : null}
 
                     {/* Phiếu xuất kho linh kiện chỉ dẫn vị trí thùng và kệ kho theo tất cả các đợt */}
                     {['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(details.status) && (

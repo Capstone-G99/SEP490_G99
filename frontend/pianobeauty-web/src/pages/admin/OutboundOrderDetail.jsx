@@ -48,6 +48,17 @@ const getReplacementGroup = (instrument, reservedForOrder = false) => {
 
 const replacementGroupLabels = { New: 'Đàn mới', Repaired: 'Đàn cũ đã sửa chữa', Unrepairable: 'Chờ thanh lý' };
 
+const isRepairedPiano = (instrument) => {
+  if (!instrument) return false;
+  if (getReplacementGroup(instrument, true) === 'Repaired') return true;
+  const cond = String(instrument?.condition || '').trim().toLowerCase();
+  const status = String(instrument?.instrumentStatus ?? instrument?.status ?? '').trim().toLowerCase();
+  if (['repaired', 'đã sửa chữa'].includes(cond)) return true;
+  if (['used', 'old', 'cũ', 'đã qua sử dụng', 'đàn cũ'].includes(cond)) return true;
+  if (['repaired', 'đã sửa chữa'].includes(status)) return true;
+  return false;
+};
+
 const isSuitableReplacement = (instrument, target) => {
   const group = getReplacementGroup(instrument);
   if (!group || group !== getReplacementGroup(target, true) || !instrument.locationId) return false;
@@ -161,8 +172,13 @@ export default function OutboundOrderDetail() {
       // Initialize item inspection status map from DB values
       const initialMap = {};
       (data.items || []).forEach((item) => {
+        let st = item.status || '';
+        // Đàn cũ đã sửa chữa hoặc chờ thanh lý không có trường hợp bị hỏng
+        if (st === 'damaged' && (isPendingDisposal(item.condition) || isRepairedPiano(item))) {
+          st = '';
+        }
         initialMap[item.outboundOrderItemId] = {
-          status: item.status || '',
+          status: st,
           reason: item.notes || '',
         };
       });
@@ -177,6 +193,10 @@ export default function OutboundOrderDetail() {
   useEffect(() => { load(); }, [load]);
 
   const handleInspectionStatusChange = (itemId, newStatus) => {
+    const item = detail?.items?.find((i) => i.outboundOrderItemId === itemId);
+    if (newStatus === 'damaged' && (isPendingDisposal(item?.condition) || isRepairedPiano(item))) {
+      return;
+    }
     setItemInspections((prev) => ({
       ...prev,
       [itemId]: {
@@ -631,7 +651,9 @@ export default function OutboundOrderDetail() {
                                   >
                                     <option value="">-- Chưa kiểm tra --</option>
                                     <option value="pass">{isPendingDisposal(item.condition) ? '✓ Đạt' : '✓ Đạt (Đủ hàng)'}</option>
-                                    {!isPendingDisposal(item.condition) && <option value="damaged">⚠ Hư hỏng / Trầy xước</option>}
+                                    {!isPendingDisposal(item.condition) && !isRepairedPiano(item) && (
+                                      <option value="damaged">⚠ Hư hỏng / Trầy xước</option>
+                                    )}
                                     <option value="missing">{isPendingDisposal(item.condition) ? '❌ Mất' : '❌ Còn thiếu / Bị mất'}</option>
                                   </select>
                                 </td>

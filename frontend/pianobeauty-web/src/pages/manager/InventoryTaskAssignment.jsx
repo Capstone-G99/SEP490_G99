@@ -74,6 +74,20 @@ export default function InventoryTaskAssignment() {
   const [locationZoneFilter, setLocationZoneFilter] = useState("ALL");
   const [locationSearch, setLocationSearch] = useState("");
 
+  // Only allow active users with role WAREHOUSE_STAFF or legacy STAFF
+  const warehouseStaffUsers = useMemo(() => {
+    return staffUsers.filter((u) => {
+      if (u.isActive === false) return false;
+      const roleCode = String(u.roleCode || u.role?.roleCode || (typeof u.role === "string" ? u.role : "") || "").toUpperCase().trim();
+      const roleName = String(u.roleName || u.role?.roleName || "").toLowerCase().trim();
+
+      if (roleCode === "WAREHOUSE_STAFF" || roleCode === "STAFF") return true;
+      if (roleName === "warehouse staff" || roleName === "nhân viên kho") return true;
+      if (roleName.includes("kho") && !roleName.includes("quản lý") && !roleName.includes("manager")) return true;
+      return false;
+    });
+  }, [staffUsers]);
+
   // Load all system data
   const loadSystemData = async () => {
     setLoading(true);
@@ -131,9 +145,79 @@ export default function InventoryTaskAssignment() {
       ).length;
       const usedInstCount = locInstruments.length - newInstCount;
 
-      // Spare part containers
-      const containers = loc.containers || [];
+      // Spare part containers & boxes on this shelf
+      let containers = [];
+      if (!isInst) {
+        // Source 1: Check loc.partStock from backend (which accurately groups stock into boxes)
+        if (Array.isArray(loc.partStock) && loc.partStock.length > 0) {
+          containers = loc.partStock
+            .filter((s) => Number(s.remainingQuantity) > 0 || (Number(s.receivedQuantity) > 0 && s.remainingQuantity != null))
+            .map((s, idx) => ({
+              containerId: s.sparePartLotId ? `LOT-${s.sparePartLotId}` : `BOX-${loc.locationId}-${s.sparePartId || idx + 1}`,
+              containerCode: s.boxCode || s.containerName || `Thùng #${idx + 1}`,
+              sparePartId: s.sparePartId,
+              sparePartName: s.partName,
+              partCode: s.partCode,
+              remainingQuantity: Number(s.remainingQuantity) || 0,
+              quantity: Number(s.remainingQuantity) || 0,
+              receivedQuantity: Number(s.receivedQuantity) || Number(s.remainingQuantity) || 0,
+              unitCost: Number(s.unitCost) || 0,
+            }));
+        }
+
+        // Source 2: Check loc.containers from receiving records
+        if (containers.length === 0 && Array.isArray(loc.containers) && loc.containers.length > 0) {
+          containers = loc.containers
+            .filter((c) => Number(c.quantity) > 0 || Number(c.remainingQuantity) > 0)
+            .map((c, idx) => ({
+              containerId: c.receivingQuantityEntryId ? `ENTRY-${c.receivingQuantityEntryId}` : (c.containerId || `BOX-${loc.locationId}-${idx + 1}`),
+              containerCode: c.boxCode || c.containerName || c.containerCode || `Thùng #${idx + 1}`,
+              sparePartId: c.sparePartId,
+              sparePartName: c.sparePartName || c.itemName || "Linh kiện",
+              remainingQuantity: Number(c.remainingQuantity ?? c.quantity ?? 0),
+              quantity: Number(c.quantity ?? c.remainingQuantity ?? 0),
+              receivedQuantity: Number(c.receivedQuantity ?? c.quantity ?? 0),
+            }));
+        }
+
+        // Source 3: Check spareParts master data assigned to this location
+        if (containers.length === 0) {
+          const locSpareParts = (spareParts || []).filter(
+            (sp) => Number(sp.locationId) === Number(loc.locationId) && Number(sp.stockQuantity) > 0
+          );
+          if (locSpareParts.length > 0) {
+            containers = locSpareParts.map((sp, idx) => {
+              let boxCode = null;
+              if (sp.description) {
+                const matchThung = String(sp.description).match(/Thùng\s*#?\d+/i);
+                if (matchThung) boxCode = matchThung[0];
+                else {
+                  const m = String(sp.description).match(/Mã thùng:\s*([^;\n\r|]+)/i);
+                  if (m) boxCode = m[1].trim();
+                }
+              }
+              if (!boxCode && sp.partCode) boxCode = `Thùng ${sp.partCode}`;
+              const containerName = boxCode
+                ? `${boxCode}${sp.partCode && !boxCode.includes(sp.partCode) ? ` (${sp.partCode})` : ""}`
+                : `Thùng #${idx + 1}`;
+
+              return {
+                containerId: `SP-${sp.sparePartId}-${loc.locationId}`,
+                containerCode: containerName,
+                sparePartId: sp.sparePartId,
+                sparePartName: sp.partName,
+                partCode: sp.partCode,
+                remainingQuantity: Number(sp.stockQuantity) || 0,
+                quantity: Number(sp.stockQuantity) || 0,
+                receivedQuantity: Number(sp.stockQuantity) || 0,
+              };
+            });
+          }
+        }
+      }
+
       const containerCount = containers.length;
+      const totalPartQuantity = containers.reduce((sum, c) => sum + (Number(c.remainingQuantity) || 0), 0);
 
       return {
         ...loc,
@@ -143,9 +227,10 @@ export default function InventoryTaskAssignment() {
         usedInstCount,
         containers,
         containerCount,
+        totalPartQuantity,
       };
     });
-  }, [locations, instruments]);
+  }, [locations, instruments, spareParts]);
 
   // Unique Zones
   const zones = useMemo(() => {
@@ -234,12 +319,17 @@ export default function InventoryTaskAssignment() {
       return;
     }
 
+    const assignedStaff = warehouseStaffUsers.find((u) => String(u.userId || u.id) === String(formStaffId));
+    if (!assignedStaff) {
+      alert("Chỉ được phân công cho nhân viên có vai trò Nhân viên kho (Warehouse Staff).");
+      return;
+    }
+
     if (selectedLocationIds.size === 0) {
       alert("Vui lòng chọn ít nhất 1 vị trí để kiểm kê.");
       return;
     }
 
-    const assignedStaff = staffUsers.find((u) => String(u.userId || u.id) === String(formStaffId));
     const staffName = assignedStaff?.fullName || assignedStaff?.username || "Nhân viên kho";
 
     // Gather selected locations and snapshots of items
@@ -276,9 +366,9 @@ export default function InventoryTaskAssignment() {
             locationName: loc.locationName,
             zone: loc.zone,
             containerId: c.containerId || `BOX-${loc.locationId}-${idx + 1}`,
-            containerCode: c.containerCode || c.receiptNumber || `THUNG-${idx + 1}`,
+            containerCode: c.containerCode || c.boxCode || c.containerName || `THUNG-${idx + 1}`,
             sparePartId: c.sparePartId,
-            sparePartName: c.sparePartName || "Linh kiện",
+            sparePartName: c.sparePartName || c.partName || "Linh kiện",
             expectedQuantity: Number(c.remainingQuantity ?? c.quantity ?? 1),
             boxIndex: idx + 1,
           });
@@ -777,19 +867,24 @@ export default function InventoryTaskAssignment() {
                 </div>
 
                 <div className="form-field">
-                  <label>Nhân viên kho phụ trách *</label>
+                  <label>Nhân viên kho phụ trách (Warehouse Staff) *</label>
                   <select
                     required
                     value={formStaffId}
                     onChange={(e) => setFormStaffId(e.target.value)}
                   >
                     <option value="">-- Chọn nhân viên kho --</option>
-                    {staffUsers.map((u) => (
+                    {warehouseStaffUsers.map((u) => (
                       <option key={u.userId || u.id} value={u.userId || u.id}>
-                        {u.fullName || u.username} ({u.roleName || u.role || "Nhân viên"})
+                        {u.fullName || u.username} ({u.roleName || (u.roleCode === "WAREHOUSE_STAFF" ? "Nhân viên kho" : (u.role || "Nhân viên kho"))})
                       </option>
                     ))}
                   </select>
+                  {warehouseStaffUsers.length === 0 && (
+                    <small style={{ color: "#d97706", fontSize: "11px", marginTop: "4px", display: "block" }}>
+                      * Không tìm thấy nhân viên nào có vai trò Nhân viên kho.
+                    </small>
+                  )}
                 </div>
 
                 <div className="form-field">
@@ -932,7 +1027,18 @@ export default function InventoryTaskAssignment() {
                               </div>
                             ) : (
                               <div className="loc-box-info">
-                                <strong>{loc.containerCount}</strong> thùng linh kiện
+                                <strong>
+                                  {loc.containerCount}{loc.quantityBox ? ` / ${loc.quantityBox}` : ""}
+                                </strong> thùng linh kiện
+                                {loc.totalPartQuantity > 0 ? (
+                                  <span className="inst-breakdown" style={{ display: "block", fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
+                                    ({loc.totalPartQuantity} linh kiện)
+                                  </span>
+                                ) : (
+                                  <span className="inst-breakdown" style={{ display: "block", fontSize: "11px", color: "#94a3b8", marginTop: "2px" }}>
+                                    (Kệ trống)
+                                  </span>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1133,56 +1239,91 @@ export default function InventoryTaskAssignment() {
                       </tr>
                     </thead>
                     <tbody>
-                      {(reviewTask.items || []).map((it, idx) => {
-                        const isInst = it.type === "INSTRUMENT";
-                        const instRes = activeReport?.instrumentResults?.[it.instrumentId || it.id];
-                        const condStatus = instRes?.conditionStatus || "normal";
+                      {(() => {
+                        const items = [...(reviewTask.items || [])];
+                        // If spare part locations don't have container items in older snapshots, enrich from enrichedLocations
+                        (reviewTask.locations || []).forEach((loc) => {
+                          if (loc.locationType === "SPARE_PART") {
+                            const hasContainers = items.some(
+                              (it) => String(it.locationId) === String(loc.locationId) && it.type !== "INSTRUMENT"
+                            );
+                            if (!hasContainers) {
+                              const enrichedLoc = enrichedLocations.find(
+                                (l) => String(l.locationId) === String(loc.locationId)
+                              );
+                              if (enrichedLoc && Array.isArray(enrichedLoc.containers)) {
+                                enrichedLoc.containers.forEach((c, cIdx) => {
+                                  items.push({
+                                    type: "SPARE_PART_CONTAINER",
+                                    locationId: loc.locationId,
+                                    locationCode: loc.locationCode,
+                                    locationName: loc.locationName,
+                                    zone: loc.zone,
+                                    containerId: c.containerId || `BOX-${loc.locationId}-${cIdx + 1}`,
+                                    containerCode: c.containerCode || c.boxCode || c.containerName || `Thùng #${cIdx + 1}`,
+                                    sparePartId: c.sparePartId,
+                                    sparePartName: c.sparePartName || c.partName || "Linh kiện",
+                                    expectedQuantity: Number(c.remainingQuantity ?? c.quantity ?? 1),
+                                  });
+                                });
+                              }
+                            }
+                          }
+                        });
 
-                        return (
-                          <tr key={idx} className={`row-item-${condStatus}`}>
-                            <td>
-                              <span className={`pill-type ${isInst ? "type-inst" : "type-part"}`}>
-                                {isInst ? "Đàn piano" : "Thùng linh kiện"}
-                              </span>
-                            </td>
-                            <td>
-                              <strong>{it.locationCode}</strong>
-                              <span className="zone-sub">{it.zone}</span>
-                            </td>
-                            <td>
-                              <strong>{it.name || it.sparePartName}</strong>
-                              <div className="mono-sub">
-                                {isInst ? `Serial: ${it.serialNumber || "—"}` : `Thùng: ${it.containerCode}`}
-                              </div>
-                            </td>
-                            <td>{it.expectedQuantity || 1}</td>
-                            <td>
-                              {activeReport ? (
-                                isInst ? (
-                                  condStatus === "normal" ? (
-                                    <span className="res-badge res-ok">🟢 Bình thường</span>
-                                  ) : condStatus === "damaged" ? (
-                                    <span className="res-badge res-damaged">⚠️ Bị hỏng</span>
+                        return items.map((it, idx) => {
+                          const isInst = it.type === "INSTRUMENT";
+                          const instRes = activeReport?.instrumentResults?.[it.instrumentId || it.id];
+                          const rawStatus = instRes?.conditionStatus || "normal";
+                          const isNew = String(it.condition || "").toLowerCase() === "new" || String(it.condition || "").toLowerCase().includes("mới");
+                          const condStatus = (!isNew && rawStatus === "damaged") ? "normal" : rawStatus;
+
+                          return (
+                            <tr key={idx} className={`row-item-${condStatus}`}>
+                              <td>
+                                <span className={`pill-type ${isInst ? "type-inst" : "type-part"}`}>
+                                  {isInst ? "Đàn piano" : "Thùng linh kiện"}
+                                </span>
+                              </td>
+                              <td>
+                                <strong>{it.locationCode}</strong>
+                                <span className="zone-sub">{it.zone}</span>
+                              </td>
+                              <td>
+                                <strong>{it.name || it.sparePartName}</strong>
+                                <div className="mono-sub">
+                                  {isInst ? `Serial: ${it.serialNumber || "—"}` : `Thùng: ${it.containerCode}`}
+                                </div>
+                              </td>
+                              <td>{it.expectedQuantity || 1}</td>
+                              <td>
+                                {activeReport ? (
+                                  isInst ? (
+                                    condStatus === "normal" ? (
+                                      <span className="res-badge res-ok">🟢 Bình thường</span>
+                                    ) : condStatus === "damaged" ? (
+                                      <span className="res-badge res-damaged">⚠️ Bị hỏng</span>
+                                    ) : (
+                                      <span className="res-badge res-lost">❌ Bị mất</span>
+                                    )
                                   ) : (
-                                    <span className="res-badge res-lost">❌ Bị mất</span>
+                                    <span className="res-badge res-box">
+                                      📦 {activeReport.containerResults?.[it.containerId]?.status || "Đầy đủ"}
+                                    </span>
                                   )
                                 ) : (
-                                  <span className="res-badge res-box">
-                                    📦 {activeReport.containerResults?.[it.containerId]?.status || "Đầy đủ"}
-                                  </span>
-                                )
-                              ) : (
-                                <span className="text-muted">Chưa kiểm tra</span>
-                              )}
-                            </td>
-                            <td>
-                              <span className="item-note-text">
-                                {instRes?.note || activeReport?.containerResults?.[it.containerId]?.note || "—"}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                                  <span className="text-muted">Chưa kiểm tra</span>
+                                )}
+                              </td>
+                              <td>
+                                <span className="item-note-text">
+                                  {instRes?.note || activeReport?.containerResults?.[it.containerId]?.note || "—"}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>

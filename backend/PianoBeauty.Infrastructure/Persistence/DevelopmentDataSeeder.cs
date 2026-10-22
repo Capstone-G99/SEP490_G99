@@ -299,6 +299,30 @@ public static class DevelopmentDataSeeder
                     QuantityBox = 20,
                     Description = "Kệ lưu trữ linh kiện nhập kho",
                     IsActive = true
+                },
+                new WarehouseLocation
+                {
+                    LocationCode = "PK-ZA-01",
+                    LocationName = "Kệ Phụ Kiện 01 (Ghế đàn)",
+                    LocationType = "ACCESSORY",
+                    Zone = "Khu Vực Phụ Kiện",
+                    Aisle = "Dãy PK",
+                    Rack = "Kệ PK1",
+                    QuantityBox = 50,
+                    Description = "Kệ lưu trữ ghế piano, khăn phủ đàn",
+                    IsActive = true
+                },
+                new WarehouseLocation
+                {
+                    LocationCode = "PK-ZA-02",
+                    LocationName = "Kệ Phụ Kiện 02 (Phụ kiện khác)",
+                    LocationType = "ACCESSORY",
+                    Zone = "Khu Vực Phụ Kiện",
+                    Aisle = "Dãy PK",
+                    Rack = "Kệ PK2",
+                    QuantityBox = 50,
+                    Description = "Kệ lưu trữ máy đập nhịp, ống sấy, chén kê chân",
+                    IsActive = true
                 }
             );
             await dbContext.SaveChangesAsync(cancellationToken);

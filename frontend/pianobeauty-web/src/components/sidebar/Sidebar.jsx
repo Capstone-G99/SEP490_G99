@@ -23,13 +23,15 @@ import {
 import "./Sidebar.css";
 
 const supplierBatchChildren = [
-  { label: "Danh sách đơn đặt hàng", path: "/supplier-batch-management?tab=orders" },
-  { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
+  { label: "Hợp đồng thương mại", path: "/supplier-batch-management?tab=contracts" },
+  { label: "Hóa đơn thương mại", path: "/supplier-batch-management?tab=invoices" },
   { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
+  { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
 ];
 
 const warehouseManagementChildren = [
   { label: "Quản lý đàn", path: "/warehouse-management/instruments" },
+  { label: "Quản lý phụ kiện", path: "/warehouse-management/accessories" },
   { label: "Quản lý linh kiện", path: "/warehouse-management/parts" },
 ];
 
@@ -71,7 +73,7 @@ const menuByRole = {
     {
       label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
-      defaultPath: "/supplier-batch-management?tab=orders",
+      defaultPath: "/supplier-batch-management?tab=contracts",
       icon: Package,
       children: supplierBatchChildren,
     },
@@ -117,7 +119,7 @@ const menuByRole = {
     {
       label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
-      defaultPath: "/supplier-batch-management?tab=orders",
+      defaultPath: "/supplier-batch-management?tab=contracts",
       icon: Package,
       children: supplierBatchChildren,
     },
@@ -315,7 +317,7 @@ function Sidebar() {
                     {isOpen && (
                       <div className="sidebar-submenu">
                         {item.children.map((child) => {
-                          const currentTab = new URLSearchParams(location.search).get("tab") || "orders";
+                          const currentTab = new URLSearchParams(location.search).get("tab") || "contracts";
                           const targetTab = new URLSearchParams(child.path.split("?")[1] || "").get("tab");
 
                           let isChildActive = false;

@@ -1057,8 +1057,8 @@ export const invoiceService = {
       const no = parseInt(numMatch[1], 10);
       let rest = numMatch[2].trim();
 
-      // Check for PIANO BENCH
-      if (/PIANO\s+BENCH|BENCH/i.test(rest)) {
+      // Check for PIANO BENCH or Accessories
+      if (/PIANO\s+BENCH|BENCH|COVER|HEATER|METRONOME|GHẾ|KHĂN|PHỤ KIỆN/i.test(rest)) {
         let benchPrice = 0;
         const priceMatch = rest.match(/[¥$]\s*([0-9,]+)\s*$/);
         if (priceMatch) {
@@ -1255,10 +1255,16 @@ export const invoiceService = {
     const items = [];
     rows.forEach((r, idx) => {
       if (idx === 0 || !r || r.length === 0) return;
-      if (!r[1] && !r[2] && !r[3]) return;
+      const rawInst = String(r[1] || "").trim();
+      const rawMaker = String(r[2] || "").trim();
+      const rawModel = String(r[3] || "").trim();
+      const rawQty = Number(r[5] || 1);
+      if (!rawInst && !rawMaker && !rawModel && rawQty <= 1) return;
+      const isAcc = /bench|ghế|cover|khăn|heater|ống sấy|metronome|pedal|phụ kiện/i.test(rawInst || rawModel || rawMaker) || (!rawMaker && !rawModel && rawQty > 1);
+      const usedInst = rawInst || (isAcc ? (/bench|ghế/i.test(rawModel || rawInst) ? "PIANO BENCH" : "PHỤ KIỆN") : "UPRIGHT PIANO");
       items.push({
         no: idx,
-        usedInstrument: String(r[1] || "UPRIGHT PIANO").trim(),
+        usedInstrument: usedInst,
         maker: String(r[2] || "").trim(),
         modelNo: String(r[3] || "").trim(),
         serialNo: String(r[4] || "").trim(),

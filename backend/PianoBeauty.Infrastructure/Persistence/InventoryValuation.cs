@@ -209,6 +209,32 @@ public static class InventoryValuation
         }
     }
 
+    public static string GetContainerName(SparePart part)
+    {
+        string? boxCode = null;
+        if (!string.IsNullOrWhiteSpace(part.Description))
+        {
+            if (part.Description.Contains("Mã thùng:"))
+            {
+                var p = part.Description.Split("Mã thùng:");
+                if (p.Length > 1) boxCode = p[1].Split(';')[0].Split('\n')[0].Split('|')[0].Trim();
+            }
+            else if (part.Description.Contains("Thùng #"))
+            {
+                var match = System.Text.RegularExpressions.Regex.Match(part.Description, @"Thùng\s*#\d+");
+                if (match.Success) boxCode = match.Value;
+            }
+        }
+        if (string.IsNullOrWhiteSpace(boxCode) && !string.IsNullOrWhiteSpace(part.PartCode))
+        {
+            boxCode = $"Thùng {part.PartCode}";
+        }
+
+        return !string.IsNullOrWhiteSpace(boxCode)
+            ? (!string.IsNullOrWhiteSpace(part.PartCode) && !boxCode.Contains(part.PartCode) ? $"{boxCode} ({part.PartCode})" : boxCode)
+            : (!string.IsNullOrWhiteSpace(part.PartCode) ? $"Thùng {part.PartCode}" : "Thùng linh kiện");
+    }
+
     public static async Task ConsumeAsync(PianoBeautyDbContext db, RepairPart part, CancellationToken ct, IReadOnlyList<RepairMaterialPick>? picks = null)
     {
         if (!part.SparePartId.HasValue) return;
@@ -232,19 +258,46 @@ public static class InventoryValuation
             throw new BusinessRuleException("Tồn linh kiện chưa phân lô đã thay đổi. Vui lòng tải lại vị trí lấy hàng.");
         if (legacyNeeded > 0)
         {
-            var legacyLot = new SparePartLot
+            var containerName = GetContainerName(master);
+            var legacyLot = await db.SparePartLots
+                .FirstOrDefaultAsync(l => l.SparePartId == master.SparePartId && l.ReceivingQuantityEntryId == null, ct);
+
+            if (legacyLot == null)
             {
-                SparePartId = master.SparePartId,
-                ContainerName = "Kệ lưu trữ chung",
-                UnitCost = master.UnitPrice,
-                ReceivedQuantity = legacyNeeded,
-                RemainingQuantity = legacyNeeded,
-                LocationId = master.LocationId,
-                ReceivedAt = master.CreatedAt
-            };
-            db.SparePartLots.Add(legacyLot);
-            await db.SaveChangesAsync(ct);
-            lots.Add(legacyLot);
+                int receivedQty = legacyNeeded;
+                if (!string.IsNullOrWhiteSpace(master.Description))
+                {
+                    var matchQty = System.Text.RegularExpressions.Regex.Match(master.Description, @"Thùng\s*#\d+\s*\((?<qty>\d+)\s*[^)]*\)");
+                    if (matchQty.Success && int.TryParse(matchQty.Groups["qty"].Value, out var q))
+                    {
+                        receivedQty = q;
+                    }
+                }
+                legacyLot = new SparePartLot
+                {
+                    SparePartId = master.SparePartId,
+                    ContainerName = containerName,
+                    UnitCost = master.UnitPrice,
+                    ReceivedQuantity = Math.Max(receivedQty, legacyNeeded),
+                    RemainingQuantity = legacyNeeded,
+                    LocationId = master.LocationId,
+                    ReceivedAt = master.CreatedAt
+                };
+                db.SparePartLots.Add(legacyLot);
+                await db.SaveChangesAsync(ct);
+                lots.Add(legacyLot);
+            }
+            else
+            {
+                legacyLot.ContainerName = containerName;
+                if (master.LocationId.HasValue) legacyLot.LocationId = master.LocationId;
+                legacyLot.RemainingQuantity += legacyNeeded;
+                if (!lots.Any(l => l.SparePartLotId == legacyLot.SparePartLotId))
+                {
+                    lots.Add(legacyLot);
+                }
+            }
+
             if (selected != null) selected = selected.Select(p => p.SparePartLotId == null ? p with { SparePartLotId = legacyLot.SparePartLotId } : p).ToList();
         }
         if (selected != null)

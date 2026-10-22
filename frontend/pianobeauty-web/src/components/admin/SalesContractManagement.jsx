@@ -28,6 +28,7 @@ import {
   HelpCircle,
   Loader2,
   UploadCloud,
+  Info,
 } from "lucide-react";
 import { salesContractService } from "../../services/salesContractService";
 import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice } from "../../services/invoiceService";
@@ -165,7 +166,15 @@ export default function SalesContractManagement({
   const [invoicesList, setInvoicesList] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [message, setMessage] = useState({ type: "", text: "" });
+  const [message, setMessage] = useState({ type: "", text: "", title: "", id: null });
+  const messageTimeoutRef = useRef(null);
+
+  const closeMessage = () => {
+    if (messageTimeoutRef.current) {
+      clearTimeout(messageTimeoutRef.current);
+    }
+    setMessage({ type: "", text: "", title: "", id: null });
+  };
 
   // Hoàn tất hợp đồng
   const handleCompleteContract = async (contract) => {
@@ -582,11 +591,22 @@ export default function SalesContractManagement({
 
   useEffect(() => {
     loadContracts();
+    return () => {
+      if (messageTimeoutRef.current) {
+        clearTimeout(messageTimeoutRef.current);
+      }
+    };
   }, []);
 
-  const notify = (type, text) => {
-    setMessage({ type, text });
-    setTimeout(() => setMessage({ type: "", text: "" }), 5000);
+  const notify = (type, text, title = "") => {
+    if (messageTimeoutRef.current) {
+      clearTimeout(messageTimeoutRef.current);
+    }
+    const newId = Date.now();
+    setMessage({ type, text, title, id: newId });
+    messageTimeoutRef.current = setTimeout(() => {
+      setMessage({ type: "", text: "", title: "", id: null });
+    }, 5500);
   };
 
   // Filtered contracts
@@ -1133,11 +1153,63 @@ export default function SalesContractManagement({
         }}
       />
 
-      {/* Alert Message */}
+      {/* Alert Notification Toast */}
       {message.text && (
-        <div className={`sbm-alert ${message.type === "error" ? "sbm-alert-error" : "sbm-alert-success"}`} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "12px 16px", borderRadius: "10px", background: message.type === "error" ? "#fef2f2" : "#f0fdf4", color: message.type === "error" ? "#991b1b" : "#166534", border: `1px solid ${message.type === "error" ? "#fecaca" : "#bbf7d0"}` }}>
-          {message.type === "error" ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
-          <span>{message.text}</span>
+        <div className="sc-toast-container" role="region" aria-live="polite">
+          <div
+            className={`sbm-alert sc-modern-alert sc-alert-${message.type || "info"}`}
+            role="alert"
+          >
+            {/* Icon Box */}
+            <div className="sc-alert-icon-box">
+              {message.type === "error" && <AlertCircle size={22} />}
+              {message.type === "warning" && <AlertTriangle size={22} />}
+              {message.type === "success" && <CheckCircle2 size={22} />}
+              {message.type !== "error" && message.type !== "warning" && message.type !== "success" && (
+                <Info size={22} />
+              )}
+            </div>
+
+            {/* Content Details */}
+            <div className="sc-alert-content">
+              <div className="sc-alert-header">
+                <span className="sc-alert-title">
+                  {message.title || (
+                    message.type === "error"
+                      ? "Đã xảy ra lỗi"
+                      : message.type === "warning"
+                      ? "Cảnh báo / Lưu ý"
+                      : message.type === "success"
+                      ? "Thao tác thành công"
+                      : "Thông báo hệ thống"
+                  )}
+                </span>
+                <span className="sc-alert-badge">
+                  {message.type === "error"
+                    ? "Lỗi"
+                    : message.type === "warning"
+                    ? "Lưu ý"
+                    : message.type === "success"
+                    ? "Hoàn tất"
+                    : "Hệ thống"}
+                </span>
+              </div>
+              <div className="sc-alert-body">{message.text}</div>
+            </div>
+
+            {/* Close Button */}
+            <button
+              type="button"
+              className="sc-alert-close-btn"
+              title="Đóng thông báo"
+              onClick={closeMessage}
+            >
+              <X size={16} />
+            </button>
+
+            {/* Auto-dismiss progress countdown bar */}
+            <div className="sc-alert-progress" key={message.id || message.text} />
+          </div>
         </div>
       )}
 
@@ -1294,9 +1366,9 @@ export default function SalesContractManagement({
                                 marginTop: "3px",
                               }}
                               onClick={() => triggerImportInvoice(contract)}
-                              title="Hợp đồng đã xác nhận: Nhấp để import file Commercial Invoice & đối chiếu"
+                              title="Hợp đồng đã xác nhận: Chưa đối chiếu Commercial Invoice"
                             >
-                              <Receipt size={11} /> Chưa đối chiếu Invoice (Nhấn để Import)
+                              <Receipt size={11} /> Chưa đối chiếu Invoice
                             </span>
                           </div>
                         )}
@@ -1413,16 +1485,6 @@ export default function SalesContractManagement({
                             }}
                           >
                             <Eye size={16} />
-                          </button>
-
-                          {/* Export Excel */}
-                          <button
-                            type="button"
-                            className="sc-btn-icon"
-                            title="Xuất file Excel hợp đồng"
-                            onClick={() => salesContractService.exportToExcel(contract)}
-                          >
-                            <FileSpreadsheet size={16} />
                           </button>
 
                           {/* Hủy hợp đồng */}
@@ -1568,62 +1630,60 @@ export default function SalesContractManagement({
 
                   {/* Thông báo nhắc nhở đợt trước NCC giao thiếu hàng */}
                   {previousShortageInfo && (
-                    <div
-                      style={{
-                        marginBottom: "16px",
-                        background: "#fffbeb",
-                        border: "1.5px solid #f59e0b",
-                        borderRadius: "10px",
-                        padding: "14px 16px",
-                        boxShadow: "0 2px 8px rgba(245, 158, 11, 0.12)",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
+                    <div className="sc-shortage-alert-card">
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: "14px" }}>
                         <div
                           style={{
-                            width: "38px",
-                            height: "38px",
-                            minWidth: "38px",
-                            borderRadius: "8px",
+                            width: "42px",
+                            height: "42px",
+                            minWidth: "42px",
+                            borderRadius: "10px",
                             background: "#fef3c7",
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "center",
                             color: "#d97706",
                             marginTop: "2px",
+                            border: "1px solid #fde68a",
+                            boxShadow: "0 2px 8px rgba(245, 158, 11, 0.15)",
                           }}
                         >
-                          <AlertTriangle size={22} />
+                          <AlertTriangle size={24} />
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
-                            <div style={{ fontSize: "14px", fontWeight: 750, color: "#b45309", display: "flex", alignItems: "center", gap: "6px" }}>
-                              ⚠️ NHẮC NHỞ: ĐỢT NHẬP HÀNG TRƯỚC NHÀ CUNG CẤP GIAO THIẾU HÀNG!
+                            <div style={{ fontSize: "14.5px", fontWeight: 750, color: "#92400e", display: "flex", alignItems: "center", gap: "8px" }}>
+                              <span style={{ fontSize: "16px" }}>⚠️</span>
+                              <span>NHẮC NHỞ: ĐỢT NHẬP HÀNG TRƯỚC NHÀ CUNG CẤP GIAO THIẾU HÀNG!</span>
                             </div>
                             <span
+                              className="sc-shortage-badge-pulse"
                               style={{
                                 fontSize: "11px",
                                 fontWeight: 750,
-                                padding: "3px 10px",
+                                padding: "4px 12px",
                                 borderRadius: "999px",
-                                background: "#d97706",
+                                background: "linear-gradient(135deg, #d97706 0%, #b45309 100%)",
                                 color: "#ffffff",
+                                letterSpacing: "0.4px",
+                                textTransform: "uppercase",
                               }}
                             >
-                              Thiếu {previousShortageInfo.totalMissingCount} cây đợt trước
+                              Thiếu {previousShortageInfo.totalMissingCount} sản phẩm đợt trước
                             </span>
                           </div>
-                          <p style={{ margin: "6px 0 8px", fontSize: "13px", color: "#92400e", lineHeight: "1.5" }}>
+                          <p style={{ margin: "8px 0 10px", fontSize: "13px", color: "#92400e", lineHeight: "1.55" }}>
                             Ở đợt nhập hàng trước ({previousShortageInfo.sourceLabel}), nhà cung cấp <b>{importPreview.sellerName}</b> đã giao thiếu <b>{previousShortageInfo.totalMissingCount} sản phẩm</b>. Hệ thống đã ghi nhận để nhà cung cấp <b>giao bù trong đợt nhập này</b>.
                           </p>
-                          <div style={{ fontSize: "12.5px", color: "#b45309", fontWeight: 600 }}>
-                            👉 Vui lòng đối chiếu kỹ danh mục {importPreview.items?.length || 0} sản phẩm bên dưới xem NCC đã bổ sung các sản phẩm giao bù hay chưa:
+                          <div style={{ fontSize: "12.5px", color: "#b45309", fontWeight: 650, display: "flex", alignItems: "center", gap: "6px" }}>
+                            <span>👉</span>
+                            <span>Vui lòng đối chiếu kỹ danh mục {importPreview.items?.length || 0} sản phẩm bên dưới xem NCC đã bổ sung các sản phẩm giao bù hay chưa:</span>
                           </div>
 
                           {/* Danh sách các cây bị thiếu đợt trước */}
                           {previousShortageInfo.missingItems && previousShortageInfo.missingItems.length > 0 && (
-                            <div style={{ marginTop: "10px", padding: "10px 12px", background: "#ffffff", border: "1px solid #fde68a", borderRadius: "8px" }}>
-                              <div style={{ fontSize: "11.5px", fontWeight: 700, color: "#92400e", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "6px" }}>
+                            <div style={{ marginTop: "12px", padding: "12px 14px", background: "#ffffff", border: "1px solid #fde68a", borderRadius: "10px", boxShadow: "0 2px 6px rgba(245, 158, 11, 0.05)" }}>
+                              <div style={{ fontSize: "11.5px", fontWeight: 750, color: "#92400e", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>
                                 Danh sách sản phẩm giao thiếu đợt trước cần kiểm tra bù:
                               </div>
                               <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
@@ -1638,28 +1698,29 @@ export default function SalesContractManagement({
                                       style={{
                                         display: "inline-flex",
                                         alignItems: "center",
-                                        gap: "6px",
-                                        padding: "4px 10px",
-                                        borderRadius: "6px",
+                                        gap: "8px",
+                                        padding: "6px 12px",
+                                        borderRadius: "8px",
                                         fontSize: "12px",
                                         background: isFoundInNew ? "#ecfdf5" : "#fef2f2",
                                         border: isFoundInNew ? "1px solid #a7f3d0" : "1px solid #fecaca",
                                         color: isFoundInNew ? "#065f46" : "#991b1b",
+                                        boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
                                       }}
                                     >
                                       <span style={{ fontWeight: 700 }}>
                                         {mItem.maker || "PIANO"} {mItem.modelNo || mItem.model || "—"}
                                       </span>
                                       {mItem.serialNo && (
-                                        <span style={{ opacity: 0.85, fontSize: "11px" }}>#{mItem.serialNo}</span>
+                                        <span style={{ opacity: 0.85, fontSize: "11px", fontFamily: "monospace" }}>#{mItem.serialNo}</span>
                                       )}
                                       {isFoundInNew ? (
-                                        <span style={{ fontSize: "10.5px", fontWeight: 700, color: "#059669" }}>
-                                          [✓ Có trong đợt này]
+                                        <span style={{ fontSize: "11px", fontWeight: 750, color: "#059669", display: "inline-flex", alignItems: "center", gap: "2px" }}>
+                                          ✓ Đã bù trong đợt này
                                         </span>
                                       ) : (
-                                        <span style={{ fontSize: "10.5px", fontWeight: 700, color: "#dc2626" }}>
-                                          [Chưa có trong đợt này]
+                                        <span style={{ fontSize: "11px", fontWeight: 750, color: "#dc2626", display: "inline-flex", alignItems: "center", gap: "2px" }}>
+                                          ✗ Chưa có trong đợt này
                                         </span>
                                       )}
                                     </div>

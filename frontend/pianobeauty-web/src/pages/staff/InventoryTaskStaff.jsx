@@ -27,6 +27,8 @@ import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import inventoryAuditService from "../../api/inventoryAuditService.js";
 import { getCurrentUser } from "../../api/authStorage.js";
+import { warehouseLocationService } from "../../api/masterDataService.js";
+import sparePartService from "../../api/sparePartService.js";
 import "./InventoryTaskStaff.css";
 
 export default function InventoryTaskStaff() {
@@ -38,6 +40,9 @@ export default function InventoryTaskStaff() {
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const [search, setSearch] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [liveLocations, setLiveLocations] = useState([]);
+  const [liveSpareParts, setLiveSpareParts] = useState([]);
 
   // Inspection form states for the currently selected task
   // instrumentResults: { [instId]: { conditionStatus: 'normal' | 'damaged' | 'lost', note: '' } }
@@ -65,6 +70,15 @@ export default function InventoryTaskStaff() {
 
   useEffect(() => {
     refreshData();
+
+    // Fetch locations & spare parts to enrich boxes on shelves if missing from snapshot
+    warehouseLocationService.getAll({ isActive: true }).then((data) => {
+      setLiveLocations(Array.isArray(data) ? data : (data?.items || []));
+    }).catch(() => {});
+
+    sparePartService.getAll().then((data) => {
+      setLiveSpareParts(Array.isArray(data) ? data : (data?.items || []));
+    }).catch(() => {});
 
     const handleUpdate = () => refreshData();
     window.addEventListener("storage", handleUpdate);
@@ -176,7 +190,8 @@ export default function InventoryTaskStaff() {
 
     const locMap = new Map();
     (selectedTask.locations || []).forEach((loc) => {
-      locMap.set(loc.locationId, {
+      const locKey = String(loc.locationId);
+      locMap.set(locKey, {
         ...loc,
         instrumentItems: [],
         containerItems: [],
@@ -184,7 +199,8 @@ export default function InventoryTaskStaff() {
     });
 
     (selectedTask.items || []).forEach((it) => {
-      const locObj = locMap.get(it.locationId);
+      const locKey = String(it.locationId || it.location_id || "");
+      const locObj = locMap.get(locKey);
       if (locObj) {
         if (it.type === "INSTRUMENT") {
           locObj.instrumentItems.push(it);
@@ -194,17 +210,160 @@ export default function InventoryTaskStaff() {
       }
     });
 
+    // Fallback enrich for spare part locations if containerItems is empty
+    locMap.forEach((locObj, locKey) => {
+      const isInst = locObj.locationType === "INSTRUMENT";
+      if (!isInst && locObj.containerItems.length === 0) {
+        const masterLoc = liveLocations.find((l) => String(l.locationId) === String(locKey));
+
+        let containers = [];
+        // 1. masterLoc.partStock
+        if (masterLoc && Array.isArray(masterLoc.partStock) && masterLoc.partStock.length > 0) {
+          containers = masterLoc.partStock
+            .filter((s) => Number(s.remainingQuantity) > 0 || (Number(s.receivedQuantity) > 0 && s.remainingQuantity != null))
+            .map((s, idx) => ({
+              type: "SPARE_PART_CONTAINER",
+              locationId: locObj.locationId,
+              locationCode: locObj.locationCode,
+              containerId: s.sparePartLotId ? `LOT-${s.sparePartLotId}` : `BOX-${locObj.locationId}-${s.sparePartId || idx + 1}`,
+              containerCode: s.boxCode || s.containerName || `Thùng #${idx + 1}`,
+              sparePartId: s.sparePartId,
+              sparePartName: s.partName || "Linh kiện",
+              expectedQuantity: Number(s.remainingQuantity) || Number(s.receivedQuantity) || 1,
+            }));
+        }
+
+        // 2. masterLoc.containers
+        if (containers.length === 0 && masterLoc && Array.isArray(masterLoc.containers) && masterLoc.containers.length > 0) {
+          containers = masterLoc.containers
+            .filter((c) => Number(c.quantity) > 0 || Number(c.remainingQuantity) > 0)
+            .map((c, idx) => ({
+              type: "SPARE_PART_CONTAINER",
+              locationId: locObj.locationId,
+              locationCode: locObj.locationCode,
+              containerId: c.receivingQuantityEntryId ? `ENTRY-${c.receivingQuantityEntryId}` : (c.containerId || `BOX-${locObj.locationId}-${idx + 1}`),
+              containerCode: c.boxCode || c.containerName || c.containerCode || `Thùng #${idx + 1}`,
+              sparePartId: c.sparePartId,
+              sparePartName: c.sparePartName || c.itemName || "Linh kiện",
+              expectedQuantity: Number(c.remainingQuantity ?? c.quantity ?? 1),
+            }));
+        }
+
+        // 3. liveSpareParts
+        if (containers.length === 0 && liveSpareParts.length > 0) {
+          const locSpareParts = liveSpareParts.filter(
+            (sp) => String(sp.locationId) === String(locKey) && Number(sp.stockQuantity) > 0
+          );
+          if (locSpareParts.length > 0) {
+            containers = locSpareParts.map((sp, idx) => {
+              let boxCode = null;
+              if (sp.description) {
+                const matchThung = String(sp.description).match(/Thùng\s*#?\d+/i);
+                if (matchThung) boxCode = matchThung[0];
+                else {
+                  const m = String(sp.description).match(/Mã thùng:\s*([^;\n\r|]+)/i);
+                  if (m) boxCode = m[1].trim();
+                }
+              }
+              if (!boxCode && sp.partCode) boxCode = `Thùng ${sp.partCode}`;
+              const containerName = boxCode
+                ? `${boxCode}${sp.partCode && !boxCode.includes(sp.partCode) ? ` (${sp.partCode})` : ""}`
+                : `Thùng #${idx + 1}`;
+
+              return {
+                type: "SPARE_PART_CONTAINER",
+                locationId: locObj.locationId,
+                locationCode: locObj.locationCode,
+                containerId: `SP-${sp.sparePartId}-${locObj.locationId}`,
+                containerCode: containerName,
+                sparePartId: sp.sparePartId,
+                sparePartName: sp.partName,
+                expectedQuantity: Number(sp.stockQuantity) || 1,
+              };
+            });
+          }
+        }
+
+        // 4. Fallback if masterLoc has quantityBox
+        if (containers.length === 0 && masterLoc && Number(masterLoc.quantityBox) > 0) {
+          const count = Number(masterLoc.quantityBox);
+          containers = Array.from({ length: count }, (_, idx) => ({
+            type: "SPARE_PART_CONTAINER",
+            locationId: locObj.locationId,
+            locationCode: locObj.locationCode,
+            containerId: `BOX-${locObj.locationId}-${idx + 1}`,
+            containerCode: `Thùng #${idx + 1}`,
+            sparePartName: "Linh kiện lưu kho",
+            expectedQuantity: 1,
+          }));
+        }
+
+        if (containers.length > 0) {
+          locObj.containerItems = containers;
+          if (!locObj.expectedCount || locObj.expectedCount === 0) {
+            locObj.expectedCount = containers.length;
+          }
+        }
+      }
+    });
+
     return Array.from(locMap.values());
-  }, [selectedTask]);
+  }, [selectedTask, liveLocations, liveSpareParts]);
+
+  // Ensure newly enriched containers have initial entries in containerResults
+  useEffect(() => {
+    if (!selectedTask || isReadOnly) return;
+
+    let hasNew = false;
+    const nextContainers = { ...containerResults };
+    const nextLocSummaries = { ...locationSummaries };
+
+    groupedLocations.forEach((loc) => {
+      if (loc.locationType === "SPARE_PART") {
+        const expectedCount = loc.expectedCount ?? loc.containerItems.length;
+        if (
+          nextLocSummaries[loc.locationId]?.actualContainerCount === undefined ||
+          nextLocSummaries[loc.locationId]?.actualContainerCount === ""
+        ) {
+          nextLocSummaries[loc.locationId] = {
+            ...(nextLocSummaries[loc.locationId] || {}),
+            actualContainerCount: expectedCount,
+          };
+          hasNew = true;
+        }
+
+        loc.containerItems.forEach((c) => {
+          if (!nextContainers[c.containerId]) {
+            nextContainers[c.containerId] = {
+              status: "good",
+              actualQuantity: c.expectedQuantity ?? 1,
+              note: "",
+            };
+            hasNew = true;
+          }
+        });
+      }
+    });
+
+    if (hasNew) {
+      setContainerResults(nextContainers);
+      setLocationSummaries(nextLocSummaries);
+    }
+  }, [groupedLocations, selectedTask, isReadOnly]);
 
   // Handlers for instrument inspection
   const setInstrumentCondition = (instId, status) => {
     if (isReadOnly) return;
+    const instItem = (selectedTask?.items || []).find((it) => String(it.instrumentId || it.id) === String(instId));
+    const isNew = String(instItem?.condition || "").toLowerCase() === "new" || String(instItem?.condition || "").toLowerCase().includes("mới");
+    // Đàn cũ không có trường hợp bị hỏng
+    const safeStatus = (!isNew && status === "damaged") ? "normal" : status;
+
     setInstrumentResults((prev) => ({
       ...prev,
       [instId]: {
         ...(prev[instId] || {}),
-        conditionStatus: status,
+        conditionStatus: safeStatus,
       },
     }));
   };
@@ -290,14 +449,19 @@ export default function InventoryTaskStaff() {
       if (item.type === "INSTRUMENT") {
         totalInst += 1;
         const res = instrumentResults[item.instrumentId || item.id];
-        const status = res?.conditionStatus || "normal";
+        const rawStatus = res?.conditionStatus || "normal";
         const isNew = String(item.condition || "").toLowerCase() === "new" || String(item.condition || "").toLowerCase().includes("mới");
+        // Đàn cũ không có trường hợp bị hỏng
+        const status = (!isNew && rawStatus === "damaged") ? "normal" : rawStatus;
 
-        if (status === "normal") normal += 1;
-        else if (status === "damaged") {
+        if (status === "lost") {
+          lost += 1;
+        } else if (status === "damaged" && isNew) {
           damaged += 1;
-          if (isNew) newDamaged += 1;
-        } else if (status === "lost") lost += 1;
+          newDamaged += 1;
+        } else {
+          normal += 1;
+        }
       }
     });
 
@@ -331,10 +495,11 @@ export default function InventoryTaskStaff() {
       const res = instrumentResults[key];
       const isNew = String(inst.condition || "").toLowerCase() === "new" || String(inst.condition || "").toLowerCase().includes("mới");
 
-      if (res?.conditionStatus === "damaged" && !res?.note?.trim()) {
+      // Chỉ kiểm tra mô tả hư hỏng đối với đàn mới bị hỏng (đàn cũ không có trường hợp hỏng)
+      if (isNew && res?.conditionStatus === "damaged" && !res?.note?.trim()) {
         alert(
-          `Vui lòng nhập mô tả hư hỏng cụ thể cho cây đàn:\n` +
-          `${inst.name} (Serial: ${inst.serialNumber || inst.id})${isNew ? " [ĐÀN MỚI]" : ""}`
+          `Vui lòng nhập mô tả hư hỏng cụ thể cho cây đàn mới:\n` +
+          `${inst.name} (Serial: ${inst.serialNumber || inst.id}) [ĐÀN MỚI]`
         );
         return;
       }
@@ -375,6 +540,28 @@ export default function InventoryTaskStaff() {
 
     setIsSubmitting(true);
     try {
+      // Persist any dynamically enriched container items into the task
+      const allItems = [];
+      groupedLocations.forEach((l) => {
+        allItems.push(...l.instrumentItems);
+        allItems.push(...l.containerItems);
+      });
+
+      if (allItems.length > (selectedTask.items || []).length) {
+        inventoryAuditService.updateTask(selectedTask.id, {
+          items: allItems,
+          itemCount: allItems.length,
+          locations: groupedLocations.map((l) => ({
+            locationId: l.locationId,
+            locationCode: l.locationCode,
+            locationName: l.locationName,
+            locationType: l.locationType,
+            zone: l.zone,
+            expectedCount: l.expectedCount ?? (l.locationType === "INSTRUMENT" ? l.instrumentItems.length : l.containerItems.length),
+          })),
+        });
+      }
+
       inventoryAuditService.submitReport({
         taskId: selectedTask.id,
         staffName: currentUser?.fullName || currentUser?.username || selectedTask.staffName,
@@ -675,8 +862,10 @@ export default function InventoryTaskStaff() {
                                       const key = inst.instrumentId || inst.id;
                                       const res = instrumentResults[key] || { conditionStatus: "normal", note: "" };
                                       const isNew = String(inst.condition || "").toLowerCase() === "new" || String(inst.condition || "").toLowerCase().includes("mới");
-                                      const isDamaged = res.conditionStatus === "damaged";
+                                      // Đàn cũ không có trường hợp bị hỏng
+                                      const isDamaged = isNew && res.conditionStatus === "damaged";
                                       const isLost = res.conditionStatus === "lost";
+                                      const isNormal = !isDamaged && !isLost;
 
                                       return (
                                         <tr
@@ -703,20 +892,23 @@ export default function InventoryTaskStaff() {
                                               <button
                                                 type="button"
                                                 disabled={isReadOnly}
-                                                className={`cond-btn btn-normal ${res.conditionStatus === "normal" ? "active" : ""}`}
+                                                className={`cond-btn btn-normal ${isNormal ? "active" : ""}`}
                                                 onClick={() => setInstrumentCondition(key, "normal")}
                                               >
                                                 🟢 Bình thường
                                               </button>
 
-                                              <button
-                                                type="button"
-                                                disabled={isReadOnly}
-                                                className={`cond-btn btn-damaged ${isDamaged ? "active" : ""}`}
-                                                onClick={() => setInstrumentCondition(key, "damaged")}
-                                              >
-                                                ⚠️ Bị hỏng
-                                              </button>
+                                              {/* Chỉ đàn mới mới có trường hợp bị hỏng */}
+                                              {isNew && (
+                                                <button
+                                                  type="button"
+                                                  disabled={isReadOnly}
+                                                  className={`cond-btn btn-damaged ${isDamaged ? "active" : ""}`}
+                                                  onClick={() => setInstrumentCondition(key, "damaged")}
+                                                >
+                                                  ⚠️ Bị hỏng
+                                                </button>
+                                              )}
 
                                               <button
                                                 type="button"
@@ -749,7 +941,7 @@ export default function InventoryTaskStaff() {
                                               disabled={isReadOnly}
                                               className={`inst-note-input ${(isDamaged || isLost) && !res.note ? "required-highlight" : ""}`}
                                               placeholder={
-                                                isDamaged
+                                                isDamaged && isNew
                                                   ? "Mô tả hư hại (bắt buộc)*"
                                                   : isLost
                                                   ? "Ghi chú báo mất (bắt buộc)*"

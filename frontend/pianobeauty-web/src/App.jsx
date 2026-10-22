@@ -36,6 +36,7 @@ import Accounting from "./pages/business/Accounting";
 import CustomerReturns from "./pages/business/CustomerReturns";
 import DispatchOrders from "./pages/business/DispatchOrders";
 import SparePartManagement from "./pages/admin/SparePartManagement";
+import AccessoryManagement from "./pages/admin/AccessoryManagement";
 
 function RequireAuth() {
   return hasSession() ? <Outlet /> : <Navigate to="/login" replace />;
@@ -58,7 +59,9 @@ export default function App() {
           <Route path="/warehouse-location" element={<WarehouseLocation />} />
           <Route path="/warehouse-management" element={<Navigate to="/warehouse-management/instruments" replace />} />
           <Route path="/warehouse-management/instruments" element={<InstrumentManagement />} />
+          <Route path="/warehouse-management/accessories" element={<AccessoryManagement />} />
           <Route path="/warehouse-management/parts" element={<SparePartManagement />} />
+          <Route path="/accessories" element={<Navigate to="/warehouse-management/accessories" replace />} />
           <Route path="/purchase-proposals/create" element={<PurchaseProposalCreate />} />
           <Route path="/purchase-proposals/:proposalId" element={<PurchaseProposalDetail />} />
           <Route path="/master-data" element={<MasterData />} />

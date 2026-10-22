@@ -198,19 +198,70 @@ const repairOutboundService = {
     }
   },
 
-  getByRepairOrderId(repairOrderId, detailId = null) {
-    const list = this.getAll();
+  getByRepairOrderId(repairOrderId, detailId = null, orderInfo = null) {
+    const list = this.getAllByRepairOrderId(repairOrderId, orderInfo);
     if (detailId) {
-      const match = list.find(o => Number(o.repairOrderId) === Number(repairOrderId) && Number(o.repairDetailId) === Number(detailId));
+      const match = list.find(o => Number(o.repairDetailId) === Number(detailId));
       if (match) return match;
     }
-    const matches = list.filter(o => Number(o.repairOrderId) === Number(repairOrderId));
-    return matches.length > 0 ? matches[matches.length - 1] : null;
+    return list.length > 0 ? list[list.length - 1] : null;
   },
 
-  getAllByRepairOrderId(repairOrderId) {
+  getAllByRepairOrderId(repairOrderId, orderInfo = null) {
     const list = this.getAll();
-    return list.filter(o => Number(o.repairOrderId) === Number(repairOrderId));
+    return list.filter(o => {
+      if (Number(o.repairOrderId) !== Number(repairOrderId)) return false;
+      if (orderInfo) {
+        // Nếu truyền orderInfo mà đơn chưa duyệt và chưa xuất linh kiện -> không có phiếu xuất hợp lệ
+        const unapprovedStatuses = ['PENDING', 'INSPECTING', 'PENDING_REVIEW', 'REJECTED'];
+        if (orderInfo.status && unapprovedStatuses.includes(orderInfo.status) && !orderInfo.isMaterialsIssued) {
+          return false;
+        }
+        // Kiểm tra khớp instrumentId
+        if (orderInfo.instrumentId && o.instrumentId && Number(o.instrumentId) !== Number(orderInfo.instrumentId)) {
+          return false;
+        }
+        // Kiểm tra khớp số serial
+        if ((orderInfo.inventoryNumber || orderInfo.serialNumber) && o.instrumentSerial) {
+          const curSerial = (orderInfo.inventoryNumber || orderInfo.serialNumber).trim();
+          const slipSerial = String(o.instrumentSerial).trim();
+          if (curSerial && slipSerial && curSerial !== slipSerial && !slipSerial.startsWith('#') && !curSerial.startsWith('#')) {
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+  },
+
+  cleanMismatchedRecords(repairOrderId, orderInfo) {
+    if (!repairOrderId || !orderInfo) return;
+    try {
+      const list = this.getAll();
+      const filtered = list.filter(o => {
+        if (Number(o.repairOrderId) !== Number(repairOrderId)) return true;
+        const unapprovedStatuses = ['PENDING', 'INSPECTING', 'PENDING_REVIEW', 'REJECTED'];
+        if (orderInfo.status && unapprovedStatuses.includes(orderInfo.status) && !orderInfo.isMaterialsIssued) {
+          return false; // Đơn chưa duyệt không được có phiếu xuất cũ
+        }
+        if (orderInfo.instrumentId && o.instrumentId && Number(o.instrumentId) !== Number(orderInfo.instrumentId)) {
+          return false; // Thuộc về đàn khác từ DB cũ
+        }
+        if ((orderInfo.inventoryNumber || orderInfo.serialNumber) && o.instrumentSerial) {
+          const curSerial = (orderInfo.inventoryNumber || orderInfo.serialNumber).trim();
+          const slipSerial = String(o.instrumentSerial).trim();
+          if (curSerial && slipSerial && curSerial !== slipSerial && !slipSerial.startsWith('#') && !curSerial.startsWith('#')) {
+            return false;
+          }
+        }
+        return true;
+      });
+      if (filtered.length !== list.length) {
+        this.saveAll(filtered);
+      }
+    } catch (e) {
+      console.error('Error cleaning mismatched repair outbound orders:', e);
+    }
   },
 
   saveAll(list) {
@@ -363,6 +414,48 @@ const repairOutboundService = {
       return list[index];
     }
     return null;
+  },
+
+  // 5. Tạo phiếu xuất linh kiện sửa chữa tận nơi cho khách khi Owner duyệt
+  createDispatchRepairOutbound({ dispatchOrderId, outboundOrderId, orderCode, instrument, staffId, staffName, approvedBy, parts, remarks }) {
+    const list = this.getAll();
+    const outboundOrderCode = `XK-LK-DSP-${outboundOrderId}`;
+    const newRecord = {
+      outboundOrderId: outboundOrderCode,
+      orderCode: outboundOrderCode,
+      dispatchOrderId: Number(dispatchOrderId),
+      outboundOrderIdRef: Number(outboundOrderId),
+      repairOrderId: Number(outboundOrderId),
+      isDispatchRepair: true,
+      outboundType: 'SPARE_PART',
+      outboundDate: new Date().toISOString(),
+      instrumentId: instrument?.instrumentId,
+      instrumentSerial: instrument?.serialNumber || `#${instrument?.instrumentId || ''}`,
+      technicianId: staffId,
+      technicianName: staffName || 'Nhân viên kho',
+      approvedBy: approvedBy || 'Owner',
+      status: 'TECHNICIAN_PICKED',
+      statusLabel: 'Repair technician đã lấy hàng',
+      items: (parts || []).map(p => ({
+        partName: p.partName,
+        sparePartId: p.sparePartId,
+        partCode: p.partCode || '',
+        quantity: Number(p.quantity) || 1,
+        unitCost: p.unitCost != null ? Number(p.unitCost) : undefined,
+        containerName: p.containerName || 'Kho phụ tùng',
+        locationCode: p.locationCode || 'Kho phụ tùng',
+        note: p.note || `Sửa chữa tận nơi DSP-${outboundOrderId}`
+      })),
+      remarks: remarks || `Xuất linh kiện sửa chữa tận nơi đơn xuất ${orderCode || outboundOrderId}`
+    };
+    const existingIndex = list.findIndex(o => o.outboundOrderId === outboundOrderCode);
+    if (existingIndex >= 0) {
+      list[existingIndex] = { ...list[existingIndex], ...newRecord };
+    } else {
+      list.unshift(newRecord);
+    }
+    this.saveAll(list);
+    return newRecord;
   }
 };
 

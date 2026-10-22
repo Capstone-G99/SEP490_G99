@@ -14,7 +14,43 @@ namespace PianoBeauty.API.Controllers;
 public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserService actor) : ControllerBase
 {
     public record UpdateInput(int Revision, string? Status = null, string? PaymentStatus = null,
-        decimal? DepositAmount = null, long? ReturnLocationId = null);
+        decimal? DepositAmount = null, long? ReturnLocationId = null,
+        string? ReturnCondition = null, string? ReturnStatus = null,
+        string? DeliveryInfo = null, string? OnSiteRepair = null);
+
+    private static string? ExtractSection(string? remarks, string tag)
+    {
+        if (string.IsNullOrEmpty(remarks)) return null;
+        var startTag = $"[{tag}:";
+        var startIndex = remarks.IndexOf(startTag, StringComparison.Ordinal);
+        if (startIndex < 0) return null;
+        startIndex += startTag.Length;
+        var endIndex = remarks.IndexOf($":{tag}]", startIndex, StringComparison.Ordinal);
+        if (endIndex < 0) return null;
+        return remarks.Substring(startIndex, endIndex - startIndex);
+    }
+
+    private static string UpsertSection(string? remarks, string tag, string? content)
+    {
+        var text = remarks ?? string.Empty;
+        var startTag = $"[{tag}:";
+        var endTag = $":{tag}]";
+        var startIndex = text.IndexOf(startTag, StringComparison.Ordinal);
+        if (startIndex >= 0)
+        {
+            var endIndex = text.IndexOf(endTag, startIndex, StringComparison.Ordinal);
+            if (endIndex >= 0)
+            {
+                text = text.Remove(startIndex, (endIndex + endTag.Length) - startIndex).Trim();
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(content))
+        {
+            var block = $"{startTag}{content}{endTag}";
+            text = string.IsNullOrWhiteSpace(text) ? block : $"{text}\n{block}";
+        }
+        return text;
+    }
 
     private IQueryable<DispatchOrder> Query() => db.DispatchOrders
         .Include(d => d.ReturnReceivingRecord)
@@ -26,6 +62,9 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         d.OutboundOrder.OrderCode, OutboundStatus = d.OutboundOrder.Status, d.Status, d.PaymentStatus,
         d.DepositAmount, d.Revision, d.CreatedAt, d.UpdatedAt, d.DispatchedAt, d.DeliveredAt, d.ReturnedAt,
         d.ReturnReceivingRecordId, ReturnReceivingCode = d.ReturnReceivingRecord?.ReceivingCode,
+        Remarks = d.OutboundOrder.Remarks,
+        DeliveryInfo = ExtractSection(d.OutboundOrder.Remarks, "DELIVERY_INFO"),
+        OnSiteRepair = ExtractSection(d.OutboundOrder.Remarks, "ON_SITE_REPAIR"),
         Items = d.OutboundOrder.Items.Where(i => i.WasIssued && !i.ReplacedByItemId.HasValue).Select(i => new
         {
             i.OutboundOrderItemId, i.InstrumentId, i.Instrument.SerialNumber,
@@ -98,7 +137,16 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
 
             var now = DateTime.UtcNow;
             var before = $"{dispatch.Status}; {dispatch.PaymentStatus}; deposit={dispatch.DepositAmount}";
-            if (nextStatus == "Delivering" && dispatch.Status == "PendingDispatch") dispatch.DispatchedAt = now;
+            if (nextStatus == "Delivering" && dispatch.Status == "PendingDispatch")
+            {
+                var effDelivery = input.DeliveryInfo ?? ExtractSection(order.Remarks, "DELIVERY_INFO");
+                if (string.IsNullOrWhiteSpace(effDelivery))
+                {
+                    failure = BadRequest("Trước khi chuyển sang trạng thái Đang giao phải điền đầy đủ thông tin giao hàng.");
+                    return;
+                }
+                dispatch.DispatchedAt = now;
+            }
             if (nextStatus == "Delivered" && dispatch.Status == "Delivering")
             {
                 dispatch.DeliveredAt = now; order.DeliveredAt = now;
@@ -110,35 +158,45 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             }
             if (nextStatus == "Returned" && dispatch.Status == "Delivering")
             {
+                var isUnrepairable = string.Equals(input.ReturnCondition, "Unrepairable", StringComparison.OrdinalIgnoreCase)
+                    || input.OnSiteRepair?.Contains("\"status\":\"Unrepairable\"") == true
+                    || ExtractSection(order.Remarks, "ON_SITE_REPAIR")?.Contains("\"status\":\"Unrepairable\"") == true;
+                var targetCond = isUnrepairable ? "Unrepairable" : "Used";
+                var targetStatus = isUnrepairable ? "PendingDisposal" : "Out-for-repair";
+
                 var receipt = new ReceivingRecord
                 {
                     ReceivingCode = $"RCV-RET-{dispatch.DispatchOrderId:D6}", Status = "Completed", CreatedBy = actor.UserId.Value,
                     ReceivedDate = now, CreatedAt = now, UpdatedAt = now,
-                    Notes = $"Nhập hoàn từ phiếu xuất {order.OrderCode}; đơn đang xuất DSP-{order.OutboundOrderId:D6}. Không nhận hàng thanh lý."
+                    Notes = isUnrepairable
+                        ? $"Nhập hoàn từ phiếu xuất {order.OrderCode}; đơn đang xuất DSP-{order.OutboundOrderId:D6}. Đàn không thể sửa chữa — chuyển chờ thanh lý."
+                        : $"Nhập hoàn từ phiếu xuất {order.OrderCode}; đơn đang xuất DSP-{order.OutboundOrderId:D6}. Không nhận hàng thanh lý."
                 };
                 foreach (var item in returning)
                 {
                     var instrument = item.Instrument;
-                    instrument.Condition = "Used"; instrument.Status = "Out-for-repair";
+                    instrument.Condition = targetCond; instrument.Status = targetStatus;
                     instrument.LocationId = returnLocations[item.OutboundOrderItemId]; instrument.ReceivedAt = now; instrument.UpdatedAt = now;
                     await InventoryValuation.AssignVersionAsync(db, instrument, ct);
-                    // Make the used-condition price version available to the next returned serial.
+                    // Make the price version available to the next returned serial.
                     await db.SaveChangesAsync(ct);
                     receipt.Instruments.Add(new ReceivingInstrument
                     {
                         InstrumentTypeId = instrument.InstrumentTypeId, ModelId = instrument.ModelId,
                         SerialNumber = instrument.SerialNumber, Color = instrument.Color, Size = instrument.Size,
-                        Year = instrument.Year, Origin = instrument.Origin, Condition = "Used", LocationId = instrument.LocationId,
+                        Year = instrument.Year, Origin = instrument.Origin, Condition = targetCond, LocationId = instrument.LocationId,
                         PurchasePrice = instrument.PurchasePrice, CurrentCostPrice = instrument.CurrentCostPrice,
-                        InspectionResult = "Failed", IsRepairable = true, MaterialisedInstrumentId = instrument.InstrumentId,
-                        Notes = "Hàng hoàn — chờ sửa chữa", CreatedAt = now, UpdatedAt = now
+                        InspectionResult = "Failed", IsRepairable = !isUnrepairable, MaterialisedInstrumentId = instrument.InstrumentId,
+                        Notes = isUnrepairable ? "Hàng hoàn — không thể sửa chữa (chờ thanh lý)" : "Hàng hoàn — chờ sửa chữa",
+                        CreatedAt = now, UpdatedAt = now
                     });
                     receipt.QuantityEntries.Add(new ReceivingQuantityEntry
                     {
                         InstrumentTypeId = instrument.InstrumentTypeId, ModelId = instrument.ModelId,
                         LocationId = instrument.LocationId, InstrumentName = instrument.Model.ModelName,
                         ContainerName = $"Hàng hoàn DSP-{order.OutboundOrderId:D6}", Quantity = 1,
-                        PurchaseUnitPrice = instrument.PurchasePrice, Notes = $"Serial: {instrument.SerialNumber}; Đàn cũ / Chờ sửa chữa",
+                        PurchaseUnitPrice = instrument.PurchasePrice,
+                        Notes = $"Serial: {instrument.SerialNumber}; {(isUnrepairable ? "Không thể sửa chữa / Chờ thanh lý" : "Đàn cũ / Chờ sửa chữa")}",
                         ReceivedAt = now, CreatedBy = actor.UserId.Value, CreatedAt = now
                     });
                     db.CustomerReturns.Add(new CustomerReturn
@@ -158,6 +216,14 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
                 foreach (var item in issued.Except(returning)) { item.Instrument.Status = "Scrapped"; item.Instrument.UpdatedAt = now; }
                 db.ReceivingRecords.Add(receipt);
                 dispatch.ReturnReceivingRecord = receipt; dispatch.ReturnedAt = now;
+            }
+            if (input.DeliveryInfo != null)
+            {
+                order.Remarks = UpsertSection(order.Remarks, "DELIVERY_INFO", input.DeliveryInfo);
+            }
+            if (input.OnSiteRepair != null)
+            {
+                order.Remarks = UpsertSection(order.Remarks, "ON_SITE_REPAIR", input.OnSiteRepair);
             }
             dispatch.Status = nextStatus; dispatch.PaymentStatus = nextPayment;
             dispatch.DepositAmount = nextPayment == "Unpaid" ? 0 : deposit;

@@ -35,4 +35,5 @@ public class PartWithdrawalDto
     public int? UsedQuantity { get; set; }
     public int ReturnedQuantity { get; set; }
     public DateTime IssuedAt { get; set; }
+    public DateTime? ReturnedAt { get; set; }
 }

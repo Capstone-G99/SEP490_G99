@@ -7,6 +7,11 @@ try {
   localStorage.removeItem("pb_sales_contracts");
   localStorage.removeItem("pb_commercial_invoices");
   localStorage.removeItem("pb_repair_outbound_records");
+  const RESET_OUTBOUND_KEY = "pb_reset_outbound_20261022";
+  if (!localStorage.getItem(RESET_OUTBOUND_KEY)) {
+    localStorage.removeItem("pb_repair_outbound_orders");
+    localStorage.setItem(RESET_OUTBOUND_KEY, "true");
+  }
   localStorage.removeItem("warehouse_depleted_containers");
   localStorage.removeItem("pb_custom_receivings");
   localStorage.removeItem("spare_parts_purchase_note");
