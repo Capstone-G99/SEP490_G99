@@ -26,7 +26,6 @@ const supplierBatchChildren = [
   { label: "Danh sách đơn đặt hàng", path: "/supplier-batch-management?tab=orders" },
   { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
   { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
-  { label: "Danh sách báo cáo sai lệch", path: "/supplier-batch-management?tab=discrepancies" },
 ];
 
 const warehouseManagementChildren = [

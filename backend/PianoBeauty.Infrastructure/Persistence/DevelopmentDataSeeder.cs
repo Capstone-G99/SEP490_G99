@@ -304,46 +304,7 @@ public static class DevelopmentDataSeeder
             await dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        // Ensure default suppliers exist
-        if (!await dbContext.Suppliers.AnyAsync(cancellationToken))
-        {
-            dbContext.Suppliers.AddRange(
-                new Supplier
-                {
-                    SupplierCode = "SUP-YAMAHA",
-                    SupplierName = "Yamaha Corporation Japan",
-                    Phone = "+81-53-460-1111",
-                    Email = "supply@yamaha-music.co.jp",
-                    Address = "Hamamatsu, Shizuoka, Japan",
-                    Status = "Active",
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
-                },
-                new Supplier
-                {
-                    SupplierCode = "SUP-KAWAI",
-                    SupplierName = "Kawai Musical Instruments Mfg.",
-                    Phone = "+81-53-457-1211",
-                    Email = "export@kawai.co.jp",
-                    Address = "200 Terajima-cho, Naka-ku, Hamamatsu, Japan",
-                    Status = "Active",
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
-                },
-                new Supplier
-                {
-                    SupplierCode = "SUP-STEINWAY",
-                    SupplierName = "Steinway & Sons Hamburg",
-                    Phone = "+49-40-85391-0",
-                    Email = "info@steinway.de",
-                    Address = "Rondenbarg 10, 22525 Hamburg, Germany",
-                    Status = "Active",
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
-                }
-            );
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
+        // Default suppliers disabled to allow testing clean slate
 
         // Ensure default instrument types exist
         if (!await dbContext.InstrumentTypes.AnyAsync(cancellationToken))

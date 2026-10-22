@@ -39,7 +39,7 @@ export default function OutboundOrderCreate() {
   const editOrder = location.state?.editOrder;
   const isEditMode = !!editOrder;
 
-  const [salesChannel, setSalesChannel] = useState(isEditMode ? editOrder.salesChannel : 'Retail');
+  const salesChannel = editOrder?.salesChannel || 'Retail';
   const [instruments, setInstruments] = useState([]);
   const [models, setModels] = useState([]);
   const [locations, setLocations] = useState([]);
@@ -303,8 +303,7 @@ export default function OutboundOrderCreate() {
             <div className="outbound-fields">
               <label><span>Số chứng từ <b>*</b></span><input value={referenceDocument} onChange={(event) => setReferenceDocument(event.target.value)} maxLength="100" placeholder="Ví dụ: PXK-2026-001" disabled={isEditMode} /></label>
               <label><span>Nhân viên nhặt hàng <b>*</b></span><select value={staffId} onChange={(event) => setStaffId(event.target.value)} disabled={isEditMode}><option value="">-- Chọn nhân viên kho --</option>{staffMembers.map((staff) => <option key={staff.userId} value={staff.userId}>{staff.fullName || staff.username}</option>)}</select></label>
-              <label><span>Mô hình bán</span><select value={salesChannel} disabled={isEditMode} onChange={e => setSalesChannel(e.target.value)}><option value="Retail">Bán lẻ</option><option value="Wholesale">Bán sỉ</option></select></label>
-              <label><span>Ghi chú</span><textarea value={remarks} onChange={(event) => setRemarks(event.target.value)} rows="3" placeholder="Thông tin giao nhận hoặc ghi chú khác" /></label>
+              <label style={{ gridColumn: 'span 2' }}><span>Ghi chú</span><textarea value={remarks} onChange={(event) => setRemarks(event.target.value)} rows="3" placeholder="Thông tin giao nhận hoặc ghi chú khác" /></label>
             </div>
             <div className="outbound-picker-heading"><div><h2>Nhạc cụ xuất kho</h2><span>Đã chọn {selectedIds.length} nhạc cụ</span></div><label><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm serial, model hoặc vị trí..." /></label></div>
             <div className="outbound-model-groups">

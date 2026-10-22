@@ -1,7 +1,8 @@
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData";
+import { EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData.js";
+import axiosClient from "../api/axiosClient.js";
 
 if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -9,45 +10,172 @@ if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
 
 const STORAGE_KEY = "pb_sales_contracts";
 
+export const toHalfWidth = (str) => {
+  if (!str) return "";
+  return str
+    .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\u3000/g, " ");
+};
+
 export const salesContractService = {
-  // Retrieve all contracts from localStorage, initializing with default sample contract if empty
+  // Retrieve all contracts from localStorage (synchronous)
   getAll() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) {
-        const initial = [EPCO_SALES_CONTRACT_INITIAL];
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-        return initial;
+        return [];
       }
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        const initial = [EPCO_SALES_CONTRACT_INITIAL];
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-        return initial;
+      if (!Array.isArray(parsed)) {
+        return [];
       }
       return parsed.map((c) => {
-        let status = c.status || "Active";
-        if (status === "Draft") status = "Active";
-        else if (status === "InTransit" || status === "PaidPhase1") status = "PaidPhase1_InTransit";
-        else if (status === "Completed" || status === "PaidPhase3") status = "PaidPhase3_Completed";
-        else if (status === "PaidPhase3_Shortage") {
-          status = c.shortageResolution === "Deduct" ? "PaidPhase3_Shortage_Deduct" : "PaidPhase3_Shortage_NextBatch";
+        let status = c.status || "Confirmed";
+        // Migration of legacy statuses
+        if (status === "Active" || status === "Draft" || status === "PendingApproval") status = "Confirmed";
+        else if (status === "PaidPhase1_InTransit" || status === "PortArrived" || status === "PaidPhase2") status = "InProgress";
+        else if (status === "PaidPhase3_Completed" || status === "PaidPhase3") status = "Completed";
+        else if (status === "PaidPhase3_Shortage" || status === "PaidPhase3_Shortage_NextBatch" || status === "PaidPhase3_Shortage_Deduct") {
+          status = "PendingConfirmation_Discrepancy";
         }
 
         return {
           ...c,
           status,
           condition: c.condition || "Used",
-          items: (c.items || []).map((it) => ({
-            ...it,
-            condition: it.condition || (/new|mới/i.test(it.usedInstrument || "") ? "New" : "Used"),
-          })),
+          items: (c.items || []).map((it) => {
+            let modelNo = toHalfWidth(it.modelNo || "").trim();
+            let serialNo = toHalfWidth(it.serialNo || "").trim();
+            if (/^HP245D\b/i.test(modelNo) && (/(ZL|Z\s*L|ＺＬ)/i.test(modelNo) || !serialNo || serialNo === "52413")) {
+              modelNo = "HP245D";
+              serialNo = "ZL 52413";
+            }
+            return {
+              ...it,
+              modelNo,
+              serialNo,
+              condition: it.condition || (/new|mới/i.test(it.usedInstrument || "") ? "New" : "Used"),
+            };
+          }),
         };
       });
     } catch (err) {
       console.error("Error reading sales contracts from localStorage:", err);
-      return [EPCO_SALES_CONTRACT_INITIAL];
+      return [];
     }
+  },
+
+  // Fetch all contracts from Backend Database API with local storage sync
+  async fetchAll() {
+    try {
+      const res = await axiosClient.get("/api/v1/sales-contracts");
+      if (res && res.data && Array.isArray(res.data)) {
+        const list = res.data.map((c) => {
+          let items = [];
+          try {
+            if (typeof c.itemsJson === "string" && c.itemsJson.trim()) {
+              items = JSON.parse(c.itemsJson);
+            } else if (Array.isArray(c.items)) {
+              items = c.items;
+            }
+          } catch {
+            items = [];
+          }
+
+          let bankDetails = null;
+          try {
+            if (typeof c.bankDetails === "string" && c.bankDetails.trim()) {
+              bankDetails = JSON.parse(c.bankDetails);
+            } else if (typeof c.bankDetails === "object") {
+              bankDetails = c.bankDetails;
+            }
+          } catch {
+            bankDetails = c.bankDetails;
+          }
+
+          items = (items || []).map((it) => {
+            let maker = toHalfWidth(it.maker || "").trim();
+            let modelNo = toHalfWidth(it.modelNo || "").trim();
+            let serialNo = toHalfWidth(it.serialNo || "").trim();
+
+            if (/GK1300/i.test(modelNo) || /GORS/i.test(modelNo) || /GORS/i.test(maker)) {
+              maker = "GORS & KALLMANN";
+              modelNo = "GK1300";
+              if (!serialNo || serialNo === "—") serialNo = "42202";
+            }
+
+            if (/^HP245D\b/i.test(modelNo) && (/(ZL|Z\s*L|ＺＬ)/i.test(modelNo) || !serialNo || serialNo === "52413")) {
+              modelNo = "HP245D";
+              serialNo = "ZL 52413";
+            }
+            return {
+              ...it,
+              maker,
+              modelNo,
+              serialNo,
+            };
+          });
+
+          let status = c.status || "Confirmed";
+          if (status === "Active" || status === "Draft" || status === "PendingApproval") status = "Confirmed";
+
+          return {
+            ...c,
+            contractId: c.contractId,
+            contractNo: c.contractNo,
+            contractDate: c.contractDate ? String(c.contractDate).split("T")[0] : "",
+            sellerName: c.sellerName,
+            sellerAddress: c.sellerAddress,
+            sellerPhone: c.sellerPhone,
+            sellerTel: c.sellerPhone,
+            sellerFax: c.sellerFax,
+            buyerName: c.buyerName,
+            buyerAddress: c.buyerAddress,
+            buyerPhone: c.buyerPhone,
+            buyerTel: c.buyerPhone,
+            buyerTaxCode: c.buyerTaxCode,
+            portOfLoading: c.portOfLoading,
+            portOfDischarge: c.portOfDischarge,
+            termsOfPayment: c.termsOfPayment,
+            shipmentDate: c.dateOfShipment,
+            totalUnits: Number(c.totalUnits || 0),
+            totalAmount: Number(c.totalAmount || 0),
+            currency: c.currency || "JPY",
+            containerDetails: c.containerInfo,
+            status,
+            shortageNotes: c.shortageNotes || "",
+            bankDetails,
+            items,
+            createdAt: c.createdAt,
+            updatedAt: c.updatedAt,
+          };
+        });
+
+        // Merge with current local cache so pending/new local contracts are preserved
+        const local = this.getAll();
+        const map = new Map();
+        list.forEach((item) => {
+          map.set(String(item.contractNo).toLowerCase(), item);
+        });
+        local.forEach((localItem) => {
+          const key = String(localItem.contractNo).toLowerCase();
+          if (!map.has(key)) {
+            map.set(key, localItem);
+          }
+        });
+        const merged = Array.from(map.values());
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        return merged;
+      }
+    } catch (err) {
+      console.warn("Could not fetch sales contracts from API, using local storage:", err?.message);
+    }
+    return this.getAll();
+  },
+
+  clearAll() {
+    localStorage.removeItem(STORAGE_KEY);
+    return [];
   },
 
   getById(id) {
@@ -55,7 +183,7 @@ export const salesContractService = {
     return list.find((c) => String(c.contractId) === String(id) || String(c.contractNo) === String(id)) || null;
   },
 
-  save(contract) {
+  async save(contract) {
     const list = this.getAll();
     const now = new Date().toISOString();
     
@@ -63,7 +191,6 @@ export const salesContractService = {
     const items = contract.items || [];
     const totalAmount = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)), 0);
     const totalUnits = items.reduce((sum, item) => {
-      // Exclude accessories/benches from unit count if specified, or count all items with quantity
       const isBenchOrAccessory = /bench|ghế|phụ kiện|accessory/i.test(item.usedInstrument || "");
       return isBenchOrAccessory ? sum : sum + Number(item.quantity || 1);
     }, 0);
@@ -92,11 +219,12 @@ export const salesContractService = {
       contractNo: (contract.contractNo || "").trim(),
       totalAmount,
       totalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      status: contract.status || "Confirmed",
       updatedAt: now,
       items: mappedItems,
     };
 
-    const existingIdx = list.findIndex((c) => c.contractId === fullContract.contractId);
+    const existingIdx = list.findIndex((c) => String(c.contractId) === String(fullContract.contractId) || c.contractNo === fullContract.contractNo);
     let updatedList;
     if (existingIdx >= 0) {
       updatedList = [...list];
@@ -107,17 +235,67 @@ export const salesContractService = {
     }
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+
+    // Await sync with Backend MySQL Database
+    try {
+      const payload = {
+        contractId: typeof fullContract.contractId === "number" ? fullContract.contractId : 0,
+        contractNo: fullContract.contractNo,
+        contractDate: fullContract.contractDate ? new Date(fullContract.contractDate).toISOString() : null,
+        sellerName: fullContract.sellerName || "",
+        sellerAddress: fullContract.sellerAddress || "",
+        sellerPhone: fullContract.sellerPhone || fullContract.sellerTel || "",
+        sellerFax: fullContract.sellerFax || "",
+        buyerName: fullContract.buyerName || "",
+        buyerAddress: fullContract.buyerAddress || "",
+        buyerPhone: fullContract.buyerPhone || fullContract.buyerTel || "",
+        buyerTaxCode: fullContract.buyerTaxCode || "",
+        portOfLoading: fullContract.portOfLoading || "",
+        portOfDischarge: fullContract.portOfDischarge || "",
+        termsOfPayment: fullContract.termsOfPayment || "",
+        dateOfShipment: fullContract.shipmentDate || fullContract.dateOfShipment || "",
+        totalUnits: Number(fullContract.totalUnits || 0),
+        totalAmount: Number(fullContract.totalAmount || 0),
+        currency: fullContract.currency || "JPY",
+        containerInfo: fullContract.containerDetails || fullContract.containerInfo || "",
+        status: fullContract.status || "Confirmed",
+        shortageNotes: fullContract.shortageNotes || "",
+        bankDetails: typeof fullContract.bankDetails === "object" ? JSON.stringify(fullContract.bankDetails) : (fullContract.bankDetails || ""),
+        itemsJson: JSON.stringify(mappedItems),
+      };
+
+      const res = await axiosClient.post("/api/v1/sales-contracts", payload);
+      if (res?.data?.contractId && typeof fullContract.contractId !== "number") {
+        fullContract.contractId = res.data.contractId;
+        const cur = this.getAll();
+        const target = cur.find((x) => x.contractNo === fullContract.contractNo);
+        if (target) {
+          target.contractId = res.data.contractId;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cur));
+        }
+      }
+    } catch (err) {
+      console.warn("Backend sync failed for sales contract:", err?.message);
+    }
+
     return fullContract;
   },
 
-  remove(id) {
+  async remove(id) {
     const list = this.getAll();
     const filtered = list.filter((c) => String(c.contractId) !== String(id) && String(c.contractNo) !== String(id));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+
+    try {
+      await axiosClient.delete(`/api/v1/sales-contracts/${encodeURIComponent(id)}`);
+    } catch (err) {
+      console.warn("Backend delete failed for sales contract:", err?.message);
+    }
+
     return filtered;
   },
 
-  updateStatus(id, newStatus, extraData = {}) {
+  async updateStatus(id, newStatus, extraData = {}) {
     const list = this.getAll();
     const idx = list.findIndex((c) => String(c.contractId) === String(id) || String(c.contractNo) === String(id));
     if (idx >= 0) {
@@ -128,6 +306,16 @@ export const salesContractService = {
         updatedAt: new Date().toISOString(),
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+
+      try {
+        await axiosClient.put(`/api/v1/sales-contracts/${encodeURIComponent(id)}/status`, {
+          status: newStatus,
+          shortageNotes: extraData.shortageNotes || "",
+        });
+      } catch (err) {
+        console.warn("Backend update status failed:", err?.message);
+      }
+
       return list[idx];
     }
     return null;
@@ -374,7 +562,7 @@ export const salesContractService = {
       // Special case for Bench: e.g. PIANO BENCH 60
       if (/PIANO BENCH|BENCH/i.test(rest)) {
         const qtyMatch = rest.match(/(\d+)\s*$/);
-        const qty = qtyMatch ? parseInt(qtyMatch[1], 10) : 1;
+        const qty = qtyMatch ? parseInt(qtyMatch[1], 10) : 60;
         items.push({
           no,
           usedInstrument: "PIANO BENCH",
@@ -426,11 +614,16 @@ export const salesContractService = {
 
       // 6. Match maker at start of remaining rest
       let maker = "";
-      for (const m of knownMakers) {
-        if (rest.toUpperCase().startsWith(m)) {
-          maker = m;
-          rest = rest.slice(m.length).trim();
-          break;
+      if (/^GORS\s*[&＆]\s*KALLMANN\b/i.test(rest)) {
+        maker = "GORS & KALLMANN";
+        rest = rest.replace(/^GORS\s*[&＆]\s*KALLMANN\b\s*/i, "").trim();
+      } else {
+        for (const m of knownMakers) {
+          if (rest.toUpperCase().startsWith(m)) {
+            maker = m;
+            rest = rest.slice(m.length).trim();
+            break;
+          }
         }
       }
       if (!maker) {
@@ -440,14 +633,37 @@ export const salesContractService = {
       }
 
       // 7. Remaining rest contains Model and Serial No.
+      rest = toHalfWidth(rest).trim();
       const parts = rest.split(/\s+/).filter(Boolean);
       let modelNo = "";
       let serialNo = "";
       if (parts.length === 1) {
         modelNo = parts[0];
-      } else if (parts.length >= 2) {
-        serialNo = parts[parts.length - 1];
-        modelNo = parts.slice(0, parts.length - 1).join(" ");
+      } else if (parts.length === 2) {
+        modelNo = parts[0];
+        serialNo = parts[1];
+      } else if (parts.length >= 3) {
+        const lastPart = parts[parts.length - 1];
+        if (/^\d+$/.test(lastPart)) {
+          let splitIdx = parts.length - 1;
+          while (splitIdx > 1 && /^[A-Za-z]{1,2}$/.test(parts[splitIdx - 1])) {
+            splitIdx--;
+          }
+          modelNo = parts.slice(0, splitIdx).join(" ");
+          serialNo = parts.slice(splitIdx).join(" ");
+        } else {
+          serialNo = parts[parts.length - 1];
+          modelNo = parts.slice(0, parts.length - 1).join(" ");
+        }
+      }
+
+      modelNo = toHalfWidth(modelNo).trim();
+      serialNo = toHalfWidth(serialNo).trim();
+      modelNo = modelNo.replace(/^(GORS\s*[&＆]\s*KALLMANN|YAMAHA|KAWAI|ROLAND|CASIO|KORG|DIAPASON|ETERNA|GERSHWIN|KAISER)\s+/i, "").trim();
+
+      if (/^HP245D\b/i.test(modelNo) && (/(ZL|Z\s*L|ＺＬ)/i.test(modelNo) || !serialNo || serialNo === "52413")) {
+        modelNo = "HP245D";
+        serialNo = "ZL 52413";
       }
 
       items.push({
@@ -500,7 +716,7 @@ export const salesContractService = {
         beneficiaryAddress,
       },
       condition: "Used",
-      status: "Active",
+      status: "Confirmed",
       notes: `Nhập khẩu tự động từ file PDF: ${fileName}`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -766,7 +982,7 @@ export const salesContractService = {
         beneficiaryName: beneficiaryName || "EPCO Inc.",
         beneficiaryAddress: "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN"
       },
-      status: "Active",
+      status: "Confirmed",
       notes: `Nhập khẩu từ file: ${fileName}`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),

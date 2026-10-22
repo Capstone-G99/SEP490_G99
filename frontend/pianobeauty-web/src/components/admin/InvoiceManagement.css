@@ -238,8 +238,8 @@
 .inv-modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(4px);
+  background: transparent;
+  backdrop-filter: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -250,13 +250,14 @@
 .inv-modal-container {
   background: #ffffff;
   border-radius: 16px;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
-  width: 100%;
-  max-width: 1100px;
-  max-height: 90vh;
+  box-shadow: 0 20px 50px -10px rgba(15, 23, 42, 0.22), 0 0 0 1px #cbd5e1;
+  width: min(1280px, 98vw);
+  max-height: 94vh;
+  height: 94vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border: 1px solid #cbd5e1;
   animation: invModalFadeIn 0.2s ease-out;
 }
 
@@ -478,4 +479,180 @@
   font-size: 12px;
   font-weight: 700;
 }
+
+/* ================= PAYMENT NOTE MODAL & EXCEL TABLE ================= */
+.inv-pn-modal-container {
+  max-width: 960px;
+  width: 95vw;
+  background: #ffffff;
+  border-radius: 14px;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+}
+
+.inv-pn-table-wrapper {
+  overflow-x: auto;
+  overflow-y: auto;
+  padding: 18px 24px 24px 24px;
+  background: #f8fafc;
+}
+
+.inv-pn-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: inherit;
+  font-size: 13.5px;
+  background: #ffffff;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+}
+
+.inv-pn-table th,
+.inv-pn-table td {
+  border: 1.5px solid #000000 !important;
+  padding: 8px 12px;
+  line-height: 1.35;
+}
+
+.inv-pn-banner {
+  background: #7000df !important;
+  color: #ffffff !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  text-align: center !important;
+  padding: 10px 14px !important;
+  letter-spacing: 0.3px;
+}
+
+.inv-pn-header-row th {
+  background: #0055d4 !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  font-size: 14px !important;
+  text-align: center !important;
+  padding: 9px 12px !important;
+}
+
+.inv-pn-cat-cell {
+  font-weight: 700;
+  text-align: center;
+  vertical-align: middle;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.inv-pn-content-cell {
+  font-weight: 700;
+  text-align: center;
+  vertical-align: middle;
+  color: #0f172a;
+}
+
+.inv-pn-jpy-cell {
+  text-align: center;
+  vertical-align: middle;
+  color: #0f172a;
+}
+
+.inv-pn-source-cell {
+  text-align: center;
+  vertical-align: middle;
+  color: #0f172a;
+}
+
+.inv-pn-vnd-cell {
+  text-align: right;
+  vertical-align: middle;
+  font-weight: 600;
+  color: #0f172a;
+  padding-right: 18px;
+}
+
+.inv-pn-summary-row {
+  font-weight: 700;
+  background: #ffffff;
+}
+
+.inv-pn-summary-row td {
+  padding: 9px 12px;
+}
+
+.inv-pn-cell-input {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-family: inherit;
+  box-sizing: border-box;
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inv-pn-cell-input:focus {
+  outline: none;
+  border-color: #0055d4;
+  box-shadow: 0 0 0 2px rgba(0, 85, 212, 0.15);
+}
+
+.inv-pn-cell-select {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-family: inherit;
+  box-sizing: border-box;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.inv-pn-cell-select:focus {
+  outline: none;
+  border-color: #0055d4;
+  box-shadow: 0 0 0 2px rgba(0, 85, 212, 0.15);
+}
+
+.inv-pn-del-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 5px;
+  color: #ef4444;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.inv-pn-del-btn:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.inv-pn-edit-input {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid #7c3aed;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  box-sizing: border-box;
+  background: #fdf4ff;
+  text-align: inherit;
+}
+
 

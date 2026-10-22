@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   FileText,
   Receipt,
@@ -25,18 +26,75 @@ import {
   DollarSign,
   Package,
   PlusCircle,
+  Plus,
   GitCompare,
   TrendingUp,
+  Edit2,
+  Save,
+  Clock,
+  CreditCard,
+  Ban,
+  Anchor,
+  Truck,
+  Warehouse,
+  FilePlus,
+  ExternalLink,
 } from "lucide-react";
 import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice } from "../../services/invoiceService";
 import { salesContractService } from "../../services/salesContractService";
 import "./InvoiceManagement.css";
+
+export const createEmptyPaymentNote = () => ({
+  title: "Ghi chú thanh toán",
+  groups: [
+    {
+      id: "invoice",
+      category: "Invoice",
+      items: [
+        {
+          id: `inv_${Date.now()}_1`,
+          content: "Tiền hàng",
+          yen: "",
+          source: "TK Công Ty",
+          vnd: "",
+        },
+      ],
+    },
+    {
+      id: "ngoai_invoice",
+      category: "Ngoài Invoice",
+      items: [
+        {
+          id: `out_${Date.now()}_1`,
+          content: "",
+          yen: "",
+          source: "Tiền mặt",
+          vnd: "",
+        },
+      ],
+    },
+    {
+      id: "thue_phi",
+      category: "Thuế + Phí",
+      items: [
+        {
+          id: `tax_${Date.now()}_1`,
+          content: "",
+          yen: "",
+          source: "TK Công Ty",
+          vnd: "",
+        },
+      ],
+    },
+  ],
+});
 
 export function InvoiceManagement({
   onSelectReceiving,
   initialContractForImport = null,
   onImportComplete = null,
 }) {
+  const navigate = useNavigate();
   const [invoices, setInvoices] = useState([]);
   const [contracts, setContracts] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -52,6 +110,274 @@ export function InvoiceManagement({
   const [viewingDocPage, setViewingDocPage] = useState(1);
   const [viewDocAll, setViewDocAll] = useState(false);
   const DOC_PAGE_SIZE = 10;
+
+  // Payment Note Modal state
+  const [exchangeRate, setExchangeRate] = useState(163.32);
+  const [isLoadingRate, setIsLoadingRate] = useState(false);
+  const [paymentNoteModalInvoice, setPaymentNoteModalInvoice] = useState(null);
+  const [paymentNoteData, setPaymentNoteData] = useState(() => createEmptyPaymentNote());
+
+  // Cancel transaction modal state
+  const [cancellingInvoice, setCancellingInvoice] = useState(null);
+  const [isSubmittingCancel, setIsSubmittingCancel] = useState(false);
+
+  const fetchLiveRate = async () => {
+    setIsLoadingRate(true);
+    try {
+      const res = await fetch("https://open.er-api.com/v6/latest/JPY");
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.rates?.VND) {
+          const rate = Number(data.rates.VND);
+          setExchangeRate(rate);
+          setIsLoadingRate(false);
+          return rate;
+        }
+      }
+    } catch (e) {
+      console.warn("Direct exchange rate fetch failed, trying backend:", e);
+    }
+
+    try {
+      const res = await fetch("/api/v1/invoices/exchange-rate?baseCur=JPY&targetCur=VND");
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.rate) {
+          const rate = Number(data.rate);
+          setExchangeRate(rate);
+          setIsLoadingRate(false);
+          return rate;
+        }
+      }
+    } catch (e) {
+      console.warn("Backend exchange rate fetch failed:", e);
+    } finally {
+      setIsLoadingRate(false);
+    }
+    return 163.32;
+  };
+
+  useEffect(() => {
+    fetchLiveRate();
+  }, []);
+
+  const handleOpenPaymentNote = (invoice) => {
+    fetchLiveRate();
+    setPaymentNoteModalInvoice(invoice);
+    if (invoice.paymentNote) {
+      setPaymentNoteData(invoice.paymentNote);
+      return;
+    }
+    if (invoice.paymentNoteJson) {
+      try {
+        const parsed = JSON.parse(invoice.paymentNoteJson);
+        setPaymentNoteData(parsed);
+        return;
+      } catch (e) {
+        console.warn("Could not parse paymentNoteJson from invoice:", e);
+      }
+    }
+    try {
+      const saved = localStorage.getItem(`payment_note_${invoice.invoiceId || invoice.invoiceNo}`);
+      if (saved) {
+        setPaymentNoteData(JSON.parse(saved));
+        return;
+      }
+    } catch (e) {
+      console.warn("Could not read saved payment note:", e);
+    }
+    setPaymentNoteData(createEmptyPaymentNote());
+  };
+
+  const handleSavePaymentNote = async () => {
+    if (!paymentNoteModalInvoice) return;
+    try {
+      await invoiceService.savePaymentNote(
+        paymentNoteModalInvoice.invoiceId || paymentNoteModalInvoice.invoiceNo,
+        paymentNoteData
+      );
+
+      // Synchronize in-memory invoice state
+      setInvoices((prev) =>
+        prev.map((inv) =>
+          inv.invoiceId === paymentNoteModalInvoice.invoiceId || inv.invoiceNo === paymentNoteModalInvoice.invoiceNo
+            ? {
+                ...inv,
+                paymentNote: paymentNoteData,
+                paymentNoteJson: JSON.stringify(paymentNoteData),
+              }
+            : inv
+        )
+      );
+
+      notify("success", "Đã lưu thông tin Ghi chú thanh toán vào cơ sở dữ liệu thành công!");
+    } catch (e) {
+      notify("error", "Lỗi lưu ghi chú: " + e.message);
+    }
+  };
+
+  const handleAddRow = (groupIdx) => {
+    const newGroups = [...paymentNoteData.groups];
+    newGroups[groupIdx].items.push({
+      id: `row_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+      content: "",
+      yen: "",
+      source: groupIdx === 1 ? "Tiền mặt" : "TK Công Ty",
+      vnd: "",
+    });
+    setPaymentNoteData({ ...paymentNoteData, groups: newGroups });
+  };
+
+  const handleDeleteRow = (groupIdx, itemIdx) => {
+    const newGroups = [...paymentNoteData.groups];
+    newGroups[groupIdx].items.splice(itemIdx, 1);
+    setPaymentNoteData({ ...paymentNoteData, groups: newGroups });
+  };
+
+  const handleContentChange = (groupIdx, itemIdx, value) => {
+    const newGroups = [...paymentNoteData.groups];
+    newGroups[groupIdx].items[itemIdx].content = value;
+    setPaymentNoteData({ ...paymentNoteData, groups: newGroups });
+  };
+
+  const handleYenChange = (groupIdx, itemIdx, value) => {
+    const newGroups = [...paymentNoteData.groups];
+    const item = newGroups[groupIdx].items[itemIdx];
+    item.yen = value;
+
+    const rawNum = parseFloat(String(value).replace(/[^\d.-]/g, ""));
+    if (!isNaN(rawNum) && rawNum > 0) {
+      const convertedVnd = Math.round(rawNum * exchangeRate);
+      item.vnd = convertedVnd.toLocaleString("vi-VN") + " ₫";
+    }
+    setPaymentNoteData({ ...paymentNoteData, groups: newGroups });
+  };
+
+  const handleSourceChange = (groupIdx, itemIdx, value) => {
+    const newGroups = [...paymentNoteData.groups];
+    newGroups[groupIdx].items[itemIdx].source = value;
+    setPaymentNoteData({ ...paymentNoteData, groups: newGroups });
+  };
+
+  const handleVndChange = (groupIdx, itemIdx, value) => {
+    const newGroups = [...paymentNoteData.groups];
+    newGroups[groupIdx].items[itemIdx].vnd = value;
+    setPaymentNoteData({ ...paymentNoteData, groups: newGroups });
+  };
+
+  const renderInvoiceStatus = (inv, contract) => {
+    const rawStatus = inv.status || contract?.status || "Confirmed";
+    const statusMap = {
+      Confirmed: { label: "Đã xác nhận", bg: "#eff6ff", color: "#1d4ed8", border: "#bfdbfe", icon: FileCheck },
+      Departed: { label: "Tàu đã khởi hành", bg: "#f0fdf4", color: "#15803d", border: "#bbf7d0", icon: Ship },
+      ArrivedAtPort: { label: "Tàu đến cảng VN", bg: "#fffbeb", color: "#b45309", border: "#fde68a", icon: Anchor },
+      ContainerAtWarehouse: { label: "Container đã đến kho", bg: "#ecfdf5", color: "#047857", border: "#a7f3d0", icon: Truck },
+      Completed: { label: "Hoàn tất", bg: "#dcfce7", color: "#166534", border: "#bbf7d0", icon: CheckCircle2 },
+      Paid: { label: "Đã thanh toán", bg: "#dcfce7", color: "#166534", border: "#bbf7d0", icon: CheckCircle2 },
+      InProgress: { label: "Đang thực hiện", bg: "#ede9fe", color: "#6b21a8", border: "#ddd6fe", icon: Clock },
+      PendingConfirmation_Matched: { label: "Chờ xác nhận (Khớp)", bg: "#fef3c7", color: "#92400e", border: "#fde68a", icon: Clock },
+      PendingConfirmation_Discrepancy: { label: "Chờ xác nhận (Sai lệch)", bg: "#fee2e2", color: "#991b1b", border: "#fecaca", icon: AlertTriangle },
+      Draft: { label: "Bản nháp", bg: "#f1f5f9", color: "#475569", border: "#e2e8f0", icon: FileText },
+      Cancelled: { label: "Đã hủy", bg: "#fef2f2", color: "#991b1b", border: "#fecaca", icon: Ban },
+    };
+    const cfg = statusMap[rawStatus] || {
+      label: rawStatus === "Active" ? "Đang thực hiện" : rawStatus,
+      bg: "#eff6ff",
+      color: "#1d4ed8",
+      border: "#bfdbfe",
+      icon: CheckCircle2,
+    };
+    const Icon = cfg.icon;
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "5px",
+            padding: "3px 10px",
+            borderRadius: "9999px",
+            fontSize: "12px",
+            fontWeight: 600,
+            background: cfg.bg,
+            color: cfg.color,
+            border: `1px solid ${cfg.border}`,
+            whiteSpace: "nowrap",
+          }}
+          title={`Trạng thái: ${cfg.label}`}
+        >
+          <Icon size={12} />
+          {cfg.label}
+        </span>
+
+        {rawStatus === "ArrivedAtPort" && (
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "3px",
+              fontSize: "11px",
+              fontWeight: 700,
+              color: "#d97706",
+              background: "#fffbeb",
+              padding: "2px 6px",
+              borderRadius: "4px",
+              border: "1px dashed #f59e0b",
+              whiteSpace: "nowrap",
+            }}
+            title="Tàu đã cập cảng! Vui lòng sắp xếp lại kho trước khi container về."
+          >
+            <AlertCircle size={11} />
+            Hãy sắp xếp lại kho
+          </span>
+        )}
+
+        {(inv.compensationStatus === "PendingCompensation" || (inv.pendingCompensationItems && inv.pendingCompensationItems.length > 0)) && (
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "3px",
+              fontSize: "11px",
+              fontWeight: 700,
+              color: "#b45309",
+              background: "#fffbeb",
+              padding: "2px 6px",
+              borderRadius: "4px",
+              border: "1px dashed #f59e0b",
+              whiteSpace: "nowrap",
+            }}
+            title={`Nhà cung cấp giao thiếu ${inv.pendingCompensationItems?.length || 1} cây. Đã ghi nhận chuyển sang lần nhập sau để giao bù.`}
+          >
+            <AlertCircle size={11} />
+            Chờ giao bù ({inv.pendingCompensationItems?.length || 1} cây)
+          </span>
+        )}
+
+        {inv.shortageResolution === "deduct" && (
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "3px",
+              fontSize: "11px",
+              fontWeight: 700,
+              color: "#047857",
+              background: "#f0fdf4",
+              padding: "2px 6px",
+              borderRadius: "4px",
+              border: "1px dashed #86efac",
+              whiteSpace: "nowrap",
+            }}
+            title="Đã khấu trừ tiền các sản phẩm thiếu"
+          >
+            <Check size={11} />
+            Đã trừ hàng thiếu
+          </span>
+        )}
+      </div>
+    );
+  };
 
   // Reconciliation modal state
   const [reconcileData, setReconcileData] = useState(null);
@@ -73,11 +399,20 @@ export function InvoiceManagement({
     setTimeout(() => setMessage({ type: "", text: "" }), 5000);
   };
 
-  const loadData = () => {
+  const loadData = async () => {
     const invList = invoiceService.getAll();
     const scList = salesContractService.getAll();
     setInvoices(invList);
     setContracts(scList);
+
+    try {
+      const remoteInvoices = await invoiceService.fetchAll();
+      if (remoteInvoices && remoteInvoices.length > 0) {
+        setInvoices(remoteInvoices);
+      }
+    } catch (err) {
+      console.warn("Could not fetch remote invoices from DB:", err);
+    }
   };
 
   useEffect(() => {
@@ -100,7 +435,7 @@ export function InvoiceManagement({
   }, [initialContractForImport]);
 
   // Compute KPI statistics
-  const kpiStats = useMemo(() => {
+  const kpis = useMemo(() => {
     const total = invoices.length;
     let matchedCount = 0;
     let discrepancyCount = 0;
@@ -132,8 +467,11 @@ export function InvoiceManagement({
         (inv.portOfDischarge && inv.portOfDischarge.toLowerCase().includes(q));
 
       const contract = contracts.find((c) => c.contractNo === inv.contractNo || c.contractId === inv.contractId);
-      const rec = invoiceService.reconcile(inv, contract || { items: inv.items });
-      const matchStatus = !statusFilter || rec.summary.status === statusFilter;
+      const invStatus = inv.status || contract?.status || "Confirmed";
+      const matchStatus =
+        !statusFilter ||
+        invStatus === statusFilter ||
+        (statusFilter === "Confirmed" && (!inv.status || inv.status === "Confirmed"));
 
       return matchQuery && matchStatus;
     });
@@ -143,6 +481,83 @@ export function InvoiceManagement({
   const paginatedInvoices = useMemo(() => {
     return filteredInvoices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   }, [filteredInvoices, currentPage]);
+
+  // Cancel invoice transaction & linked Sales Contract
+  const handleConfirmCancel = async () => {
+    if (!cancellingInvoice) return;
+    setIsSubmittingCancel(true);
+    try {
+      const invNo = cancellingInvoice.invoiceNo;
+      const invId = cancellingInvoice.invoiceId || invNo;
+
+      // 1. Update invoice status to Cancelled in database & local storage
+      await invoiceService.updateStatus(invId, "Cancelled");
+
+      // 2. Cascade cancel to linked Sales Contract in database & local storage
+      const linkedContract = contracts.find(
+        (c) =>
+          (cancellingInvoice.contractId && String(c.contractId) === String(cancellingInvoice.contractId)) ||
+          (cancellingInvoice.contractNo && c.contractNo && c.contractNo.toLowerCase() === cancellingInvoice.contractNo.toLowerCase())
+      );
+      if (linkedContract) {
+        await salesContractService.updateStatus(linkedContract.contractId, "Cancelled");
+      }
+
+      await loadData();
+      notify("warning", `Đã hủy giao dịch Commercial Invoice "${invNo}" và Sales Contract liên kết "${cancellingInvoice.contractNo || ""}".`);
+      setCancellingInvoice(null);
+    } catch (err) {
+      console.error("Error cancelling invoice transaction:", err);
+      notify("error", "Lỗi khi hủy giao dịch: " + (err?.message || ""));
+    } finally {
+      setIsSubmittingCancel(false);
+    }
+  };
+
+  // Handle Stage Transition: Confirmed -> Departed -> ArrivedAtPort -> ContainerAtWarehouse
+  const handleUpdateStage = async (inv, nextStage) => {
+    try {
+      const stageLabels = {
+        Departed: "Tàu đã khởi hành",
+        ArrivedAtPort: "Tàu đến cảng Việt Nam",
+        ContainerAtWarehouse: "Container đã đến kho",
+      };
+      const label = stageLabels[nextStage] || nextStage;
+
+      // 1. Update invoice status in database & local cache
+      await invoiceService.updateStatus(inv.invoiceId || inv.invoiceNo, nextStage);
+
+      // 2. Cascade update to linked Sales Contract if any
+      const linkedContract = contracts.find(
+        (c) =>
+          (inv.contractId && String(c.contractId) === String(inv.contractId)) ||
+          (inv.contractNo && c.contractNo && c.contractNo.toLowerCase() === inv.contractNo.toLowerCase())
+      );
+      if (linkedContract) {
+        await salesContractService.updateStatus(linkedContract.contractId, nextStage);
+      }
+
+      await loadData();
+
+      if (nextStage === "ArrivedAtPort") {
+        notify("warning", `Invoice ${inv.invoiceNo}: Tàu đã đến cảng Việt Nam! Hãy sắp xếp lại kho trước khi container về.`);
+      } else {
+        notify("success", `Invoice ${inv.invoiceNo}: Đã chuyển sang giai đoạn "${label}".`);
+      }
+    } catch (err) {
+      console.error("Error updating invoice stage:", err);
+      notify("error", "Lỗi khi chuyển giai đoạn: " + (err?.message || ""));
+    }
+  };
+
+  // Handle Create Receiving Record
+  const handleCreateReceivingRecord = (inv) => {
+    if (onSelectReceiving) {
+      onSelectReceiving(inv);
+    } else {
+      notify("info", `Đang chuyển sang tạo Phiếu Nhập Kho cho hóa đơn ${inv.invoiceNo}...`);
+    }
+  };
 
   // Delete invoice
   const handleDeleteInvoice = (id, no) => {
@@ -235,20 +650,37 @@ export function InvoiceManagement({
   };
 
   // Save imported invoice
-  const handleSaveImportedInvoice = () => {
+  const handleSaveImportedInvoice = async () => {
     if (!importPreview) return;
-    const isPaidPhase2 = ["PaidPhase2", "PaidPhase3_Completed", "PaidPhase3_Shortage_NextBatch", "PaidPhase3_Shortage_Deduct"].includes(targetContract?.status);
-    if (targetContract && !isPaidPhase2) {
-      notify("error", `Hợp đồng ${targetContract.contractNo} chưa thanh toán đợt 2. Theo quy định, chỉ sau khi thanh toán đợt 2 mới được import Commercial Invoice.`);
+    if (targetContract && targetContract.status === "Cancelled") {
+      notify("error", `Hợp đồng ${targetContract.contractNo} đã bị hủy.`);
       return;
     }
     try {
-      const saved = invoiceService.save(importPreview);
+      const isMatched = importReconciliation?.summary?.status === "MATCHED";
+      const invoiceToSave = {
+        ...importPreview,
+        reconciliationStatus: isMatched ? "MATCHED" : "DISCREPANCY",
+        reconciliationSummary: importReconciliation?.summary || null,
+      };
+
+      const saved = await invoiceService.save(invoiceToSave);
+
+      if (targetContract) {
+        const nextStatus = isMatched ? "PendingConfirmation_Matched" : "PendingConfirmation_Discrepancy";
+        await salesContractService.updateStatus(targetContract.contractId, nextStatus, {
+          shortageNotes: isMatched
+            ? `Đối chiếu Invoice [${saved.invoiceNo}]: Trùng khớp hoàn toàn 100%`
+            : `Đối chiếu Invoice [${saved.invoiceNo}]: ${importReconciliation?.summary?.statusText || "Có sai lệch"}`,
+          shortageUnits: importReconciliation?.summary?.shortageCount || 0,
+        });
+      }
+
       loadData();
       setIsImportModalOpen(false);
       setImportPreview(null);
       setImportReconciliation(null);
-      notify("success", `Đã lưu Commercial Invoice số ${saved.invoiceNo} thành công!`);
+      notify("success", `Đã lưu Commercial Invoice số ${saved.invoiceNo} thành công! Hợp đồng tự động cập nhật sang trạng thái "Chờ xác nhận".`);
 
       if (onImportComplete) {
         onImportComplete(saved);
@@ -261,8 +693,9 @@ export function InvoiceManagement({
   // Filter reconciliation rows in modal
   const currentRecRows = useMemo(() => {
     if (!reconcileData?.result) return [];
-    const { rows, matchedRows, shortageRows, excessRows, mismatchRows } = reconcileData.result;
+    const { rows, matchedRows, shortageRows, excessRows, mismatchRows, missingInfoRows } = reconcileData.result;
     if (recActiveTab === "matched") return matchedRows;
+    if (recActiveTab === "missing_info") return missingInfoRows || rows.filter((r) => r.status === "MISSING_INFO");
     if (recActiveTab === "shortage") return shortageRows;
     if (recActiveTab === "excess") return excessRows;
     if (recActiveTab === "mismatch") return mismatchRows;
@@ -314,80 +747,6 @@ export function InvoiceManagement({
             Tiếp nhận hóa đơn từ nhà cung cấp khi tàu cập cảng, tự động đối chiếu chi tiết <strong>Khớp - Thừa - Thiếu - Nhầm lẫn</strong> với Hợp đồng ngoại thương (Sales Contract).
           </p>
         </div>
-
-        <div className="inv-actions-group">
-          <button
-            type="button"
-            className="sbm-btn sc-btn-primary"
-            style={{ background: "#7c3aed", borderColor: "#7c3aed", color: "#ffffff" }}
-            onClick={() => {
-              setTargetContract(contracts[0] || null);
-              setImportPreview(null);
-              setImportReconciliation(null);
-              setIsImportModalOpen(true);
-            }}
-          >
-            <Upload size={16} /> Import Commercial Invoice
-          </button>
-
-          <button
-            type="button"
-            className="sbm-btn sbm-btn-outline"
-            onClick={handleResetDefaults}
-            title="Khôi phục lại dữ liệu hóa đơn mẫu ban đầu"
-          >
-            <RotateCcw size={15} /> Khôi phục mẫu EPCO
-          </button>
-        </div>
-      </div>
-
-      {/* KPI Summary Cards */}
-      <div className="inv-kpi-grid">
-        <div className="inv-kpi-card">
-          <div className="inv-kpi-icon" style={{ background: "#ede9fe", color: "#7c3aed" }}>
-            <Layers size={24} />
-          </div>
-          <div className="inv-kpi-info">
-            <span className="inv-kpi-label">Tổng số Invoice tiếp nhận</span>
-            <span className="inv-kpi-value">{kpiStats.total}</span>
-            <span className="inv-kpi-sub" style={{ color: "#7c3aed" }}>Hóa đơn đường biển</span>
-          </div>
-        </div>
-
-        <div className="inv-kpi-card">
-          <div className="inv-kpi-icon" style={{ background: "#dcfce7", color: "#166534" }}>
-            <CheckCircle2 size={24} />
-          </div>
-          <div className="inv-kpi-info">
-            <span className="inv-kpi-label">Khớp hoàn toàn 100%</span>
-            <span className="inv-kpi-value" style={{ color: "#166534" }}>{kpiStats.matchedCount}</span>
-            <span className="inv-kpi-sub" style={{ color: "#166534" }}>Đủ số lượng &amp; đúng Serial</span>
-          </div>
-        </div>
-
-        <div className="inv-kpi-card">
-          <div className="inv-kpi-icon" style={{ background: "#fef3c7", color: "#b45309" }}>
-            <AlertTriangle size={24} />
-          </div>
-          <div className="inv-kpi-info">
-            <span className="inv-kpi-label">Có sai lệch (Thừa/Thiếu/Nhầm)</span>
-            <span className="inv-kpi-value" style={{ color: "#b45309" }}>{kpiStats.discrepancyCount}</span>
-            <span className="inv-kpi-sub" style={{ color: "#b45309" }}>Cần xử lý bù trừ/khấu trừ</span>
-          </div>
-        </div>
-
-        <div className="inv-kpi-card">
-          <div className="inv-kpi-icon" style={{ background: "#e0f2fe", color: "#0369a1" }}>
-            <TrendingUp size={24} />
-          </div>
-          <div className="inv-kpi-info">
-            <span className="inv-kpi-label">Tổng giá trị Invoice</span>
-            <span className="inv-kpi-value" style={{ color: "#0369a1", fontSize: "19px" }}>
-              ¥{kpiStats.totalValueJpy.toLocaleString()}
-            </span>
-            <span className="inv-kpi-sub" style={{ color: "#0369a1" }}>Ngoại tệ thanh toán</span>
-          </div>
-        </div>
       </div>
 
       {/* Toolbar & Filters */}
@@ -423,9 +782,13 @@ export function InvoiceManagement({
               setCurrentPage(1);
             }}
           >
-            <option value="">Tất cả kết quả đối chiếu</option>
-            <option value="MATCHED">Khớp hoàn toàn 100%</option>
-            <option value="DISCREPANCY">Có sai lệch (Thừa / Thiếu / Nhầm)</option>
+            <option value="">Tất cả trạng thái</option>
+            <option value="Confirmed">1. Đã xác nhận</option>
+            <option value="Departed">2. Tàu đã khởi hành</option>
+            <option value="ArrivedAtPort">3. Tàu đến cảng VN</option>
+            <option value="ContainerAtWarehouse">4. Container đã đến kho</option>
+            <option value="Completed">Hoàn tất</option>
+            <option value="Cancelled">Đã hủy</option>
           </select>
 
           {(searchQuery || statusFilter) && (
@@ -456,7 +819,7 @@ export function InvoiceManagement({
               <th>Ngày Invoice</th>
               <th style={{ textAlign: "center" }}>Số Lượng</th>
               <th style={{ textAlign: "right" }}>Tổng Trị Giá</th>
-              <th style={{ textAlign: "center" }}>Kết Quả Đối Chiếu</th>
+              <th style={{ textAlign: "center" }}>Trạng thái</th>
               <th style={{ textAlign: "center" }}>Thao Tác</th>
             </tr>
           </thead>
@@ -465,9 +828,9 @@ export function InvoiceManagement({
               <tr>
                 <td colSpan={10} style={{ textAlign: "center", padding: "40px 20px", color: "#64748b" }}>
                   <Receipt size={36} color="#cbd5e1" style={{ margin: "0 auto 10px auto", display: "block" }} />
-                  <strong>Không tìm thấy Commercial Invoice nào.</strong>
-                  <p style={{ margin: "6px 0 0 0", fontSize: "13px" }}>
-                    Nhấp nút <strong>"Import Commercial Invoice"</strong> hoặc vào tab Hợp đồng và chọn <strong>"Import Invoice"</strong> khi tàu ở trạng thái <em>Đã nhập cảng</em>.
+                  <strong>Chưa có Commercial Invoice nào.</strong>
+                  <p style={{ margin: "6px 0 0 0", fontSize: "13px", color: "#64748b" }}>
+                    Nhấp nút "Import Commercial Invoice" ở góc trên bên phải để tải file PDF / Excel hóa đơn thương mại từ nhà cung cấp.
                   </p>
                 </td>
               </tr>
@@ -475,8 +838,6 @@ export function InvoiceManagement({
               paginatedInvoices.map((inv, idx) => {
                 const globalIndex = (currentPage - 1) * PAGE_SIZE + idx + 1;
                 const contract = contracts.find((c) => c.contractNo === inv.contractNo || c.contractId === inv.contractId);
-                const rec = invoiceService.reconcile(inv, contract || { items: inv.items });
-                const isMatched = rec.summary.status === "MATCHED";
 
                 return (
                   <tr key={inv.invoiceId}>
@@ -510,60 +871,192 @@ export function InvoiceManagement({
                       {inv.totalUnits} <span style={{ fontWeight: 400, fontSize: "12px", color: "#64748b" }}>cây</span>
                     </td>
                     <td style={{ textAlign: "right", fontWeight: 700, color: "#166534" }}>
-                      ¥{Number(inv.totalAmount || 0).toLocaleString()}
-                    </td>
-                    <td style={{ textAlign: "center" }}>
-                      {isMatched ? (
-                        <span className="inv-badge inv-badge-matched" title={rec.summary.statusText}>
-                          <CheckCircle2 size={13} />
-                          Khớp hoàn toàn 100%
-                        </span>
-                      ) : (
-                        <span className="inv-badge inv-badge-discrepancy" title={rec.summary.statusText}>
-                          <AlertTriangle size={13} />
-                          Có sai lệch (
-                          {rec.summary.shortageCount > 0 ? `-${rec.summary.shortageCount} thiếu` : ""}
-                          {rec.summary.excessCount > 0 ? ` +${rec.summary.excessCount} thừa` : ""}
-                          {rec.summary.mismatchCount > 0 ? ` ${rec.summary.mismatchCount} nhầm` : ""}
-                          )
-                        </span>
+                      ¥{Number(inv.finalTotalAmount || inv.totalAmount || 0).toLocaleString()}
+                      {inv.finalTotalAmount && Number(inv.finalTotalAmount) !== Number(inv.totalAmount) && (
+                        <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 400 }}>
+                          (Gốc: ¥{Number(inv.totalAmount || 0).toLocaleString()})
+                        </div>
                       )}
                     </td>
                     <td style={{ textAlign: "center" }}>
-                      <div style={{ display: "flex", gap: "6px", justifyContent: "center", alignItems: "center" }}>
+                      {renderInvoiceStatus(inv, contract)}
+                    </td>
+                    <td style={{ textAlign: "center" }}>
+                      <div style={{ display: "flex", gap: "6px", justifyContent: "center", alignItems: "center", flexWrap: "wrap" }}>
                         <button
                           type="button"
                           className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                          style={{ padding: "4px 8px", fontSize: "12px" }}
-                          onClick={() => {
-                            setViewingInvoice(inv);
-                            setViewingDocPage(1);
-                            setViewDocAll(false);
+                          style={{
+                            padding: "4px 9px",
+                            fontSize: "12px",
+                            color: "#7c3aed",
+                            borderColor: "#c4b5fd",
+                            background: "#faf5ff",
+                            fontWeight: 600,
                           }}
-                          title="Xem bản in Hóa đơn thương mại (Commercial Invoice)"
+                          onClick={() => handleOpenPaymentNote(inv)}
+                          title="Ghi chú thanh toán"
                         >
-                          <Eye size={13} /> Xem Invoice
+                          <Receipt size={13} /> Ghi chú thanh toán
                         </button>
 
-                        <button
-                          type="button"
-                          className="sbm-btn sc-btn-primary sbm-btn-sm"
-                          style={{ padding: "4px 8px", fontSize: "12px", background: "#4f46e5", borderColor: "#4f46e5" }}
-                          onClick={() => handleOpenReconcile(inv)}
-                          title="Xem ma trận đối chiếu chi tiết thừa thiếu nhầm lẫn với Hợp đồng"
-                        >
-                          <GitCompare size={13} /> Bảng Đối Chiếu
-                        </button>
+                        {/* ================= CÁC BUTTON CHUYỂN STAGE ================= */}
+                        {inv.status !== "Cancelled" && contract?.status !== "Cancelled" && (
+                          <>
+                            {/* STAGE 1: Đã xác nhận -> Button 'Tàu khởi hành' */}
+                            {(!inv.status || inv.status === "Confirmed" || inv.status === "Active") && (
+                              <button
+                                type="button"
+                                className="sbm-btn sbm-btn-sm"
+                                style={{
+                                  padding: "4px 9px",
+                                  fontSize: "12px",
+                                  color: "#ffffff",
+                                  background: "#0284c7",
+                                  borderColor: "#0284c7",
+                                  fontWeight: 600,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                }}
+                                onClick={() => handleUpdateStage(inv, "Departed")}
+                                title="Xác nhận tàu chở hàng đã rời cảng xuất xứ"
+                              >
+                                <Ship size={13} /> Tàu khởi hành
+                              </button>
+                            )}
 
-                        <button
-                          type="button"
-                          className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                          style={{ padding: "4px 6px", color: "#ef4444", borderColor: "#fca5a5" }}
-                          onClick={() => handleDeleteInvoice(inv.invoiceId, inv.invoiceNo)}
-                          title="Xóa Invoice"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                            {/* STAGE 2: Tàu đã khởi hành -> Button 'Tàu đến cảng VN' */}
+                            {inv.status === "Departed" && (
+                              <button
+                                type="button"
+                                className="sbm-btn sbm-btn-sm"
+                                style={{
+                                  padding: "4px 9px",
+                                  fontSize: "12px",
+                                  color: "#ffffff",
+                                  background: "#d97706",
+                                  borderColor: "#d97706",
+                                  fontWeight: 600,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                }}
+                                onClick={() => handleUpdateStage(inv, "ArrivedAtPort")}
+                                title="Xác nhận tàu chở container đã cập cảng Việt Nam"
+                              >
+                                <Anchor size={13} /> Tàu đến cảng VN
+                              </button>
+                            )}
+
+                            {/* STAGE 3: Tàu đến cảng Việt Nam -> Button Quản lý kho & Button Đến kho */}
+                            {inv.status === "ArrivedAtPort" && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="sbm-btn sbm-btn-sm"
+                                  style={{
+                                    padding: "4px 9px",
+                                    fontSize: "12px",
+                                    color: "#ffffff",
+                                    background: "#6366f1",
+                                    borderColor: "#6366f1",
+                                    fontWeight: 600,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                  }}
+                                  onClick={() => navigate("/warehouse-location")}
+                                  title="Chuyển sang trang Quản lý vị trí kho để sắp xếp không gian chứa đàn trước khi container về"
+                                >
+                                  <Warehouse size={13} /> Quản lý kho
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="sbm-btn sbm-btn-sm"
+                                  style={{
+                                    padding: "4px 9px",
+                                    fontSize: "12px",
+                                    color: "#ffffff",
+                                    background: "#059669",
+                                    borderColor: "#059669",
+                                    fontWeight: 600,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                  }}
+                                  onClick={() => handleUpdateStage(inv, "ContainerAtWarehouse")}
+                                  title="Xác nhận container đã vận chuyển về tới kho công ty"
+                                >
+                                  <Truck size={13} /> Container đã đến kho
+                                </button>
+                              </>
+                            )}
+
+                            {/* STAGE 4: Container đã đến kho -> Button Tạo Phiếu Nhập Kho */}
+                            {inv.status === "ContainerAtWarehouse" && (
+                              <button
+                                type="button"
+                                className="sbm-btn sbm-btn-sm"
+                                style={{
+                                  padding: "4px 10px",
+                                  fontSize: "12px",
+                                  color: "#ffffff",
+                                  background: "#16a34a",
+                                  borderColor: "#16a34a",
+                                  fontWeight: 700,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                  boxShadow: "0 2px 6px rgba(22, 163, 74, 0.35)",
+                                }}
+                                onClick={() => handleCreateReceivingRecord(inv)}
+                                title="Mở biểu mẫu Tạo Phiếu Nhập Kho để kiểm đếm thực nhận"
+                              >
+                                <FilePlus size={13} /> Tạo Phiếu Nhập Kho
+                              </button>
+                            )}
+                          </>
+                        )}
+
+                        {/* Nút HỦY hoặc Badge ĐÃ HỦY */}
+                        {inv.status === "Cancelled" || contract?.status === "Cancelled" ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              fontSize: "12px",
+                              color: "#991b1b",
+                              padding: "4px 8px",
+                              background: "#fef2f2",
+                              borderRadius: "4px",
+                              border: "1px solid #fecaca",
+                              fontWeight: 600,
+                            }}
+                            title="Giao dịch này đã bị hủy"
+                          >
+                            <Ban size={13} /> Đã hủy
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                            style={{
+                              padding: "4px 9px",
+                              fontSize: "12px",
+                              color: "#dc2626",
+                              borderColor: "#fca5a5",
+                              background: "#fff5f5",
+                              fontWeight: 600,
+                            }}
+                            onClick={() => setCancellingInvoice(inv)}
+                            title="Hủy giao dịch (hủy Invoice và Sales Contract liên kết)"
+                          >
+                            <Ban size={13} /> Hủy
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -624,7 +1117,7 @@ export function InvoiceManagement({
       {/* ================= MODAL 1: RECONCILIATION MATRIX (BẢNG ĐỐI CHIẾU THỪA THIẾU NHẦM LẪN) ================= */}
       {reconcileData && (
         <div className="inv-modal-overlay" onClick={() => setReconcileData(null)}>
-          <div className="inv-modal-container" style={{ maxWidth: "1150px" }} onClick={(e) => e.stopPropagation()}>
+          <div className="inv-modal-container" style={{ width: "min(1280px, 98vw)", maxWidth: "98vw" }} onClick={(e) => e.stopPropagation()}>
             <div className="inv-modal-header">
               <h4>
                 <GitCompare size={18} color="#4f46e5" />
@@ -664,6 +1157,14 @@ export function InvoiceManagement({
                     {reconcileData.result.summary.matchedCount}
                   </span>
                   <small style={{ color: "#166534" }}>Đúng Serial &amp; Model</small>
+                </div>
+
+                <div className="inv-rec-metric-item">
+                  <span className="inv-rec-metric-label">Thiếu thông tin</span>
+                  <span className="inv-rec-metric-val" style={{ color: "#0284c7" }}>
+                    {reconcileData.result.summary.missingInfoCount || 0}
+                  </span>
+                  <small style={{ color: "#0284c7" }}>Chưa có số Serial</small>
                 </div>
 
                 <div className="inv-rec-metric-item">
@@ -755,6 +1256,20 @@ export function InvoiceManagement({
 
                 <button
                   type="button"
+                  className={`inv-rec-tab-btn ${recActiveTab === "missing_info" ? "active" : ""}`}
+                  onClick={() => {
+                    setRecActiveTab("missing_info");
+                    setRecPage(1);
+                  }}
+                >
+                  <AlertCircle size={14} color="#0284c7" /> Thiếu thông tin
+                  <span className="inv-rec-tab-count" style={{ background: "#e0f2fe", color: "#0369a1" }}>
+                    {reconcileData.result.missingInfoRows?.length || 0}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   className={`inv-rec-tab-btn ${recActiveTab === "shortage" ? "active" : ""}`}
                   onClick={() => {
                     setRecActiveTab("shortage");
@@ -805,6 +1320,10 @@ export function InvoiceManagement({
                 <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                   <span style={{ width: "14px", height: "14px", borderRadius: "3px", background: "#fef3c7", border: "1px solid #f59e0b", display: "inline-block" }}></span>
                   <span style={{ color: "#92400e", fontWeight: 600 }}>Bôi vàng: Sai lệch thông tin (Serial, Model, Đơn giá)</span>
+                </span>
+                <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <span style={{ width: "14px", height: "14px", borderRadius: "3px", background: "#f0f9ff", border: "1px solid #0ea5e9", display: "inline-block" }}></span>
+                  <span style={{ color: "#0369a1", fontWeight: 600 }}>Bôi xanh lam: Thiếu thông tin (chưa có Serial)</span>
                 </span>
                 <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                   <span style={{ width: "14px", height: "14px", borderRadius: "3px", background: "#ffffff", border: "1px solid #22c55e", display: "inline-block" }}></span>
@@ -919,8 +1438,9 @@ export function InvoiceManagement({
                         const isModelMismatch = r.status === "MISMATCH_MODEL";
                         const isPriceMismatch = r.status === "MISMATCH_PRICE";
                         const isMismatch = isSerialMismatch || isModelMismatch || isPriceMismatch;
+                        const isMissingInfo = r.status === "MISSING_INFO";
 
-                        // Rule: Thừa hoặc thiếu thì bôi đỏ, sai thông tin thì bôi vàng
+                        // Rule: Thừa hoặc thiếu thì bôi đỏ, sai thông tin thì bôi vàng, thiếu thông tin bôi xanh lam
                         let rowBg = "#ffffff";
                         let borderLeft = "4px solid transparent";
 
@@ -930,6 +1450,9 @@ export function InvoiceManagement({
                         } else if (isMismatch) {
                           rowBg = "#fef3c7";
                           borderLeft = "4px solid #f59e0b";
+                        } else if (isMissingInfo) {
+                          rowBg = "#f0f9ff";
+                          borderLeft = "4px solid #0ea5e9";
                         } else {
                           rowBg = "#ffffff";
                           borderLeft = "4px solid #22c55e";
@@ -947,7 +1470,7 @@ export function InvoiceManagement({
                               style={{
                                 textAlign: "center",
                                 fontWeight: 700,
-                                color: isShortage || isExcess ? "#991b1b" : isMismatch ? "#92400e" : "#64748b",
+                                color: isShortage || isExcess ? "#991b1b" : isMismatch ? "#92400e" : isMissingInfo ? "#0369a1" : "#64748b",
                                 borderLeft: borderLeft,
                                 borderRight: "1px solid #e2e8f0",
                               }}
@@ -956,7 +1479,7 @@ export function InvoiceManagement({
                             </td>
 
                             {/* CONTRACT COLUMNS (A) */}
-                            {isExcess ? (
+                            {isExcess && !r.contractItem ? (
                               <td
                                 colSpan={4}
                                 style={{
@@ -974,14 +1497,32 @@ export function InvoiceManagement({
                               <>
                                 <td style={{ borderRight: "1px solid #e2e8f0" }}>
                                   <div style={{ fontWeight: 600, color: "#1e293b" }}>
-                                    {r.contractItem?.maker || r.maker} {r.contractItem?.modelNo || r.modelNo}
+                                    {[r.contractItem?.maker, r.contractItem?.modelNo].filter(Boolean).join(" ")
+                                      || [r.maker, r.modelNo].filter(Boolean).join(" ")
+                                      || r.contractItem?.usedInstrument
+                                      || r.type
+                                      || "—"}
                                   </div>
-                                  <small style={{ color: "#64748b", fontSize: "10.5px" }}>
-                                    {r.contractItem?.type || r.contractItem?.usedInstrument || r.type}
-                                  </small>
+                                  {(() => {
+                                    const main = [r.contractItem?.maker, r.contractItem?.modelNo].filter(Boolean).join(" ")
+                                      || [r.maker, r.modelNo].filter(Boolean).join(" ");
+                                    const sub = r.contractItem?.type || r.contractItem?.usedInstrument || r.type;
+                                    if (!main || !sub || sub === main) return null;
+                                    return (
+                                      <small style={{ color: "#64748b", fontSize: "10.5px" }}>
+                                        {sub}
+                                      </small>
+                                    );
+                                  })()}
                                 </td>
                                 <td style={{ borderRight: "1px solid #e2e8f0", fontFamily: "monospace", fontWeight: 600 }}>
-                                  {r.contractSerial || r.contractItem?.serialNo || r.serialNo || "—"}
+                                  {isMissingInfo && !r.contractSerial && !r.contractItem?.serialNo ? (
+                                    <span style={{ color: "#0369a1", background: "#e0f2fe", padding: "2px 6px", borderRadius: "4px", fontSize: "11px", fontWeight: 600 }}>
+                                      Chưa có Serial
+                                    </span>
+                                  ) : (
+                                    r.contractSerial || r.contractItem?.serialNo || r.serialNo || "—"
+                                  )}
                                 </td>
                                 <td style={{ textAlign: "center", fontWeight: 600, borderRight: "1px solid #e2e8f0" }}>
                                   {r.contractQty !== undefined ? r.contractQty : (r.contractItem?.quantity || 1)}
@@ -1005,13 +1546,15 @@ export function InvoiceManagement({
                                 <span title="Thừa / Thiếu hàng" style={{ color: "#dc2626" }}>✕</span>
                               ) : isMismatch ? (
                                 <span title="Sai lệch thông tin" style={{ color: "#d97706" }}>≠</span>
+                              ) : isMissingInfo ? (
+                                <span title="Thiếu thông tin Serial (Trùng khớp Maker, Model & Giá)" style={{ color: "#0284c7", fontWeight: 700 }}>~</span>
                               ) : (
                                 <span title="Khớp hoàn toàn 100%" style={{ color: "#16a34a" }}>✔</span>
                               )}
                             </td>
 
                             {/* INVOICE COLUMNS (A) */}
-                            {isShortage ? (
+                            {isShortage && !r.invoiceItem ? (
                               <td
                                 colSpan={4}
                                 style={{
@@ -1037,11 +1580,23 @@ export function InvoiceManagement({
                                       display: "inline-block",
                                     }}
                                   >
-                                    {r.invoiceItem?.maker || r.maker} {r.invoiceItem?.modelNo || r.modelNo}
+                                    {[r.invoiceItem?.maker, r.invoiceItem?.modelNo].filter(Boolean).join(" ")
+                                      || [r.maker, r.modelNo].filter(Boolean).join(" ")
+                                      || r.invoiceItem?.usedInstrument
+                                      || r.type
+                                      || "—"}
                                   </div>
-                                  <small style={{ color: "#64748b", fontSize: "10.5px", display: "block" }}>
-                                    {r.invoiceItem?.type || r.invoiceItem?.usedInstrument || r.type}
-                                  </small>
+                                  {(() => {
+                                    const main = [r.invoiceItem?.maker, r.invoiceItem?.modelNo].filter(Boolean).join(" ")
+                                      || [r.maker, r.modelNo].filter(Boolean).join(" ");
+                                    const sub = r.invoiceItem?.type || r.invoiceItem?.usedInstrument || r.type;
+                                    if (!main || !sub || sub === main) return null;
+                                    return (
+                                      <small style={{ color: "#64748b", fontSize: "10.5px", display: "block" }}>
+                                        {sub}
+                                      </small>
+                                    );
+                                  })()}
                                 </td>
                                 <td
                                   style={{
@@ -1050,16 +1605,22 @@ export function InvoiceManagement({
                                     fontWeight: 700,
                                   }}
                                 >
-                                  <span
-                                    style={{
-                                      color: isSerialMismatch ? "#b45309" : "#0f172a",
-                                      background: isSerialMismatch ? "#fde68a" : "transparent",
-                                      padding: isSerialMismatch ? "2px 5px" : "0",
-                                      borderRadius: "4px",
-                                    }}
-                                  >
-                                    {r.invoiceSerial || r.invoiceItem?.serialNo || r.serialNo || "—"}
-                                  </span>
+                                  {isMissingInfo && !r.invoiceSerial && !r.invoiceItem?.serialNo ? (
+                                    <span style={{ color: "#0369a1", background: "#e0f2fe", padding: "2px 6px", borderRadius: "4px", fontSize: "11px", fontWeight: 600 }}>
+                                      Chưa có Serial
+                                    </span>
+                                  ) : (
+                                    <span
+                                      style={{
+                                        color: isSerialMismatch ? "#b45309" : "#0f172a",
+                                        background: isSerialMismatch ? "#fde68a" : "transparent",
+                                        padding: isSerialMismatch ? "2px 5px" : "0",
+                                        borderRadius: "4px",
+                                      }}
+                                    >
+                                      {r.invoiceSerial || r.invoiceItem?.serialNo || r.serialNo || "—"}
+                                    </span>
+                                  )}
                                 </td>
                                 <td style={{ textAlign: "center", fontWeight: 600, borderRight: "1px solid #e2e8f0" }}>
                                   {r.invoiceQty !== undefined ? r.invoiceQty : (r.invoiceItem?.quantity || 1)}
@@ -1654,6 +2215,469 @@ export function InvoiceManagement({
                 onClick={() => setViewingInvoice(null)}
               >
                 Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL 4: GHI CHÚ THANH TOÁN (PAYMENT NOTE) ================= */}
+      {paymentNoteModalInvoice && (
+        <div className="inv-modal-overlay" onClick={() => setPaymentNoteModalInvoice(null)}>
+          <div className="inv-pn-modal-container" onClick={(e) => e.stopPropagation()}>
+            <div className="inv-modal-header" style={{ padding: "14px 20px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <Receipt size={20} color="#7c3aed" />
+                <div>
+                  <h4 style={{ margin: 0, fontSize: "16px", color: "#0f172a", fontWeight: 700 }}>
+                    Biểu Mẫu Ghi Chú Thanh Toán
+                  </h4>
+                  <small style={{ color: "#64748b" }}>
+                    Invoice: <strong style={{ color: "#7c3aed" }}>{paymentNoteModalInvoice.invoiceNo}</strong> • Hợp đồng: <strong>{paymentNoteModalInvoice.contractNo || "EP-260707"}</strong>
+                  </small>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    background: "#f0fdf4",
+                    border: "1px solid #bbf7d0",
+                    borderRadius: "8px",
+                    padding: "5px 12px",
+                    fontSize: "12.5px",
+                    color: "#166534",
+                  }}
+                  title="Tỷ giá JPY/VNĐ được cập nhật tự động theo thời gian thực"
+                >
+                  <span
+                    style={{
+                      width: "8px",
+                      height: "8px",
+                      borderRadius: "50%",
+                      background: "#22c55e",
+                      display: "inline-block",
+                      boxShadow: "0 0 0 2px rgba(34, 197, 94, 0.25)",
+                    }}
+                  />
+                  <span>
+                    Tỷ giá thời gian thực:{" "}
+                    <strong style={{ color: "#15803d" }}>1 JPY ≈ {Number(exchangeRate).toFixed(2)} VNĐ</strong>
+                  </span>
+                  <button
+                    type="button"
+                    style={{
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      padding: "2px",
+                      color: "#16a34a",
+                      display: "flex",
+                      alignItems: "center",
+                    }}
+                    onClick={fetchLiveRate}
+                    title="Làm mới tỷ giá thời gian thực"
+                  >
+                    <RotateCcw
+                      size={12}
+                      style={{
+                        animation: isLoadingRate ? "spin 1s linear infinite" : "none",
+                      }}
+                    />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className="sbm-btn sc-btn-primary sbm-btn-sm"
+                  style={{ background: "#16a34a", borderColor: "#16a34a" }}
+                  onClick={handleSavePaymentNote}
+                >
+                  <Save size={13} /> Lưu Ghi Chú
+                </button>
+
+                <button
+                  type="button"
+                  style={{ background: "none", border: "none", cursor: "pointer", marginLeft: "4px" }}
+                  onClick={() => setPaymentNoteModalInvoice(null)}
+                >
+                  <X size={18} color="#64748b" />
+                </button>
+              </div>
+            </div>
+
+            <div className="inv-pn-table-wrapper">
+              {(() => {
+                const invoiceGroup = paymentNoteData?.groups?.find((g) => g.id === "invoice");
+                const invoiceSubtotal = (invoiceGroup?.items || []).reduce((sum, item) => {
+                  const num = parseFloat(String(item.vnd || "").replace(/[^\d]/g, ""));
+                  return sum + (isNaN(num) ? 0 : num);
+                }, 0);
+
+                const grandTotal = (paymentNoteData?.groups || []).reduce((total, group) => {
+                  return total + (group.items || []).reduce((sub, item) => {
+                    const num = parseFloat(String(item.vnd || "").replace(/[^\d]/g, ""));
+                    return sub + (isNaN(num) ? 0 : num);
+                  }, 0);
+                }, 0);
+
+                return (
+                  <table className="inv-pn-table">
+                    <thead>
+                      <tr>
+                        <th colSpan={6} className="inv-pn-banner">
+                          Ghi chú thanh toán
+                        </th>
+                      </tr>
+                      <tr className="inv-pn-header-row">
+                        <th colSpan={2} style={{ textAlign: "center" }}>Nội dung</th>
+                        <th style={{ width: "150px", textAlign: "center" }}>Yên</th>
+                        <th style={{ width: "155px", textAlign: "center" }}>Nguồn</th>
+                        <th style={{ width: "185px", textAlign: "center" }}>Quy đổi VNĐ</th>
+                        <th style={{ width: "45px", textAlign: "center" }}></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paymentNoteData.groups.map((group, groupIdx) => {
+                        if (!group.items || group.items.length === 0) {
+                          return (
+                            <tr key={group.id || groupIdx}>
+                              <td
+                                className="inv-pn-cat-cell"
+                                style={{ width: "135px", verticalAlign: "middle", textAlign: "center" }}
+                              >
+                                <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a", marginBottom: "8px" }}>
+                                  {group.category}
+                                </div>
+                                <button
+                                  type="button"
+                                  className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                                  style={{
+                                    padding: "3px 8px",
+                                    fontSize: "11.5px",
+                                    color: "#0055d4",
+                                    borderColor: "#bfdbfe",
+                                    background: "#eff6ff",
+                                    fontWeight: 600,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                  }}
+                                  onClick={() => handleAddRow(groupIdx)}
+                                >
+                                  <Plus size={12} /> Thêm hàng
+                                </button>
+                              </td>
+                              <td colSpan={5} style={{ textAlign: "center", color: "#94a3b8", fontStyle: "italic", padding: "14px" }}>
+                                Chưa có dòng nào trong nhóm {group.category}. Nhấn "Thêm hàng" để bắt đầu.
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        return group.items.map((item, itemIdx) => (
+                          <tr key={item.id || `${groupIdx}-${itemIdx}`}>
+                            {itemIdx === 0 && (
+                              <td
+                                rowSpan={group.items.length}
+                                className="inv-pn-cat-cell"
+                                style={{ width: "135px", verticalAlign: "middle", textAlign: "center" }}
+                              >
+                                <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a", marginBottom: "8px" }}>
+                                  {group.category}
+                                </div>
+                                <button
+                                  type="button"
+                                  className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                                  style={{
+                                    padding: "4px 8px",
+                                    fontSize: "11.5px",
+                                    color: "#0055d4",
+                                    borderColor: "#bfdbfe",
+                                    background: "#eff6ff",
+                                    fontWeight: 600,
+                                    borderRadius: "6px",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                  }}
+                                  onClick={() => handleAddRow(groupIdx)}
+                                  title={`Thêm hàng vào nhóm ${group.category}`}
+                                >
+                                  <Plus size={12} /> Thêm hàng
+                                </button>
+                              </td>
+                            )}
+
+                            <td className="inv-pn-content-cell">
+                              <input
+                                type="text"
+                                className="inv-pn-cell-input"
+                                placeholder="Nhập nội dung chi phí..."
+                                value={item.content || ""}
+                                onChange={(e) => handleContentChange(groupIdx, itemIdx, e.target.value)}
+                              />
+                            </td>
+
+                            <td className="inv-pn-jpy-cell">
+                              <input
+                                type="text"
+                                className="inv-pn-cell-input"
+                                style={{ textAlign: "center" }}
+                                placeholder="Nhập số Yên (hoặc cty, Chưa tt...)"
+                                value={item.yen || ""}
+                                onChange={(e) => handleYenChange(groupIdx, itemIdx, e.target.value)}
+                              />
+                            </td>
+
+                            <td className="inv-pn-source-cell">
+                              <select
+                                className="inv-pn-cell-select"
+                                value={item.source || ""}
+                                onChange={(e) => handleSourceChange(groupIdx, itemIdx, e.target.value)}
+                              >
+                                <option value="">-- Chọn nguồn --</option>
+                                <option value="TK Công Ty">TK Công Ty</option>
+                                <option value="Tiền mặt">Tiền mặt</option>
+                              </select>
+                            </td>
+
+                            <td className="inv-pn-vnd-cell">
+                              <input
+                                type="text"
+                                className="inv-pn-cell-input"
+                                style={{ textAlign: "right", fontWeight: 600 }}
+                                placeholder="0 ₫"
+                                value={item.vnd || ""}
+                                onChange={(e) => handleVndChange(groupIdx, itemIdx, e.target.value)}
+                              />
+                            </td>
+
+                            <td style={{ textAlign: "center", verticalAlign: "middle" }}>
+                              <button
+                                type="button"
+                                className="inv-pn-del-btn"
+                                onClick={() => handleDeleteRow(groupIdx, itemIdx)}
+                                title="Xóa dòng này"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        ));
+                      })}
+
+                      {/* Tổng Invoice */}
+                      <tr className="inv-pn-summary-row">
+                        <td colSpan={2} style={{ fontWeight: 700, paddingLeft: "16px" }}>
+                          Tổng Invoice
+                        </td>
+                        <td></td>
+                        <td></td>
+                        <td style={{ textAlign: "right", fontWeight: 700, paddingRight: "16px", color: "#166534" }}>
+                          {invoiceSubtotal > 0 ? invoiceSubtotal.toLocaleString("vi-VN") + " ₫" : "—"}
+                        </td>
+                        <td></td>
+                      </tr>
+
+                      {/* Tổng tiền thực */}
+                      <tr className="inv-pn-summary-row" style={{ background: "#f8fafc" }}>
+                        <td colSpan={2} style={{ fontWeight: 800, paddingLeft: "16px", fontSize: "14.5px" }}>
+                          Tổng tiền thực
+                        </td>
+                        <td></td>
+                        <td></td>
+                        <td style={{ textAlign: "right", fontWeight: 800, paddingRight: "16px", fontSize: "15px", color: "#0055d4" }}>
+                          {grandTotal > 0 ? grandTotal.toLocaleString("vi-VN") + " ₫" : "0 ₫"}
+                        </td>
+                        <td></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                );
+              })()}
+            </div>
+
+            <div
+              style={{
+                padding: "12px 24px",
+                borderTop: "1px solid #e2e8f0",
+                background: "#ffffff",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <div style={{ fontSize: "12px", color: "#64748b" }}>
+                * Bảng ghi chú hạch toán chi phí ngoài Invoice &amp; Thuế phí cho từng lô hàng thực tế.
+              </div>
+              <button
+                type="button"
+                className="sbm-btn sbm-btn-outline"
+                onClick={() => setPaymentNoteModalInvoice(null)}
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ================= MODAL XÁC NHẬN HỦY GIAO DỊCH ================= */}
+      {cancellingInvoice && (
+        <div
+          className="inv-modal-overlay"
+          onClick={() => !isSubmittingCancel && setCancellingInvoice(null)}
+          style={{ background: "transparent", backdropFilter: "none" }}
+        >
+          <div
+            className="inv-modal-container"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: "520px",
+              height: "auto",
+              maxHeight: "90vh",
+              borderRadius: "16px",
+              boxShadow: "0 25px 60px -15px rgba(0,0,0,0.3), 0 0 0 1px #cbd5e1",
+            }}
+          >
+            <div
+              className="inv-modal-header"
+              style={{
+                background: "#fef2f2",
+                borderBottom: "1px solid #fee2e2",
+                padding: "16px 20px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <div
+                  style={{
+                    width: "36px",
+                    height: "36px",
+                    borderRadius: "50%",
+                    background: "#fee2e2",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "#dc2626",
+                  }}
+                >
+                  <Ban size={20} />
+                </div>
+                <div>
+                  <h4 style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#991b1b" }}>
+                    Xác Nhận Hủy Giao Dịch
+                  </h4>
+                  <div style={{ fontSize: "12px", color: "#b91c1c" }}>
+                    Hành động này sẽ hủy cả Commercial Invoice và Sales Contract liên kết
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="inv-btn-close"
+                onClick={() => !isSubmittingCancel && setCancellingInvoice(null)}
+                disabled={isSubmittingCancel}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="inv-modal-body" style={{ padding: "20px 24px" }}>
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "8px",
+                  background: "#fff1f2",
+                  border: "1px solid #fecdd3",
+                  color: "#9f1239",
+                  fontSize: "13px",
+                  lineHeight: 1.5,
+                  marginBottom: "16px",
+                  display: "flex",
+                  gap: "10px",
+                  alignItems: "flex-start",
+                }}
+              >
+                <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: "2px", color: "#e11d48" }} />
+                <div>
+                  <strong>Cảnh báo quan trọng:</strong> Bạn đang thao tác hủy giao dịch nhập khẩu. Cả hóa đơn thương mại (Invoice) và Hợp đồng mua bán (Sales Contract) liên kết sẽ được chuyển sang trạng thái <strong>"Đã hủy"</strong>.
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: "#f8fafc",
+                  borderRadius: "10px",
+                  border: "1px solid #e2e8f0",
+                  padding: "14px 16px",
+                  fontSize: "13px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#64748b" }}>Số Commercial Invoice:</span>
+                  <strong style={{ color: "#0f172a" }}>{cancellingInvoice.invoiceNo}</strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#64748b" }}>Số Sales Contract liên kết:</span>
+                  <strong style={{ color: "#2563eb" }}>{cancellingInvoice.contractNo || "Chưa gán"}</strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#64748b" }}>Nhà cung cấp:</span>
+                  <span style={{ fontWeight: 600, color: "#334155" }}>{cancellingInvoice.sellerName || "EPCO INC."}</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#64748b" }}>Quy mô hàng hóa:</span>
+                  <span style={{ fontWeight: 600, color: "#334155" }}>{cancellingInvoice.totalUnits} cây</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#64748b" }}>Tổng giá trị:</span>
+                  <strong style={{ color: "#166534" }}>¥{Number(cancellingInvoice.totalAmount || 0).toLocaleString()}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="inv-modal-footer"
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "10px",
+                padding: "14px 20px",
+                borderTop: "1px solid #e2e8f0",
+                background: "#f8fafc",
+              }}
+            >
+              <button
+                type="button"
+                className="sbm-btn sbm-btn-outline"
+                onClick={() => setCancellingInvoice(null)}
+                disabled={isSubmittingCancel}
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                className="sbm-btn"
+                style={{
+                  background: "#dc2626",
+                  color: "#ffffff",
+                  borderColor: "#dc2626",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  fontWeight: 600,
+                }}
+                onClick={handleConfirmCancel}
+                disabled={isSubmittingCancel}
+              >
+                <Ban size={15} />
+                {isSubmittingCancel ? "Đang xử lý..." : "Xác nhận Hủy Giao Dịch"}
               </button>
             </div>
           </div>

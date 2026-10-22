@@ -1,0 +1,248 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using PianoBeauty.Domain.Entities;
+using PianoBeauty.Infrastructure.Persistence;
+
+namespace PianoBeauty.API.Controllers;
+
+[ApiController]
+[Route("api/v1/invoices")]
+[AllowAnonymous]
+public class InvoicesController : ControllerBase
+{
+    private readonly PianoBeautyDbContext _dbContext;
+
+    public InvoicesController(PianoBeautyDbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll([FromQuery] string? contractNo = null)
+    {
+        var query = _dbContext.CommercialInvoices.AsQueryable();
+        if (!string.IsNullOrWhiteSpace(contractNo))
+        {
+            query = query.Where(i => i.ContractNo != null && i.ContractNo.ToLower() == contractNo.ToLower());
+        }
+
+        var invoices = await query
+            .OrderByDescending(i => i.CreatedAt)
+            .ToListAsync();
+        return Ok(invoices);
+    }
+
+    [HttpGet("exchange-rate")]
+    public async Task<IActionResult> GetLiveExchangeRate([FromQuery] string baseCur = "JPY", [FromQuery] string targetCur = "VND")
+    {
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            var res = await client.GetStringAsync($"https://open.er-api.com/v6/latest/{baseCur}");
+            using var doc = System.Text.Json.JsonDocument.Parse(res);
+            if (doc.RootElement.TryGetProperty("rates", out var rates) &&
+                rates.TryGetProperty(targetCur, out var rateEl))
+            {
+                var rate = rateEl.GetDecimal();
+                return Ok(new { baseCurrency = baseCur, targetCurrency = targetCur, rate, source = "open.er-api.com", updatedAt = DateTime.UtcNow });
+            }
+        }
+        catch
+        {
+            // fallback
+        }
+
+        return Ok(new { baseCurrency = baseCur, targetCurrency = targetCur, rate = 163.32m, source = "default", updatedAt = DateTime.UtcNow });
+    }
+
+    [HttpGet("{id}")]
+    public async Task<IActionResult> GetById(string id)
+    {
+        CommercialInvoice? invoice = null;
+        if (long.TryParse(id, out var numId))
+        {
+            invoice = await _dbContext.CommercialInvoices.FindAsync(numId);
+        }
+
+        if (invoice == null)
+        {
+            invoice = await _dbContext.CommercialInvoices
+                .FirstOrDefaultAsync(i => i.InvoiceNo.ToLower() == id.ToLower());
+        }
+
+        if (invoice == null)
+        {
+            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
+        }
+
+        return Ok(invoice);
+    }
+
+    [HttpGet("by-contract/{contractNo}")]
+    public async Task<IActionResult> GetByContract(string contractNo)
+    {
+        var invoices = await _dbContext.CommercialInvoices
+            .Where(i => i.ContractNo != null && i.ContractNo.ToLower() == contractNo.ToLower())
+            .ToListAsync();
+        return Ok(invoices);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Save([FromBody] CommercialInvoice invoice)
+    {
+        if (string.IsNullOrWhiteSpace(invoice.InvoiceNo))
+        {
+            return BadRequest(new { error = new { code = "INVALID_INVOICE_NO", message = "Mã số hóa đơn không được để trống" } });
+        }
+
+        var existing = await _dbContext.CommercialInvoices
+            .FirstOrDefaultAsync(i => i.InvoiceId == invoice.InvoiceId || (i.InvoiceNo.ToLower() == invoice.InvoiceNo.ToLower() && i.ContractNo == invoice.ContractNo));
+
+        if (existing != null)
+        {
+            existing.ContractNo = invoice.ContractNo;
+            existing.ContractId = invoice.ContractId;
+            existing.InvoiceDate = invoice.InvoiceDate;
+            existing.SellerName = invoice.SellerName;
+            existing.SellerAddress = invoice.SellerAddress;
+            existing.BuyerName = invoice.BuyerName;
+            existing.BuyerAddress = invoice.BuyerAddress;
+            existing.PortOfLoading = invoice.PortOfLoading;
+            existing.PortOfDischarge = invoice.PortOfDischarge;
+            existing.TotalUnits = invoice.TotalUnits;
+            existing.TotalAmount = invoice.TotalAmount;
+            existing.Currency = invoice.Currency ?? "JPY";
+            existing.ReconciliationStatus = invoice.ReconciliationStatus ?? "PENDING";
+            existing.ReconciliationSummary = invoice.ReconciliationSummary;
+            if (!string.IsNullOrWhiteSpace(invoice.Status)) existing.Status = invoice.Status;
+            existing.ItemsJson = invoice.ItemsJson;
+            if (invoice.PaymentNoteJson != null) existing.PaymentNoteJson = invoice.PaymentNoteJson;
+            existing.UpdatedAt = DateTime.UtcNow;
+
+            await _dbContext.SaveChangesAsync();
+            return Ok(existing);
+        }
+        else
+        {
+            invoice.CreatedAt = DateTime.UtcNow;
+            invoice.UpdatedAt = DateTime.UtcNow;
+            if (string.IsNullOrWhiteSpace(invoice.Status)) invoice.Status = "Confirmed";
+
+            await _dbContext.CommercialInvoices.AddAsync(invoice);
+            await _dbContext.SaveChangesAsync();
+            return CreatedAtAction(nameof(GetById), new { id = invoice.InvoiceId }, invoice);
+        }
+    }
+
+    public class UpdatePaymentNoteDto
+    {
+        public string? PaymentNoteJson { get; set; }
+    }
+
+    [HttpPut("{id}/payment-note")]
+    public async Task<IActionResult> UpdatePaymentNote(string id, [FromBody] UpdatePaymentNoteDto dto)
+    {
+        CommercialInvoice? invoice = null;
+        if (long.TryParse(id, out var numId))
+        {
+            invoice = await _dbContext.CommercialInvoices.FindAsync(numId);
+        }
+
+        if (invoice == null)
+        {
+            invoice = await _dbContext.CommercialInvoices
+                .FirstOrDefaultAsync(i => i.InvoiceNo.ToLower() == id.ToLower());
+        }
+
+        if (invoice == null)
+        {
+            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
+        }
+
+        invoice.PaymentNoteJson = dto.PaymentNoteJson;
+        invoice.UpdatedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync();
+
+        return Ok(new { message = "Lưu ghi chú hóa đơn thành công", invoiceId = invoice.InvoiceId, paymentNoteJson = invoice.PaymentNoteJson });
+    }
+
+    public class UpdateInvoiceStatusDto
+    {
+        public string Status { get; set; } = null!;
+    }
+
+    [HttpPut("{id}/status")]
+    public async Task<IActionResult> UpdateStatus(string id, [FromBody] UpdateInvoiceStatusDto dto)
+    {
+        CommercialInvoice? invoice = null;
+        if (long.TryParse(id, out var numId))
+        {
+            invoice = await _dbContext.CommercialInvoices.FindAsync(numId);
+        }
+
+        if (invoice == null)
+        {
+            invoice = await _dbContext.CommercialInvoices
+                .FirstOrDefaultAsync(i => i.InvoiceNo.ToLower() == id.ToLower());
+        }
+
+        if (invoice == null)
+        {
+            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
+        }
+
+        invoice.Status = dto.Status;
+        invoice.UpdatedAt = DateTime.UtcNow;
+
+        // Cascade status to linked Sales Contract
+        if (invoice.ContractId.HasValue)
+        {
+            var contract = await _dbContext.SalesContracts.FindAsync(invoice.ContractId.Value);
+            if (contract != null)
+            {
+                contract.Status = dto.Status;
+                contract.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(invoice.ContractNo))
+        {
+            var contracts = await _dbContext.SalesContracts
+                .Where(c => c.ContractNo.ToLower() == invoice.ContractNo.ToLower())
+                .ToListAsync();
+            foreach (var c in contracts)
+            {
+                c.Status = dto.Status;
+                c.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+
+        await _dbContext.SaveChangesAsync();
+        return Ok(invoice);
+    }
+
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> Delete(string id)
+    {
+        CommercialInvoice? invoice = null;
+        if (long.TryParse(id, out var numId))
+        {
+            invoice = await _dbContext.CommercialInvoices.FindAsync(numId);
+        }
+
+        if (invoice == null)
+        {
+            invoice = await _dbContext.CommercialInvoices
+                .FirstOrDefaultAsync(i => i.InvoiceNo.ToLower() == id.ToLower());
+        }
+
+        if (invoice == null)
+        {
+            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
+        }
+
+        _dbContext.CommercialInvoices.Remove(invoice);
+        await _dbContext.SaveChangesAsync();
+        return NoContent();
+    }
+}

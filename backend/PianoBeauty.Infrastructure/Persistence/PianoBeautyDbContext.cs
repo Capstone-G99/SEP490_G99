@@ -45,12 +45,72 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<OutboundOrder> OutboundOrders { get; set; } = null!;
         public DbSet<DispatchOrder> DispatchOrders => Set<DispatchOrder>();
         public DbSet<OutboundOrderItem> OutboundOrderItems { get; set; } = null!;
+        public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
+        public DbSet<CommercialInvoice> CommercialInvoices => Set<CommercialInvoice>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(PianoBeautyDbContext).Assembly);
             BusinessOperationsModel.Configure(modelBuilder);
+
+            modelBuilder.Entity<SalesContract>(entity =>
+            {
+                entity.ToTable("sales_contracts");
+                entity.HasKey(e => e.ContractId);
+                entity.Property(e => e.ContractId).HasColumnName("contract_id");
+                entity.Property(e => e.ContractNo).HasColumnName("contract_no").HasMaxLength(100).IsRequired();
+                entity.Property(e => e.ContractDate).HasColumnName("contract_date");
+                entity.Property(e => e.SellerName).HasColumnName("seller_name").HasMaxLength(255);
+                entity.Property(e => e.SellerAddress).HasColumnName("seller_address");
+                entity.Property(e => e.SellerPhone).HasColumnName("seller_phone").HasMaxLength(50);
+                entity.Property(e => e.SellerFax).HasColumnName("seller_fax").HasMaxLength(50);
+                entity.Property(e => e.BuyerName).HasColumnName("buyer_name").HasMaxLength(255);
+                entity.Property(e => e.BuyerAddress).HasColumnName("buyer_address");
+                entity.Property(e => e.BuyerPhone).HasColumnName("buyer_phone").HasMaxLength(50);
+                entity.Property(e => e.BuyerTaxCode).HasColumnName("buyer_tax_code").HasMaxLength(50);
+                entity.Property(e => e.PortOfLoading).HasColumnName("port_of_loading").HasMaxLength(100);
+                entity.Property(e => e.PortOfDischarge).HasColumnName("port_of_discharge").HasMaxLength(100);
+                entity.Property(e => e.TermsOfPayment).HasColumnName("terms_of_payment").HasMaxLength(255);
+                entity.Property(e => e.DateOfShipment).HasColumnName("date_of_shipment").HasMaxLength(100);
+                entity.Property(e => e.TotalUnits).HasColumnName("total_units");
+                entity.Property(e => e.TotalAmount).HasColumnName("total_amount").HasPrecision(18, 2);
+                entity.Property(e => e.Currency).HasColumnName("currency").HasMaxLength(10);
+                entity.Property(e => e.ContainerInfo).HasColumnName("container_info").HasMaxLength(100);
+                entity.Property(e => e.Status).HasColumnName("status").HasMaxLength(50);
+                entity.Property(e => e.ShortageNotes).HasColumnName("shortage_notes");
+                entity.Property(e => e.BankDetails).HasColumnName("bank_details");
+                entity.Property(e => e.ItemsJson).HasColumnName("items_json");
+                entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+                entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            });
+
+            modelBuilder.Entity<CommercialInvoice>(entity =>
+            {
+                entity.ToTable("commercial_invoices");
+                entity.HasKey(e => e.InvoiceId);
+                entity.Property(e => e.InvoiceId).HasColumnName("invoice_id");
+                entity.Property(e => e.InvoiceNo).HasColumnName("invoice_no").HasMaxLength(100).IsRequired();
+                entity.Property(e => e.ContractNo).HasColumnName("contract_no").HasMaxLength(100);
+                entity.Property(e => e.ContractId).HasColumnName("contract_id");
+                entity.Property(e => e.InvoiceDate).HasColumnName("invoice_date");
+                entity.Property(e => e.SellerName).HasColumnName("seller_name").HasMaxLength(255);
+                entity.Property(e => e.SellerAddress).HasColumnName("seller_address");
+                entity.Property(e => e.BuyerName).HasColumnName("buyer_name").HasMaxLength(255);
+                entity.Property(e => e.BuyerAddress).HasColumnName("buyer_address");
+                entity.Property(e => e.PortOfLoading).HasColumnName("port_of_loading").HasMaxLength(100);
+                entity.Property(e => e.PortOfDischarge).HasColumnName("port_of_discharge").HasMaxLength(100);
+                entity.Property(e => e.TotalUnits).HasColumnName("total_units");
+                entity.Property(e => e.TotalAmount).HasColumnName("total_amount").HasPrecision(18, 2);
+                entity.Property(e => e.Currency).HasColumnName("currency").HasMaxLength(10);
+                entity.Property(e => e.ReconciliationStatus).HasColumnName("reconciliation_status").HasMaxLength(50);
+                entity.Property(e => e.ReconciliationSummary).HasColumnName("reconciliation_summary");
+                entity.Property(e => e.Status).HasColumnName("status").HasMaxLength(50);
+                entity.Property(e => e.ItemsJson).HasColumnName("items_json");
+                entity.Property(e => e.PaymentNoteJson).HasColumnName("payment_note_json");
+                entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+                entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            });
         }
         public DbSet<InstrumentPriceVersion> InstrumentPriceVersions => Set<InstrumentPriceVersion>();
         public DbSet<SparePartLot> SparePartLots => Set<SparePartLot>();

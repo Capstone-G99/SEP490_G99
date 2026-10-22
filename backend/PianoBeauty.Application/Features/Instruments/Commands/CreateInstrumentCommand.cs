@@ -67,7 +67,8 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
                 ? "Out-for-repair"
                 : "Available",
             LocationId = request.Dto.LocationId,
-            Notes = request.Dto.Notes
+            Notes = request.Dto.Notes,
+            ReceivedAt = DateTime.UtcNow
         };
 
         var created = await _instrumentRepository.AddAsync(instrument);
@@ -84,7 +85,10 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
             InventoryNumber = instrument.InventoryNumber,
             BatchId = instrument.BatchId,
             InstrumentTypeId = instrument.InstrumentTypeId,
+            InstrumentTypeName = instrument.InstrumentType?.TypeName,
             ModelId = instrument.ModelId,
+            ModelName = instrument.Model?.ModelName,
+            BrandName = instrument.Model?.Brand?.BrandName,
             SerialNumber = instrument.SerialNumber,
             Color = instrument.Color,
             Size = instrument.Size,

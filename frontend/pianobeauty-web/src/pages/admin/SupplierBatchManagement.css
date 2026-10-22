@@ -2402,14 +2402,14 @@ select.sbm-input:hover {
 /* Redesigned Procurement & Receiving Workflow Stepper Tabs */
 .sbm-workflow-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin: 18px auto 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px auto 10px;
   max-width: 1240px;
   width: 100%;
   padding: 8px;
   border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  border-radius: 18px;
   background: #f8fafc;
   box-sizing: border-box;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
@@ -2418,11 +2418,12 @@ select.sbm-input:hover {
 .sbm-workflow-tab {
   position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
   border: 1.5px solid #e2e8f0;
-  border-radius: 12px;
+  border-radius: 14px;
   background: #ffffff;
   color: #475569;
   font: inherit;
@@ -2436,7 +2437,7 @@ select.sbm-input:hover {
 .sbm-workflow-tab:hover {
   transform: translateY(-2px);
   border-color: #cbd5e1;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
 }
 
 .sbm-workflow-tab::before {
@@ -2448,71 +2449,35 @@ select.sbm-input:hover {
   height: 3px;
   background: transparent;
   transition: background 0.2s ease;
-  border-radius: 12px 12px 0 0;
-}
-
-.sbm-workflow-tab-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-}
-
-.sbm-workflow-step-tag {
-  font-size: 10px;
-  font-weight: 750;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: #f1f5f9;
-  color: #64748b;
-  border: 1px solid #e2e8f0;
-  transition: all 0.2s ease;
-}
-
-.sbm-workflow-badge {
-  min-width: 22px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: 11px;
-  font-weight: 750;
-  text-align: center;
-  transition: all 0.2s ease;
-}
-
-.sbm-workflow-tab-body {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  border-radius: 14px 14px 0 0;
 }
 
 .sbm-workflow-icon-wrap {
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  border-radius: 9px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: #f1f5f9;
   color: #64748b;
-  transition: all 0.2s ease;
+  transition: all 0.22s ease;
+  flex-shrink: 0;
 }
 
 .sbm-workflow-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1;
 }
 
 .sbm-workflow-title {
-  font-size: 13.5px;
-  font-weight: 750;
+  font-size: 14px;
+  font-weight: 700;
   color: #1e293b;
-  line-height: 1.25;
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2520,14 +2485,30 @@ select.sbm-input:hover {
 }
 
 .sbm-workflow-subtitle {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
-  color: #94a3b8;
+  color: #64748b;
   line-height: 1.25;
   margin-top: 2px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: color 0.2s ease;
+}
+
+.sbm-workflow-badge {
+  margin-left: auto;
+  min-width: 24px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 750;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
 }
 
 /* 1. Contracts - Indigo */
@@ -2535,17 +2516,21 @@ select.sbm-input:hover {
   background: #eef2ff;
   color: #4f46e5;
 }
+.sbm-workflow-tab.tab-contracts:hover {
+  border-color: #c7d2fe;
+}
 .sbm-workflow-tab.tab-contracts.active {
-  border-color: #818cf8;
-  box-shadow: 0 8px 24px rgba(99, 102, 241, 0.16);
+  border-color: #6366f1;
+  background: linear-gradient(135deg, #ffffff 0%, #fbfcfe 100%);
+  box-shadow: 0 8px 24px rgba(99, 102, 241, 0.14), 0 2px 6px rgba(99, 102, 241, 0.08);
 }
 .sbm-workflow-tab.tab-contracts.active::before {
   background: #4f46e5;
 }
-.sbm-workflow-tab.tab-contracts.active .sbm-workflow-step-tag {
-  background: #eef2ff;
-  color: #4338ca;
-  border-color: #c7d2fe;
+.sbm-workflow-tab.tab-contracts.active .sbm-workflow-icon-wrap {
+  background: #4f46e5;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
 }
 .sbm-workflow-tab.tab-contracts.active .sbm-workflow-badge {
   background: #4f46e5;
@@ -2554,23 +2539,30 @@ select.sbm-input:hover {
 .sbm-workflow-tab.tab-contracts.active .sbm-workflow-title {
   color: #3730a3;
 }
+.sbm-workflow-tab.tab-contracts.active .sbm-workflow-subtitle {
+  color: #6366f1;
+}
 
-/* 2. Purchase Orders - Blue */
+/* 2. Commercial Invoice - Blue */
 .sbm-workflow-tab.tab-orders .sbm-workflow-icon-wrap {
   background: #eff6ff;
   color: #2563eb;
 }
+.sbm-workflow-tab.tab-orders:hover {
+  border-color: #bfdbfe;
+}
 .sbm-workflow-tab.tab-orders.active {
-  border-color: #60a5fa;
-  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.16);
+  border-color: #3b82f6;
+  background: linear-gradient(135deg, #ffffff 0%, #fbfcfe 100%);
+  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.14), 0 2px 6px rgba(37, 99, 235, 0.08);
 }
 .sbm-workflow-tab.tab-orders.active::before {
   background: #2563eb;
 }
-.sbm-workflow-tab.tab-orders.active .sbm-workflow-step-tag {
-  background: #eff6ff;
-  color: #1e40af;
-  border-color: #bfdbfe;
+.sbm-workflow-tab.tab-orders.active .sbm-workflow-icon-wrap {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
 }
 .sbm-workflow-tab.tab-orders.active .sbm-workflow-badge {
   background: #2563eb;
@@ -2579,23 +2571,30 @@ select.sbm-input:hover {
 .sbm-workflow-tab.tab-orders.active .sbm-workflow-title {
   color: #1d4ed8;
 }
+.sbm-workflow-tab.tab-orders.active .sbm-workflow-subtitle {
+  color: #2563eb;
+}
 
 /* 3. Receiving Records - Emerald */
 .sbm-workflow-tab.tab-receiving .sbm-workflow-icon-wrap {
   background: #ecfdf5;
   color: #059669;
 }
+.sbm-workflow-tab.tab-receiving:hover {
+  border-color: #a7f3d0;
+}
 .sbm-workflow-tab.tab-receiving.active {
-  border-color: #34d399;
-  box-shadow: 0 8px 24px rgba(5, 150, 105, 0.16);
+  border-color: #10b981;
+  background: linear-gradient(135deg, #ffffff 0%, #fbfcfe 100%);
+  box-shadow: 0 8px 24px rgba(5, 150, 105, 0.14), 0 2px 6px rgba(5, 150, 105, 0.08);
 }
 .sbm-workflow-tab.tab-receiving.active::before {
   background: #059669;
 }
-.sbm-workflow-tab.tab-receiving.active .sbm-workflow-step-tag {
-  background: #ecfdf5;
-  color: #065f46;
-  border-color: #a7f3d0;
+.sbm-workflow-tab.tab-receiving.active .sbm-workflow-icon-wrap {
+  background: #059669;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.3);
 }
 .sbm-workflow-tab.tab-receiving.active .sbm-workflow-badge {
   background: #059669;
@@ -2604,36 +2603,26 @@ select.sbm-input:hover {
 .sbm-workflow-tab.tab-receiving.active .sbm-workflow-title {
   color: #047857;
 }
-
-/* 4. Discrepancies - Amber */
-.sbm-workflow-tab.tab-discrepancies .sbm-workflow-icon-wrap {
-  background: #fffbeb;
-  color: #d97706;
-}
-.sbm-workflow-tab.tab-discrepancies.active {
-  border-color: #fbbf24;
-  box-shadow: 0 8px 24px rgba(217, 119, 6, 0.16);
-}
-.sbm-workflow-tab.tab-discrepancies.active::before {
-  background: #d97706;
-}
-.sbm-workflow-tab.tab-discrepancies.active .sbm-workflow-step-tag {
-  background: #fffbeb;
-  color: #92400e;
-  border-color: #fde68a;
-}
-.sbm-workflow-tab.tab-discrepancies.active .sbm-workflow-badge {
-  background: #d97706;
-  color: #ffffff;
-}
-.sbm-workflow-tab.tab-discrepancies.active .sbm-workflow-title {
-  color: #b45309;
+.sbm-workflow-tab.tab-receiving.active .sbm-workflow-subtitle {
+  color: #059669;
 }
 
 /* Responsive stepper breakpoints */
-@media (max-width: 1080px) {
+@media (max-width: 900px) {
   .sbm-workflow-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1100px) {
+  .sbm-workflow-tabs {
+    gap: 8px;
+    padding: 6px;
+  }
+  .sbm-workflow-tab {
+    padding: 12px 14px;
+    gap: 10px;
   }
 }
 

@@ -2,7 +2,7 @@ const RAW_EPCO_CONTRACT_ITEMS = [
   { no: 1, usedInstrument: "UPRIGHT PIANO", maker: "DIAPASON", modelNo: "132SW", serialNo: "90892", quantity: 1, year: null, origin: "JPN", price: 7000 },
   { no: 2, usedInstrument: "UPRIGHT PIANO", maker: "ETERNA", modelNo: "10", serialNo: "28426", quantity: 1, year: null, origin: "JPN", price: 7000 },
   { no: 3, usedInstrument: "UPRIGHT PIANO", maker: "GERSHWIN", modelNo: "No800", serialNo: "25570", quantity: 1, year: null, origin: "JPN", price: 7000 },
-  { no: 4, usedInstrument: "UPRIGHT PIANO", maker: "GORS&KALLMANN", modelNo: "GK1300", serialNo: "42202", quantity: 1, year: null, origin: "JPN", price: 7000 },
+  { no: 4, usedInstrument: "UPRIGHT PIANO", maker: "GORS & KALLMANN", modelNo: "GK1300", serialNo: "42202", quantity: 1, year: null, origin: "JPN", price: 7000 },
   { no: 5, usedInstrument: "UPRIGHT PIANO", maker: "KAISER", modelNo: "K1A", serialNo: "834803", quantity: 1, year: null, origin: "JPN", price: 7000 },
   { no: 6, usedInstrument: "UPRIGHT PIANO", maker: "KAWAI", modelNo: "BL31", serialNo: "K934246", quantity: 1, year: null, origin: "JPN", price: 13000 },
   { no: 7, usedInstrument: "UPRIGHT PIANO", maker: "KAWAI", modelNo: "BL51", serialNo: "628385", quantity: 1, year: null, origin: "JPN", price: 15000 },

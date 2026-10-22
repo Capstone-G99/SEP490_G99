@@ -6,7 +6,10 @@ public class InstrumentDto
     public string InventoryNumber { get; set; } = null!;
     public long? BatchId { get; set; }
     public long InstrumentTypeId { get; set; }
+    public string? InstrumentTypeName { get; set; }
     public long ModelId { get; set; }
+    public string? ModelName { get; set; }
+    public string? BrandName { get; set; }
     public string? SerialNumber { get; set; }
     public string? Color { get; set; }
     public string? Size { get; set; }

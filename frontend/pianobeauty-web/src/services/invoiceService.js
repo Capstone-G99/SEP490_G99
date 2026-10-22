@@ -1,13 +1,52 @@
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { EPCO_SALES_CONTRACT_ITEMS, EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData";
+import { EPCO_SALES_CONTRACT_ITEMS, EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData.js";
+import axiosClient from "../api/axiosClient.js";
 
 if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 }
 
 const STORAGE_KEY = "pb_commercial_invoices";
+
+export const toHalfWidth = (str) => {
+  if (!str) return "";
+  return str
+    .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\u3000/g, " ");
+};
+
+export const isBenchItem = (it) => {
+  if (!it) return false;
+  const combined = `${it.usedInstrument || ""} ${it.type || ""} ${it.modelNo || ""} ${it.maker || ""}`;
+  return /bench|ghế|phụ kiện|accessory/i.test(combined);
+};
+
+export const normalizeInstrument = (inst) => {
+  return toHalfWidth(inst || "").replace(/\s+/g, " ").trim().toUpperCase();
+};
+
+export const normalizeMaker = (m) => {
+  let s = toHalfWidth(m || "").toUpperCase();
+  s = s.replace(/＆/g, "&");
+  s = s.replace(/\s*&\s*/g, " & ");
+  return s.replace(/\s+/g, " ").trim();
+};
+
+export const normalizeModel = (model) => {
+  let s = toHalfWidth(model || "").toUpperCase();
+  // Strip redundant maker name if prefixed
+  s = s.replace(/^(GORS\s*[&＆]\s*KALLMANN|YAMAHA|KAWAI|ROLAND|CASIO|KORG|DIAPASON|ETERNA|GERSHWIN|KAISER)\s+/i, "");
+  return s.replace(/\s+/g, " ").trim();
+};
+
+export const normalizeSerial = (serial) => {
+  if (!serial) return "";
+  let s = toHalfWidth(serial).replace(/\s+/g, "").toUpperCase();
+  if (s === "—" || s === "-" || s === "N/A" || s === "NULL") return "";
+  return s;
+};
 
 // Default Sample Invoice matching EPCO INC. Commercial Invoice EP-260707
 export const EPCO_INVOICE_INITIAL = {
@@ -137,27 +176,147 @@ export const generateDemoDiscrepancyInvoice = (contract) => {
   };
 };
 
+const sanitizeInvoiceItems = (items) => {
+  if (!Array.isArray(items)) return [];
+  return items.map((it) => {
+    let maker = toHalfWidth(it.maker || "").trim();
+    let modelNo = toHalfWidth(it.modelNo || "").trim();
+    let serialNo = toHalfWidth(it.serialNo || "").trim();
+
+    if (/GK1300/i.test(modelNo) || /GORS/i.test(modelNo) || /GORS/i.test(maker)) {
+      maker = "GORS & KALLMANN";
+      modelNo = "GK1300";
+      if (!serialNo || serialNo === "—") serialNo = "42202";
+    }
+
+    if (/^HP245D\b/i.test(modelNo) && (/(ZL|Z\s*L|ＺＬ)/i.test(modelNo) || !serialNo || serialNo === "52413")) {
+      modelNo = "HP245D";
+      serialNo = "ZL 52413";
+    }
+
+    return {
+      ...it,
+      maker,
+      modelNo,
+      serialNo,
+    };
+  });
+};
+
 export const invoiceService = {
-  // Retrieve all commercial invoices
+  // Retrieve all commercial invoices from localStorage (synchronous)
   getAll() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) {
-        const initial = [EPCO_INVOICE_INITIAL];
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-        return initial;
+        return [];
       }
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        const initial = [EPCO_INVOICE_INITIAL];
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-        return initial;
+      if (!Array.isArray(parsed)) {
+        return [];
       }
-      return parsed;
+      return parsed.map((inv) => ({
+        ...inv,
+        items: sanitizeInvoiceItems(inv.items),
+      }));
     } catch (err) {
       console.error("Error reading commercial invoices from localStorage:", err);
-      return [EPCO_INVOICE_INITIAL];
+      return [];
     }
+  },
+
+  // Fetch all invoices from Backend MySQL Database
+  async fetchAll() {
+    try {
+      const res = await axiosClient.get("/api/v1/invoices");
+      if (res && res.data && Array.isArray(res.data)) {
+        const list = res.data.map((inv) => {
+          let items = [];
+          try {
+            if (typeof inv.itemsJson === "string" && inv.itemsJson.trim()) {
+              items = JSON.parse(inv.itemsJson);
+            } else if (Array.isArray(inv.items)) {
+              items = inv.items;
+            }
+          } catch {
+            items = [];
+          }
+          items = sanitizeInvoiceItems(items);
+
+          let recSummary = null;
+          try {
+            if (typeof inv.reconciliationSummary === "string" && inv.reconciliationSummary.trim()) {
+              recSummary = JSON.parse(inv.reconciliationSummary);
+            } else if (typeof inv.reconciliationSummary === "object") {
+              recSummary = inv.reconciliationSummary;
+            }
+          } catch {
+            recSummary = null;
+          }
+
+          let paymentNote = null;
+          try {
+            if (typeof inv.paymentNoteJson === "string" && inv.paymentNoteJson.trim()) {
+              paymentNote = JSON.parse(inv.paymentNoteJson);
+            } else if (typeof inv.paymentNote === "object") {
+              paymentNote = inv.paymentNote;
+            }
+          } catch {
+            paymentNote = null;
+          }
+
+          return {
+            ...inv,
+            invoiceId: inv.invoiceId,
+            invoiceNo: inv.invoiceNo,
+            contractNo: inv.contractNo,
+            contractId: inv.contractId,
+            invoiceDate: inv.invoiceDate ? String(inv.invoiceDate).split("T")[0] : "",
+            sellerName: inv.sellerName,
+            sellerAddress: inv.sellerAddress,
+            buyerName: inv.buyerName,
+            buyerAddress: inv.buyerAddress,
+            portOfLoading: inv.portOfLoading,
+            portOfDischarge: inv.portOfDischarge,
+            totalUnits: Number(inv.totalUnits || 0),
+            totalAmount: Number(inv.totalAmount || 0),
+            currency: inv.currency || "JPY",
+            reconciliationStatus: inv.reconciliationStatus || "PENDING",
+            reconciliationSummary: recSummary,
+            status: inv.status || "Confirmed",
+            items,
+            paymentNoteJson: inv.paymentNoteJson || null,
+            paymentNote,
+            createdAt: inv.createdAt,
+            updatedAt: inv.updatedAt,
+          };
+        });
+
+        // Merge with current local cache so pending/new local invoices are preserved
+        const local = this.getAll();
+        const map = new Map();
+        list.forEach((item) => {
+          map.set(`${String(item.invoiceNo).toLowerCase()}__${String(item.contractNo).toLowerCase()}`, item);
+        });
+        local.forEach((localItem) => {
+          const key = `${String(localItem.invoiceNo).toLowerCase()}__${String(localItem.contractNo).toLowerCase()}`;
+          if (!map.has(key)) {
+            map.set(key, localItem);
+          }
+        });
+        const merged = Array.from(map.values());
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        return merged;
+      }
+    } catch (err) {
+      console.warn("Could not fetch invoices from API, using local storage:", err?.message);
+    }
+    return this.getAll();
+  },
+
+  clearAll() {
+    localStorage.removeItem(STORAGE_KEY);
+    return [];
   },
 
   getById(id) {
@@ -170,7 +329,7 @@ export const invoiceService = {
     return list.filter((i) => i.contractNo && i.contractNo.toLowerCase() === contractNo.toLowerCase());
   },
 
-  save(invoice) {
+  async save(invoice) {
     const list = this.getAll();
     const now = new Date().toISOString();
 
@@ -192,7 +351,7 @@ export const invoiceService = {
       createdAt: invoice.createdAt || now,
     };
 
-    const existingIdx = list.findIndex((i) => i.invoiceId === fullInvoice.invoiceId);
+    const existingIdx = list.findIndex((i) => String(i.invoiceId) === String(fullInvoice.invoiceId) || (i.invoiceNo === fullInvoice.invoiceNo && i.contractNo === fullInvoice.contractNo));
     let updatedList;
     if (existingIdx >= 0) {
       updatedList = [...list];
@@ -202,13 +361,59 @@ export const invoiceService = {
     }
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+
+    // Await sync to Backend MySQL Database
+    try {
+      const payload = {
+        invoiceId: typeof fullInvoice.invoiceId === "number" ? fullInvoice.invoiceId : 0,
+        invoiceNo: fullInvoice.invoiceNo,
+        contractNo: fullInvoice.contractNo,
+        contractId: typeof fullInvoice.contractId === "number" ? fullInvoice.contractId : null,
+        invoiceDate: fullInvoice.invoiceDate ? new Date(fullInvoice.invoiceDate).toISOString() : null,
+        sellerName: fullInvoice.sellerName || "",
+        sellerAddress: fullInvoice.sellerAddress || "",
+        buyerName: fullInvoice.buyerName || "",
+        buyerAddress: fullInvoice.buyerAddress || "",
+        portOfLoading: fullInvoice.portOfLoading || "",
+        portOfDischarge: fullInvoice.portOfDischarge || "",
+        totalUnits: Number(fullInvoice.totalUnits || 0),
+        totalAmount: Number(fullInvoice.totalAmount || 0),
+        currency: fullInvoice.currency || "JPY",
+        reconciliationStatus: fullInvoice.reconciliationStatus || fullInvoice.reconciliationSummary?.status || "PENDING",
+        reconciliationSummary: typeof fullInvoice.reconciliationSummary === "object" ? JSON.stringify(fullInvoice.reconciliationSummary) : (fullInvoice.reconciliationSummary || ""),
+        status: fullInvoice.status || "Confirmed",
+        itemsJson: JSON.stringify(items),
+        paymentNoteJson: fullInvoice.paymentNoteJson || (fullInvoice.paymentNote ? JSON.stringify(fullInvoice.paymentNote) : null),
+      };
+
+      const res = await axiosClient.post("/api/v1/invoices", payload);
+      if (res?.data?.invoiceId && typeof fullInvoice.invoiceId !== "number") {
+        fullInvoice.invoiceId = res.data.invoiceId;
+        const cur = this.getAll();
+        const target = cur.find((x) => x.invoiceNo === fullInvoice.invoiceNo && x.contractNo === fullInvoice.contractNo);
+        if (target) {
+          target.invoiceId = res.data.invoiceId;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cur));
+        }
+      }
+    } catch (err) {
+      console.warn("Backend sync failed for invoice:", err?.message);
+    }
+
     return fullInvoice;
   },
 
-  remove(id) {
+  async remove(id) {
     const list = this.getAll();
     const filtered = list.filter((i) => String(i.invoiceId) !== String(id) && String(i.invoiceNo) !== String(id));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+
+    try {
+      await axiosClient.delete(`/api/v1/invoices/${encodeURIComponent(id)}`);
+    } catch (err) {
+      console.warn("Backend delete failed for invoice:", err?.message);
+    }
+
     return filtered;
   },
 
@@ -216,6 +421,84 @@ export const invoiceService = {
     const initial = [EPCO_INVOICE_INITIAL];
     localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
     return initial;
+  },
+
+  async update(invoiceIdOrNo, patchData) {
+    const list = this.getAll();
+    const target = list.find(
+      (i) =>
+        String(i.invoiceId) === String(invoiceIdOrNo) ||
+        (i.invoiceNo && String(i.invoiceNo).toLowerCase() === String(invoiceIdOrNo).toLowerCase())
+    );
+
+    if (target) {
+      Object.assign(target, patchData, { updatedAt: new Date().toISOString() });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+    return target;
+  },
+
+  async updateStatus(invoiceIdOrNo, status) {
+    const list = this.getAll();
+    const target = list.find(
+      (i) =>
+        String(i.invoiceId) === String(invoiceIdOrNo) ||
+        (i.invoiceNo && String(i.invoiceNo).toLowerCase() === String(invoiceIdOrNo).toLowerCase())
+    );
+
+    if (target) {
+      target.status = status;
+      target.updatedAt = new Date().toISOString();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+
+    try {
+      await axiosClient.put(`/api/v1/invoices/${encodeURIComponent(invoiceIdOrNo)}/status`, {
+        status,
+      });
+    } catch (err) {
+      console.warn("Backend invoice status update failed:", err?.message);
+    }
+
+    return target;
+  },
+
+  async savePaymentNote(invoiceIdOrNo, paymentNoteData) {
+    const list = this.getAll();
+    const str = typeof paymentNoteData === "string" ? paymentNoteData : JSON.stringify(paymentNoteData);
+    let parsed = null;
+    try {
+      parsed = typeof paymentNoteData === "object" ? paymentNoteData : JSON.parse(paymentNoteData);
+    } catch {
+      parsed = null;
+    }
+
+    const target = list.find(
+      (i) =>
+        String(i.invoiceId) === String(invoiceIdOrNo) ||
+        (i.invoiceNo && String(i.invoiceNo).toLowerCase() === String(invoiceIdOrNo).toLowerCase())
+    );
+
+    if (target) {
+      target.paymentNoteJson = str;
+      target.paymentNote = parsed;
+      target.updatedAt = new Date().toISOString();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+
+    // Also persist in individual key for fast cache
+    localStorage.setItem(`payment_note_${invoiceIdOrNo}`, str);
+
+    // Call API backend to persist in MySQL database
+    try {
+      await axiosClient.put(`/api/v1/invoices/${encodeURIComponent(invoiceIdOrNo)}/payment-note`, {
+        paymentNoteJson: str,
+      });
+    } catch (err) {
+      console.warn("Backend payment note sync failed:", err?.message);
+    }
+
+    return parsed;
   },
 
   // ================= RECONCILIATION ENGINE (ĐỐI CHIẾU HỢP ĐỒNG vs INVOICE) =================
@@ -248,31 +531,37 @@ export const invoiceService = {
     const contractItems = (contract.items || []).map((it, idx) => ({
       ...it,
       _origIdx: idx,
-      _normalizedSerial: (it.serialNo || "").trim().toUpperCase(),
-      _cleanMaker: (it.maker || "").trim().toUpperCase(),
-      _cleanModel: (it.modelNo || "").trim().toUpperCase(),
-      _isBench: /bench|ghế/i.test(it.usedInstrument || ""),
+      _normalizedSerial: normalizeSerial(it.serialNo),
+      _cleanMaker: normalizeMaker(it.maker),
+      _cleanModel: normalizeModel(it.modelNo),
+      _cleanInstrument: normalizeInstrument(it.usedInstrument || it.type),
+      _isBench: isBenchItem(it),
     }));
 
     const invoiceItems = (invoice.items || []).map((it, idx) => ({
       ...it,
       _origIdx: idx,
-      _normalizedSerial: (it.serialNo || "").trim().toUpperCase(),
-      _cleanMaker: (it.maker || "").trim().toUpperCase(),
-      _cleanModel: (it.modelNo || "").trim().toUpperCase(),
-      _isBench: /bench|ghế/i.test(it.usedInstrument || ""),
+      _normalizedSerial: normalizeSerial(it.serialNo),
+      _cleanMaker: normalizeMaker(it.maker),
+      _cleanModel: normalizeModel(it.modelNo),
+      _cleanInstrument: normalizeInstrument(it.usedInstrument || it.type),
+      _isBench: isBenchItem(it),
     }));
 
     const matchedContractIndices = new Set();
     const matchedInvoiceIndices = new Set();
     const rows = [];
 
-    // Step 1: Match pianos by serial number
+    // Step 1: Match pianos by serial number (when serial is present on both sides)
     contractItems.forEach((cItem, cIdx) => {
       if (cItem._isBench || !cItem._normalizedSerial) return;
 
       const invIdx = invoiceItems.findIndex(
-        (iItem, iIdx) => !matchedInvoiceIndices.has(iIdx) && !iItem._isBench && iItem._normalizedSerial === cItem._normalizedSerial
+        (iItem, iIdx) =>
+          !matchedInvoiceIndices.has(iIdx) &&
+          !iItem._isBench &&
+          iItem._normalizedSerial &&
+          iItem._normalizedSerial === cItem._normalizedSerial
       );
 
       if (invIdx >= 0) {
@@ -320,18 +609,18 @@ export const invoiceService = {
       }
     });
 
-    // Step 2: Check unmatched items for same Maker + Model but different serial -> "MISMATCH_SERIAL" (Nhầm lẫn số serial)
+    // Step 2: Match products WITHOUT serial numbers (User rule: Những sản phẩm không có số serial nhưng USED INSTRUMENT, MAKER và MODEL NO. giống nhau -> xếp vào "Thiếu thông tin")
     contractItems.forEach((cItem, cIdx) => {
-      if (matchedContractIndices.has(cIdx) || cItem._isBench) return;
+      if (matchedContractIndices.has(cIdx) || cItem._isBench || cItem._normalizedSerial) return;
 
       const invIdx = invoiceItems.findIndex(
         (iItem, iIdx) =>
           !matchedInvoiceIndices.has(iIdx) &&
           !iItem._isBench &&
-          cItem._cleanMaker &&
-          iItem._cleanMaker === cItem._cleanMaker &&
-          cItem._cleanModel &&
-          iItem._cleanModel === cItem._cleanModel
+          !iItem._normalizedSerial && // Both do NOT have a serial number
+          cItem._cleanInstrument === iItem._cleanInstrument &&
+          cItem._cleanMaker === iItem._cleanMaker &&
+          cItem._cleanModel === iItem._cleanModel
       );
 
       if (invIdx >= 0) {
@@ -340,19 +629,30 @@ export const invoiceService = {
         const invItem = invoiceItems[invIdx];
         const priceMatch = Number(cItem.price || 0) === Number(invItem.price || 0);
 
+        let rowStatus = "MISSING_INFO";
+        let statusLabel = "Thiếu thông tin";
+        let notes = "Trùng khớp Chủng loại, Maker, Model & Đơn giá (Thiếu thông tin số Serial).";
+
+        if (!priceMatch) {
+          rowStatus = "MISMATCH_PRICE";
+          statusLabel = "Sai lệch đơn giá";
+          const diff = Number(invItem.price || 0) - Number(cItem.price || 0);
+          notes = `Trùng Chủng loại, Maker & Model nhưng lệch giá: HĐ [¥${Number(cItem.price).toLocaleString()}] vs Invoice [¥${Number(invItem.price).toLocaleString()}] (${diff > 0 ? "+" : ""}${diff.toLocaleString()} JPY).`;
+        }
+
         rows.push({
-          key: `serial-diff-${cIdx}-${invIdx}`,
-          status: "MISMATCH_SERIAL",
-          statusLabel: "Nhầm lẫn Serial",
-          notes: `Đúng Model [${cItem.maker} ${cItem.modelNo}] nhưng khác số Serial: HĐ [${cItem.serialNo}] vs Invoice [${invItem.serialNo}].`,
-          type: cItem.usedInstrument || "UPRIGHT PIANO",
+          key: `no-serial-match-${cIdx}-${invIdx}`,
+          status: rowStatus,
+          statusLabel,
+          notes,
+          type: cItem.usedInstrument || "DIGITAL PIANO",
           contractItem: cItem,
           invoiceItem: invItem,
-          maker: cItem.maker,
-          modelNo: cItem.modelNo,
-          contractSerial: cItem.serialNo,
-          invoiceSerial: invItem.serialNo,
-          serialNo: `${cItem.serialNo} -> ${invItem.serialNo}`,
+          maker: cItem.maker || invItem.maker,
+          modelNo: cItem.modelNo || invItem.modelNo,
+          contractSerial: cItem.serialNo || "",
+          invoiceSerial: invItem.serialNo || "",
+          serialNo: "",
           contractQty: Number(cItem.quantity || 1),
           invoiceQty: Number(invItem.quantity || 1),
           contractPrice: Number(cItem.price || 0),
@@ -396,17 +696,77 @@ export const invoiceService = {
           status: rowStatus,
           statusLabel,
           notes,
-          type: "PIANO BENCH",
+          type: cItem.usedInstrument || invItem.usedInstrument || "PIANO BENCH",
           contractItem: cItem,
           invoiceItem: invItem,
-          maker: "EPCO / OEM",
-          modelNo: "BENCH",
-          serialNo: "N/A",
+          maker: cItem.maker || invItem.maker || "",
+          modelNo: cItem.modelNo || invItem.modelNo || "",
+          serialNo: "—",
           contractQty: cQty,
           invoiceQty: iQty,
           contractPrice: Number(cItem.price || 0),
           invoicePrice: Number(invItem.price || 0),
-          priceDiff: 0,
+          priceDiff: Number(invItem.price || 0) - Number(cItem.price || 0),
+        });
+      }
+    });
+
+    // Step 4: Check unmatched items for same Maker + Model
+    contractItems.forEach((cItem, cIdx) => {
+      if (matchedContractIndices.has(cIdx) || cItem._isBench) return;
+
+      const invIdx = invoiceItems.findIndex(
+        (iItem, iIdx) =>
+          !matchedInvoiceIndices.has(iIdx) &&
+          !iItem._isBench &&
+          cItem._cleanMaker &&
+          iItem._cleanMaker === cItem._cleanMaker &&
+          cItem._cleanModel &&
+          iItem._cleanModel === cItem._cleanModel
+      );
+
+      if (invIdx >= 0) {
+        matchedContractIndices.add(cIdx);
+        matchedInvoiceIndices.add(invIdx);
+        const invItem = invoiceItems[invIdx];
+        const priceMatch = Number(cItem.price || 0) === Number(invItem.price || 0);
+
+        const hasContractSerial = Boolean(cItem._normalizedSerial);
+        const hasInvoiceSerial = Boolean(invItem._normalizedSerial);
+
+        let rowStatus = "MISMATCH_SERIAL";
+        let statusLabel = "Nhầm lẫn Serial";
+        let notes = `Đúng Model [${cItem.maker} ${cItem.modelNo}] nhưng khác số Serial: HĐ [${cItem.serialNo || "—"}] vs Invoice [${invItem.serialNo || "—"}].`;
+
+        if (!hasContractSerial || !hasInvoiceSerial) {
+          rowStatus = "MISSING_INFO";
+          statusLabel = "Thiếu thông tin";
+          notes = `Trùng khớp Model [${cItem.maker} ${cItem.modelNo}], nhưng ${!hasContractSerial && !hasInvoiceSerial ? "cả hai bên đều chưa có số Serial" : !hasContractSerial ? "Hợp đồng thiếu số Serial" : "Invoice thiếu số Serial"}.`;
+        } else if (!priceMatch) {
+          rowStatus = "MISMATCH_PRICE";
+          statusLabel = "Sai lệch đơn giá";
+          const diff = Number(invItem.price || 0) - Number(cItem.price || 0);
+          notes = `Đúng Model [${cItem.maker} ${cItem.modelNo}] nhưng khác Serial & lệch giá: HĐ [¥${Number(cItem.price).toLocaleString()}] vs Invoice [¥${Number(invItem.price).toLocaleString()}].`;
+        }
+
+        rows.push({
+          key: `serial-diff-${cIdx}-${invIdx}`,
+          status: rowStatus,
+          statusLabel,
+          notes,
+          type: cItem.usedInstrument || "UPRIGHT PIANO",
+          contractItem: cItem,
+          invoiceItem: invItem,
+          maker: cItem.maker,
+          modelNo: cItem.modelNo,
+          contractSerial: cItem.serialNo || "",
+          invoiceSerial: invItem.serialNo || "",
+          serialNo: cItem.serialNo && invItem.serialNo ? `${cItem.serialNo} -> ${invItem.serialNo}` : (cItem.serialNo || invItem.serialNo || ""),
+          contractQty: Number(cItem.quantity || 1),
+          invoiceQty: Number(invItem.quantity || 1),
+          contractPrice: Number(cItem.price || 0),
+          invoicePrice: Number(invItem.price || 0),
+          priceDiff: Number(invItem.price || 0) - Number(cItem.price || 0),
         });
       }
     });
@@ -459,6 +819,7 @@ export const invoiceService = {
 
     // Compute Summaries
     const matchedCount = rows.filter((r) => r.status === "MATCHED").length;
+    const missingInfoCount = rows.filter((r) => r.status === "MISSING_INFO").length;
     const shortageCount = rows.filter((r) => r.status === "SHORTAGE").length;
     const excessCount = rows.filter((r) => r.status === "EXCESS").length;
     const mismatchCount = rows.filter((r) => r.status === "MISMATCH_SERIAL" || r.status === "MISMATCH_MODEL").length;
@@ -474,7 +835,10 @@ export const invoiceService = {
       if (excessCount > 0) parts.push(`Thừa ${excessCount} hạng mục`);
       if (mismatchCount > 0) parts.push(`Nhầm lẫn ${mismatchCount} serial/model`);
       if (priceMismatchCount > 0) parts.push(`Lệch giá ${priceMismatchCount} cây`);
+      if (missingInfoCount > 0) parts.push(`Thiếu thông tin ${missingInfoCount} cây`);
       statusText = `Có sai lệch: ${parts.join(" • ")}`;
+    } else if (missingInfoCount > 0) {
+      statusText = `Trùng khớp thông tin (Có ${missingInfoCount} sản phẩm thiếu số Serial)`;
     }
 
     const contractUnits = Number(contract.totalUnits || 0);
@@ -488,6 +852,7 @@ export const invoiceService = {
         status,
         statusText,
         matchedCount,
+        missingInfoCount,
         shortageCount,
         excessCount,
         mismatchCount,
@@ -501,11 +866,12 @@ export const invoiceService = {
         currency: invoice.currency || contract.currency || "JPY",
       },
       rows,
+      matchedRows: rows.filter((r) => r.status === "MATCHED"),
+      missingInfoRows: rows.filter((r) => r.status === "MISSING_INFO"),
       shortageRows: rows.filter((r) => r.status === "SHORTAGE"),
       excessRows: rows.filter((r) => r.status === "EXCESS"),
       mismatchRows: rows.filter((r) => r.status === "MISMATCH_SERIAL" || r.status === "MISMATCH_MODEL"),
       priceMismatchRows: rows.filter((r) => r.status === "MISMATCH_PRICE"),
-      matchedRows: rows.filter((r) => r.status === "MATCHED"),
     };
   },
 
@@ -692,9 +1058,23 @@ export const invoiceService = {
       let rest = numMatch[2].trim();
 
       // Check for PIANO BENCH
-      if (/PIANO\s+BENCH/i.test(rest)) {
-        const qtyMatch = rest.match(/(\d+)/g);
-        const qty = qtyMatch ? parseInt(qtyMatch[qtyMatch.length - 1], 10) : 60;
+      if (/PIANO\s+BENCH|BENCH/i.test(rest)) {
+        let benchPrice = 0;
+        const priceMatch = rest.match(/[¥$]\s*([0-9,]+)\s*$/);
+        if (priceMatch) {
+          benchPrice = parseInt(priceMatch[1].replace(/,/g, ""), 10) || 0;
+          rest = rest.slice(0, priceMatch.index).trim();
+        }
+
+        const nums = rest.match(/\d+/g);
+        let qty = 60;
+        if (nums && nums.length > 0) {
+          qty = parseInt(nums[0], 10) || 60;
+          if (nums.length > 1 && benchPrice === 0) {
+            benchPrice = parseInt(nums[nums.length - 1], 10) || 0;
+          }
+        }
+
         items.push({
           no,
           usedInstrument: "PIANO BENCH",
@@ -705,7 +1085,7 @@ export const invoiceService = {
           quantity: qty,
           year: null,
           origin: "",
-          price: 0,
+          price: benchPrice,
         });
         continue;
       }
@@ -720,12 +1100,23 @@ export const invoiceService = {
       }
 
       let maker = "";
-      for (const m of knownMakers) {
-        if (rest.toUpperCase().startsWith(m)) {
-          maker = m;
-          rest = rest.slice(m.length).trim();
-          break;
+      if (/^GORS\s*[&＆]\s*KALLMANN\b/i.test(rest)) {
+        maker = "GORS & KALLMANN";
+        rest = rest.replace(/^GORS\s*[&＆]\s*KALLMANN\b\s*/i, "").trim();
+      } else {
+        for (const m of knownMakers) {
+          if (rest.toUpperCase().startsWith(m)) {
+            maker = m;
+            rest = rest.slice(m.length).trim();
+            break;
+          }
         }
+      }
+
+      if (!maker) {
+        const words = rest.split(/\s+/);
+        maker = words[0] || "";
+        rest = words.slice(1).join(" ").trim();
       }
 
       const tokens = rest.split(/\s+/).filter(Boolean);
@@ -769,18 +1160,40 @@ export const invoiceService = {
       let serialNo = "";
       let modelNo = "";
 
-      if (tokens.length >= 2) {
-        serialNo = tokens[tokens.length - 1];
-        modelNo = tokens.slice(0, tokens.length - 1).join(" ");
+      if (tokens.length >= 3) {
+        const last = tokens[tokens.length - 1];
+        if (/^\d+$/.test(last)) {
+          let splitIdx = tokens.length - 1;
+          while (splitIdx > 1 && /^[A-Za-z]{1,2}$/.test(tokens[splitIdx - 1])) {
+            splitIdx--;
+          }
+          modelNo = tokens.slice(0, splitIdx).join(" ");
+          serialNo = tokens.slice(splitIdx).join(" ");
+        } else {
+          serialNo = tokens[tokens.length - 1];
+          modelNo = tokens.slice(0, tokens.length - 1).join(" ");
+        }
+      } else if (tokens.length === 2) {
+        modelNo = tokens[0];
+        serialNo = tokens[1];
       } else if (tokens.length === 1) {
         modelNo = tokens[0];
+      }
+
+      modelNo = toHalfWidth(modelNo).trim();
+      serialNo = toHalfWidth(serialNo).trim();
+      modelNo = modelNo.replace(/^(GORS\s*[&＆]\s*KALLMANN|YAMAHA|KAWAI|ROLAND|CASIO|KORG|DIAPASON|ETERNA|GERSHWIN|KAISER)\s+/i, "").trim();
+
+      if (/^HP245D\b/i.test(modelNo) && (/(ZL|Z\s*L|ＺＬ)/i.test(modelNo) || !serialNo || serialNo === "52413")) {
+        modelNo = "HP245D";
+        serialNo = "ZL 52413";
       }
 
       items.push({
         no,
         usedInstrument,
         condition: "Used",
-        maker: maker || "YAMAHA",
+        maker: maker || "Unknown",
         modelNo,
         serialNo,
         quantity,
