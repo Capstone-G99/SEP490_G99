@@ -24,8 +24,16 @@ public class UpdateInstrumentStatusCommandHandler : IRequestHandler<UpdateInstru
         {
             return Result<InstrumentDto>.Failure("Không tìm thấy nhạc cụ", 404);
         }
-        instrument.Status = request.Dto.Status;
-        await _repository.UpdateAsync(instrument);
+        if (string.Equals(request.Dto.Status, "PendingDisposal", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(request.Dto.Status, "Chờ thanh lý", StringComparison.OrdinalIgnoreCase))
+        {
+            await _repository.MarkForDisposalAsync(instrument, cancellationToken);
+        }
+        else
+        {
+            instrument.Status = request.Dto.Status;
+            await _repository.UpdateAsync(instrument, cancellationToken);
+        }
 
         var dto = new InstrumentDto
         {
@@ -37,6 +45,7 @@ public class UpdateInstrumentStatusCommandHandler : IRequestHandler<UpdateInstru
             SerialNumber = instrument.SerialNumber,
             Color = instrument.Color,
             Size = instrument.Size,
+            Year = instrument.Year,
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,
@@ -63,7 +72,8 @@ public class UpdateInstrumentStatusCommandValidator : AbstractValidator<UpdateIn
             .NotEmpty().WithMessage("Trạng thái không được để trống")
             .Must(s => new[] { 
                 "Available", "Reserved", "Dispatching", "Out-for-repair", "Sold", "Scrapped",
-                "Lost", "Bị mất", "Chưa sửa chữa", "CHƯA SỬA CHỮA", "Chờ sửa chữa", "CHỜ SỬA CHỮA", "Repaired", "Đã sửa chữa", "Under-repair", "Đang sửa chữa" 
+                "Lost", "Bị mất", "Chưa sửa chữa", "CHƯA SỬA CHỮA", "Chờ sửa chữa", "CHỜ SỬA CHỮA", "Repaired", "Đã sửa chữa", "Under-repair", "Đang sửa chữa",
+                "PendingDisposal", "Chờ thanh lý"
             }.Contains(s))
             .WithMessage("Trạng thái không hợp lệ");
     }

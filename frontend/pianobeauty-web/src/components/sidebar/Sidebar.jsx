@@ -194,7 +194,6 @@ menuByRole.ACCOUNTANT = [
 function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
-  const currentFullPath = location.pathname + location.search;
 
   const [isCollapsed, setIsCollapsed] = useState(
     () => localStorage.getItem("sidebar-collapsed") === "true",
@@ -294,6 +293,15 @@ function Sidebar() {
                     <div
                       className={`sidebar-link sidebar-parent-link ${isParentActive ? "active" : ""}`}
                       onClick={() => {
+                        if (item.path === "/supplier-batch-management") {
+                          setExpandedSubmenus((prev) => ({
+                            ...prev,
+                            [item.path]: true,
+                          }));
+                          navigate(item.defaultPath);
+                          return;
+                        }
+
                         setExpandedSubmenus((prev) => ({
                           ...prev,
                           [item.path]: !isOpen,
@@ -317,7 +325,10 @@ function Sidebar() {
                     {isOpen && (
                       <div className="sidebar-submenu">
                         {item.children.map((child) => {
-                          const currentTab = new URLSearchParams(location.search).get("tab") || "contracts";
+                          const requestedTab = new URLSearchParams(location.search).get("tab");
+                          const currentTab = !requestedTab || requestedTab === "contract-reconciliation"
+                            ? "contracts"
+                            : requestedTab;
                           const targetTab = new URLSearchParams(child.path.split("?")[1] || "").get("tab");
 
                           let isChildActive = false;

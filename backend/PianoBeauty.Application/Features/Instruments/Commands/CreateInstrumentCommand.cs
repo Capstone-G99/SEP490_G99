@@ -3,6 +3,7 @@ using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Instruments.DTOs;
+using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Instruments.Commands;
@@ -48,6 +49,23 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
         {
             return Result<InstrumentDto>.Failure("Không tìm thấy vị trí", 404);
         }
+        if (request.Dto.LocationId.HasValue)
+        {
+            var location = await _locationRepository.GetByIdAsync(request.Dto.LocationId.Value);
+            if (location is null || !location.IsActive ||
+                !string.Equals(location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase))
+            {
+                return Result<InstrumentDto>.Failure("Ô lưu kho nhạc cụ không hợp lệ hoặc đã bị xóa", 409);
+            }
+
+            var occupied = await _instrumentRepository.GetOccupiedLocationIdsAsync(
+                [request.Dto.LocationId.Value], cancellationToken: cancellationToken);
+            var isLiquidation = InventoryLifecycle.NormalizeCondition(request.Dto.Condition) == "Unrepairable";
+            if (!isLiquidation && occupied.Contains(request.Dto.LocationId.Value))
+            {
+                return Result<InstrumentDto>.Failure("Mỗi ô chỉ được chứa một cây đàn", 409);
+            }
+        }
 
         var instrument = new Instrument
         {
@@ -58,10 +76,13 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
             SerialNumber = request.Dto.SerialNumber,
             Color = request.Dto.Color,
             Size = request.Dto.Size,
+            Year = request.Dto.Year,
             Condition = request.Dto.Condition,
             PurchasePrice = request.Dto.PurchasePrice,
             CurrentCostPrice = request.Dto.CurrentCostPrice,
-            Status = (!string.IsNullOrWhiteSpace(request.Dto.Condition) &&
+            Status = InventoryLifecycle.NormalizeCondition(request.Dto.Condition) == "Unrepairable"
+                ? "PendingDisposal"
+                : (!string.IsNullOrWhiteSpace(request.Dto.Condition) &&
                 !string.Equals(request.Dto.Condition.Trim(), "New", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(request.Dto.Condition.Trim(), "Mới", StringComparison.OrdinalIgnoreCase))
                 ? "Out-for-repair"
@@ -92,6 +113,7 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
             SerialNumber = instrument.SerialNumber,
             Color = instrument.Color,
             Size = instrument.Size,
+            Year = instrument.Year,
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,

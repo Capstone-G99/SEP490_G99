@@ -34,6 +34,14 @@ const instrumentService = {
     const { data } = await axiosClient.put(`${url}/${id}`, payload);
     return data;
   },
+  async updateStatus(id, status) {
+    const { data } = await axiosClient.patch(`${url}/${id}/status`, { status });
+    return data;
+  },
+  async updateNotes(id, notes) {
+    const { data } = await axiosClient.patch(`${url}/${id}/notes`, { notes });
+    return data;
+  },
   async remove(id) {
     await axiosClient.delete(`${url}/${id}`);
   },

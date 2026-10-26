@@ -99,6 +99,7 @@ public class WarehouseLocationOptionDto
     public string? Aisle { get; set; }
     public string? Rack { get; set; }
     public int? QuantityBox { get; set; }
+    public bool IsActive { get; set; }
     public int InstrumentCount { get; set; }
     public int BoxCount { get; set; }
 }

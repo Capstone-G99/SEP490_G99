@@ -28,6 +28,8 @@ import {
   Sparkles,
   Layers,
   Download,
+  Tag,
+  ArchiveX,
 } from "lucide-react";
 import "./PersonnelManagement.css";
 import "./InstrumentManagement.css";
@@ -125,6 +127,41 @@ const REPAIR_ORDER_STATUS_MAP = {
   CANCELLED: "Đã hủy"
 };
 
+const DISCOUNT_TAG_REGEX = /\s*\[DISCOUNT_TAG:(?:(PERCENT):(\d{1,3})|(PRICE):(\d+)|(PURCHASE_PRICE)|(\d{1,3}))\]\s*/i;
+
+const getDiscountTag = (item) => {
+  const match = String(item?.raw?.notes || "").match(DISCOUNT_TAG_REGEX);
+  if (!match) return null;
+  if (match[3]) return { mode: "price", price: Number(match[4]), percent: null };
+  if (match[5]) return { mode: "price", price: Number(item?.raw?.purchasePrice || 0), percent: null };
+  return { mode: "percent", percent: Number(match[2] || match[6]), price: null };
+};
+
+const getDiscountPercent = (item) => {
+  const tag = getDiscountTag(item);
+  return tag?.mode === "percent" ? tag.percent : null;
+};
+
+const getDiscountedSellingPrice = (item) => {
+  const tag = getDiscountTag(item);
+  const sellingPrice = Number(item?.sellingPrice);
+  if (!tag) return Number.isFinite(sellingPrice) ? sellingPrice : null;
+  if (tag.mode === "price") return tag.price;
+  if (!Number.isFinite(sellingPrice)) return null;
+  return Math.max(0, Math.round(sellingPrice * (100 - tag.percent) / 100));
+};
+
+const getInstrumentAge = (item) => {
+  const receivedValue = item?.raw?.receivedDate || item?.raw?.receivedAt || item?.raw?.createdAt;
+  if (!receivedValue) return null;
+  const receivedDate = new Date(receivedValue);
+  if (Number.isNaN(receivedDate.getTime())) return null;
+  const days = Math.max(0, Math.floor((Date.now() - receivedDate.getTime()) / 86400000));
+  if (days >= 365) return { label: `${Math.floor(days / 365)} năm`, days, receivedDate };
+  if (days >= 30) return { label: `${Math.floor(days / 30)} tháng`, days, receivedDate };
+  return { label: `${days} ngày`, days, receivedDate };
+};
+
 export default function InstrumentManagement() {
   const [data, setData] = useState([]);
   const [catalogs, setCatalogs] = useState({ brands: [], models: [], locations: [] });
@@ -141,7 +178,7 @@ export default function InstrumentManagement() {
   const [filterCondition, setFilterCondition] = useState("");
   const [filterLocation, setFilterLocation] = useState("");
   const [collapsedConditions, setCollapsedConditions] = useState({});
-  const [activeDropdown, setActiveDropdown] = useState(null);
+  const [inventoryActionModal, setInventoryActionModal] = useState(null);
 
   const toggleCondition = (key) => setCollapsedConditions((prev) => ({ ...prev, [key]: !prev[key] }));
 
@@ -208,7 +245,6 @@ export default function InstrumentManagement() {
     setEditingItem(item);
     setFormData({ ...item });
     setIsFormModalOpen(true);
-    setActiveDropdown(null);
   };
 
   const handleViewDetails = async (item) => {
@@ -269,6 +305,7 @@ export default function InstrumentManagement() {
       condition: editingItem ? (formData.raw?.condition || "New") : "New",
       purchasePrice: Number(formData.purchasePrice) || 0,
       currentCostPrice: Number(formData.currentCostPrice) || 0,
+      year: formData.raw?.year || null,
       warehouseId: catalogs.locations.find((item) => item.locationId === Number(formData.locationId))?.warehouseId || formData.raw?.warehouseId || null,
       locationId: Number(formData.locationId) || null,
       notes: formData.raw?.notes || null,
@@ -313,14 +350,47 @@ export default function InstrumentManagement() {
     }
   };
 
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (e.target.closest(".im-dropdown-container")) return;
-      setActiveDropdown(null);
-    };
-    document.addEventListener("click", handleClickOutside);
-    return () => document.removeEventListener("click", handleClickOutside);
-  }, []);
+  const handleSaveDiscountTag = async () => {
+    const item = inventoryActionModal?.item;
+    if (!item) return;
+    const discountMode = inventoryActionModal.discountMode || "percent";
+    const percent = Number(inventoryActionModal.percent);
+    const discountPrice = Number(inventoryActionModal.discountPrice);
+    if (discountMode === "percent" && (!Number.isInteger(percent) || percent < 0 || percent > 100)) {
+      setError("Phần trăm giảm giá phải là số nguyên từ 0 đến 100.");
+      return;
+    }
+    if (discountMode === "price" && (!Number.isFinite(discountPrice) || discountPrice < 0)) {
+      setError("Giá giảm phải là số tiền hợp lệ và không được âm.");
+      return;
+    }
+    const baseNotes = String(item.raw?.notes || "").replace(DISCOUNT_TAG_REGEX, " ").trim();
+    let discountTag = "";
+    if (discountMode === "price") discountTag = `[DISCOUNT_TAG:PRICE:${Math.round(discountPrice)}]`;
+    else if (percent > 0) discountTag = `[DISCOUNT_TAG:PERCENT:${percent}]`;
+    const notes = discountTag
+      ? `${baseNotes}${baseNotes ? " " : ""}${discountTag}`
+      : (baseNotes || null);
+    try {
+      await instrumentService.updateNotes(item.instrumentId, notes);
+      await loadData(page);
+      setInventoryActionModal(null);
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể cập nhật tag giảm giá."));
+    }
+  };
+
+  const handleMoveToLiquidation = async () => {
+    const item = inventoryActionModal?.item;
+    if (!item) return;
+    try {
+      await instrumentService.updateStatus(item.instrumentId, "PendingDisposal");
+      await loadData(page);
+      setInventoryActionModal(null);
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể chuyển đàn sang thanh lý."));
+    }
+  };
 
   function renderCondition(condition) {
     if (condition === "Tốt") {
@@ -659,11 +729,13 @@ export default function InstrumentManagement() {
                                           <th className="text-center">SỐ SERIAL</th>
                                           <th>THƯƠNG HIỆU</th>
                                           <th>MODEL</th>
+                                          <th className="text-center">TUỔI ĐÀN</th>
                                           <th className="text-center">VỊ TRÍ</th>
                                           <th className="text-center">GIÁ NHẬP</th>
                                           <th className="text-center">GIÁ BÁN</th>
+                                          <th className="text-center">GIÁ SAU GIẢM</th>
                                           <th className="text-center">TRẠNG THÁI</th>
-                                          <th className="text-center" style={{ width: "100px" }}>THAO TÁC</th>
+                                          <th className="text-center" style={{ width: "190px" }}>THAO TÁC</th>
                                         </tr>
                                       </thead>
                                       <tbody>
@@ -680,6 +752,15 @@ export default function InstrumentManagement() {
                                             </td>
                                             <td className="im-font-mono">{item.model}</td>
                                             <td className="text-center">
+                                              {getInstrumentAge(item) === null ? (
+                                                <span className="text-muted">—</span>
+                                              ) : (
+                                                <span className="im-age-badge" title={`Nhập kho: ${getInstrumentAge(item).receivedDate.toLocaleDateString("vi-VN")}`}>
+                                                  {getInstrumentAge(item).label}
+                                                </span>
+                                              )}
+                                            </td>
+                                            <td className="text-center">
                                               <span className="im-location-badge">
                                                 <MapPin size={12} />
                                                 {item.location || "Chưa xếp"}
@@ -688,7 +769,21 @@ export default function InstrumentManagement() {
                                             <td className="text-center im-price-text">
                                               {formatCurrency(item.raw?.purchasePrice)}
                                             </td>
-                                            <td className="text-center im-price-text">{item.sellingPrice == null ? "Chưa cấu hình" : formatCurrency(item.sellingPrice)}</td>
+                                            <td className="text-center im-price-text">
+                                              {item.sellingPrice == null ? "Chưa cấu hình" : formatCurrency(item.sellingPrice)}
+                                            </td>
+                                            <td className="text-center im-price-text im-final-price-text">
+                                              {getDiscountedSellingPrice(item) == null
+                                                ? "Chưa cấu hình"
+                                                : formatCurrency(getDiscountedSellingPrice(item))}
+                                              {getDiscountTag(item) && (
+                                                <span className="im-discount-tag">
+                                                  {getDiscountTag(item).mode === "price"
+                                                    ? "Giá áp dụng"
+                                                    : `Giảm ${getDiscountTag(item).percent}%`}
+                                                </span>
+                                              )}
+                                            </td>
                                             <td className="text-center">{renderStatus(item.status)}</td>
                                             <td className="text-center im-dropdown-container">
                                               <div className="im-actions">
@@ -706,34 +801,34 @@ export default function InstrumentManagement() {
                                                 >
                                                   <Pencil size={16} />
                                                 </button>
-                                                <div className="im-dropdown-wrapper">
-                                                  <button
-                                                    onClick={() =>
-                                                      setActiveDropdown(
-                                                        activeDropdown === item.id ? null : item.id
-                                                      )
-                                                    }
-                                                    className="im-icon-btn"
-                                                    title="Thêm"
-                                                  >
-                                                    <MoreHorizontal size={16} />
-                                                  </button>
-                                                  {activeDropdown === item.id && (
-                                                    <div className="im-dropdown-menu">
-                                                      <button
-                                                        onClick={() => {
-                                                          setDeletingItem(item);
-                                                          setIsDeleteModalOpen(true);
-                                                          setActiveDropdown(null);
-                                                        }}
-                                                        className="im-dropdown-item text-danger"
-                                                      >
-                                                        <Trash2 size={14} />
-                                                        Xóa đàn
-                                                      </button>
-                                                    </div>
-                                                  )}
-                                                </div>
+                                                <button
+                                                  onClick={() => setInventoryActionModal({
+                                                    type: "discount",
+                                                    item,
+                                                    percent: getDiscountPercent(item) ?? 10,
+                                                    discountMode: getDiscountTag(item)?.mode || "percent",
+                                                    discountPrice: getDiscountTag(item)?.price ?? Number(item.raw?.purchasePrice || 0),
+                                                  })}
+                                                  className={`im-icon-btn im-discount-btn ${getDiscountTag(item) ? "active" : ""}`}
+                                                  title={getDiscountTag(item) ? "Sửa hoặc gỡ tag giảm giá" : "Thêm tag giảm giá"}
+                                                >
+                                                  <Tag size={16} />
+                                                </button>
+                                                <button
+                                                  onClick={() => setInventoryActionModal({ type: "liquidation", item })}
+                                                  className="im-icon-btn im-liquidation-btn"
+                                                  title="Chuyển sang thanh lý"
+                                                  disabled={getConditionGroup(item).key === "UNREPAIRABLE"}
+                                                >
+                                                  <ArchiveX size={16} />
+                                                </button>
+                                                <button
+                                                  onClick={() => setInventoryActionModal({ type: "more", item })}
+                                                  className="im-icon-btn"
+                                                  title="Thao tác khác"
+                                                >
+                                                  <MoreHorizontal size={16} />
+                                                </button>
                                               </div>
                                             </td>
                                           </tr>
@@ -769,6 +864,134 @@ export default function InstrumentManagement() {
           </div>
         </div>
       </main>
+
+      {inventoryActionModal?.type === "discount" && (
+        <div className="im-modal-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setInventoryActionModal(null);
+        }}>
+          <div className="im-modal im-action-modal" role="dialog" aria-modal="true" aria-labelledby="discount-modal-title">
+            <div className="im-modal-header">
+              <h3 id="discount-modal-title" className="im-modal-title"><Tag size={20} /> Tag giảm giá</h3>
+              <button type="button" className="im-close-btn" onClick={() => setInventoryActionModal(null)}><X size={20} /></button>
+            </div>
+            <div className="im-action-modal-body">
+              <p>Đàn <strong>{inventoryActionModal.item.serial || inventoryActionModal.item.id}</strong></p>
+              <label>Hình thức giảm giá</label>
+              <div className="im-discount-mode-grid">
+                <button
+                  type="button"
+                  className={`im-discount-mode ${inventoryActionModal.discountMode === "percent" ? "active" : ""}`}
+                  onClick={() => setInventoryActionModal((current) => ({ ...current, discountMode: "percent" }))}
+                >
+                  <strong>Theo phần trăm</strong><small>Giảm theo tỷ lệ % giá bán</small>
+                </button>
+                <button
+                  type="button"
+                  className={`im-discount-mode ${inventoryActionModal.discountMode === "price" ? "active" : ""}`}
+                  onClick={() => setInventoryActionModal((current) => ({ ...current, discountMode: "price" }))}
+                >
+                  <strong>Theo giá nhập</strong><small>Bán bằng giá nhập {formatCurrency(inventoryActionModal.item.raw?.purchasePrice)}</small>
+                </button>
+              </div>
+              {inventoryActionModal.discountMode === "percent" && (
+                <>
+                  <label htmlFor="instrument-discount-percent">Phần trăm giảm giá</label>
+                  <div className="im-discount-input-wrap">
+                    <input
+                      id="instrument-discount-percent"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="1"
+                      className="im-input"
+                      value={inventoryActionModal.percent}
+                      onChange={(event) => setInventoryActionModal((current) => ({ ...current, percent: event.target.value }))}
+                      autoFocus
+                    />
+                    <span>%</span>
+                  </div>
+                  <small>Nhập từ 1–100 để gắn tag; nhập 0 để gỡ tag giảm giá.</small>
+                </>
+              )}
+              {inventoryActionModal.discountMode === "price" && (
+                <>
+                  <label htmlFor="instrument-discount-price">Giá áp dụng (VNĐ)</label>
+                  <div className="im-discount-price-input-wrap">
+                    <input
+                      id="instrument-discount-price"
+                      type="number"
+                      min="0"
+                      step="1000"
+                      className="im-input"
+                      value={inventoryActionModal.discountPrice}
+                      onChange={(event) => setInventoryActionModal((current) => ({ ...current, discountPrice: event.target.value }))}
+                      autoFocus
+                    />
+                    <span>VNĐ</span>
+                  </div>
+                  <small>Giá nhập hiện tại: {formatCurrency(inventoryActionModal.item.raw?.purchasePrice)}. Bạn có thể nhập mức giá khác.</small>
+                </>
+              )}
+            </div>
+            <div className="im-modal-footer">
+              <button type="button" className="im-btn im-btn-outline" onClick={() => setInventoryActionModal(null)}>Hủy</button>
+              <button type="button" className="im-btn im-btn-dark" onClick={handleSaveDiscountTag}>Lưu tag</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {inventoryActionModal?.type === "liquidation" && (
+        <div className="im-modal-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setInventoryActionModal(null);
+        }}>
+          <div className="im-modal im-action-modal" role="alertdialog" aria-modal="true" aria-labelledby="liquidation-modal-title">
+            <div className="im-modal-header">
+              <h3 id="liquidation-modal-title" className="im-modal-title im-liquidation-title"><ArchiveX size={20} /> Chuyển đàn sang thanh lý</h3>
+              <button type="button" className="im-close-btn" onClick={() => setInventoryActionModal(null)}><X size={20} /></button>
+            </div>
+            <div className="im-action-modal-body">
+              <p>Bạn có chắc muốn chuyển đàn <strong>{inventoryActionModal.item.serial || inventoryActionModal.item.id}</strong> sang danh sách chờ thanh lý?</p>
+              <div className="im-action-warning"><AlertTriangle size={18} /> Tình trạng sẽ chuyển thành “Không thể sửa chữa” và trạng thái thành “Chờ thanh lý”.</div>
+            </div>
+            <div className="im-modal-footer">
+              <button type="button" className="im-btn im-btn-outline" onClick={() => setInventoryActionModal(null)}>Hủy</button>
+              <button type="button" className="im-btn im-liquidation-confirm-btn" onClick={handleMoveToLiquidation}>Xác nhận thanh lý</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {inventoryActionModal?.type === "more" && (
+        <div className="im-modal-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setInventoryActionModal(null);
+        }}>
+          <div className="im-modal im-action-modal" role="dialog" aria-modal="true" aria-labelledby="more-actions-modal-title">
+            <div className="im-modal-header">
+              <h3 id="more-actions-modal-title" className="im-modal-title"><MoreHorizontal size={20} /> Thao tác khác</h3>
+              <button type="button" className="im-close-btn" onClick={() => setInventoryActionModal(null)}><X size={20} /></button>
+            </div>
+            <div className="im-action-modal-body">
+              <p>Chọn thao tác cho đàn <strong>{inventoryActionModal.item.serial || inventoryActionModal.item.id}</strong>.</p>
+              <button
+                type="button"
+                className="im-action-option im-action-option-danger"
+                onClick={() => {
+                  setDeletingItem(inventoryActionModal.item);
+                  setInventoryActionModal(null);
+                  setIsDeleteModalOpen(true);
+                }}
+              >
+                <Trash2 size={18} />
+                <span><strong>Xóa đàn</strong><small>Xóa đàn khỏi danh sách quản lý</small></span>
+              </button>
+            </div>
+            <div className="im-modal-footer">
+              <button type="button" className="im-btn im-btn-outline" onClick={() => setInventoryActionModal(null)}>Đóng</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isFormModalOpen && (
         <div className="im-modal-overlay">

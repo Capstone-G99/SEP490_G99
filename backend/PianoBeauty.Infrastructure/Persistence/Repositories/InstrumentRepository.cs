@@ -92,6 +92,21 @@ public class InstrumentRepository : IInstrumentRepository
         await InstrumentSellingPrices.ApplyAsync(_context, [instrument], cancellationToken);
     }
 
+    public async Task UpdateNotesAsync(Instrument instrument, CancellationToken cancellationToken = default)
+    {
+        instrument.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task MarkForDisposalAsync(Instrument instrument, CancellationToken cancellationToken = default)
+    {
+        instrument.Condition = "Unrepairable";
+        instrument.Status = "PendingDisposal";
+        instrument.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+        await InstrumentSellingPrices.ApplyAsync(_context, [instrument], cancellationToken);
+    }
+
     public async Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default)
     {
         return await _context.Instruments.AnyAsync(i => i.InstrumentId == id, cancellationToken);
@@ -129,6 +144,30 @@ public class InstrumentRepository : IInstrumentRepository
     public async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
         return await _context.Instruments.CountAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlySet<long>> GetOccupiedLocationIdsAsync(
+        IEnumerable<long> locationIds,
+        long? excludeInstrumentId = null,
+        CancellationToken cancellationToken = default)
+    {
+        // Keep this as List<T>. On newer .NET runtimes an array can bind to
+        // MemoryExtensions.Contains(ReadOnlySpan<T>), which EF Core 8 cannot
+        // evaluate while extracting query parameters.
+        var ids = locationIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return new HashSet<long>();
+
+        var query = _context.Instruments
+            .Where(i => i.LocationId.HasValue && ids.Contains(i.LocationId.Value));
+        if (excludeInstrumentId.HasValue)
+            query = query.Where(i => i.InstrumentId != excludeInstrumentId.Value);
+
+        var occupiedIds = await query
+            .Select(i => i.LocationId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        return occupiedIds.ToHashSet();
     }
 
     public async Task<int> CountForDateAsync(DateOnly utcDate, CancellationToken cancellationToken = default)

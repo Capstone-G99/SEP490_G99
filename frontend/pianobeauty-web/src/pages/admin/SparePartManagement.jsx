@@ -35,6 +35,8 @@ const PAGE_SIZE = 20;
 const CATEGORY_OPTIONS = [
   "Dây đàn",
   "Phím",
+  "Bộ phím",
+  "Vỏ đàn",
   "Búa",
   "Bộ máy",
   "Pedal",

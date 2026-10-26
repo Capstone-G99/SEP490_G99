@@ -20,45 +20,67 @@ public class CreateWarehouseLocationCommandHandler : IRequestHandler<CreateWareh
 
     public async Task<Result<WarehouseLocationDto>> Handle(CreateWarehouseLocationCommand request, CancellationToken cancellationToken = default)
     {
-        if (await _locationRepository.ExistsByCodeAsync(request.Dto.LocationCode))
-        {
-            return Result<WarehouseLocationDto>.Failure("Mã vị trí đã tồn tại", 409);
-        }
-
+        var locationCode = request.Dto.LocationCode.Trim();
         var locationType = string.Equals(request.Dto.LocationType, "SPARE_PART", StringComparison.OrdinalIgnoreCase)
             ? "SPARE_PART"
             : "INSTRUMENT";
 
+        var existingLocation = await _locationRepository.GetByCodeAsync(locationCode);
+        if (existingLocation is not null)
+        {
+            if (existingLocation.IsActive)
+            {
+                return Result<WarehouseLocationDto>.Failure("Mã vị trí đã tồn tại", 409);
+            }
+
+            // Mã thuộc một vị trí đã xóa mềm: khôi phục bản ghi cũ để giữ nguyên
+            // khóa ngoại và cho phép người dùng tạo lại hàng/ô cùng mã.
+            existingLocation.LocationName = request.Dto.LocationName?.Trim();
+            existingLocation.Description = request.Dto.Description?.Trim();
+            existingLocation.LocationType = locationType;
+            existingLocation.Zone = request.Dto.Zone?.Trim();
+            existingLocation.Aisle = request.Dto.Aisle?.Trim();
+            existingLocation.Rack = request.Dto.Rack?.Trim();
+            existingLocation.QuantityBox = locationType == "SPARE_PART" ? request.Dto.QuantityBox : null;
+            existingLocation.IsActive = true;
+            await _locationRepository.UpdateAsync(existingLocation);
+
+            return Result<WarehouseLocationDto>.Success(MapToDto(existingLocation), 200);
+        }
+
         var location = new WarehouseLocation
         {
-            LocationCode = request.Dto.LocationCode.Trim(),
+            LocationCode = locationCode,
             LocationName = request.Dto.LocationName?.Trim(),
             Description = request.Dto.Description?.Trim(),
             LocationType = locationType,
             Zone = request.Dto.Zone?.Trim(),
-            Aisle = locationType == "SPARE_PART" ? request.Dto.Aisle?.Trim() : null,
-            Rack = locationType == "SPARE_PART" ? request.Dto.Rack?.Trim() : null,
+            Aisle = request.Dto.Aisle?.Trim(),
+            Rack = request.Dto.Rack?.Trim(),
             QuantityBox = locationType == "SPARE_PART" ? request.Dto.QuantityBox : null,
             IsActive = true
         };
 
         var created = await _locationRepository.AddAsync(location);
 
-        var dto = new WarehouseLocationDto
-        {
-            LocationId = created.LocationId,
-            LocationCode = created.LocationCode,
-            LocationName = created.LocationName,
-            Description = created.Description,
-            LocationType = created.LocationType,
-            Zone = created.Zone,
-            Aisle = created.Aisle,
-            Rack = created.Rack,
-            QuantityBox = created.QuantityBox,
-            IsActive = created.IsActive
-        };
+        return Result<WarehouseLocationDto>.Success(MapToDto(created), 201);
+    }
 
-        return Result<WarehouseLocationDto>.Success(dto, 201);
+    private static WarehouseLocationDto MapToDto(WarehouseLocation location)
+    {
+        return new WarehouseLocationDto
+        {
+            LocationId = location.LocationId,
+            LocationCode = location.LocationCode,
+            LocationName = location.LocationName,
+            Description = location.Description,
+            LocationType = location.LocationType,
+            Zone = location.Zone,
+            Aisle = location.Aisle,
+            Rack = location.Rack,
+            QuantityBox = location.QuantityBox,
+            IsActive = location.IsActive
+        };
     }
 }
 

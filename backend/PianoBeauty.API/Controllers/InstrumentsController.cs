@@ -120,6 +120,17 @@ public class InstrumentsController : ControllerBase
             : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
     }
 
+    [HttpPatch("{id}/notes")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(InstrumentDto), 200)]
+    public async Task<IActionResult> UpdateNotes(long id, [FromBody] UpdateInstrumentNotesDto dto)
+    {
+        var result = await _mediator.Send(new UpdateInstrumentNotesCommand(id, dto));
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
     [HttpDelete("{id}")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     [ProducesResponseType(204)]

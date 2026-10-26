@@ -203,6 +203,7 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             SerialNumber = i.SerialNumber,
             Color = i.Color,
             Size = i.Size,
+            Year = i.Year,
             Condition = i.Condition,
             PurchasePrice = i.PurchasePrice,
             CurrentCostPrice = i.CurrentCostPrice,

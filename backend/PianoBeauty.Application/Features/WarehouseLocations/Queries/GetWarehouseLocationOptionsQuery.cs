@@ -43,6 +43,7 @@ public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWareho
             Aisle = r.Location.Aisle,
             Rack = r.Location.Rack,
             QuantityBox = r.Location.QuantityBox,
+            IsActive = r.Location.IsActive,
             InstrumentCount = r.InstrumentCount,
             BoxCount = r.BoxCount
         }).ToList();

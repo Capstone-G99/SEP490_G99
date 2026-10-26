@@ -34,8 +34,8 @@ public class UpdateWarehouseLocationCommandHandler : IRequestHandler<UpdateWareh
         location.Description = request.Dto.Description?.Trim();
         location.LocationType = locationType;
         location.Zone = request.Dto.Zone?.Trim();
-        location.Aisle = locationType == "SPARE_PART" ? request.Dto.Aisle?.Trim() : null;
-        location.Rack = locationType == "SPARE_PART" ? request.Dto.Rack?.Trim() : null;
+        location.Aisle = request.Dto.Aisle?.Trim();
+        location.Rack = request.Dto.Rack?.Trim();
         location.QuantityBox = locationType == "SPARE_PART" ? request.Dto.QuantityBox : null;
         location.IsActive = request.Dto.IsActive;
 

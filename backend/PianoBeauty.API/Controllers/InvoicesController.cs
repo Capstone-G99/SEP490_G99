@@ -12,10 +12,12 @@ namespace PianoBeauty.API.Controllers;
 public class InvoicesController : ControllerBase
 {
     private readonly PianoBeautyDbContext _dbContext;
+    private readonly IWebHostEnvironment _environment;
 
-    public InvoicesController(PianoBeautyDbContext dbContext)
+    public InvoicesController(PianoBeautyDbContext dbContext, IWebHostEnvironment environment)
     {
         _dbContext = dbContext;
+        _environment = environment;
     }
 
     [HttpGet]
@@ -153,6 +155,98 @@ public class InvoicesController : ControllerBase
             return CreatedAtAction(nameof(GetById), new { id = invoice.InvoiceId }, invoice);
         }
     }
+
+    [HttpPost("{id}/original-file")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(50 * 1024 * 1024)]
+    public async Task<IActionResult> UploadOriginalFile(string id, IFormFile file)
+    {
+        var invoice = await FindInvoiceAsync(id);
+        if (invoice == null)
+        {
+            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
+        }
+
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest(new { error = new { code = "EMPTY_FILE", message = "File hóa đơn không được để trống" } });
+        }
+
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".pdf", ".xlsx", ".xls", ".csv", ".txt" };
+        if (!allowedExtensions.Contains(extension))
+        {
+            return BadRequest(new { error = new { code = "INVALID_FILE_TYPE", message = "Chỉ chấp nhận PDF, Excel, CSV hoặc TXT" } });
+        }
+
+        var directory = GetOriginalFileDirectory();
+        foreach (var oldFile in Directory.GetFiles(directory, $"{invoice.InvoiceId}.*"))
+        {
+            System.IO.File.Delete(oldFile);
+        }
+
+        var filePath = Path.Combine(directory, $"{invoice.InvoiceId}{extension}");
+        await using (var output = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            await file.CopyToAsync(output);
+        }
+        await System.IO.File.WriteAllTextAsync(
+            Path.Combine(directory, $"{invoice.InvoiceId}.name"),
+            Path.GetFileName(file.FileName));
+
+        return Ok(new { invoice.InvoiceId, invoice.InvoiceNo, fileName = Path.GetFileName(file.FileName), size = file.Length });
+    }
+
+    [HttpGet("{id}/original-file")]
+    public async Task<IActionResult> DownloadOriginalFile(string id)
+    {
+        var invoice = await FindInvoiceAsync(id);
+        if (invoice == null)
+        {
+            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
+        }
+
+        var directory = GetOriginalFileDirectory();
+        var filePath = Directory.GetFiles(directory, $"{invoice.InvoiceId}.*")
+            .FirstOrDefault(path => !string.Equals(Path.GetExtension(path), ".name", StringComparison.OrdinalIgnoreCase));
+        if (filePath == null)
+        {
+            return NotFound(new { error = new { code = "ORIGINAL_FILE_NOT_FOUND", message = "Hóa đơn chưa có file gốc" } });
+        }
+
+        var namePath = Path.Combine(directory, $"{invoice.InvoiceId}.name");
+        var downloadName = System.IO.File.Exists(namePath)
+            ? Path.GetFileName(await System.IO.File.ReadAllTextAsync(namePath))
+            : $"{invoice.InvoiceNo}{Path.GetExtension(filePath)}";
+        return PhysicalFile(filePath, GetContentType(filePath), downloadName, enableRangeProcessing: true);
+    }
+
+    private async Task<CommercialInvoice?> FindInvoiceAsync(string id)
+    {
+        if (long.TryParse(id, out var numericId))
+        {
+            var byId = await _dbContext.CommercialInvoices.FindAsync(numericId);
+            if (byId != null) return byId;
+        }
+        return await _dbContext.CommercialInvoices.FirstOrDefaultAsync(i => i.InvoiceNo.ToLower() == id.ToLower());
+    }
+
+    private string GetOriginalFileDirectory()
+    {
+        var directory = Path.Combine(_environment.ContentRootPath, "App_Data", "commercial-invoice-files");
+        Directory.CreateDirectory(directory);
+        return directory;
+    }
+
+    private static string GetContentType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".pdf" => "application/pdf",
+        ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".xls" => "application/vnd.ms-excel",
+        ".csv" => "text/csv",
+        ".txt" => "text/plain",
+        _ => "application/octet-stream"
+    };
 
     public class UpdatePaymentNoteDto
     {

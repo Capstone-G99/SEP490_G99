@@ -6,6 +6,8 @@ public interface IWarehouseLocationRepository
 {
     Task<IReadOnlyList<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>> GetPartStockAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
     Task<WarehouseLocation?> GetByIdAsync(long id);
+    /// <summary>Lấy vị trí theo mã, bao gồm cả bản ghi đã xóa mềm.</summary>
+    Task<WarehouseLocation?> GetByCodeAsync(string code);
     Task<WarehouseLocation?> GetByIdWithWarehouseAsync(long id);
     Task<IReadOnlyList<WarehouseLocation>> GetAllAsync();
     Task<IReadOnlyList<WarehouseLocation>> GetByStatusAsync(bool isActive);

@@ -4,8 +4,6 @@ if (import.meta.env.DEV) {
 
 // Automatically clear legacy mock & test data from localStorage
 try {
-  localStorage.removeItem("pb_sales_contracts");
-  localStorage.removeItem("pb_commercial_invoices");
   localStorage.removeItem("pb_repair_outbound_records");
   const RESET_OUTBOUND_KEY = "pb_reset_outbound_20261022";
   if (!localStorage.getItem(RESET_OUTBOUND_KEY)) {

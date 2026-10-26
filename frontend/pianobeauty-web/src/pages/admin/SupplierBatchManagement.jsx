@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useLocation } from "react-router-dom";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { supplierService, batchService, receivingService, discrepancyService } from "../../api/supplyService";
@@ -51,9 +52,11 @@ import {
   Receipt,
   MinusCircle,
   RefreshCw,
+  Loader2,
   Plus,
   Boxes,
   Wrench,
+  ExternalLink,
 } from "lucide-react";
 const normalize = (value) => String(value || "").trim().toLocaleLowerCase("vi");
 
@@ -73,37 +76,61 @@ export const DEFAULT_WAREHOUSE_LOCATIONS = [
 
 export const detectItemCategory = (item) => {
   if (!item) return "PIANO";
-  const name = String(item.usedInstrument || item.name || item.itemDescription || "").toUpperCase();
+  const explicitCategory = String(item.category || item.itemCategory || '').trim().toUpperCase();
+  if (item.isSparePart === true || item.sparePartId != null || explicitCategory === 'SPARE_PART') return "SPARE_PART";
+  if (item.isAccessory === true || item.accessoryId != null || explicitCategory === 'ACCESSORY') return "ACCESSORY";
+  if (explicitCategory === 'PIANO' || explicitCategory === 'INSTRUMENT') return "PIANO";
+
+  const name = [item.usedInstrument, item.name, item.itemDescription, item.partName, item.partCategory, item.category]
+    .filter(Boolean)
+    .join(' ')
+    .toUpperCase();
   const maker = String(item.maker || item.brand || "").trim();
   const model = String(item.modelNo || item.model || "").trim();
   const serial = String(item.serialNo || item.serial || "").trim();
   const qty = Number(item.quantity || item.qty || 1);
 
-  // Check accessory keywords (Ghế đàn, khăn phủ, bộ sấy, máy gõ nhịp, pedal, chén kê...)
   const isAccessoryKeyword =
     /BENCH|GHẾ|COVER|KHĂN PHỦ|HEATER|ỐNG SẤY|METRONOME|MÁY ĐẬP NHỊP|CASTER|CHÉN KÊ|PEDAL|PHỤ KIỆN|ACCESSORY|STOOL|CHAIR|STAND|HEADPHONE|ADAPTER/i.test(name) ||
     /BENCH|GHẾ|COVER|KHĂN PHỦ|HEATER|ỐNG SẤY|PHỤ KIỆN/i.test(model) ||
     /BENCH|GHẾ/i.test(maker);
 
-  // Check spare part keywords (Búa, dây đàn, chốt pin, nỉ, phím, linh kiện sửa chữa...)
   const isSparePartKeyword =
     /HAMMER|BÚA|STRING|DÂY ĐÀN|ACTION|TUNING PIN|CHỐT PIN|TRỤC PIN|DAMPER|FELT|NỈ|KEYTOP|PHÍM ĐÀN|FLANGE|SPRING|LÒ XO|LINH KIỆN|SPARE PART|PHỤ TÙNG/i.test(name) ||
     /HAMMER|STRING|ACTION|TUNING PIN|DAMPER|FELT|LINH KIỆN|PHỤ TÙNG/i.test(model);
 
-  // Special rule from user:
-  // "các dòng không có MAKER, MODEL NO, SERIAL NO và số lượng lớn" => Phụ kiện
   const hasNoMaker = !maker || maker === "—" || maker === "-" || maker.toUpperCase() === "UNKNOWN";
   const hasNoModel = !model || model === "—" || model === "-" || model.toUpperCase() === "STANDARD";
   const hasNoSerial = !serial || serial === "—" || serial === "-";
   const isGenericBulk = hasNoMaker && hasNoModel && hasNoSerial && qty > 1;
 
-  if (isAccessoryKeyword || isGenericBulk) {
-    return "ACCESSORY";
-  }
-  if (isSparePartKeyword) {
-    return "SPARE_PART";
-  }
+  if (isSparePartKeyword) return "SPARE_PART";
+  if (isAccessoryKeyword || isGenericBulk) return "ACCESSORY";
   return "PIANO";
+};
+
+const formatWarehouseLocationOption = (loc) => {
+  const position = [loc.aisle ? `Hàng ${loc.aisle}` : '', loc.rack ? `Ô ${loc.rack}` : '']
+    .filter(Boolean)
+    .join(' - ');
+  const name = loc.locationName || position || 'Vị trí lưu kho';
+  return `${name} (${loc.locationCode})`;
+};
+
+const isLiquidationPiano = (item) => {
+  const condition = String(item?.condition || "").trim().toLowerCase();
+  const status = String(item?.status || "").trim().toLowerCase();
+  return condition === "unrepairable" || condition.includes("không thể sửa") ||
+    status === "pendingdisposal" || status.includes("chờ thanh lý") || status.includes("thanh lý");
+};
+
+const sanitizeVndInput = (value) => {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  return digits.replace(/^0+(?=\d)/, '');
+};
+const formatVndInput = (value) => {
+  const digits = sanitizeVndInput(value);
+  return digits ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
 };
 
 const purchaseOrderStatusLabels = {
@@ -112,7 +139,7 @@ const purchaseOrderStatusLabels = {
   AwaitingDelivery: "Đang giao",
   AwaitingReceiving: "Chờ nhập kho",
   PartiallyReceived: "Đã nhận một phần",
-  Inspecting: "Đang kiểm hàng",
+  Inspecting: "Đang kiểm kê hàng",
   Completed: "Hoàn tất",
   Draft: "Chờ gửi đơn",
   Pending: "Chờ gửi đơn",
@@ -149,7 +176,7 @@ export const formatCondition = (cond) => {
 
 export const receivingStatusLabels = {
   Draft: "Bản nháp",
-  Inspecting: "Đang kiểm hàng",
+  Inspecting: "Đang kiểm kê hàng",
   Inspected: "Đã kiểm hàng",
   AwaitingManager: "Chờ quản lý duyệt",
   PendingManager: "Chờ quản lý duyệt",
@@ -444,6 +471,8 @@ function ReceivingAutocompleteField({ label, value, options, placeholder, onInpu
 export default function SupplierBatchManagement() {
   const navigate = useNavigate();
   const location = useLocation();
+  const isInvoiceReceivingPage = new URLSearchParams(location.search).get("tab") === "invoice-receiving";
+  const reconciliationContractNo = new URLSearchParams(location.search).get("contract");
   const currentRole = getCurrentUser()?.role?.trim().toUpperCase();
   const canApproveDiscrepancy = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(currentRole);
   const [suppliers, setSuppliers] = useState([]);
@@ -517,13 +546,17 @@ export default function SupplierBatchManagement() {
     return invoiceService.getAll().length;
   });
   const [selectedContractForInvoice, setSelectedContractForInvoice] = useState(null);
+  const [selectedInvoiceToView, setSelectedInvoiceToView] = useState(null);
   const [successMessage, setSuccessMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [isResetDataModalOpen, setIsResetDataModalOpen] = useState(false);
+  const [isResettingTestData, setIsResettingTestData] = useState(false);
+  const [workflowResetVersion, setWorkflowResetVersion] = useState(0);
 
   useEffect(() => {
     const tabParam = new URLSearchParams(location.search).get("tab");
-    if (tabParam === "invoices") {
+    if (tabParam === "invoices" || tabParam === "invoice-receiving") {
       setActiveTab("invoices");
     } else if (tabParam === "receiving") {
       setActiveTab("receiving");
@@ -651,6 +684,16 @@ export default function SupplierBatchManagement() {
   const [invoiceExchangeRate, setInvoiceExchangeRate] = useState(165.0);
   const [isLoadingExchangeRate, setIsLoadingExchangeRate] = useState(false);
   const [detailFilterCategoryTab, setDetailFilterCategoryTab] = useState("all"); // "all" | "PIANO" | "ACCESSORY" | "SPARE_PART"
+  const [detailItemsPage, setDetailItemsPage] = useState(1);
+  const DETAIL_ITEMS_PAGE_SIZE = 10;
+  useEffect(() => {
+    setDetailItemsPage(1);
+  }, [selectedReceivingId]);
+  const invoiceDraftReadyRef = useRef(false);
+  const getInvoiceDraftKey = useCallback((invoice) => {
+    const identity = invoice?.invoiceNo || invoice?.invoiceId || invoice?.id;
+    return identity ? `pb_invoice_receiving_draft_v1:${identity}` : null;
+  }, []);
 
 
   // States for Extra Products (Sản phẩm ngoài container)
@@ -681,10 +724,7 @@ export default function SupplierBatchManagement() {
   const BOXES_PER_PAGE = 3;
 
   const availableLocationsList = useMemo(() => {
-    if (Array.isArray(locations) && locations.length > 0) {
-      return locations.filter((l) => l.isActive !== false);
-    }
-    return DEFAULT_WAREHOUSE_LOCATIONS;
+    return Array.isArray(locations) ? locations.filter((l) => l.isActive !== false) : [];
   }, [locations]);
 
   // Vị trí kho được chia thành 2 nhóm:
@@ -730,9 +770,20 @@ export default function SupplierBatchManagement() {
       if (cat === "SPARE_PART") {
         return sparePartLocationsList;
       }
+      if (cat === "PIANO" && !isLiquidationPiano(item)) {
+        return pianoAndAccessoryLocations.filter((location) => {
+          const locationId = Number(location.locationId);
+          const selectedByAnotherPiano = invoiceItemsWithLocation.some((other) =>
+            other !== item && (other.category || detectItemCategory(other)) === "PIANO" &&
+            Number(other.locationId) === locationId
+          );
+          return Number(item?.locationId) === locationId ||
+            (Number(location.instrumentCount || 0) === 0 && !selectedByAnotherPiano);
+        });
+      }
       return pianoAndAccessoryLocations;
     },
-    [sparePartLocationsList, pianoAndAccessoryLocations]
+    [sparePartLocationsList, pianoAndAccessoryLocations, invoiceItemsWithLocation]
   );
 
   const categoryCounts = useMemo(() => {
@@ -1296,7 +1347,7 @@ export default function SupplierBatchManagement() {
     });
   }, [discrepancyReports, batches, query, supplierFilter, statusFilter, fromDate, toDate]);
 
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 15;
 
   const currentList = useMemo(() => {
     if (activeTab === "orders") return filteredBatches;
@@ -1479,11 +1530,9 @@ export default function SupplierBatchManagement() {
 
       // Load active warehouse locations
       try {
-        const nextLocations = await warehouseLocationService.getAll({ isActive: true }).catch(() => []);
+        const nextLocations = await warehouseLocationService.getOptions().catch(() => []);
         const safeLocs = Array.isArray(nextLocations) ? nextLocations : (nextLocations?.items || []);
-        if (safeLocs.length > 0) {
-          setLocations(safeLocs);
-        }
+        setLocations(safeLocs);
       } catch (locErr) {
         console.warn("Could not load warehouse locations:", locErr);
       }
@@ -1496,6 +1545,50 @@ export default function SupplierBatchManagement() {
   };
 
   useEffect(() => { loadData(); }, []);
+
+  const handleClearWorkflowTestData = async () => {
+    setIsResettingTestData(true);
+    setError("");
+    try {
+      const result = await salesContractService.clearWorkflowTestData();
+
+      const exactKeys = new Set(["pb_sales_contracts", "pb_commercial_invoices", "pb_custom_receivings"]);
+      const prefixKeys = ["pb_invoice_receiving_draft_v1:", "payment_note_"];
+      Object.keys(localStorage).forEach((key) => {
+        if (exactKeys.has(key) || prefixKeys.some((prefix) => key.startsWith(prefix))) {
+          localStorage.removeItem(key);
+        }
+      });
+      if (window.indexedDB) {
+        await new Promise((resolve) => {
+          const request = window.indexedDB.deleteDatabase("pianobeauty-original-documents");
+          request.onsuccess = resolve;
+          request.onerror = resolve;
+          request.onblocked = resolve;
+        });
+      }
+
+      setReceivingRecords([]);
+      setReceivingDetails({});
+      setDiscrepancyReports([]);
+      setSalesContractCount(0);
+      setInvoiceCount(0);
+      setSelectedContractForInvoice(null);
+      setWorkflowResetVersion((current) => current + 1);
+      setActiveTab("contracts");
+      navigate("?tab=contracts", { replace: true });
+      setIsResetDataModalOpen(false);
+      await loadData();
+
+      setSuccessMessage(
+        `Đã xóa dữ liệu test: ${result.deletedContracts || 0} hợp đồng, ${result.deletedInvoices || 0} hóa đơn và ${result.deletedReceivings || 0} phiếu nhập kho.`
+      );
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể xóa dữ liệu test. Hãy kiểm tra backend đã được khởi động lại."));
+    } finally {
+      setIsResettingTestData(false);
+    }
+  };
 
 
   const selectedBatch = batchDetails[selectedBatchId];
@@ -1628,7 +1721,54 @@ export default function SupplierBatchManagement() {
   };
 
   const handleCreateReceivingFromInvoice = async (inv) => {
+    invoiceDraftReadyRef.current = false;
     setInvoiceForReceiving(inv);
+
+    const invoiceIdentity = String(inv?.invoiceNo || inv?.invoiceId || inv?.id || "");
+    const sourceInvoiceId = inv?.invoiceId || inv?.id;
+    const existingReceiving = receivingRecords.find((record) =>
+      String(record.invoiceNo || "") === invoiceIdentity
+      || (sourceInvoiceId != null && String(record.sourceInvoiceId || "") === String(sourceInvoiceId))
+    );
+
+    if (!existingReceiving) {
+      const createdAt = new Date().toISOString();
+      const inspectingRecord = {
+        receivingRecordId: Date.now(),
+        receivingCode: `REC-${inv?.invoiceNo || inv?.invoiceId || "INVOICE"}`,
+        batchId: inv?.invoiceId || inv?.id || null,
+        batchCode: inv?.contractNo || inv?.invoiceNo || "—",
+        sourceInvoiceId: inv?.invoiceId || inv?.id || null,
+        invoiceNo: inv?.invoiceNo || "",
+        contractNo: inv?.contractNo || "",
+        supplierName: inv?.sellerName || "EPCO INC.",
+        receivedDate: createdAt.slice(0, 10),
+        status: "Inspecting",
+        warehouseName: "PianoBeauty",
+        totalUnits: (inv?.items || []).reduce((sum, item) => sum + Number(item.quantity || 1), 0),
+        notes: `Kiểm kê hàng từ Commercial Invoice ${inv?.invoiceNo || ""}`,
+        items: [],
+        createdAt,
+      };
+
+      setReceivingRecords((current) => [inspectingRecord, ...current]);
+      setReceivingDetails((current) => ({
+        ...current,
+        [inspectingRecord.receivingRecordId]: inspectingRecord,
+      }));
+
+      let savedReceivings = [];
+      try {
+        savedReceivings = JSON.parse(localStorage.getItem("pb_custom_receivings") || "[]");
+      } catch {
+        savedReceivings = [];
+      }
+      localStorage.setItem(
+        "pb_custom_receivings",
+        JSON.stringify([inspectingRecord, ...savedReceivings]),
+      );
+      setSuccessMessage(`Đã tạo Phiếu Nhập Kho "${inspectingRecord.receivingCode}" ở trạng thái Đang kiểm kê hàng.`);
+    }
 
     const now = new Date();
     const localToday = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
@@ -1638,11 +1778,23 @@ export default function SupplierBatchManagement() {
     const invDate = inv?.invoiceDate || inv?.date || inv?.issueDate || localToday;
     await fetchInvoiceExchangeRate(invDate);
 
+    let savedDraft = null;
+    const draftKey = getInvoiceDraftKey(inv);
+    try {
+      savedDraft = draftKey ? JSON.parse(localStorage.getItem(draftKey) || "null") : null;
+    } catch {
+      savedDraft = null;
+    }
+    const savedItems = new Map((savedDraft?.items || []).map(item => [String(item.id || item.no), item]));
+
     const items = (inv?.items || []).map((it, idx) => {
       const cat = detectItemCategory(it);
+      const itemId = it.id || `inv_item_${idx + 1}`;
+      const itemNo = it.no || idx + 1;
+      const savedItem = savedItems.get(String(itemId)) || savedItems.get(String(itemNo));
       return {
-        id: it.id || `inv_item_${idx + 1}`,
-        no: it.no || idx + 1,
+        id: itemId,
+        no: itemNo,
         usedInstrument: it.usedInstrument || (cat === "ACCESSORY" ? "PIANO BENCH" : "UPRIGHT PIANO"),
         maker: it.maker || (cat === "ACCESSORY" ? "YAMAHA" : "YAMAHA"),
         modelNo: it.modelNo || "",
@@ -1651,12 +1803,13 @@ export default function SupplierBatchManagement() {
         condition: it.condition || "Used",
         price: Number(it.price || 0),
         category: cat,
-        locationId: it.locationId || null,
+        locationId: savedItem?.locationId ?? it.locationId ?? null,
+        ...(Array.isArray(savedItem?.boxes) ? { boxes: savedItem.boxes } : {}),
       };
     });
 
     setInvoiceItemsWithLocation(items);
-    setExtraItems([]);
+    setExtraItems(Array.isArray(savedDraft?.extraItems) ? savedDraft.extraItems : []);
     setIsAddingExtraItem(false);
     setExtraItemForm({
       category: "PIANO",
@@ -1675,37 +1828,109 @@ export default function SupplierBatchManagement() {
       condition: "Used",
       locationId: "",
     });
-    setBulkLocationId("");
-    setItemSearchQuery("");
-    setModalPage(1);
-    setModalFilterTab("all");
+    setBulkLocationId(savedDraft?.bulkLocationId || "");
+    setItemSearchQuery(savedDraft?.itemSearchQuery || "");
+    setModalPage(Number(savedDraft?.modalPage) || 1);
+    setModalFilterTab(savedDraft?.modalFilterTab || "all");
 
     // Default to the category that has items
     const hasPianos = items.some((it) => it.category === "PIANO");
     const hasAccessories = items.some((it) => it.category === "ACCESSORY");
     if (hasPianos) {
-      setActiveCategoryTab("PIANO");
+      setActiveCategoryTab(savedDraft?.activeCategoryTab || "PIANO");
     } else if (hasAccessories) {
-      setActiveCategoryTab("ACCESSORY");
+      setActiveCategoryTab(savedDraft?.activeCategoryTab || "ACCESSORY");
     } else {
-      setActiveCategoryTab("SPARE_PART");
+      setActiveCategoryTab(savedDraft?.activeCategoryTab || "SPARE_PART");
     }
 
-    setInvoiceReceivingForm({
+    setInvoiceReceivingForm(savedDraft?.form || {
       receivedDate: localToday,
       notes: `Nhập kho từ Commercial Invoice ${inv?.invoiceNo || ""} - Hợp đồng ${inv?.contractNo || ""}`,
       warehouseId: "PianoBeauty",
     });
+    invoiceDraftReadyRef.current = true;
 
-    setActiveTab("receiving");
-    navigate("?tab=receiving", { replace: true });
+    setActiveTab("invoices");
+    navigate(`?tab=invoice-receiving&invoice=${encodeURIComponent(inv?.invoiceNo || inv?.id || "")}`);
     setIsInvoiceReceivingModalOpen(true);
   };
 
-  const handleItemLocationChange = (itemId, newLocId) => {
-    setInvoiceItemsWithLocation((prev) =>
-      prev.map((it) => (it.id === itemId || it.no === itemId ? { ...it, locationId: newLocId || null } : it))
+  useEffect(() => {
+    if (!invoiceDraftReadyRef.current || !invoiceForReceiving) return;
+    const draftKey = getInvoiceDraftKey(invoiceForReceiving);
+    if (!draftKey) return;
+    localStorage.setItem(draftKey, JSON.stringify({
+      items: invoiceItemsWithLocation.map(item => ({
+        id: item.id,
+        no: item.no,
+        locationId: item.locationId || null,
+        boxes: Array.isArray(item.boxes) ? item.boxes : undefined,
+      })),
+      extraItems,
+      form: invoiceReceivingForm,
+      activeCategoryTab,
+      modalFilterTab,
+      modalPage,
+      itemSearchQuery,
+      bulkLocationId,
+      updatedAt: new Date().toISOString(),
+    }));
+  }, [invoiceForReceiving, invoiceItemsWithLocation, extraItems, invoiceReceivingForm, activeCategoryTab, modalFilterTab, modalPage, itemSearchQuery, bulkLocationId, getInvoiceDraftKey]);
+
+  useEffect(() => {
+    if (!isInvoiceReceivingPage || invoiceForReceiving) return;
+    const invoiceKey = new URLSearchParams(location.search).get("invoice");
+    const invoice = invoiceService.getAll().find((item) =>
+      String(item.invoiceNo || item.invoiceId || item.id) === String(invoiceKey)
     );
+    if (invoice) {
+      handleCreateReceivingFromInvoice(invoice);
+    } else {
+      setError("Không tìm thấy hóa đơn cần tạo phiếu nhập kho.");
+      navigate("?tab=invoices", { replace: true });
+    }
+    // Chỉ khôi phục dữ liệu khi mở trực tiếp URL của trang tiếp nhận.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isInvoiceReceivingPage, invoiceForReceiving, location.search]);
+
+  const openLinkedInvoiceDetail = (invoiceNo, sourceInvoiceId = null) => {
+    const invoice = invoiceService.getAll().find((item) =>
+      (invoiceNo && String(item.invoiceNo || "") === String(invoiceNo))
+      || (sourceInvoiceId != null
+        && String(item.invoiceId || item.id || "") === String(sourceInvoiceId))
+    );
+
+    if (!invoice) {
+      setError(`Không tìm thấy hóa đơn ${invoiceNo || "liên kết"}.`);
+      return;
+    }
+
+    setIsInvoiceReceivingModalOpen(false);
+    setIsReceivingDetailOpen(false);
+    setSelectedInvoiceToView(invoice);
+    setActiveTab("invoices");
+    navigate("?tab=invoices", { replace: true });
+  };
+
+  const handleItemLocationChange = (itemId, newLocId) => {
+    setInvoiceItemsWithLocation((prev) => {
+      const current = prev.find((it) => it.id === itemId || it.no === itemId);
+      if (!current || !newLocId) {
+        return prev.map((it) => (it.id === itemId || it.no === itemId ? { ...it, locationId: null } : it));
+      }
+      const cat = current.category || detectItemCategory(current);
+      if (cat === "PIANO" && !isLiquidationPiano(current)) {
+        const location = pianoAndAccessoryLocations.find((loc) => Number(loc.locationId) === Number(newLocId));
+        const alreadySelected = prev.some((it) => it !== current &&
+          (it.category || detectItemCategory(it)) === "PIANO" && Number(it.locationId) === Number(newLocId));
+        if (!location || Number(location.instrumentCount || 0) > 0 || alreadySelected) {
+          alert("Đàn mới và đàn cũ còn sử dụng được phải được xếp riêng, mỗi ô chỉ một cây đàn.");
+          return prev;
+        }
+      }
+      return prev.map((it) => (it === current ? { ...it, locationId: Number(newLocId) } : it));
+    });
   };
 
   const handleApplyBulkLocation = () => {
@@ -1715,6 +1940,7 @@ export default function SupplierBatchManagement() {
         const cat = it.category || detectItemCategory(it);
         // Only apply bulk location to items in the current active tab
         if (cat === activeCategoryTab) {
+          if (cat === "PIANO" && !isLiquidationPiano(it)) return it;
           return { ...it, locationId: Number(bulkLocationId) };
         }
         return it;
@@ -1723,8 +1949,9 @@ export default function SupplierBatchManagement() {
   };
 
   const handleAutoAssignLocations = () => {
-    setInvoiceItemsWithLocation((prev) =>
-      prev.map((it) => {
+    setInvoiceItemsWithLocation((prev) => {
+      const reservedPianoLocations = new Set();
+      return prev.map((it) => {
         const cat = it.category || detectItemCategory(it);
         const isGrand = /grand/i.test(it.usedInstrument || "") || /grand/i.test(it.modelNo || "");
         const isDigital = /digital|điện|electronic/i.test(it.usedInstrument || "");
@@ -1742,27 +1969,32 @@ export default function SupplierBatchManagement() {
           ) || sparePartLocationsList[0];
           locId = spLoc?.locationId || 7;
         } else {
+          const availablePianoLocations = pianoAndAccessoryLocations.filter((location) =>
+            isLiquidationPiano(it) ||
+            (Number(location.instrumentCount || 0) === 0 && !reservedPianoLocations.has(Number(location.locationId)))
+          );
           if (isGrand) {
-            const grandLoc = pianoAndAccessoryLocations.find(
+            const grandLoc = availablePianoLocations.find(
               (l) => /Grand/i.test(l.locationName || "") || /INS-ZA|ZONE-A/i.test(l.locationCode || "")
-            ) || pianoAndAccessoryLocations[0];
-            locId = grandLoc?.locationId || 1;
+            ) || availablePianoLocations[0];
+            locId = grandLoc?.locationId || null;
           } else if (isDigital) {
-            const digLoc = pianoAndAccessoryLocations.find(
+            const digLoc = availablePianoLocations.find(
               (l) => /Điện|Digital|Silent/i.test(l.locationName || "") || /INS-ZB|ZONE-C/i.test(l.locationCode || "")
-            ) || pianoAndAccessoryLocations[0];
-            locId = digLoc?.locationId || 3;
+            ) || availablePianoLocations[0];
+            locId = digLoc?.locationId || null;
           } else {
-            const upLoc = pianoAndAccessoryLocations.find(
+            const upLoc = availablePianoLocations.find(
               (l) => /Upright/i.test(l.locationName || "") || /INS-ZB|ZONE-B/i.test(l.locationCode || "")
-            ) || pianoAndAccessoryLocations[0];
-            locId = upLoc?.locationId || 4;
+            ) || availablePianoLocations[0];
+            locId = upLoc?.locationId || null;
           }
+          if (!isLiquidationPiano(it) && locId) reservedPianoLocations.add(Number(locId));
         }
 
         return { ...it, locationId: locId, category: cat };
-      })
-    );
+      });
+    });
   };
 
   const saveReceivedAccessoriesToWarehouse = async (items, receivingCode, invoiceNo, rate = 165.0) => {
@@ -1794,11 +2026,17 @@ export default function SupplierBatchManagement() {
       try {
         const res = await accessoryService.create(payload);
         const savedAcc = res?.data || res;
+        if (!savedAcc?.accessoryId) {
+          throw new Error("API không trả về mã phụ kiện đã tạo");
+        }
         createdAccessories.push(savedAcc);
         it.inventoryNumber = accCode;
         it.accessoryId = savedAcc?.accessoryId;
       } catch (err) {
         console.error("Lỗi khi lưu phụ kiện:", err);
+        throw new Error(
+          `Không thể lưu phụ kiện "${it.usedInstrument || it.modelNo || accCode}": ${apiErrorMessage(err, "Lỗi lưu kho")}`
+        );
       }
     }
 
@@ -2012,7 +2250,8 @@ export default function SupplierBatchManagement() {
         instrumentTypeId: Number(typeId),
         modelId: Number(modelId),
         serialNumber: rawSerial,
-        condition: it.condition === "New" ? "New" : "Used",
+        year: Number(it.year) || null,
+        condition: ["New", "Unrepairable"].includes(it.condition) ? it.condition : "Used",
         purchasePrice: priceVnd,
         currentCostPrice: priceVnd,
         locationId: Number(it.locationId),
@@ -2022,21 +2261,44 @@ export default function SupplierBatchManagement() {
       try {
         const res = await instrumentService.create(payload);
         const savedInst = res?.data || res;
+        if (!savedInst?.instrumentId) {
+          throw new Error("API không trả về mã đàn đã tạo");
+        }
         createdInstruments.push(savedInst);
         it.inventoryNumber = invNumber;
         it.instrumentId = savedInst?.instrumentId;
       } catch (instErr) {
+        const location = pianoAndAccessoryLocations.find(
+          (entry) => Number(entry.locationId) === Number(it.locationId)
+        );
+        const itemName = [it.maker, it.modelNo].filter(Boolean).join(" ") || rawSerial;
+        const locationName = location?.locationCode || location?.locationName || `#${it.locationId}`;
+
+        // Chỉ sinh serial/mã kiểm kê khác khi API báo trùng dữ liệu (409).
+        // Không retry lỗi 500 vì lần ghi đầu có thể đã commit trước khi một
+        // truy vấn hậu xử lý thất bại, dẫn tới tạo trùng đàn.
+        if (instErr?.response?.status !== 409) {
+          throw new Error(
+            `Không thể lưu đàn "${itemName}" vào vị trí ${locationName}: ${apiErrorMessage(instErr, "Lỗi lưu kho")}`
+          );
+        }
         console.warn("Lỗi lưu nhạc cụ ban đầu, thử với số serial biến thể:", instErr);
         try {
           payload.serialNumber = `${rawSerial}-${Math.floor(100 + Math.random() * 900)}`;
           payload.inventoryNumber = `INS-${dateCode}-${randSeq}-${i + 1}-R`;
           const retryRes = await instrumentService.create(payload);
           const savedRetry = retryRes?.data || retryRes;
+          if (!savedRetry?.instrumentId) {
+            throw new Error("API không trả về mã đàn đã tạo");
+          }
           createdInstruments.push(savedRetry);
           it.inventoryNumber = payload.inventoryNumber;
           it.instrumentId = savedRetry?.instrumentId;
         } catch (retryErr) {
           console.error("Lỗi retry tạo nhạc cụ:", retryErr);
+          throw new Error(
+            `Không thể lưu đàn "${itemName}" vào vị trí ${locationName}: ${apiErrorMessage(retryErr, apiErrorMessage(instErr, "Lỗi lưu kho"))}`
+          );
         }
       }
     }
@@ -2046,6 +2308,25 @@ export default function SupplierBatchManagement() {
 
   const handleConfirmCreateInvoiceReceiving = async (resolutionType = "full") => {
     if (!invoiceForReceiving) return;
+
+    const pianosToStore = [...invoiceItemsWithLocation, ...extraItems].filter((item) =>
+      (item.category || detectItemCategory(item)) === "PIANO" && item.locationId
+    );
+    const exclusiveLocationIds = new Set();
+    const invalidPianoAllocation = pianosToStore.some((item) => {
+      if (isLiquidationPiano(item)) return false;
+      const locationId = Number(item.locationId);
+      const location = pianoAndAccessoryLocations.find((loc) => Number(loc.locationId) === locationId);
+      const invalid = Number(item.quantity || 1) > 1 || Number(location?.instrumentCount || 0) > 0 ||
+        exclusiveLocationIds.has(locationId);
+      exclusiveLocationIds.add(locationId);
+      return invalid;
+    });
+    if (invalidPianoAllocation) {
+      alert("Đàn mới và đàn cũ còn sử dụng được phải lưu riêng, mỗi cây một ô trống. Dòng có nhiều đàn cần được tách để chọn từng ô.");
+      return;
+    }
+
     setIsSubmittingReceiving(true);
     try {
       const receivingCode = `REC-${invoiceForReceiving.invoiceNo}`;
@@ -2125,6 +2406,11 @@ export default function SupplierBatchManagement() {
         invoiceForReceiving.invoiceNo,
         invoiceExchangeRate
       );
+      if (createdInstruments.length !== pianoItemsToSave.length) {
+        throw new Error(
+          `Chỉ lưu được ${createdInstruments.length}/${pianoItemsToSave.length} đàn. Phiếu nhập kho chưa được hoàn tất.`
+        );
+      }
 
       // 2. Lưu Phụ kiện vào bảng Accessories với giá quy đổi VNĐ
       const createdAccessories = await saveReceivedAccessoriesToWarehouse(
@@ -2133,6 +2419,11 @@ export default function SupplierBatchManagement() {
         invoiceForReceiving.invoiceNo,
         invoiceExchangeRate
       );
+      if (createdAccessories.length !== accessoryItemsToSave.length) {
+        throw new Error(
+          `Chỉ lưu được ${createdAccessories.length}/${accessoryItemsToSave.length} phụ kiện. Phiếu nhập kho chưa được hoàn tất.`
+        );
+      }
 
       // 3. Lưu Linh kiện vào bảng SpareParts với giá quy đổi VNĐ
       const createdSpareParts = await saveReceivedSparePartsToWarehouse(
@@ -2144,8 +2435,11 @@ export default function SupplierBatchManagement() {
 
       const finalTotalVnd = Math.round(finalTotal * invoiceExchangeRate);
 
+      const existingReceiving = receivingRecords.find((record) =>
+        String(record.invoiceNo || "") === String(invoiceForReceiving.invoiceNo || "")
+      );
       const newRecord = {
-        receivingRecordId: Date.now(),
+        receivingRecordId: existingReceiving?.receivingRecordId || Date.now(),
         receivingCode,
         batchId: invoiceForReceiving.invoiceId,
         batchCode: invoiceForReceiving.contractNo || invoiceForReceiving.invoiceNo,
@@ -2178,7 +2472,10 @@ export default function SupplierBatchManagement() {
       };
 
       // 1. Lưu vào state
-      setReceivingRecords((prev) => [newRecord, ...prev]);
+      setReceivingRecords((prev) => [
+        newRecord,
+        ...prev.filter((record) => record.receivingRecordId !== newRecord.receivingRecordId),
+      ]);
 
       // 2. Lưu vào localStorage
       let saved = [];
@@ -2187,7 +2484,13 @@ export default function SupplierBatchManagement() {
       } catch {
         saved = [];
       }
-      localStorage.setItem("pb_custom_receivings", JSON.stringify([newRecord, ...saved]));
+      localStorage.setItem(
+        "pb_custom_receivings",
+        JSON.stringify([
+          newRecord,
+          ...saved.filter((record) => record.receivingRecordId !== newRecord.receivingRecordId),
+        ]),
+      );
 
       // 3. Cập nhật Invoice & Contract status & notes
       const invoicePatch = {
@@ -2212,9 +2515,14 @@ export default function SupplierBatchManagement() {
       }
 
       await loadData();
+      const completedDraftKey = getInvoiceDraftKey(invoiceForReceiving);
+      if (completedDraftKey) localStorage.removeItem(completedDraftKey);
+      invoiceDraftReadyRef.current = false;
       setIsInvoiceReceivingModalOpen(false);
+      setActiveTab("receiving");
+      navigate("?tab=receiving", { replace: true });
 
-      let msg = `Đã tạo Phiếu Nhập Kho "${receivingCode}" và lưu thành công ${createdInstruments.length} Piano, ${createdAccessories.length} Phụ kiện, ${createdSpareParts.length} Linh kiện vào kho! (Tỷ giá: 1 JPY ≈ ${invoiceExchangeRate.toLocaleString()} VNĐ).`;
+      let msg = `Nhập kho thành công! Phiếu "${receivingCode}" đã ghi nhận ${createdInstruments.length} Piano, ${createdAccessories.length} Phụ kiện và ${createdSpareParts.length} Linh kiện. (Tỷ giá: 1 JPY ≈ ${invoiceExchangeRate.toLocaleString()} VNĐ).`;
       if (resolutionType === "compensation") {
         msg += ` Ghi nhận thiếu ${missingItems.length} sản phẩm chờ NCC giao bù lần nhập sau (Tổng giá trị giữ nguyên: ¥${finalTotal.toLocaleString()}).`;
       } else if (resolutionType === "deduct") {
@@ -2231,74 +2539,6 @@ export default function SupplierBatchManagement() {
       setIsSubmittingReceiving(false);
     }
   };
-
-  const handleSyncDetailItemsToWarehouse = async () => {
-    if (!selectedReceivingDetail || !selectedReceivingDetail.items) return;
-    setLoading(true);
-    try {
-      const itemsToSync = selectedReceivingDetail.items.filter((it) => {
-        const cat = it.category || detectItemCategory(it);
-        if (cat === "PIANO") return it.locationId && !it.instrumentId;
-        if (cat === "ACCESSORY") return it.locationId && !it.accessoryId;
-        if (cat === "SPARE_PART") {
-          if (Array.isArray(it.boxes) && it.boxes.length > 0) {
-            return it.boxes.some((b) => !b.sparePartId && (b.locationId || it.locationId));
-          }
-          return (it.locationId || sparePartLocationsList[0]?.locationId) && !it.sparePartId;
-        }
-        return it.locationId && !it.instrumentId && !it.accessoryId && !it.sparePartId;
-      });
-      if (itemsToSync.length === 0) {
-        setSuccessMessage("Tất cả sản phẩm đã được lưu trong kho.");
-        setLoading(false);
-        return;
-      }
-
-      const rate = selectedReceivingDetail.exchangeRate || invoiceExchangeRate || 165.0;
-      const pianoList = itemsToSync.filter((it) => (it.category || detectItemCategory(it)) === "PIANO");
-      const accList = itemsToSync.filter((it) => (it.category || detectItemCategory(it)) === "ACCESSORY");
-      const spList = itemsToSync.filter((it) => (it.category || detectItemCategory(it)) === "SPARE_PART");
-
-      const createdP = await saveReceivedInstrumentsToWarehouse(pianoList, selectedReceivingDetail.receivingCode, selectedReceivingDetail.invoiceNo, rate);
-      const createdA = await saveReceivedAccessoriesToWarehouse(accList, selectedReceivingDetail.receivingCode, selectedReceivingDetail.invoiceNo, rate);
-      const createdS = await saveReceivedSparePartsToWarehouse(spList, selectedReceivingDetail.receivingCode, selectedReceivingDetail.invoiceNo, rate);
-
-      const updatedItems = selectedReceivingDetail.items.map((it) => {
-        const match = itemsToSync.find((s) => s.no === it.no || (s.id && s.id === it.id) || (s.serialNo && s.serialNo === it.serialNo));
-        return match || it;
-      });
-
-      const updatedRecord = {
-        ...selectedReceivingDetail,
-        items: updatedItems,
-      };
-
-      setReceivingDetails((prev) => ({ ...prev, [selectedReceivingDetail.receivingRecordId]: updatedRecord }));
-      setReceivingRecords((prev) =>
-        prev.map((r) => (r.receivingRecordId === selectedReceivingDetail.receivingRecordId ? updatedRecord : r))
-      );
-
-      let saved = [];
-      try {
-        saved = JSON.parse(localStorage.getItem("pb_custom_receivings") || "[]");
-      } catch {
-        saved = [];
-      }
-      const updatedSaved = saved.map((r) =>
-        r.receivingRecordId === selectedReceivingDetail.receivingRecordId ? updatedRecord : r
-      );
-      localStorage.setItem("pb_custom_receivings", JSON.stringify(updatedSaved));
-
-      await loadData();
-      setSuccessMessage(`Đã lưu ${createdP.length} Piano, ${createdA.length} Phụ kiện, ${createdS.length} Linh kiện vào kho thành công!`);
-    } catch (err) {
-      console.error("Lỗi đồng bộ sản phẩm vào kho:", err);
-      setError("Không thể lưu sản phẩm vào kho: " + (err?.message || ""));
-    } finally {
-      setLoading(false);
-    }
-  };
-
 
   const createReceivingRecord = async (e) => {
     e.preventDefault();
@@ -2557,6 +2797,16 @@ export default function SupplierBatchManagement() {
   const defaultWarehouseId = defaultWarehouse?.warehouseId ? String(defaultWarehouse.warehouseId) : "";
   const selectedWarehouse = warehouses.find((item) => item.warehouseId === selectedBatch?.warehouseId);
   const selectedReceivingDetail = receivingDetails[selectedReceivingId];
+  const filteredReceivingDetailItems = (selectedReceivingDetail?.items || []).filter((item) => {
+    if (detailFilterCategoryTab === "all") return true;
+    return (item.category || detectItemCategory(item)) === detailFilterCategoryTab;
+  });
+  const detailItemsTotalPages = Math.max(1, Math.ceil(filteredReceivingDetailItems.length / DETAIL_ITEMS_PAGE_SIZE));
+  const detailItemsSafePage = Math.min(detailItemsPage, detailItemsTotalPages);
+  const paginatedReceivingDetailItems = filteredReceivingDetailItems.slice(
+    (detailItemsSafePage - 1) * DETAIL_ITEMS_PAGE_SIZE,
+    detailItemsSafePage * DETAIL_ITEMS_PAGE_SIZE,
+  );
   const receivingIsMatched = Boolean(selectedReceivingDetail?.quantityComparisons?.length)
     && selectedReceivingDetail.quantityComparisons.every((item) => item.status === "Matched");
   const unexpectedModels = models.filter((model) => Number(model.instrumentTypeId) === Number(unexpectedItemDraft.instrumentTypeId));
@@ -2917,18 +3167,33 @@ export default function SupplierBatchManagement() {
           <td style={{ textAlign: "center" }}>
             <button
               type="button"
-              className="sbm-btn sbm-btn-outline sbm-table-btn"
+              className={`sbm-btn sbm-table-btn ${record.status === "Inspecting" ? "sbm-btn-primary" : "sbm-btn-outline"}`}
               onClick={() => {
+                if (record.status === "Inspecting" && record.invoiceNo) {
+                  const invoice = invoiceService.getAll().find((item) =>
+                    String(item.invoiceNo || "") === String(record.invoiceNo)
+                    || (record.sourceInvoiceId != null
+                      && String(item.invoiceId || item.id || "") === String(record.sourceInvoiceId))
+                  );
+
+                  if (invoice) {
+                    handleCreateReceivingFromInvoice(invoice);
+                  } else {
+                    setError(`Không tìm thấy hóa đơn ${record.invoiceNo} để tiếp tục kiểm kê hàng.`);
+                  }
+                  return;
+                }
+
                 if (record.items) {
                   setSelectedReceivingId(record.receivingRecordId);
                   setReceivingDetails((cur) => ({ ...cur, [record.receivingRecordId]: record }));
                   setIsReceivingDetailOpen(true);
                 } else {
-                  navigate(`/supplier-batch-management/receiving/${record.receivingRecordId}`);
+                  openReceivingDetail(record.receivingRecordId);
                 }
               }}
             >
-              Xem chi tiết
+              {record.status === "Inspecting" ? "Tiếp tục kiểm kê" : "Xem chi tiết"}
             </button>
           </td>
         </tr>
@@ -2946,7 +3211,7 @@ export default function SupplierBatchManagement() {
         <Header />
 
         {/* Floating Toast Notifications */}
-        {(successMessage || error) && (
+        {(successMessage || error) && createPortal(
           <div className="sc-toast-container" role="region" aria-live="polite">
             {successMessage && (
               <div className="sbm-alert sc-modern-alert sc-alert-success" role="alert">
@@ -2995,10 +3260,54 @@ export default function SupplierBatchManagement() {
                 <div className="sc-alert-progress" key={error} />
               </div>
             )}
-          </div>
+          </div>,
+          document.body
         )}
 
-        <div className="sbm-container">
+        {isResetDataModalOpen && createPortal(
+          <div className="sbm-reset-data-backdrop" role="presentation" onMouseDown={() => !isResettingTestData && setIsResetDataModalOpen(false)}>
+            <div
+              className="sbm-reset-data-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="reset-test-data-title"
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              <div className="sbm-reset-data-icon"><AlertTriangle size={25} /></div>
+              <div className="sbm-reset-data-content">
+                <h2 id="reset-test-data-title">Xóa dữ liệu kiểm thử?</h2>
+                <p>Thao tác này sẽ xóa toàn bộ dữ liệu của ba tab:</p>
+                <ul>
+                  <li>Hợp đồng ngoại thương</li>
+                  <li>Hóa đơn thương mại</li>
+                  <li>Phiếu nhập kho và chi tiết liên quan</li>
+                </ul>
+                <p className="sbm-reset-data-warning">Dữ liệu Master, nhà cung cấp, người dùng và cấu trúc kho sẽ được giữ nguyên.</p>
+              </div>
+              <div className="sbm-reset-data-actions">
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-outline"
+                  disabled={isResettingTestData}
+                  onClick={() => setIsResetDataModalOpen(false)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className="sbm-btn sbm-reset-data-confirm"
+                  disabled={isResettingTestData}
+                  onClick={handleClearWorkflowTestData}
+                >
+                  {isResettingTestData ? <><Loader2 size={16} className="sc-spin" /> Đang xóa...</> : <><Trash2 size={16} /> Xác nhận xóa</>}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+        <div className="sbm-container sbm-list-page" style={{ display: (isInvoiceReceivingPage || isReceivingDetailOpen) ? "none" : undefined }}>
           {loading && <p>Đang tải dữ liệu...</p>}
           
           <div className="sbm-header">
@@ -3008,84 +3317,16 @@ export default function SupplierBatchManagement() {
                 Quản Lý Đơn Đặt Hàng &amp; Nhập Kho
               </h1>
             </div>
-          </div>
-
-
-          <div className="sbm-workflow-tabs" role="tablist" aria-label="Luồng nhập kho">
-            {/* Sales Contract */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "contracts"}
-              className={`sbm-workflow-tab tab-contracts ${activeTab === "contracts" ? "active" : ""}`}
-              onClick={() => {
-                setActiveTab("contracts");
-                setQuery("");
-                setSupplierFilter("");
-                setStatusFilter("");
-                setSalesContractCount(salesContractService.getAll().length);
-                navigate("?tab=contracts", { replace: true });
-              }}
-            >
-              <div className="sbm-workflow-icon-wrap">
-                <FileText size={20} />
-              </div>
-              <div className="sbm-workflow-text">
-                <div className="sbm-workflow-title">Hợp đồng ngoại thương</div>
-                <div className="sbm-workflow-subtitle">Sales Contract</div>
-              </div>
-              <span className="sbm-workflow-badge">{salesContractCount}</span>
-            </button>
-
-            {/* Commercial Invoice */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "invoices" || activeTab === "orders"}
-              className={`sbm-workflow-tab tab-orders ${activeTab === "invoices" || activeTab === "orders" ? "active" : ""}`}
-              onClick={() => {
-                setActiveTab("invoices");
-                setInvoiceCount(invoiceService.getAll().length);
-                setQuery("");
-                setSupplierFilter("");
-                setStatusFilter("");
-                navigate("?tab=invoices", { replace: true });
-              }}
-            >
-              <div className="sbm-workflow-icon-wrap">
-                <Receipt size={20} />
-              </div>
-              <div className="sbm-workflow-text">
-                <div className="sbm-workflow-title">Hóa đơn thương mại</div>
-                <div className="sbm-workflow-subtitle">Commercial Invoice</div>
-              </div>
-              <span className="sbm-workflow-badge">{invoiceCount}</span>
-            </button>
-
-            {/* Receiving Records */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "receiving"}
-              className={`sbm-workflow-tab tab-receiving ${activeTab === "receiving" ? "active" : ""}`}
-              onClick={() => {
-                setActiveTab("receiving");
-                setQuery("");
-                setSupplierFilter("");
-                setStatusFilter("");
-                navigate("?tab=receiving", { replace: true });
-              }}
-            >
-              <div className="sbm-workflow-icon-wrap">
-                <Warehouse size={20} />
-              </div>
-              <div className="sbm-workflow-text">
-                <div className="sbm-workflow-title">Phiếu nhập kho</div>
-                <div className="sbm-workflow-subtitle">Receiving Records</div>
-              </div>
-              <span className="sbm-workflow-badge">{filteredReceivingRecords.length}</span>
-            </button>
-
+            <div className="sbm-header-actions">
+              <button
+                type="button"
+                className="sbm-btn sbm-clear-test-data-btn"
+                onClick={() => setIsResetDataModalOpen(true)}
+                title="Xóa dữ liệu của 3 tab để kiểm thử lại từ đầu"
+              >
+                <Trash2 size={16} /> Xóa dữ liệu test
+              </button>
+            </div>
           </div>
 
           {activeTab !== "contracts" && activeTab !== "invoices" && activeTab !== "orders" && (
@@ -3208,12 +3449,34 @@ export default function SupplierBatchManagement() {
             {(activeTab === "invoices" || activeTab === "orders") && (
               <div className="sbm-panel" style={{ flex: 1, border: "none", background: "transparent", boxShadow: "none", padding: 0, overflow: "visible" }}>
                 <InvoiceManagement
+                  key={`invoice-management-${workflowResetVersion}`}
+                  receivingRecords={receivingRecords}
                   initialContractForImport={selectedContractForInvoice}
+                  initialInvoiceToView={selectedInvoiceToView}
                   onImportComplete={() => {
                     setInvoiceCount(invoiceService.getAll().length);
                   }}
+                  onOpenReconciliation={(contract) =>
+                    navigate(`?tab=contract-reconciliation&contract=${encodeURIComponent(contract.contractNo || contract.contractId)}`)
+                  }
                   onSelectReceiving={(inv) => {
+                    setSelectedInvoiceToView(null);
                     handleCreateReceivingFromInvoice(inv);
+                  }}
+                  onOpenReceivingRecord={(record, invoice) => {
+                    setSelectedInvoiceToView(null);
+                    if (record.status === "Inspecting") {
+                      handleCreateReceivingFromInvoice(invoice);
+                      return;
+                    }
+                    setActiveTab("receiving");
+                    navigate("?tab=receiving", { replace: true });
+                    setSelectedReceivingId(record.receivingRecordId);
+                    setReceivingDetails((current) => ({
+                      ...current,
+                      [record.receivingRecordId]: record,
+                    }));
+                    setIsReceivingDetailOpen(true);
                   }}
                 />
               </div>
@@ -3223,12 +3486,16 @@ export default function SupplierBatchManagement() {
             {activeTab === "contracts" && (
               <div className="sbm-panel" style={{ flex: 1, border: "none", background: "transparent", boxShadow: "none", padding: 0, overflow: "visible" }}>
                 <SalesContractManagement
+                  key={`sales-contract-management-${workflowResetVersion}`}
                   suppliers={suppliers}
                   warehouses={warehouses}
                   brands={brands}
                   types={types}
                   models={models}
                   receivingRecords={receivingRecords}
+                  reconciliationContractNo={reconciliationContractNo}
+                  onOpenReconciliation={(contract) => navigate(`?tab=contract-reconciliation&contract=${encodeURIComponent(contract.contractNo || contract.contractId)}`)}
+                  onCloseReconciliation={() => navigate("?tab=contracts")}
                   onSupplierAdded={(newSup) => {
                     if (newSup) {
                       setSuppliers((prev) => {
@@ -3248,11 +3515,31 @@ export default function SupplierBatchManagement() {
                     setInvoiceCount(invoiceService.getAll().length);
                     navigate("?tab=invoices", { replace: true });
                   }}
-                  onNavigateToInvoices={(contract) => {
+                  onInvoiceImported={() => {
+                    setInvoiceCount(invoiceService.getAll().length);
+                  }}
+                  onNavigateToInvoices={(contract, linkedInvoice) => {
                     setSelectedContractForInvoice(contract);
+                    const invoice = linkedInvoice || invoiceService.getByContractNo(contract.contractNo)[0] || null;
+                    setSelectedInvoiceToView(invoice);
                     setActiveTab("invoices");
                     setInvoiceCount(invoiceService.getAll().length);
                     navigate("?tab=invoices", { replace: true });
+                  }}
+                  onCreateReceiving={(invoice, existingRecord) => {
+                    setSelectedInvoiceToView(null);
+                    if (existingRecord && existingRecord.status !== "Inspecting") {
+                      setActiveTab("receiving");
+                      navigate("?tab=receiving", { replace: true });
+                      setSelectedReceivingId(existingRecord.receivingRecordId);
+                      setReceivingDetails((current) => ({
+                        ...current,
+                        [existingRecord.receivingRecordId]: existingRecord,
+                      }));
+                      setIsReceivingDetailOpen(true);
+                      return;
+                    }
+                    handleCreateReceivingFromInvoice(invoice);
                   }}
                 />
               </div>
@@ -3776,34 +4063,37 @@ export default function SupplierBatchManagement() {
 
 
       {/* ================= MODAL TẠO PHIẾU NHẬP KHO & CHỌN VỊ TRÍ TẤT CẢ SẢN PHẨM ================= */}
-      {isInvoiceReceivingModalOpen && invoiceForReceiving && (
+      {isInvoiceReceivingPage && isInvoiceReceivingModalOpen && invoiceForReceiving && (
         <div
-          className="sbm-modal-overlay"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !isSubmittingReceiving) {
-              setIsInvoiceReceivingModalOpen(false);
-            }
-          }}
-          style={{ background: "transparent", backdropFilter: "none" }}
+          className="sbm-invoice-receiving-page"
+          style={{ padding: "24px", width: "100%", boxSizing: "border-box" }}
         >
+          <nav className="workflow-breadcrumb" aria-label="Breadcrumb">
+            <button type="button" onClick={() => openLinkedInvoiceDetail(invoiceForReceiving.invoiceNo, invoiceForReceiving.invoiceId || invoiceForReceiving.id)}>
+              Hóa đơn {invoiceForReceiving.invoiceNo}
+            </button>
+            <ChevronRight size={14} />
+            <span>Phiếu nhập kho</span>
+            <ChevronRight size={14} />
+            <span>Kiểm kê hàng</span>
+          </nav>
           <div
-            className="sbm-modal-container receive-modal"
-            role="dialog"
-            aria-modal="true"
+            className="receive-modal sbm-invoice-receiving-card"
             style={{
-              width: "min(1240px, calc(100vw - 32px))",
-              maxHeight: "calc(100vh - 32px)",
-              height: "calc(100vh - 32px)",
+              width: "100%",
+              maxWidth: "none",
+              maxHeight: "none",
+              height: "auto",
               display: "flex",
               flexDirection: "column",
               borderRadius: "16px",
               boxShadow: "0 25px 60px -15px rgba(0,0,0,0.3), 0 0 0 1px #cbd5e1",
-              overflow: "hidden",
+              overflow: "visible",
             }}
           >
             {/* Modal Header */}
             <div
-              className="sbm-modal-header-dark"
+              className="sbm-modal-header-dark sbm-invoice-receiving-header"
               style={{
                 background: "linear-gradient(135deg, #1e293b 0%, #0f172a 100%)",
                 padding: "16px 24px",
@@ -3824,23 +4114,24 @@ export default function SupplierBatchManagement() {
                   Commercial Invoice: <strong style={{ color: "#38bdf8" }}>{invoiceForReceiving.invoiceNo}</strong> • Hợp đồng: <strong style={{ color: "#e2e8f0" }}>{invoiceForReceiving.contractNo || "Chưa gán"}</strong> • Quy mô: <strong style={{ color: "#4ade80" }}>{invoiceItemsWithLocation.length} sản phẩm</strong>
                 </p>
               </div>
-              <button
-                type="button"
-                className="sbm-modal-close-light"
-                aria-label="Đóng"
-                onClick={() => !isSubmittingReceiving && setIsInvoiceReceivingModalOpen(false)}
-              >
-                <X size={20} />
-              </button>
+              <div className="workflow-screen-links">
+                <button
+                  type="button"
+                  className="workflow-screen-link"
+                  style={{ color: "#7dd3fc" }}
+                  onClick={() => openLinkedInvoiceDetail(invoiceForReceiving.invoiceNo, invoiceForReceiving.invoiceId || invoiceForReceiving.id)}
+                >
+                  <ExternalLink size={14} /> Xem hóa đơn {invoiceForReceiving.invoiceNo}
+                </button>
+              </div>
             </div>
 
             {/* Modal Body */}
             <div
-              className="sbm-modal-body sbm-receiving-body"
+              className="sbm-modal-body sbm-receiving-body sbm-invoice-receiving-body"
               style={{
                 flex: "1 1 auto",
-                minHeight: 0,
-                overflowY: "auto",
+                overflow: "visible",
                 overflowX: "hidden",
                 padding: "20px 24px",
                 display: "flex",
@@ -4970,8 +5261,7 @@ export default function SupplierBatchManagement() {
                   className="sbm-detail-table-wrapper"
                   style={{
                     flex: 1,
-                    maxHeight: "44vh",
-                    overflowY: "auto",
+                    overflowX: "auto",
                     border: "1px solid #e2e8f0",
                     borderRadius: "8px 8px 0 0",
                   }}
@@ -5115,7 +5405,7 @@ export default function SupplierBatchManagement() {
                                   <option value="">-- Chọn vị trí kho --</option>
                                   {itemLocs.map((loc) => (
                                     <option key={loc.locationId} value={loc.locationId}>
-                                      {loc.locationName || loc.zone} ({loc.locationCode})
+                                      {formatWarehouseLocationOption(loc)} ({Number(loc.instrumentCount || 0)} đàn)
                                     </option>
                                   ))}
                                 </select>
@@ -5290,7 +5580,10 @@ export default function SupplierBatchManagement() {
                   <button
                     type="button"
                     className="sbm-btn sbm-btn-outline"
-                    onClick={() => setIsInvoiceReceivingModalOpen(false)}
+                    onClick={() => {
+                      setIsInvoiceReceivingModalOpen(false);
+                      navigate("?tab=invoices");
+                    }}
                     disabled={isSubmittingReceiving}
                   >
                     Hủy
@@ -5313,7 +5606,7 @@ export default function SupplierBatchManagement() {
                       disabled={isSubmittingReceiving}
                     >
                       <Check size={16} />
-                      {isSubmittingReceiving ? "Đang xử lý..." : `Xác nhận tạo phiếu nhập kho (¥${finalCompensationTotal.toLocaleString()})`}
+                      {isSubmittingReceiving ? "Đang nhập kho..." : "Xác nhận nhập kho"}
                     </button>
                   )}
 
@@ -5371,17 +5664,56 @@ export default function SupplierBatchManagement() {
       )}
 
 
-      {/* Receiving detail / container inspection modal */}
+      {/* Receiving detail / container inspection page */}
       {isReceivingDetailOpen && selectedReceivingDetail && (
-        <div className="sbm-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsReceivingDetailOpen(false); }}>
-          <div className="sbm-modal-container sbm-receiving-detail-modal" role="dialog" aria-modal="true" aria-labelledby="receiving-detail-title">
-            <div className="sbm-modal-header-dark">
-              <div><h2 id="receiving-detail-title" className="sbm-modal-title-light">Chi tiết phiếu nhập kho</h2><p className="sbm-modal-subtitle">{selectedReceivingDetail.receivingCode} · PO {selectedReceivingDetail.batchCode}</p></div>
-              <button type="button" className="sbm-modal-close-light" aria-label="Đóng" onClick={() => setIsReceivingDetailOpen(false)}><X size={24} /></button>
+        <div className="sbm-receiving-detail-page">
+          <nav className="workflow-breadcrumb" aria-label="Breadcrumb">
+            <button type="button" onClick={() => setIsReceivingDetailOpen(false)}>Quản lý nhập hàng</button>
+            <ChevronRight size={14} />
+            <button type="button" onClick={() => setIsReceivingDetailOpen(false)}>Danh sách phiếu nhập kho</button>
+            <ChevronRight size={14} />
+            <span>{selectedReceivingDetail.receivingCode}</span>
+          </nav>
+          <div className="sbm-receiving-detail-page-shell" aria-labelledby="receiving-detail-title">
+            <div className="sbm-receiving-detail-page-header">
+              <div className="sbm-receiving-detail-heading">
+                <div className="sbm-receiving-detail-icon"><Archive size={22} /></div>
+                <div>
+                  <span className="sbm-receiving-detail-eyebrow">PHIẾU NHẬP KHO</span>
+                  <div className="sbm-receiving-detail-title-row">
+                    <h2 id="receiving-detail-title">{selectedReceivingDetail.receivingCode}</h2>
+                    <span className={`sbm-badge ${getReceivingStatusBadgeClass(selectedReceivingDetail.status)}`}>
+                      {formatReceivingStatus(selectedReceivingDetail.status)}
+                    </span>
+                  </div>
+                  <p>Hợp đồng/PO: <strong>{selectedReceivingDetail.batchCode || "—"}</strong></p>
+                </div>
+              </div>
+              <div className="sbm-receiving-detail-header-actions">
+                {selectedReceivingDetail.invoiceNo && (
+                  <button
+                    type="button"
+                    className="workflow-screen-link"
+                    onClick={() => openLinkedInvoiceDetail(selectedReceivingDetail.invoiceNo, selectedReceivingDetail.sourceInvoiceId)}
+                  >
+                    <ExternalLink size={14} /> Hóa đơn {selectedReceivingDetail.invoiceNo}
+                  </button>
+                )}
+                <button type="button" className="sbm-btn sbm-btn-outline" onClick={() => setIsReceivingDetailOpen(false)}>
+                  <ArrowLeft size={16} /> Quay lại danh sách
+                </button>
+              </div>
             </div>
             <div className="sbm-modal-body sbm-receiving-detail-body">
-              <div className="sbm-detail-grid">
-                <div className="sbm-detail-field"><span>Trạng thái</span><strong><span className={`sbm-badge ${getReceivingStatusBadgeClass(selectedReceivingDetail.status)}`}>{formatReceivingStatus(selectedReceivingDetail.status)}</span></strong></div>
+              <section className="sbm-receiving-overview">
+                <div className="sbm-receiving-section-heading">
+                  <div>
+                    <span>THÔNG TIN TỔNG QUAN</span>
+                    <h3>Thông tin phiếu nhập kho</h3>
+                  </div>
+                  <small>Cập nhật lần cuối: {formatDate(selectedReceivingDetail.updatedAt || selectedReceivingDetail.createdAt || selectedReceivingDetail.receivedDate)}</small>
+                </div>
+                <div className="sbm-detail-grid sbm-receiving-overview-grid">
                 <div className="sbm-detail-field"><span>Ngày nhận</span><strong>{formatDate(selectedReceivingDetail.receivedDate)}</strong></div>
                 <div className="sbm-detail-field"><span>Nhà cung cấp</span><strong>{selectedReceivingDetail.supplierName || "—"}</strong></div>
                 <div className="sbm-detail-field"><span>Kho nhập</span><strong>{selectedReceivingDetail.warehouseName && selectedReceivingDetail.warehouseName !== "Main Piano Warehouse" ? selectedReceivingDetail.warehouseName : "PianoBeauty"}</strong></div>
@@ -5404,10 +5736,11 @@ export default function SupplierBatchManagement() {
                   </div>
                 )}
               </div>
+              </section>
 
               {selectedReceivingDetail.items ? (
                 /* CUSTOM INVOICE RECEIVING RECORD DETAIL */
-                <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginTop: "14px" }}>
+                <div className="sbm-receiving-detail-content">
                   {/* Shortage / Compensation Alert */}
                   {selectedReceivingDetail.compensationStatus === "PendingCompensation" || (selectedReceivingDetail.pendingCompensationItems && selectedReceivingDetail.pendingCompensationItems.length > 0) ? (
                     <div
@@ -5558,14 +5891,14 @@ export default function SupplierBatchManagement() {
                   )}
 
                   {/* Table of all actual received products */}
-                  <section className="sbm-detail-section">
+                  <section className="sbm-detail-section sbm-received-items-section">
                     {/* Category tabs for Detail View */}
                     <div style={{ display: "flex", gap: "6px", marginBottom: "12px", borderBottom: "1px solid #e2e8f0", paddingBottom: "8px" }}>
                       <button
                         type="button"
                         className={`sbm-btn sbm-btn-sm ${detailFilterCategoryTab === "all" ? "sbm-btn-primary" : "sbm-btn-outline"}`}
                         style={{ padding: "3px 10px", fontSize: "12px", borderRadius: "6px" }}
-                        onClick={() => setDetailFilterCategoryTab("all")}
+                        onClick={() => { setDetailFilterCategoryTab("all"); setDetailItemsPage(1); }}
                       >
                         Tất cả ({selectedReceivingDetail.items.length})
                       </button>
@@ -5573,7 +5906,7 @@ export default function SupplierBatchManagement() {
                         type="button"
                         className={`sbm-btn sbm-btn-sm ${detailFilterCategoryTab === "PIANO" ? "sbm-btn-primary" : "sbm-btn-outline"}`}
                         style={{ padding: "3px 10px", fontSize: "12px", borderRadius: "6px" }}
-                        onClick={() => setDetailFilterCategoryTab("PIANO")}
+                        onClick={() => { setDetailFilterCategoryTab("PIANO"); setDetailItemsPage(1); }}
                       >
                         🎹 Đàn Piano ({selectedReceivingDetail.items.filter((it) => (it.category || detectItemCategory(it)) === "PIANO").length})
                       </button>
@@ -5581,7 +5914,7 @@ export default function SupplierBatchManagement() {
                         type="button"
                         className={`sbm-btn sbm-btn-sm ${detailFilterCategoryTab === "ACCESSORY" ? "sbm-btn-primary" : "sbm-btn-outline"}`}
                         style={{ padding: "3px 10px", fontSize: "12px", borderRadius: "6px" }}
-                        onClick={() => setDetailFilterCategoryTab("ACCESSORY")}
+                        onClick={() => { setDetailFilterCategoryTab("ACCESSORY"); setDetailItemsPage(1); }}
                       >
                         🪑 Phụ kiện ({selectedReceivingDetail.items.filter((it) => (it.category || detectItemCategory(it)) === "ACCESSORY").length})
                       </button>
@@ -5589,7 +5922,7 @@ export default function SupplierBatchManagement() {
                         type="button"
                         className={`sbm-btn sbm-btn-sm ${detailFilterCategoryTab === "SPARE_PART" ? "sbm-btn-primary" : "sbm-btn-outline"}`}
                         style={{ padding: "3px 10px", fontSize: "12px", borderRadius: "6px" }}
-                        onClick={() => setDetailFilterCategoryTab("SPARE_PART")}
+                        onClick={() => { setDetailFilterCategoryTab("SPARE_PART"); setDetailItemsPage(1); }}
                       >
                         ⚙️ Linh kiện ({selectedReceivingDetail.items.filter((it) => (it.category || detectItemCategory(it)) === "SPARE_PART").length})
                       </button>
@@ -5602,27 +5935,25 @@ export default function SupplierBatchManagement() {
                         </h3>
                         <p className="sbm-section-help" style={{ margin: 0 }}>Tất cả các sản phẩm đã được gắn vị trí kho cụ thể.</p>
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                        <span className="sbm-badge sbm-badge-green">
-                          Đã gán vị trí kho 100%
-                        </span>
-                        {selectedReceivingDetail.items.some((it) => !it.instrumentId && it.locationId) && (
-                          <button
-                            type="button"
-                            className="sbm-btn sbm-btn-primary sbm-btn-sm"
-                            style={{ background: "#16a34a", borderColor: "#16a34a", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                            disabled={loading}
-                            onClick={handleSyncDetailItemsToWarehouse}
-                            title="Lưu các sản phẩm trong phiếu này thành thực thể nhạc cụ trong kho"
-                          >
-                            <Check size={14} /> {loading ? "Đang lưu..." : `Lưu sản phẩm vào kho (${selectedReceivingDetail.items.filter((it) => !it.instrumentId && it.locationId).length} cây)`}
-                          </button>
-                        )}
-                      </div>
+                      <span className="sbm-badge sbm-badge-green">
+                        Đã gán vị trí kho 100%
+                      </span>
                     </div>
 
-                    <div className="sbm-detail-table-wrapper" style={{ maxHeight: "400px", overflowY: "auto" }}>
-                      <table className="sbm-table sbm-detail-table" style={{ fontSize: "12px" }}>
+                    <div className="sbm-detail-table-wrapper sbm-received-items-table-wrapper">
+                      <table className="sbm-table sbm-detail-table sbm-received-items-table">
+                        <colgroup>
+                          <col className="sbm-received-col-index" />
+                          <col className="sbm-received-col-category" />
+                          <col className="sbm-received-col-name" />
+                          <col className="sbm-received-col-maker" />
+                          <col className="sbm-received-col-model" />
+                          <col className="sbm-received-col-serial" />
+                          <col className="sbm-received-col-quantity" />
+                          <col className="sbm-received-col-condition" />
+                          <col className="sbm-received-col-location" />
+                          <col className="sbm-received-col-price" />
+                        </colgroup>
                         <thead style={{ position: "sticky", top: 0, background: "#f8fafc", zIndex: 1 }}>
                           <tr>
                             <th style={{ width: "40px", textAlign: "center" }}>STT</th>
@@ -5638,12 +5969,7 @@ export default function SupplierBatchManagement() {
                           </tr>
                         </thead>
                         <tbody>
-                          {selectedReceivingDetail.items
-                            .filter((rItem) => {
-                              if (detailFilterCategoryTab === "all") return true;
-                              const cat = rItem.category || detectItemCategory(rItem);
-                              return cat === detailFilterCategoryTab;
-                            })
+                          {paginatedReceivingDetailItems
                             .map((rItem, rIdx) => {
                               const loc = availableLocationsList.find((l) => Number(l.locationId) === Number(rItem.locationId));
                               const cat = rItem.category || detectItemCategory(rItem);
@@ -5651,8 +5977,8 @@ export default function SupplierBatchManagement() {
                               const priceVnd = Math.round(Number(rItem.price || 0) * rate);
                               return (
                                 <tr key={rItem.id || rIdx}>
-                                  <td style={{ textAlign: "center", color: "#64748b" }}>{rItem.no || rIdx + 1}</td>
-                                  <td>
+                                  <td data-label="STT" style={{ textAlign: "center", color: "#64748b" }}>{rItem.no || ((detailItemsSafePage - 1) * DETAIL_ITEMS_PAGE_SIZE) + rIdx + 1}</td>
+                                  <td data-label="Phân loại">
                                     {cat === "ACCESSORY" ? (
                                       <span className="sbm-badge" style={{ background: "#f5f3ff", color: "#6d28d9", border: "1px solid #ddd6fe", fontSize: "11px" }}>
                                         🪑 Phụ kiện
@@ -5667,9 +5993,9 @@ export default function SupplierBatchManagement() {
                                       </span>
                                     )}
                                   </td>
-                                  <td>{rItem.usedInstrument}</td>
-                                  <td>{rItem.maker || "—"}</td>
-                                  <td>
+                                  <td data-label="Tên / Loại hàng">{rItem.usedInstrument}</td>
+                                  <td data-label="Thương hiệu">{rItem.maker || "—"}</td>
+                                  <td data-label="Model">
                                     <strong style={{ color: "#2563eb" }}>{rItem.modelNo}</strong>
                                     {rItem.isExtra && (
                                       <span className="sbm-badge" style={{ background: "#eff6ff", color: "#1d4ed8", fontSize: "10px", marginLeft: "4px" }}>
@@ -5677,7 +6003,7 @@ export default function SupplierBatchManagement() {
                                       </span>
                                     )}
                                   </td>
-                                  <td>
+                                  <td data-label="Số Serial & Mã kiểm kê">
                                     <div><span style={{ fontFamily: "monospace", fontWeight: 700 }}>{rItem.serialNo || "—"}</span></div>
                                     {rItem.inventoryNumber && (
                                       <div style={{ fontSize: "11px", color: "#166534", fontWeight: 600 }}>
@@ -5685,18 +6011,18 @@ export default function SupplierBatchManagement() {
                                       </div>
                                     )}
                                   </td>
-                                  <td style={{ textAlign: "center", fontWeight: 700 }}>{rItem.quantity || 1}</td>
-                                  <td style={{ textAlign: "center" }}>
+                                  <td data-label="Số lượng" style={{ textAlign: "center", fontWeight: 700 }}>{rItem.quantity || 1}</td>
+                                  <td data-label="Tình trạng" style={{ textAlign: "center" }}>
                                     <span className="sbm-badge sbm-badge-gray" style={{ fontSize: "11px" }}>
                                       {rItem.condition || "Used"}
                                     </span>
                                   </td>
-                                  <td>
+                                  <td data-label="Vị trí lưu kho">
                                     <span style={{ color: "#166534", fontWeight: 600 }}>
                                       {loc?.locationName || loc?.zone || (rItem.locationId ? `Vị trí #${rItem.locationId}` : "Chưa chọn")}
                                     </span>
                                   </td>
-                                  <td style={{ textAlign: "right" }}>
+                                  <td data-label="Đơn giá (¥ & VNĐ)" style={{ textAlign: "right" }}>
                                     <div style={{ color: "#166534", fontWeight: 700 }}>
                                       ¥{Number(rItem.price || 0).toLocaleString()}
                                     </div>
@@ -5710,6 +6036,43 @@ export default function SupplierBatchManagement() {
                         </tbody>
                       </table>
                     </div>
+                    {filteredReceivingDetailItems.length > 0 && (
+                      <div className="sbm-detail-items-pagination">
+                        <span>
+                          Hiển thị {(detailItemsSafePage - 1) * DETAIL_ITEMS_PAGE_SIZE + 1}–{Math.min(detailItemsSafePage * DETAIL_ITEMS_PAGE_SIZE, filteredReceivingDetailItems.length)} trên {filteredReceivingDetailItems.length} sản phẩm
+                        </span>
+                        <div className="sbm-detail-items-pagination-actions">
+                          <button
+                            type="button"
+                            className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                            disabled={detailItemsSafePage <= 1}
+                            onClick={() => setDetailItemsPage((page) => Math.max(1, page - 1))}
+                          >
+                            Trang trước
+                          </button>
+                          {Array.from({ length: detailItemsTotalPages }, (_, index) => index + 1).map((page) => (
+                            <button
+                              key={page}
+                              type="button"
+                              className={`sbm-btn sbm-btn-sm ${page === detailItemsSafePage ? "sbm-btn-primary" : "sbm-btn-outline"}`}
+                              aria-label={`Trang ${page}`}
+                              aria-current={page === detailItemsSafePage ? "page" : undefined}
+                              onClick={() => setDetailItemsPage(page)}
+                            >
+                              {page}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                            disabled={detailItemsSafePage >= detailItemsTotalPages}
+                            onClick={() => setDetailItemsPage((page) => Math.min(detailItemsTotalPages, page + 1))}
+                          >
+                            Trang sau
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </section>
                 </div>
               ) : (
@@ -6149,13 +6512,6 @@ export default function SupplierBatchManagement() {
                 </div>
               </section>
               )}
-            </div>
-            <div className="sbm-modal-footer sbm-receiving-detail-footer">
-              <button type="button" className="sbm-btn sbm-btn-outline" onClick={() => setIsReceivingDetailOpen(false)}>Đóng</button>
-              {["Draft", "Inspecting"].includes(selectedReceivingDetail.status) && <>
-                <button type="button" className="sbm-btn sbm-btn-danger" disabled={receivingIsMatched || loading} title={receivingIsMatched ? "Số lượng đã khớp PO" : "Gửi sai lệch cho Manager"} onClick={() => { setDiscrepancyBatchId(selectedReceivingDetail.batchId); setIsReceivingDetailOpen(false); setIsDiscrepancyModalOpen(true); }}>Báo cáo sai lệch</button>
-                <button type="button" className="sbm-btn sbm-btn-primary" disabled={!receivingIsMatched || loading} title={!receivingIsMatched ? "Tất cả sản phẩm phải đủ đúng số lượng PO" : ""} onClick={() => completeReceivingRecord(selectedReceivingDetail.receivingRecordId)}><ShieldCheck size={17} /> Xác nhận đủ số lượng thực tế</button>
-              </>}
             </div>
           </div>
         </div>
@@ -8264,18 +8620,18 @@ export function PurchaseOrderCreate() {
                               Giá nhập (VNĐ) <span style={{ color: "#dc2626" }}>*</span>
                             </label>
                             <input
-                              type="number"
-                              min="1"
+                              type="text"
+                              inputMode="numeric"
                               className="sbm-input"
                               style={{ height: "36px" }}
-                              placeholder="VD: 50000000"
+                              placeholder="VD: 50.000.000"
                               required
-                              value={item.proposedPurchasePrice}
+                              value={formatVndInput(item.proposedPurchasePrice)}
                               onChange={(event) =>
                                 updatePurchaseOrderItem(
                                   index,
                                   "proposedPurchasePrice",
-                                  event.target.value
+                                  sanitizeVndInput(event.target.value)
                                 )
                               }
                             />
@@ -8431,18 +8787,18 @@ export function PurchaseOrderCreate() {
                               Giá nhập (VNĐ) <span style={{ color: "#dc2626" }}>*</span>
                             </label>
                             <input
-                              type="number"
-                              min="1"
+                              type="text"
+                              inputMode="numeric"
                               required
                               className="sbm-input"
                               style={{ height: "36px" }}
-                              placeholder="VD: 150000"
-                              value={item.proposedPurchasePrice}
+                              placeholder="VD: 150.000"
+                              value={formatVndInput(item.proposedPurchasePrice)}
                               onChange={(event) =>
                                 updatePurchaseOrderItem(
                                   index,
                                   "proposedPurchasePrice",
-                                  event.target.value
+                                  sanitizeVndInput(event.target.value)
                                 )
                               }
                             />

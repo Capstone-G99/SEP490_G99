@@ -126,6 +126,9 @@ export default function InventoryTaskStaff() {
     return myTasks.find((t) => t.id === selectedTaskId) || myTasks[0] || null;
   }, [myTasks, selectedTaskId]);
 
+  // Must be initialized before effects and handlers that reference it.
+  const isReadOnly = selectedTask?.status === "submitted" || selectedTask?.status === "approved";
+
   const selectedReport = useMemo(() => {
     if (!selectedTask) return null;
     return reports.find((r) => r.taskId === selectedTask.id) || null;
@@ -478,9 +481,6 @@ export default function InventoryTaskStaff() {
 
     return { totalInst, normal, damaged, newDamaged, lost, boxIssues };
   }, [selectedTask, instrumentResults, groupedLocations, locationSummaries]);
-
-  // Is task read-only? (submitted or approved)
-  const isReadOnly = selectedTask?.status === "submitted" || selectedTask?.status === "approved";
 
   // Submit report to Manager
   const handleSubmitReport = (e) => {

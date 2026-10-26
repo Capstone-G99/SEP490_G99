@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -15,10 +16,31 @@ namespace PianoBeauty.API.Controllers;
 public class SalesContractsController : ControllerBase
 {
     private readonly PianoBeautyDbContext _dbContext;
+    private readonly IWebHostEnvironment _environment;
 
-    public SalesContractsController(PianoBeautyDbContext dbContext)
+    public SalesContractsController(PianoBeautyDbContext dbContext, IWebHostEnvironment environment)
     {
         _dbContext = dbContext;
+        _environment = environment;
+    }
+
+    private async Task<SalesContract?> FindContractAsync(string id)
+    {
+        if (long.TryParse(id, out var numericId))
+        {
+            var byId = await _dbContext.SalesContracts.FindAsync(numericId);
+            if (byId != null) return byId;
+        }
+
+        return await _dbContext.SalesContracts
+            .FirstOrDefaultAsync(c => c.ContractNo.ToLower() == id.ToLower());
+    }
+
+    private string GetOriginalPdfPath(long contractId)
+    {
+        var directory = Path.Combine(_environment.ContentRootPath, "App_Data", "sales-contract-pdfs");
+        Directory.CreateDirectory(directory);
+        return Path.Combine(directory, $"{contractId}.pdf");
     }
 
     [HttpGet]
@@ -51,6 +73,59 @@ public class SalesContractsController : ControllerBase
         }
 
         return Ok(contract);
+    }
+
+    [HttpPost("{id}/original-pdf")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(50 * 1024 * 1024)]
+    public async Task<IActionResult> UploadOriginalPdf(string id, IFormFile file)
+    {
+        var contract = await FindContractAsync(id);
+        if (contract == null)
+        {
+            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hợp đồng" } });
+        }
+
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest(new { error = new { code = "EMPTY_FILE", message = "File PDF không được để trống" } });
+        }
+
+        if (!string.Equals(Path.GetExtension(file.FileName), ".pdf", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(file.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { error = new { code = "INVALID_FILE_TYPE", message = "Chỉ chấp nhận file PDF" } });
+        }
+
+        var filePath = GetOriginalPdfPath(contract.ContractId);
+        await using var output = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        await file.CopyToAsync(output);
+
+        return Ok(new
+        {
+            contract.ContractId,
+            contract.ContractNo,
+            fileName = Path.GetFileName(file.FileName),
+            size = file.Length
+        });
+    }
+
+    [HttpGet("{id}/original-pdf")]
+    public async Task<IActionResult> DownloadOriginalPdf(string id)
+    {
+        var contract = await FindContractAsync(id);
+        if (contract == null)
+        {
+            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hợp đồng" } });
+        }
+
+        var filePath = GetOriginalPdfPath(contract.ContractId);
+        if (!System.IO.File.Exists(filePath))
+        {
+            return NotFound(new { error = new { code = "ORIGINAL_PDF_NOT_FOUND", message = "Hợp đồng chưa có file PDF gốc" } });
+        }
+
+        return PhysicalFile(filePath, "application/pdf", $"{contract.ContractNo}.pdf", enableRangeProcessing: true);
     }
 
     private async Task EnsureSupplierExistsAsync(string? sellerName, string? sellerPhone, string? sellerAddress)
@@ -108,7 +183,7 @@ public class SalesContractsController : ControllerBase
         await EnsureSupplierExistsAsync(contract.SellerName, contract.SellerPhone, contract.SellerAddress);
 
         var existing = await _dbContext.SalesContracts
-            .FirstOrDefaultAsync(c => c.ContractId == contract.ContractId || c.ContractNo.ToLower() == contract.ContractNo.ToLower());
+            .FirstOrDefaultAsync(c => (contract.ContractId > 0 && c.ContractId == contract.ContractId) || c.ContractNo.ToLower() == contract.ContractNo.ToLower());
 
         if (existing != null)
         {
@@ -179,6 +254,55 @@ public class SalesContractsController : ControllerBase
 
         await _dbContext.SaveChangesAsync();
         return Ok(contract);
+    }
+
+    /// <summary>
+    /// Temporary development helper: clears the three inbound workflow tabs
+    /// (Sales Contracts, Commercial Invoices and Receiving Records).
+    /// </summary>
+    [HttpDelete("test-data/workflow")]
+    public async Task<IActionResult> ClearWorkflowTestData()
+    {
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+        var deletionCounts = await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+
+            var detachedReturns = await _dbContext.DispatchOrders
+                .Where(order => order.ReturnReceivingRecordId != null)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(order => order.ReturnReceivingRecordId, (long?)null));
+            var deletedDiscrepancies = await _dbContext.DiscrepancyReports
+                .Where(report => report.ReceivingRecordId > 0)
+                .ExecuteDeleteAsync();
+            var deletedReceivings = await _dbContext.ReceivingRecords.ExecuteDeleteAsync();
+            var deletedInvoices = await _dbContext.CommercialInvoices.ExecuteDeleteAsync();
+            var deletedContracts = await _dbContext.SalesContracts.ExecuteDeleteAsync();
+
+            await transaction.CommitAsync();
+            return (deletedContracts, deletedInvoices, deletedReceivings, deletedDiscrepancies, detachedReturns);
+        });
+
+        var pdfDirectory = Path.Combine(_environment.ContentRootPath, "App_Data", "sales-contract-pdfs");
+        var deletedPdfFiles = 0;
+        if (Directory.Exists(pdfDirectory))
+        {
+            foreach (var filePath in Directory.EnumerateFiles(pdfDirectory, "*.pdf", SearchOption.TopDirectoryOnly))
+            {
+                System.IO.File.Delete(filePath);
+                deletedPdfFiles++;
+            }
+        }
+
+        return Ok(new
+        {
+            deletionCounts.deletedContracts,
+            deletionCounts.deletedInvoices,
+            deletionCounts.deletedReceivings,
+            deletionCounts.deletedDiscrepancies,
+            deletionCounts.detachedReturns,
+            deletedPdfFiles
+        });
     }
 
     [HttpDelete("{id}")]

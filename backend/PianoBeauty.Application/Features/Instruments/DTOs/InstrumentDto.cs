@@ -13,6 +13,7 @@ public class InstrumentDto
     public string? SerialNumber { get; set; }
     public string? Color { get; set; }
     public string? Size { get; set; }
+    public int? Year { get; set; }
     public string Condition { get; set; } = null!;
     public decimal PurchasePrice { get; set; }
     public decimal CurrentCostPrice { get; set; }

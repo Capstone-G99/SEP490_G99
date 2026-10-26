@@ -34,6 +34,7 @@ public class GetInstrumentByIdQueryHandler : IRequestHandler<GetInstrumentByIdQu
             SerialNumber = instrument.SerialNumber,
             Color = instrument.Color,
             Size = instrument.Size,
+            Year = instrument.Year,
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,

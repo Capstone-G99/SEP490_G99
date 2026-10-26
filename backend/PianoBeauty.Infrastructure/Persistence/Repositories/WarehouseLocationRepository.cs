@@ -140,6 +140,13 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
         return await _context.WarehouseLocations.FindAsync(id);
     }
 
+    public async Task<WarehouseLocation?> GetByCodeAsync(string code)
+    {
+        var normalizedCode = code.Trim().ToUpper();
+        return await _context.WarehouseLocations
+            .FirstOrDefaultAsync(l => l.LocationCode.ToUpper() == normalizedCode);
+    }
+
     public async Task<WarehouseLocation?> GetByIdWithWarehouseAsync(long id)
     {
         return await _context.WarehouseLocations
@@ -218,8 +225,9 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
 
     public async Task<bool> ExistsByCodeAsync(string code, long? excludeId = null)
     {
+        var normalizedCode = code.Trim().ToUpper();
         var query = _context.WarehouseLocations
-            .Where(l => l.LocationCode == code);
+            .Where(l => l.LocationCode.ToUpper() == normalizedCode);
         if (excludeId.HasValue)
         {
             query = query.Where(l => l.LocationId != excludeId.Value);

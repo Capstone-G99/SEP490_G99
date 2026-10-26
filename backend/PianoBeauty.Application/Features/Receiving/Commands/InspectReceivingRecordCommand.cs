@@ -165,6 +165,47 @@ public class InspectReceivingRecordCommandHandler
             passedLines.Add(l);
         }
 
+        var duplicatedLocation = passedLines
+            .Where(line => line.LocationId.HasValue)
+            .GroupBy(line => line.LocationId!.Value)
+            .FirstOrDefault(group => group.Count() > 1);
+        if (duplicatedLocation is not null)
+        {
+            return Result<ReceivingRecordDto>.Failure(
+                $"Ô lưu kho {duplicatedLocation.Key} đang được chọn cho nhiều cây đàn. Mỗi ô chỉ chứa một cây đàn", 409);
+        }
+
+        var targetLocationIds = passedLines
+            .Where(line => line.LocationId.HasValue)
+            .Select(line => line.LocationId!.Value)
+            .ToArray();
+        if (targetLocationIds.Length > 0)
+        {
+            var activeLocations = await _uow.WarehouseLocations.GetByStatusAsync(true);
+            if (activeLocations is not null)
+            {
+                var activeInstrumentLocations = activeLocations
+                    .Where(location => string.Equals(location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase))
+                    .Select(location => location.LocationId)
+                    .ToHashSet();
+                var invalidLocationId = targetLocationIds.FirstOrDefault(id => !activeInstrumentLocations.Contains(id));
+                if (invalidLocationId > 0)
+                {
+                    return Result<ReceivingRecordDto>.Failure(
+                        $"Ô lưu kho {invalidLocationId} không hợp lệ hoặc đã bị xóa", 409);
+                }
+            }
+
+            var occupiedLocationIds = await _uow.Instruments.GetOccupiedLocationIdsAsync(
+                targetLocationIds, cancellationToken: cancellationToken)
+                ?? new HashSet<long>();
+            if (occupiedLocationIds.Count > 0)
+            {
+                return Result<ReceivingRecordDto>.Failure(
+                    $"Các ô {string.Join(", ", occupiedLocationIds.OrderBy(id => id))} đã có đàn. Mỗi ô chỉ chứa một cây đàn", 409);
+            }
+        }
+
         // The provider runs with EnableRetryOnFailure (AGENT.md §4), so the whole
         // unit of work — the CountForDateAsync read included — has to run inside
         // IUnitOfWork.ExecuteInTransactionAsync. Opening a transaction here and

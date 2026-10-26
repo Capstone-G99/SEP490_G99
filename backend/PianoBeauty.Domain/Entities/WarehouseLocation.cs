@@ -15,11 +15,11 @@ namespace PianoBeauty.Domain.Entities
         /// </summary>
         public string? Zone { get; set; }
         /// <summary>
-        /// Dãy (Aisle): áp dụng cho vị trí lưu trữ linh kiện
+        /// Hàng/Dãy (Aisle): hàng đối với nhạc cụ, dãy đối với linh kiện
         /// </summary>
         public string? Aisle { get; set; }
         /// <summary>
-        /// Kệ (Rack): áp dụng cho vị trí lưu trữ linh kiện
+        /// Ô/Kệ (Rack): ô đối với nhạc cụ, kệ đối với linh kiện
         /// </summary>
         public string? Rack { get; set; }
         /// <summary>

@@ -9,6 +9,7 @@ public class CreateInstrumentDto
     public string? SerialNumber { get; set; }
     public string? Color { get; set; }
     public string? Size { get; set; }
+    public int? Year { get; set; }
     public string Condition { get; set; } = null!;
     public decimal PurchasePrice { get; set; }
     public decimal CurrentCostPrice { get; set; }
@@ -23,6 +24,7 @@ public class UpdateInstrumentDto
     public string? SerialNumber { get; set; }
     public string? Color { get; set; }
     public string? Size { get; set; }
+    public int? Year { get; set; }
     public string Condition { get; set; } = null!;
     public decimal PurchasePrice { get; set; }
     public decimal CurrentCostPrice { get; set; }
@@ -34,4 +36,9 @@ public class UpdateInstrumentDto
 public class UpdateInstrumentStatusDto
 {
     public string Status { get; set; } = null!;
+}
+
+public class UpdateInstrumentNotesDto
+{
+    public string? Notes { get; set; }
 }

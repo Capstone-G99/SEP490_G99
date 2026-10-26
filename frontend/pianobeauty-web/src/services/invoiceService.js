@@ -9,6 +9,23 @@ if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
 }
 
 const STORAGE_KEY = "pb_commercial_invoices";
+const ORIGINAL_FILE_DB = "pianobeauty-original-documents";
+const ORIGINAL_FILE_STORE = "commercial-invoice-files";
+
+const openOriginalFileDb = () => new Promise((resolve, reject) => {
+  const request = indexedDB.open(ORIGINAL_FILE_DB, 2);
+  request.onupgradeneeded = () => {
+    const db = request.result;
+    if (!db.objectStoreNames.contains("sales-contract-pdfs")) {
+      db.createObjectStore("sales-contract-pdfs", { keyPath: "contractNo" });
+    }
+    if (!db.objectStoreNames.contains(ORIGINAL_FILE_STORE)) {
+      db.createObjectStore(ORIGINAL_FILE_STORE, { keyPath: "invoiceNo" });
+    }
+  };
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
 
 export const toHalfWidth = (str) => {
   if (!str) return "";
@@ -204,6 +221,74 @@ const sanitizeInvoiceItems = (items) => {
 };
 
 export const invoiceService = {
+  async saveOriginalFile(invoiceNo, file) {
+    if (!invoiceNo || !file) return false;
+    const key = String(invoiceNo).trim().toLowerCase();
+    const db = await openOriginalFileDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction(ORIGINAL_FILE_STORE, "readwrite");
+        transaction.objectStore(ORIGINAL_FILE_STORE).put({
+          invoiceNo: key,
+          fileName: file.name || invoiceNo,
+          mimeType: file.type || "application/octet-stream",
+          blob: file,
+          savedAt: new Date().toISOString(),
+        });
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file, file.name || invoiceNo);
+      await axiosClient.post(`/api/v1/invoices/${encodeURIComponent(invoiceNo)}/original-file`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+    } catch (error) {
+      console.warn("Original invoice file was saved locally but could not be uploaded to the server:", error?.message);
+    }
+    return true;
+  },
+
+  async getOriginalFile(invoiceNo) {
+    if (!invoiceNo) return null;
+    try {
+      const response = await axiosClient.get(
+        `/api/v1/invoices/${encodeURIComponent(invoiceNo)}/original-file`,
+        { responseType: "blob" }
+      );
+      const disposition = response.headers?.["content-disposition"] || "";
+      const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+      const plainName = disposition.match(/filename="?([^";]+)"?/i)?.[1];
+      return {
+        invoiceNo: String(invoiceNo).trim().toLowerCase(),
+        fileName: encodedName ? decodeURIComponent(encodedName) : (plainName || String(invoiceNo)),
+        mimeType: response.data?.type || response.headers?.["content-type"] || "application/octet-stream",
+        blob: response.data,
+        source: "server",
+      };
+    } catch (error) {
+      if (error?.response?.status !== 404) throw error;
+    }
+
+    const db = await openOriginalFileDb();
+    try {
+      return await new Promise((resolve, reject) => {
+        const request = db.transaction(ORIGINAL_FILE_STORE, "readonly")
+          .objectStore(ORIGINAL_FILE_STORE)
+          .get(String(invoiceNo).trim().toLowerCase());
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  },
+
   // Retrieve all commercial invoices from localStorage (synchronous)
   getAll() {
     try {
@@ -986,8 +1071,8 @@ export const invoiceService = {
         const m = line.match(/ADDRESS:\s*(.*)/i);
         if (m) buyerAddress = m[1].trim();
       }
-      if (/TEL:\s*(\+?[0-9\-]+)/i.test(line) && !buyerTel) {
-        const m = line.match(/TEL:\s*(\+?[0-9\-]+)/i);
+      if (/TEL:\s*(\+?[0-9-]+)/i.test(line) && !buyerTel) {
+        const m = line.match(/TEL:\s*(\+?[0-9-]+)/i);
         if (m) buyerTel = m[1].trim();
       }
       if (/Email:\s*([^\s]+)/i.test(line)) {

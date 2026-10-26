@@ -9,6 +9,23 @@ if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
 }
 
 const STORAGE_KEY = "pb_sales_contracts";
+const ORIGINAL_PDF_DB = "pianobeauty-original-documents";
+const ORIGINAL_PDF_STORE = "sales-contract-pdfs";
+
+const openOriginalPdfDb = () => new Promise((resolve, reject) => {
+  const request = indexedDB.open(ORIGINAL_PDF_DB, 2);
+  request.onupgradeneeded = () => {
+    const db = request.result;
+    if (!db.objectStoreNames.contains(ORIGINAL_PDF_STORE)) {
+      db.createObjectStore(ORIGINAL_PDF_STORE, { keyPath: "contractNo" });
+    }
+    if (!db.objectStoreNames.contains("commercial-invoice-files")) {
+      db.createObjectStore("commercial-invoice-files", { keyPath: "invoiceNo" });
+    }
+  };
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
 
 export const toHalfWidth = (str) => {
   if (!str) return "";
@@ -18,6 +35,85 @@ export const toHalfWidth = (str) => {
 };
 
 export const salesContractService = {
+  async saveOriginalPdf(contractNo, file) {
+    if (!contractNo || !file || (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name || ""))) return false;
+    // Save locally first so a temporarily unavailable/outdated backend never
+    // makes an otherwise successful contract import fail.
+    const db = await openOriginalPdfDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction(ORIGINAL_PDF_STORE, "readwrite");
+        transaction.objectStore(ORIGINAL_PDF_STORE).put({
+          contractNo: String(contractNo).trim().toLowerCase(),
+          fileName: file.name || `${contractNo}.pdf`,
+          mimeType: file.type || "application/pdf",
+          blob: file,
+          savedAt: new Date().toISOString(),
+        });
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file, file.name || `${contractNo}.pdf`);
+      await axiosClient.post(`/api/v1/sales-contracts/${encodeURIComponent(contractNo)}/original-pdf`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+    } catch (error) {
+      console.warn("Original PDF was saved locally but could not be uploaded to the server:", error?.message);
+    }
+
+    return true;
+  },
+
+  async getOriginalPdf(contractNo) {
+    if (!contractNo) return null;
+    try {
+      const response = await axiosClient.get(
+        `/api/v1/sales-contracts/${encodeURIComponent(contractNo)}/original-pdf`,
+        { responseType: "blob" }
+      );
+      return {
+        contractNo: String(contractNo).trim().toLowerCase(),
+        fileName: `${contractNo}.pdf`,
+        mimeType: "application/pdf",
+        blob: response.data,
+        source: "server",
+      };
+    } catch (error) {
+      if (error?.response?.status !== 404) throw error;
+    }
+
+    // Contracts imported before server-side storage was added can still use
+    // the copy kept by this browser.
+    const db = await openOriginalPdfDb();
+    try {
+      const localPdf = await new Promise((resolve, reject) => {
+        const request = db.transaction(ORIGINAL_PDF_STORE, "readonly")
+          .objectStore(ORIGINAL_PDF_STORE)
+          .get(String(contractNo).trim().toLowerCase());
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+      });
+      if (localPdf?.blob) {
+        // Best-effort migration for PDFs imported before server-side storage
+        // was available. Do not delay opening the local file.
+        const formData = new FormData();
+        formData.append("file", localPdf.blob, localPdf.fileName || `${contractNo}.pdf`);
+        axiosClient.post(`/api/v1/sales-contracts/${encodeURIComponent(contractNo)}/original-pdf`, formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        }).catch(() => {});
+      }
+      return localPdf;
+    } finally {
+      db.close();
+    }
+  },
+
   // Retrieve all contracts from localStorage (synchronous)
   getAll() {
     try {
@@ -176,6 +272,11 @@ export const salesContractService = {
   clearAll() {
     localStorage.removeItem(STORAGE_KEY);
     return [];
+  },
+
+  async clearWorkflowTestData() {
+    const response = await axiosClient.delete("/api/v1/sales-contracts/test-data/workflow");
+    return response?.data || {};
   },
 
   getById(id) {
@@ -441,8 +542,8 @@ export const salesContractService = {
         const m = line.match(/ADDRESS:\s*(.*)/i);
         if (m) buyerAddress = m[1].trim();
       }
-      if (/TEL:\s*(\+?[0-9\-]+)/i.test(line) && !buyerTel) {
-        const m = line.match(/TEL:\s*(\+?[0-9\-]+)/i);
+      if (/TEL:\s*(\+?[0-9-]+)/i.test(line) && !buyerTel) {
+        const m = line.match(/TEL:\s*(\+?[0-9-]+)/i);
         if (m) buyerTel = m[1].trim();
       }
       if (/Email:\s*([^\s]+)/i.test(line)) {

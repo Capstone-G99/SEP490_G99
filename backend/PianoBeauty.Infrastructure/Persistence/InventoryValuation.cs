@@ -47,8 +47,11 @@ public static class InventoryValuation
 
     public static async Task CreateReceivedLotsAsync(PianoBeautyDbContext db, ReceivingRecord record, CancellationToken ct)
     {
+        var receivingEntryIds = record.QuantityEntries
+            .Select(e => e.ReceivingQuantityEntryId)
+            .ToList();
         var existingLotEntryIds = await db.SparePartLots
-            .Where(l => l.ReceivingQuantityEntryId != null && record.QuantityEntries.Select(e => e.ReceivingQuantityEntryId).Contains(l.ReceivingQuantityEntryId.Value))
+            .Where(l => l.ReceivingQuantityEntryId != null && receivingEntryIds.Contains(l.ReceivingQuantityEntryId.Value))
             .Select(l => l.ReceivingQuantityEntryId!.Value)
             .ToListAsync(ct);
 

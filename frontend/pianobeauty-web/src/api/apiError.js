@@ -8,5 +8,11 @@ export function apiErrorMessage(error, fallback = 'Không thể tải dữ liệ
       return messages.join('. ');
     }
   }
-  return data?.error?.message || data?.message || data?.title || error?.message || fallback;
+  // GlobalExceptionMiddleware intentionally uses a generic public message for
+  // HTTP 500, but also returns `detailed` so the UI can identify the actual
+  // failing database/business operation while running the admin application.
+  if (data?.message === 'An internal server error occurred.' && data?.detailed) {
+    return data.detailed;
+  }
+  return data?.error?.message || data?.message || data?.detailed || data?.title || error?.message || fallback;
 }

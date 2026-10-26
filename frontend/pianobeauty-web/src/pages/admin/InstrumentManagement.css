@@ -1142,6 +1142,227 @@
   gap: 18px;
 }
 
+.im-age-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  padding: 4px 8px;
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.im-discount-tag {
+  display: table;
+  margin: 4px auto 0;
+  padding: 3px 7px;
+  border: 1px solid #fbbf24;
+  border-radius: 999px;
+  color: #b45309;
+  background: #fffbeb;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.im-icon-btn.im-discount-btn {
+  color: #b45309;
+}
+
+.im-icon-btn.im-discount-btn:hover,
+.im-icon-btn.im-discount-btn.active {
+  color: #92400e;
+  border-color: #fbbf24;
+  background: #fffbeb;
+}
+
+.im-icon-btn.im-liquidation-btn {
+  color: #dc2626;
+}
+
+.im-icon-btn.im-liquidation-btn:hover:not(:disabled) {
+  color: #991b1b;
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.im-icon-btn.im-liquidation-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.im-action-modal {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.im-action-modal-body {
+  display: grid;
+  gap: 12px;
+  padding: 22px 24px;
+}
+
+.im-action-modal-body p {
+  margin: 0;
+  color: #475569;
+  line-height: 1.55;
+}
+
+.im-action-modal-body label {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.im-action-modal-body small {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.im-discount-input-wrap,
+.im-discount-price-input-wrap {
+  display: grid;
+  grid-template-columns: 1fr 44px;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.im-discount-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.im-discount-mode {
+  display: grid;
+  gap: 4px;
+  padding: 13px;
+  border: 1px solid #dbe3ee;
+  border-radius: 10px;
+  color: #334155;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.im-discount-mode:hover {
+  border-color: #c4b5fd;
+  background: #faf8ff;
+}
+
+.im-discount-mode.active {
+  color: #6d28d9;
+  border-color: #8b5cf6;
+  background: #f5f3ff;
+  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.1);
+}
+
+.im-discount-mode small {
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+@media (max-width: 520px) {
+  .im-discount-mode-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.im-discount-input-wrap:focus-within,
+.im-discount-price-input-wrap:focus-within {
+  border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12);
+}
+
+.im-discount-input-wrap .im-input,
+.im-discount-price-input-wrap .im-input {
+  border: 0;
+  box-shadow: none;
+}
+
+.im-discount-input-wrap > span,
+.im-discount-price-input-wrap > span {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: #92400e;
+  background: #fffbeb;
+  font-weight: 800;
+}
+
+.im-liquidation-title {
+  color: #b91c1c;
+}
+
+.im-action-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  color: #991b1b;
+  background: #fef2f2;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.im-action-warning svg {
+  flex: 0 0 auto;
+}
+
+.im-liquidation-confirm-btn {
+  color: #ffffff;
+  background: #dc2626;
+}
+
+.im-liquidation-confirm-btn:hover {
+  background: #b91c1c;
+}
+
+.im-action-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  color: #334155;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.im-action-option span {
+  display: grid;
+  gap: 2px;
+}
+
+.im-action-option small {
+  color: #64748b;
+  font-weight: 400;
+}
+
+.im-action-option-danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fff7f7;
+}
+
+.im-action-option-danger:hover {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
 .im-brand-section {
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -1228,6 +1449,11 @@
 .im-price-text {
   font-weight: 600;
   color: #0f172a;
+}
+
+.im-final-price-text {
+  color: #047857;
+  font-weight: 800;
 }
 
 .im-status-disposal {

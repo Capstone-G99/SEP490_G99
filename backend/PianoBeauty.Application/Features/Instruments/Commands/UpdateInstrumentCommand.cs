@@ -3,6 +3,7 @@ using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Instruments.DTOs;
+using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Instruments.Commands;
@@ -51,12 +52,31 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
         {
             return Result<InstrumentDto>.Failure("Không tìm thấy vị trí", 404);
         }
+        if (request.Dto.LocationId.HasValue)
+        {
+            var location = await _locationRepository.GetByIdAsync(request.Dto.LocationId.Value);
+            if (location is null || !location.IsActive ||
+                !string.Equals(location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase))
+            {
+                return Result<InstrumentDto>.Failure("Ô lưu kho nhạc cụ không hợp lệ hoặc đã bị xóa", 409);
+            }
+
+            var occupied = await _instrumentRepository.GetOccupiedLocationIdsAsync(
+                [request.Dto.LocationId.Value], request.Id, cancellationToken);
+            var isLiquidation = InventoryLifecycle.NormalizeCondition(request.Dto.Condition) == "Unrepairable" ||
+                request.Dto.Status is "PendingDisposal" or "Chờ thanh lý";
+            if (!isLiquidation && occupied.Contains(request.Dto.LocationId.Value))
+            {
+                return Result<InstrumentDto>.Failure("Mỗi ô chỉ được chứa một cây đàn", 409);
+            }
+        }
 
         instrument.InstrumentTypeId = request.Dto.InstrumentTypeId;
         instrument.ModelId = request.Dto.ModelId;
         instrument.SerialNumber = request.Dto.SerialNumber;
         instrument.Color = request.Dto.Color;
         instrument.Size = request.Dto.Size;
+        instrument.Year = request.Dto.Year;
         instrument.Condition = request.Dto.Condition;
         instrument.PurchasePrice = request.Dto.PurchasePrice;
         instrument.CurrentCostPrice = request.Dto.CurrentCostPrice;
@@ -82,6 +102,7 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
             SerialNumber = instrument.SerialNumber,
             Color = instrument.Color,
             Size = instrument.Size,
+            Year = instrument.Year,
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,

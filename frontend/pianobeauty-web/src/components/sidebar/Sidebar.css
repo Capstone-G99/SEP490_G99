@@ -30,7 +30,7 @@
 
   width: 250px;
   height: 100%;
-  padding: 22px 12px 78px;
+  padding: 22px 12px 0;
 
   background: #ffffff;
   border-right: 1px solid #eeeaf4;
@@ -38,10 +38,7 @@
   color: #626174;
   font-family: "Inter", sans-serif;
 
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #ddd2ed transparent;
+  overflow: hidden;
 
   opacity: 1;
   visibility: visible;
@@ -53,15 +50,15 @@
     visibility 0.25s ease;
 }
 
-.sidebar-content::-webkit-scrollbar {
+.sidebar-navigation::-webkit-scrollbar {
   width: 5px;
 }
 
-.sidebar-content::-webkit-scrollbar-track {
+.sidebar-navigation::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.sidebar-content::-webkit-scrollbar-thumb {
+.sidebar-navigation::-webkit-scrollbar-thumb {
   background: #ddd2ed;
   border-radius: 10px;
 }
@@ -200,6 +197,7 @@ body.sidebar-collapsed .sidebar-toggle:active {
   font-weight: 800;
   letter-spacing: -0.8px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .sidebar-logo-icon {
@@ -266,12 +264,19 @@ body.sidebar-collapsed .sidebar-toggle:active {
    NAVIGATION
 ======================================== */
 
-.sidebar-navigation { padding-bottom: 30px;
+.sidebar-navigation {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 5px;
 
   width: 100%;
+  min-height: 0;
+  padding-bottom: 18px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ddd2ed transparent;
 }
 
 .sidebar-link {
@@ -446,10 +451,10 @@ body.sidebar-collapsed .sidebar-toggle:active {
 
 /* Khu vực đăng xuất cố định ở cuối sidebar */
 .sidebar-logout-container {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
+  position: static;
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0 -12px;
   padding: 12px;
   box-sizing: border-box;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, #ffffff 35%);

@@ -40,6 +40,10 @@ export const warehouseLocationService = {
     );
     return data;
   },
+  async clearInventoryTestData() {
+    const { data } = await axiosClient.delete(`${API_ENDPOINTS.warehouseLocations}/test-data/inventory`);
+    return data;
+  },
 };
 export const supplierService = collection(API_ENDPOINTS.suppliers);
 
