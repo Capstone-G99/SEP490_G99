@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   ClipboardList,
   Plus,
@@ -27,6 +27,10 @@ import {
   RotateCcw,
   ArrowRight,
   TrendingUp,
+  MinusSquare,
+  ChevronDown,
+  ChevronUp,
+  Package,
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
@@ -34,13 +38,103 @@ import inventoryAuditService from "../../api/inventoryAuditService.js";
 import { warehouseLocationService } from "../../api/masterDataService.js";
 import instrumentService from "../../api/instrumentService.js";
 import sparePartService from "../../api/sparePartService.js";
+import accessoryService from "../../api/accessoryService.js";
 import userService from "../../api/userService.js";
 import { getCurrentUser } from "../../api/authStorage.js";
+import { notificationService } from "../../services/notificationService";
+import modal from "../../services/modalService";
 import "./InventoryTaskAssignment.css";
+
+// Helpers to accurately determine Zone and Aisle matching WarehouseLocation
+export const getCategoryKey = (loc) => {
+  const z = String(loc?.zone || '').toUpperCase().trim();
+  const d = String(loc?.description || '').toUpperCase().trim();
+  const c = String(loc?.locationCode || '').toUpperCase().trim();
+  const a = String(loc?.aisle || '').toUpperCase().trim();
+  
+  if (d.includes('[CAT:LIQUIDATION]') || z.includes('THANH') || z.includes('LIQUIDATION') || d.includes('THANH LÝ') || c.startsWith('TL-') || (!loc?.rack && c.startsWith('TL'))) {
+    return 'LIQUIDATION';
+  }
+  if (d.includes('[CAT:ACCESSORY]') || z.includes('PHỤ KIỆN') || z.includes('PHU KIEN') || z.includes('ACCESSORY') || d.includes('PHỤ KIỆN') || c.startsWith('PK-') || (!loc?.rack && c.startsWith('PK'))) {
+    return 'ACCESSORY';
+  }
+  if (d.includes('[CAT:USED]') || z.includes('CŨ') || z.includes('USED') || d.includes('ĐÀN CŨ')) {
+    return 'USED';
+  }
+  if (d.includes('[CAT:NEW]') || z.includes('MỚI') || z.includes('NEW') || d.includes('ĐÀN MỚI')) {
+    return 'NEW';
+  }
+  if (a.includes('THANH LÝ')) return 'LIQUIDATION';
+  if (a.includes('PHỤ KIỆN')) return 'ACCESSORY';
+  if (a.includes('CŨ')) return 'USED';
+  return 'NEW';
+};
+
+export const getInstrumentZoneName = (loc) => {
+  const z = String(loc?.zone || '').trim();
+  if (z) {
+    if (z.toLowerCase() === 'mới' || z.toUpperCase() === 'NEW' || z.toLowerCase().includes('đàn mới')) return 'Khu vực Đàn Mới';
+    if (z.toLowerCase() === 'cũ' || z.toUpperCase() === 'USED' || z.toLowerCase().includes('đàn cũ')) return 'Khu vực Đàn Cũ';
+    if (z.toLowerCase() === 'thanh lý' || z.toUpperCase() === 'LIQUIDATION' || z.toLowerCase().includes('thanh lý')) return 'Khu vực Đàn Thanh Lý';
+    if (z.toLowerCase() === 'phụ kiện' || z.toUpperCase() === 'ACCESSORY' || z.toLowerCase().includes('phụ kiện')) return 'Khu vực Phụ Kiện';
+    return z;
+  }
+  const cat = getCategoryKey(loc);
+  if (cat === 'USED') return 'Khu vực Đàn Cũ';
+  if (cat === 'LIQUIDATION') return 'Khu vực Đàn Thanh Lý';
+  if (cat === 'ACCESSORY') return 'Khu vực Phụ Kiện';
+  return 'Khu vực Đàn Mới';
+};
+
+export const getInstrumentAisleName = (loc) => {
+  const a = String(loc?.aisle || '').trim();
+  if (a) return a;
+  return 'Dãy chung';
+};
+
+export const formatContainerStatus = (rawStatus) => {
+  if (!rawStatus) return "Chưa kiểm tra";
+  const s = String(rawStatus).toLowerCase().trim();
+  if (s === "good") return "Đầy đủ & Nguyên vẹn";
+  if (s === "shortage") return "Hao hụt / Thiếu số lượng";
+  if (s === "damaged_box") return "Rách / Hư bao bì";
+  if (s === "damaged") return "Hư hỏng";
+  if (s === "lost") return "Bị mất";
+  return rawStatus;
+};
+
+export const getContainerBadgeClass = (rawStatus) => {
+  const s = String(rawStatus || "").toLowerCase().trim();
+  if (s === "good") return "res-badge res-ok";
+  if (s === "lost") return "res-badge res-lost";
+  if (s === "shortage" || s === "damaged_box" || s === "damaged") return "res-badge res-damaged";
+  return "res-badge res-box";
+};
 
 export default function InventoryTaskAssignment() {
   const navigate = useNavigate();
   const currentUser = getCurrentUser();
+  const role = (currentUser?.role || currentUser?.roleCode || '').trim().toUpperCase();
+  const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+
+  useEffect(() => {
+    if (role && !isOwner) {
+      if (role === 'ADMIN') {
+        navigate('/personnel-management', { replace: true });
+      } else if (['STAFF', 'WAREHOUSE_STAFF'].includes(role)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (role === 'REPAIR_TECHNICIAN' || role === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(role)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (role === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [role, isOwner, navigate]);
+
 
   // Core data states
   const [tasks, setTasks] = useState([]);
@@ -48,6 +142,8 @@ export default function InventoryTaskAssignment() {
   const [locations, setLocations] = useState([]);
   const [instruments, setInstruments] = useState([]);
   const [spareParts, setSpareParts] = useState([]);
+  const [accessories, setAccessories] = useState([]);
+  const [expandedAisleKeys, setExpandedAisleKeys] = useState(new Set());
   const [staffUsers, setStaffUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -92,16 +188,18 @@ export default function InventoryTaskAssignment() {
   const loadSystemData = async () => {
     setLoading(true);
     try {
-      const [locList, instList, spList, userRes] = await Promise.all([
+      const [locList, instList, spList, accList, userRes] = await Promise.all([
         warehouseLocationService.getAll({ isActive: true }).catch(() => []),
         instrumentService.getEveryItem().catch(() => []),
         sparePartService.getAll().catch(() => []),
+        accessoryService.getAll().catch(() => []),
         userService.getEveryUser().catch(() => ({ items: [] })),
       ]);
 
       setLocations(Array.isArray(locList) ? locList : []);
       setInstruments(Array.isArray(instList) ? instList : []);
       setSpareParts(Array.isArray(spList) ? spList : []);
+      setAccessories(Array.isArray(accList) ? accList : []);
 
       const allUsers = Array.isArray(userRes) ? userRes : (userRes?.items || []);
       setStaffUsers(allUsers);
@@ -118,6 +216,7 @@ export default function InventoryTaskAssignment() {
   };
 
   useEffect(() => {
+    if (role && !isOwner) return;
     loadSystemData();
     refreshTasks();
 
@@ -131,24 +230,59 @@ export default function InventoryTaskAssignment() {
       window.removeEventListener("stocktake-updated", handleUpdate);
       window.removeEventListener("inventory-audit-changed", handleUpdate);
     };
-  }, []);
+  }, [role, isOwner]);
 
-  // Map locations with their item counts
+  // Map locations with their item counts (Instruments, Accessories, Spare Parts)
   const enrichedLocations = useMemo(() => {
     return locations.map((loc) => {
-      const isInst = loc.locationType === "INSTRUMENT";
+      // 1. Strict separation: SPARE_PART is ONLY when locationType is explicitly 'SPARE_PART'
+      const isSparePart = (loc.locationType || "").toUpperCase() === "SPARE_PART";
+
+      let isAccessory = false;
+      let isInst = false;
+      let normalizedType = "";
+      let zoneName = "";
+      let aisleName = "";
+
+      if (isSparePart) {
+        normalizedType = "SPARE_PART";
+        zoneName = loc.zone?.trim() || "Khu Vực Linh Kiện";
+        aisleName = loc.aisle?.trim() || (loc.rack ? `Dãy kệ ${loc.rack}` : "Dãy linh kiện");
+      } else {
+        // Instrument layout location (Piano or Accessory)
+        const catKey = getCategoryKey(loc);
+        isAccessory = catKey === "ACCESSORY" ||
+          (loc.locationType || "").toUpperCase() === "ACCESSORY" ||
+          (loc.zone || "").toLowerCase().includes("phụ kiện") ||
+          (loc.locationCode || "").startsWith("PK-");
+
+        isInst = !isAccessory;
+        normalizedType = isAccessory ? "ACCESSORY" : "INSTRUMENT";
+        zoneName = isAccessory
+          ? (loc.zone?.trim() || "Khu vực Phụ Kiện")
+          : getInstrumentZoneName(loc);
+        aisleName = getInstrumentAisleName(loc);
+      }
+
+      // Instruments: only at piano locations
       const locInstruments = isInst
-        ? instruments.filter((inst) => inst.locationId === loc.locationId)
+        ? instruments.filter((inst) => Number(inst.locationId) === Number(loc.locationId))
         : [];
       const newInstCount = locInstruments.filter(
         (i) => String(i.condition || "").toLowerCase() === "new" || String(i.condition || "").toLowerCase().includes("mới")
       ).length;
       const usedInstCount = locInstruments.length - newInstCount;
 
-      // Spare part containers & boxes on this shelf
+      // Accessories: only at accessory locations
+      const locAccessories = isAccessory
+        ? accessories.filter((acc) => Number(acc.locationId) === Number(loc.locationId))
+        : [];
+      const accessoryCount = locAccessories.length;
+      const totalAccessoryStock = locAccessories.reduce((sum, a) => sum + (Number(a.stockQuantity ?? a.quantity ?? a.stock ?? 0)), 0);
+
+      // Spare part containers: only at spare part locations
       let containers = [];
-      if (!isInst) {
-        // Source 1: Check loc.partStock from backend (which accurately groups stock into boxes)
+      if (isSparePart) {
         if (Array.isArray(loc.partStock) && loc.partStock.length > 0) {
           containers = loc.partStock
             .filter((s) => Number(s.remainingQuantity) > 0 || (Number(s.receivedQuantity) > 0 && s.remainingQuantity != null))
@@ -165,7 +299,6 @@ export default function InventoryTaskAssignment() {
             }));
         }
 
-        // Source 2: Check loc.containers from receiving records
         if (containers.length === 0 && Array.isArray(loc.containers) && loc.containers.length > 0) {
           containers = loc.containers
             .filter((c) => Number(c.quantity) > 0 || Number(c.remainingQuantity) > 0)
@@ -180,7 +313,6 @@ export default function InventoryTaskAssignment() {
             }));
         }
 
-        // Source 3: Check spareParts master data assigned to this location
         if (containers.length === 0) {
           const locSpareParts = (spareParts || []).filter(
             (sp) => Number(sp.locationId) === Number(loc.locationId) && Number(sp.stockQuantity) > 0
@@ -221,43 +353,208 @@ export default function InventoryTaskAssignment() {
 
       return {
         ...loc,
+        locationType: normalizedType,
+        isAccessory,
+        isSparePart,
+        isInstrument: isInst,
+        zone: zoneName,
+        aisle: aisleName,
         instruments: locInstruments,
         instrumentCount: locInstruments.length,
         newInstCount,
         usedInstCount,
+        accessories: locAccessories,
+        accessoryCount,
+        totalAccessoryStock,
         containers,
         containerCount,
         totalPartQuantity,
       };
     });
-  }, [locations, instruments, spareParts]);
+  }, [locations, instruments, spareParts, accessories]);
 
-  // Unique Zones
+  // Unique Zones for filter dropdown
   const zones = useMemo(() => {
     const set = new Set();
-    locations.forEach((loc) => {
+    enrichedLocations.forEach((loc) => {
       if (loc.zone) set.add(loc.zone);
     });
     return Array.from(set).sort();
-  }, [locations]);
+  }, [enrichedLocations]);
 
-  // Filtered locations in creation modal
-  const modalFilteredLocations = useMemo(() => {
+  // Hierarchical Grouping for Zone - Aisle (Đàn & Phụ kiện) + Spare Part Racks
+  const groupedZones = useMemo(() => {
     const q = locationSearch.trim().toLowerCase();
-    return enrichedLocations.filter((loc) => {
-      if (locationTypeFilter !== "ALL" && loc.locationType !== locationTypeFilter) return false;
+
+    // 1. Non-spare parts: Đàn & Phụ kiện (Gom theo Khu vực -> Dãy)
+    const instAccLocs = enrichedLocations.filter((loc) => {
+      if (loc.locationType === "SPARE_PART") return false;
       if (locationZoneFilter !== "ALL" && loc.zone !== locationZoneFilter) return false;
       if (q) {
         const matchCode = (loc.locationCode || "").toLowerCase().includes(q);
         const matchName = (loc.locationName || "").toLowerCase().includes(q);
         const matchZone = (loc.zone || "").toLowerCase().includes(q);
-        if (!matchCode && !matchName && !matchZone) return false;
+        const matchAisle = (loc.aisle || "").toLowerCase().includes(q);
+        if (!matchCode && !matchName && !matchZone && !matchAisle) return false;
       }
       return true;
     });
-  }, [enrichedLocations, locationTypeFilter, locationZoneFilter, locationSearch]);
 
-  // Toggle location selection
+    const zoneMap = new Map();
+    instAccLocs.forEach((loc) => {
+      const zName = loc.zone;
+      if (!zoneMap.has(zName)) {
+        zoneMap.set(zName, {
+          zoneName: zName,
+          isAccessory: loc.locationType === "ACCESSORY" || zName.toLowerCase().includes("phụ kiện"),
+          aisleMap: new Map(),
+        });
+      }
+      const zoneObj = zoneMap.get(zName);
+      const aName = loc.aisle;
+      if (!zoneObj.aisleMap.has(aName)) {
+        zoneObj.aisleMap.set(aName, {
+          aisleKey: `${zName}__${aName}`,
+          aisleName: aName,
+          zoneName: zName,
+          isAccessory: loc.locationType === "ACCESSORY" || aName.toLowerCase().includes("phụ kiện") || zName.toLowerCase().includes("phụ kiện"),
+          locations: [],
+        });
+      }
+      zoneObj.aisleMap.get(aName).locations.push(loc);
+    });
+
+    const zonesList = Array.from(zoneMap.values()).map((z) => {
+      const aisles = Array.from(z.aisleMap.values()).map((a) => {
+        // Sort locations within this aisle naturally by rack / locationCode
+        a.locations.sort((l1, l2) => (l1.rack || l1.locationCode || '').localeCompare(l2.rack || l2.locationCode || '', 'vi', { numeric: true }));
+
+        const locIds = a.locations.map((l) => l.locationId);
+        const selectedCount = locIds.filter((id) => selectedLocationIds.has(id)).length;
+        const isSelected = locIds.length > 0 && selectedCount === locIds.length;
+        const isPartial = selectedCount > 0 && selectedCount < locIds.length;
+
+        const instrumentCount = a.locations.reduce((sum, l) => sum + (l.instrumentCount || 0), 0);
+        const newInstCount = a.locations.reduce((sum, l) => sum + (l.newInstCount || 0), 0);
+        const usedInstCount = a.locations.reduce((sum, l) => sum + (l.usedInstCount || 0), 0);
+        const accessoryCount = a.locations.reduce((sum, l) => sum + (l.accessoryCount || 0), 0);
+        const totalAccessoryStock = a.locations.reduce((sum, l) => sum + (l.totalAccessoryStock || 0), 0);
+
+        return {
+          ...a,
+          locationIds: locIds,
+          selectedCount,
+          isSelected,
+          isPartial,
+          instrumentCount,
+          newInstCount,
+          usedInstCount,
+          accessoryCount,
+          totalAccessoryStock,
+        };
+      });
+
+      // Sort aisles naturally (Dãy 01, Dãy 02, Dãy 03...)
+      aisles.sort((a1, a2) => a1.aisleName.localeCompare(a2.aisleName, 'vi', { numeric: true }));
+
+      const allLocIds = aisles.flatMap((a) => a.locationIds);
+      const allSelectedCount = allLocIds.filter((id) => selectedLocationIds.has(id)).length;
+      const isAllSelected = allLocIds.length > 0 && allSelectedCount === allLocIds.length;
+      const isPartial = allSelectedCount > 0 && allSelectedCount < allLocIds.length;
+
+      const totalInstruments = aisles.reduce((sum, a) => sum + a.instrumentCount, 0);
+      const newInstCount = aisles.reduce((sum, a) => sum + a.newInstCount, 0);
+      const usedInstCount = aisles.reduce((sum, a) => sum + a.usedInstCount, 0);
+      const totalAccessories = aisles.reduce((sum, a) => sum + a.accessoryCount, 0);
+      const totalAccessoryStock = aisles.reduce((sum, a) => sum + a.totalAccessoryStock, 0);
+
+      return {
+        zoneName: z.zoneName,
+        isAccessory: z.isAccessory,
+        aisles,
+        allLocationIds: allLocIds,
+        totalLocations: allLocIds.length,
+        selectedCount: allSelectedCount,
+        isAllSelected,
+        isPartial,
+        totalInstruments,
+        newInstCount,
+        usedInstCount,
+        totalAccessories,
+        totalAccessoryStock,
+      };
+    });
+
+    // Sort zones logically: Khu vực Đàn Mới -> Khu vực Đàn Cũ -> Khu vực Đàn Thanh Lý -> Khu vực Phụ Kiện
+    const ZONE_ORDER = {
+      'Khu vực Đàn Mới': 1,
+      'Khu vực Đàn Cũ': 2,
+      'Khu vực Đàn Thanh Lý': 3,
+      'Khu vực Phụ Kiện': 4,
+    };
+    zonesList.sort((z1, z2) => {
+      const order1 = ZONE_ORDER[z1.zoneName] || 99;
+      const order2 = ZONE_ORDER[z2.zoneName] || 99;
+      if (order1 !== order2) return order1 - order2;
+      return z1.zoneName.localeCompare(z2.zoneName, 'vi');
+    });
+
+    // 2. Spare Part Locations (Kệ linh kiện ONLY)
+    const sparePartLocs = enrichedLocations.filter((loc) => {
+      if (loc.locationType !== "SPARE_PART") return false;
+      if (locationZoneFilter !== "ALL" && loc.zone !== locationZoneFilter) return false;
+      if (q) {
+        const matchCode = (loc.locationCode || "").toLowerCase().includes(q);
+        const matchName = (loc.locationName || "").toLowerCase().includes(q);
+        const matchZone = (loc.zone || "").toLowerCase().includes(q);
+        const matchRack = (loc.rack || "").toLowerCase().includes(q);
+        if (!matchCode && !matchName && !matchZone && !matchRack) return false;
+      }
+      return true;
+    });
+
+    // Sort spare parts by Zone, Aisle, Rack
+    sparePartLocs.sort((l1, l2) => {
+      const zDiff = (l1.zone || '').localeCompare(l2.zone || '', 'vi');
+      if (zDiff !== 0) return zDiff;
+      return (l1.rack || l1.locationCode || '').localeCompare(l2.rack || l2.locationCode || '', 'vi', { numeric: true });
+    });
+
+    return {
+      instAccZones: zonesList,
+      sparePartLocs,
+    };
+  }, [enrichedLocations, locationZoneFilter, locationSearch, selectedLocationIds]);
+
+  // Toggle selection for an entire Aisle (Dãy)
+  const toggleAisle = (aisle) => {
+    setSelectedLocationIds((prev) => {
+      const next = new Set(prev);
+      const isAllSelected = aisle.locationIds.every((id) => next.has(id));
+      if (isAllSelected) {
+        aisle.locationIds.forEach((id) => next.delete(id));
+      } else {
+        aisle.locationIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  // Toggle selection for an entire Zone (Khu vực)
+  const toggleZone = (zone) => {
+    setSelectedLocationIds((prev) => {
+      const next = new Set(prev);
+      const isAllSelected = zone.allLocationIds.every((id) => next.has(id));
+      if (isAllSelected) {
+        zone.allLocationIds.forEach((id) => next.delete(id));
+      } else {
+        zone.allLocationIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  // Toggle single location
   const toggleLocation = (locId) => {
     setSelectedLocationIds((prev) => {
       const next = new Set(prev);
@@ -270,10 +567,30 @@ export default function InventoryTaskAssignment() {
     });
   };
 
+  // Toggle expand/collapse drawer for an aisle
+  const toggleExpandAisle = (aisleKey) => {
+    setExpandedAisleKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(aisleKey)) next.delete(aisleKey);
+      else next.add(aisleKey);
+      return next;
+    });
+  };
+
+  // Select all visible locations
   const handleSelectAllVisibleLocations = () => {
     setSelectedLocationIds((prev) => {
       const next = new Set(prev);
-      modalFilteredLocations.forEach((loc) => next.add(loc.locationId));
+      if (locationTypeFilter !== "SPARE_PART") {
+        groupedZones.instAccZones.forEach((z) => {
+          z.allLocationIds.forEach((id) => next.add(id));
+        });
+      }
+      if (locationTypeFilter !== "INST_ACC") {
+        groupedZones.sparePartLocs.forEach((l) => {
+          next.add(l.locationId);
+        });
+      }
       return next;
     });
   };
@@ -285,48 +602,60 @@ export default function InventoryTaskAssignment() {
   // Stats calculation for modal summary
   const modalSelectedSummary = useMemo(() => {
     let instCount = 0;
-    let boxCount = 0;
     let newInst = 0;
     let usedInst = 0;
+    let accStock = 0;
+    let accCount = 0;
+    let boxCount = 0;
+
+    const selectedAisleKeys = new Set();
 
     enrichedLocations.forEach((loc) => {
       if (selectedLocationIds.has(loc.locationId)) {
         if (loc.locationType === "INSTRUMENT") {
-          instCount += loc.instrumentCount;
-          newInst += loc.newInstCount;
-          usedInst += loc.usedInstCount;
+          instCount += loc.instrumentCount || 0;
+          newInst += loc.newInstCount || 0;
+          usedInst += loc.usedInstCount || 0;
+          if (loc.aisle) selectedAisleKeys.add(`${loc.zone}__${loc.aisle}`);
+        } else if (loc.locationType === "ACCESSORY") {
+          accStock += loc.totalAccessoryStock || 0;
+          accCount += loc.accessoryCount || 0;
+          if (loc.aisle) selectedAisleKeys.add(`${loc.zone}__${loc.aisle}`);
         } else {
-          boxCount += loc.containerCount;
+          boxCount += loc.containerCount || 0;
         }
       }
     });
 
     return {
+      aisleCount: selectedAisleKeys.size,
       locationCount: selectedLocationIds.size,
       instCount,
       newInst,
       usedInst,
+      accStock,
+      accCount,
       boxCount,
     };
   }, [enrichedLocations, selectedLocationIds]);
 
   // Handle Create Task
-  const handleCreateTask = (e) => {
+  const handleCreateTask = async (e) => {
     e.preventDefault();
 
     if (!formStaffId) {
-      alert("Vui lòng chọn nhân viên kho phụ trách.");
+      await modal.alert("Vui lòng chọn nhân viên kho phụ trách.", "Thông báo", { variant: "warning" });
       return;
     }
 
     const assignedStaff = warehouseStaffUsers.find((u) => String(u.userId || u.id) === String(formStaffId));
     if (!assignedStaff) {
-      alert("Chỉ được phân công cho nhân viên có vai trò Nhân viên kho (Warehouse Staff).");
+      await modal.alert("Chỉ được phân công cho nhân viên có vai trò Nhân viên kho (Warehouse Staff).", "Thông báo", { variant: "warning" });
       return;
     }
 
     if (selectedLocationIds.size === 0) {
-      alert("Vui lòng chọn ít nhất 1 vị trí để kiểm kê.");
+      await modal.alert("Vui lòng chọn ít nhất 1 vị trí để kiểm kê.", "Thông báo", { variant: "warning" });
       return;
     }
 
@@ -337,14 +666,15 @@ export default function InventoryTaskAssignment() {
     const snapshotItems = [];
 
     selectedLocs.forEach((loc) => {
-      if (loc.locationType === "INSTRUMENT") {
-        loc.instruments.forEach((inst) => {
+      if (loc.locationType === "INSTRUMENT" || loc.instruments?.length > 0) {
+        (loc.instruments || []).forEach((inst) => {
           snapshotItems.push({
             type: "INSTRUMENT",
             locationId: loc.locationId,
             locationCode: loc.locationCode,
             locationName: loc.locationName,
             zone: loc.zone,
+            aisle: loc.aisle,
             instrumentId: inst.instrumentId,
             id: inst.inventoryNumber || inst.instrumentId,
             inventoryNumber: inst.inventoryNumber,
@@ -356,8 +686,31 @@ export default function InventoryTaskAssignment() {
             rawItem: inst,
           });
         });
-      } else {
-        // Spare part containers
+      }
+
+      if (loc.locationType === "ACCESSORY" || loc.accessories?.length > 0) {
+        (loc.accessories || []).forEach((acc, idx) => {
+          snapshotItems.push({
+            type: "ACCESSORY",
+            locationId: loc.locationId,
+            locationCode: loc.locationCode,
+            locationName: loc.locationName,
+            zone: loc.zone,
+            aisle: loc.aisle,
+            accessoryId: acc.accessoryId,
+            id: `ACC-${acc.accessoryId || idx + 1}`,
+            accessoryCode: acc.accessoryCode || `PK-${acc.accessoryId}`,
+            name: acc.accessoryName || acc.name || "Phụ kiện",
+            category: acc.category || "Phụ kiện",
+            brand: acc.brand || "",
+            stockQuantity: Number(acc.stockQuantity ?? acc.quantity ?? acc.stock ?? 1),
+            expectedQuantity: Number(acc.stockQuantity ?? acc.quantity ?? acc.stock ?? 1),
+            rawItem: acc,
+          });
+        });
+      }
+
+      if (loc.locationType === "SPARE_PART") {
         (loc.containers || []).forEach((c, idx) => {
           snapshotItems.push({
             type: "SPARE_PART_CONTAINER",
@@ -365,6 +718,7 @@ export default function InventoryTaskAssignment() {
             locationCode: loc.locationCode,
             locationName: loc.locationName,
             zone: loc.zone,
+            aisle: loc.aisle,
             containerId: c.containerId || `BOX-${loc.locationId}-${idx + 1}`,
             containerCode: c.containerCode || c.boxCode || c.containerName || `THUNG-${idx + 1}`,
             sparePartId: c.sparePartId,
@@ -376,9 +730,12 @@ export default function InventoryTaskAssignment() {
       }
     });
 
-    const defaultTitle = `Kiểm kê ${selectedLocs.length} vị trí (${selectedLocs.map((l) => l.locationCode).slice(0, 3).join(", ")}${selectedLocs.length > 3 ? "..." : ""})`;
+    const uniqueAisles = Array.from(new Set(selectedLocs.map((l) => l.aisle || "Dãy chung"))).filter(Boolean);
+    const defaultTitle = uniqueAisles.length > 0
+      ? `Kiểm kê ${uniqueAisles.slice(0, 3).join(", ")}${uniqueAisles.length > 3 ? "..." : ""} (${selectedLocs.length} vị trí)`
+      : `Kiểm kê ${selectedLocs.length} vị trí kho`;
 
-    inventoryAuditService.createTask({
+    const createdTask = inventoryAuditService.createTask({
       title: formTitle.trim() || defaultTitle,
       staffId: formStaffId,
       staffName,
@@ -395,6 +752,36 @@ export default function InventoryTaskAssignment() {
       items: snapshotItems,
     });
 
+    // Tự động gửi thông báo đến tài khoản của Nhân viên kho phụ trách (Warehouse Staff)
+    try {
+      const deadlineText = createdTask.deadline
+        ? new Date(createdTask.deadline).toLocaleDateString("vi-VN")
+        : "Sớm nhất";
+      notificationService.add({
+        type: "INVENTORY_TASK_ASSIGNED",
+        role: "WAREHOUSE_STAFF",
+        targetUserId: assignedStaff.userId || assignedStaff.id,
+        targetUsername: assignedStaff.username,
+        targetEmail: assignedStaff.email,
+        assignedToStaffId: formStaffId,
+        assignedToStaffName: staffName,
+        title: "Nhiệm vụ kiểm kho mới",
+        desc: `Bạn vừa được giao nhiệm vụ kiểm kho: "${createdTask.title}" (${selectedLocs.length} vị trí, ${snapshotItems.length} sản phẩm). Hạn chót: ${deadlineText}.`,
+        time: "Vừa xong",
+        data: {
+          taskId: createdTask.id,
+          taskTitle: createdTask.title,
+          staffId: formStaffId,
+          staffName,
+          deadline: createdTask.deadline,
+          locationCount: selectedLocs.length,
+          itemCount: snapshotItems.length,
+        },
+      });
+    } catch (err) {
+      console.warn("Không thể gửi thông báo phân công kiểm kho:", err);
+    }
+
     // Reset and close
     setShowCreateModal(false);
     setFormTitle("");
@@ -403,7 +790,7 @@ export default function InventoryTaskAssignment() {
     setFormNote("");
     setSelectedLocationIds(new Set());
     refreshTasks();
-    alert("Đã phân công nhiệm vụ kiểm kê thành công!");
+    await modal.alert("Đã phân công nhiệm vụ kiểm kê thành công!", "Thành công", { variant: "success" });
   };
 
   // KPIs
@@ -452,6 +839,19 @@ export default function InventoryTaskAssignment() {
     setShowRejectInput(false);
   };
 
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+
+  useEffect(() => {
+    const targetTaskId = searchParams.get("taskId") || location.state?.taskId;
+    if (targetTaskId && tasks.length > 0) {
+      const foundTask = tasks.find((t) => t.id === targetTaskId);
+      if (foundTask) {
+        handleOpenReview(foundTask);
+      }
+    }
+  }, [location.search, location.state, tasks]);
+
   // Approve Report
   const handleApproveReport = async () => {
     if (!reviewTask) return;
@@ -461,7 +861,8 @@ export default function InventoryTaskAssignment() {
       "- Các cây đàn mới bị hỏng -> Phân loại 'Đàn cũ' & Trạng thái 'Chưa sửa chữa'\n" +
       "- Các cây đàn bị mất -> Trạng thái 'Bị mất'";
 
-    if (!window.confirm(confirmMsg)) return;
+    const confirmed = await modal.confirm({ title: "Phê duyệt kết quả kiểm kê", message: confirmMsg, variant: "warning", confirmText: "Xác nhận duyệt" });
+    if (!confirmed) return;
 
     setActionLoading(true);
     try {
@@ -472,25 +873,42 @@ export default function InventoryTaskAssignment() {
       const damagedCount = res.updatedPianos.filter((p) => p.type === "damaged").length;
       const lostCount = res.updatedPianos.filter((p) => p.type === "lost").length;
 
-      alert(
+      await modal.alert(
         `Phê duyệt thành công!\n\n` +
         `Đã tự động cập nhật:\n` +
         `• ${damagedCount} đàn mới bị hỏng -> Chuyển thành Đàn cũ (Chưa sửa chữa)\n` +
-        `• ${lostCount} đàn bị mất -> Chuyển trạng thái Bị mất`
+        `• ${lostCount} đàn bị mất -> Chuyển trạng thái Bị mất`,
+        "Phê duyệt thành công",
+        { variant: "success" }
       );
+
+      // Gửi thông báo đến nhân viên kho phụ trách
+      try {
+        notificationService.add({
+          type: "INVENTORY_TASK_ASSIGNED",
+          role: "WAREHOUSE_STAFF",
+          targetUserId: reviewTask.staffId,
+          targetUsername: reviewTask.staffName,
+          title: "Đợt kiểm kê đã được Quản lý duyệt",
+          desc: `Quản lý đã phê duyệt và hoàn tất kết quả kiểm kho cho nhiệm vụ "${reviewTask.title}".`,
+          time: "Vừa xong",
+          data: { taskId: reviewTask.id },
+        });
+      } catch {}
+
       setReviewTask(null);
     } catch (err) {
-      alert("Lỗi khi duyệt kết quả: " + (err.message || "Vui lòng thử lại"));
+      await modal.alert("Lỗi khi duyệt kết quả: " + (err.message || "Vui lòng thử lại"), "Lỗi", { variant: "danger" });
     } finally {
       setActionLoading(false);
     }
   };
 
   // Reject Report
-  const handleRejectReport = () => {
+  const handleRejectReport = async () => {
     if (!reviewTask) return;
     if (!rejectionReason.trim()) {
-      alert("Vui lòng nhập lý do yêu cầu kiểm tra lại.");
+      await modal.alert("Vui lòng nhập lý do yêu cầu kiểm tra lại.", "Thông báo", { variant: "warning" });
       return;
     }
 
@@ -498,18 +916,39 @@ export default function InventoryTaskAssignment() {
     try {
       inventoryAuditService.rejectReport(reviewTask.id, rejectionReason);
       refreshTasks();
-      alert("Đã gửi yêu cầu kiểm tra lại cho nhân viên kho.");
+
+      // Gửi thông báo yêu cầu kiểm lại đến nhân viên kho phụ trách
+      try {
+        notificationService.add({
+          type: "INVENTORY_TASK_ASSIGNED",
+          role: "WAREHOUSE_STAFF",
+          targetUserId: reviewTask.staffId,
+          targetUsername: reviewTask.staffName,
+          title: "Yêu cầu kiểm tra lại kho",
+          desc: `Quản lý yêu cầu kiểm tra lại nhiệm vụ "${reviewTask.title}". Lý do: "${rejectionReason.trim()}".`,
+          time: "Vừa xong",
+          data: { taskId: reviewTask.id },
+        });
+      } catch {}
+
+      await modal.alert("Đã gửi yêu cầu kiểm tra lại cho nhân viên kho.", "Thành công", { variant: "success" });
       setReviewTask(null);
     } catch (err) {
-      alert("Lỗi: " + err.message);
+      await modal.alert("Lỗi: " + err.message, "Lỗi", { variant: "danger" });
     } finally {
       setActionLoading(false);
     }
   };
 
   // Delete task
-  const handleDeleteTask = (taskId) => {
-    if (window.confirm("Bạn có chắc muốn xóa nhiệm vụ kiểm kê này?")) {
+  const handleDeleteTask = async (taskId) => {
+    const confirmed = await modal.confirm({
+      title: "Xóa nhiệm vụ kiểm kê",
+      message: "Bạn có chắc muốn xóa nhiệm vụ kiểm kê này?",
+      variant: "danger",
+      confirmText: "Xóa nhiệm vụ",
+    });
+    if (confirmed) {
       inventoryAuditService.deleteTask(taskId);
       refreshTasks();
     }
@@ -535,6 +974,10 @@ export default function InventoryTaskAssignment() {
 
   const activeReport = reviewTask ? reports.find((r) => r.taskId === reviewTask.id) : null;
 
+  if (role && !isOwner) {
+    return null;
+  }
+
   return (
     <div className="personnel-layout">
       <Sidebar />
@@ -553,39 +996,15 @@ export default function InventoryTaskAssignment() {
               <ClipboardList size={16} />
               <span>Phân công kiểm kho</span>
             </button>
-            <button
-              type="button"
-              className="stocktake-nav-tab"
-              onClick={() => navigate("/staff/inventory-stocktake")}
-            >
-              <PackageCheck size={16} />
-              <span>Thực hiện kiểm kho</span>
-            </button>
           </div>
 
           {/* Heading */}
           <div className="stocktake-heading">
             <div>
-              <p className="stocktake-eyebrow">QUẢN LÝ KHO HÀNG</p>
               <h1>Phân công & Quản lý kiểm kê</h1>
-              <p className="stocktake-subtitle">
-                Giao nhiệm vụ kiểm kê nhiều vị trí cùng lúc, duyệt kết quả và tự động đồng bộ trạng thái nhạc cụ hư hỏng hoặc bị mất.
-              </p>
             </div>
 
             <div className="stocktake-heading-actions">
-              <button
-                type="button"
-                className="stocktake-secondary-btn"
-                onClick={() => {
-                  loadSystemData();
-                  refreshTasks();
-                }}
-                disabled={loading}
-              >
-                <RefreshCw size={15} className={loading ? "spin-icon" : ""} />
-                Làm mới
-              </button>
               <button
                 type="button"
                 className="stocktake-primary-btn"
@@ -880,9 +1299,13 @@ export default function InventoryTaskAssignment() {
                       </option>
                     ))}
                   </select>
-                  {warehouseStaffUsers.length === 0 && (
+                  {warehouseStaffUsers.length === 0 ? (
                     <small style={{ color: "#d97706", fontSize: "11px", marginTop: "4px", display: "block" }}>
                       * Không tìm thấy nhân viên nào có vai trò Nhân viên kho.
+                    </small>
+                  ) : (
+                    <small style={{ color: "#2563eb", fontSize: "11px", marginTop: "4px", display: "block" }}>
+                      * Hệ thống sẽ tự động gửi thông báo đến tài khoản của nhân viên kho phụ trách ngay khi giao nhiệm vụ.
                     </small>
                   )}
                 </div>
@@ -908,12 +1331,12 @@ export default function InventoryTaskAssignment() {
                 />
               </div>
 
-              {/* Multi-Location Picker Section */}
+              {/* Multi-Location Picker Section (Phân công Đàn - Phụ kiện theo Khu vực - Dãy) */}
               <div className="location-picker-section">
                 <div className="location-picker-header">
                   <div>
-                    <h3>Chọn các vị trí lưu kho cần kiểm kê ({selectedLocationIds.size} đã chọn)</h3>
-                    <p>Có thể chọn đồng thời nhiều vị trí lưu trữ đàn piano và kệ linh kiện.</p>
+                    <h3>Chọn vị trí kho cần kiểm kê ({modalSelectedSummary.locationCount} vị trí đã chọn)</h3>
+                    <p>Phân công Đàn piano & Phụ kiện theo <strong>Khu vực - Dãy</strong>; Linh kiện theo <strong>Kệ lưu trữ</strong>.</p>
                   </div>
                   <div className="picker-quick-actions">
                     <button
@@ -935,6 +1358,14 @@ export default function InventoryTaskAssignment() {
                   </div>
                 </div>
 
+                {/* Explanatory banner */}
+                <div className="picker-mode-banner">
+                  <ShieldCheck size={16} />
+                  <span>
+                    <strong>Quy trình phân công:</strong> Vị trí Đàn & Phụ kiện được phân công theo từng <strong>Khu vực - Dãy</strong> (1 click để chọn cả dãy). Bạn có thể mở rộng dãy để xem danh sách chi tiết các ô/đàn bên trong.
+                  </span>
+                </div>
+
                 {/* Sub-filters for locations */}
                 <div className="location-sub-filters">
                   <div className="type-toggle-group">
@@ -943,14 +1374,14 @@ export default function InventoryTaskAssignment() {
                       className={`type-toggle-btn ${locationTypeFilter === "ALL" ? "active" : ""}`}
                       onClick={() => setLocationTypeFilter("ALL")}
                     >
-                      Tất cả loại ({enrichedLocations.length})
+                      Tất cả ({enrichedLocations.length} vị trí)
                     </button>
                     <button
                       type="button"
-                      className={`type-toggle-btn ${locationTypeFilter === "INSTRUMENT" ? "active" : ""}`}
-                      onClick={() => setLocationTypeFilter("INSTRUMENT")}
+                      className={`type-toggle-btn ${locationTypeFilter === "INST_ACC" ? "active" : ""}`}
+                      onClick={() => setLocationTypeFilter("INST_ACC")}
                     >
-                      🎹 Vị trí đàn ({enrichedLocations.filter((l) => l.locationType === "INSTRUMENT").length})
+                      🎹 Đàn & Phụ kiện (theo Dãy) ({enrichedLocations.filter((l) => l.locationType !== "SPARE_PART").length})
                     </button>
                     <button
                       type="button"
@@ -977,7 +1408,7 @@ export default function InventoryTaskAssignment() {
                       <Search size={14} />
                       <input
                         type="text"
-                        placeholder="Tìm mã vị trí, kệ, dãy..."
+                        placeholder="Tìm dãy, khu vực, kệ..."
                         value={locationSearch}
                         onChange={(e) => setLocationSearch(e.target.value)}
                       />
@@ -985,75 +1416,239 @@ export default function InventoryTaskAssignment() {
                   </div>
                 </div>
 
-                {/* Location Grid */}
-                <div className="location-cards-grid">
-                  {modalFilteredLocations.length === 0 ? (
-                    <div className="location-empty-hint">Không tìm thấy vị trí nào phù hợp.</div>
-                  ) : (
-                    modalFilteredLocations.map((loc) => {
-                      const isSelected = selectedLocationIds.has(loc.locationId);
-                      const isInst = loc.locationType === "INSTRUMENT";
-
-                      return (
-                        <div
-                          key={loc.locationId}
-                          className={`loc-card-item ${isSelected ? "selected" : ""} type-${loc.locationType}`}
-                          onClick={() => toggleLocation(loc.locationId)}
-                        >
-                          <div className="loc-card-top">
-                            <span className="loc-checkbox">
-                              {isSelected ? <CheckSquare size={18} className="text-primary" /> : <Square size={18} />}
-                            </span>
-                            <span className={`loc-type-tag tag-${loc.locationType}`}>
-                              {isInst ? "🎹 Đàn" : "📦 Kệ"}
-                            </span>
-                            <span className="loc-code-label">{loc.locationCode}</span>
-                          </div>
-
-                          <div className="loc-card-title">{loc.locationName || `Vị trí ${loc.locationCode}`}</div>
-
-                          <div className="loc-card-meta">
-                            <span>Khu: <strong>{loc.zone || "—"}</strong></span>
-                            {loc.aisle && <span>Dãy: <strong>{loc.aisle}</strong></span>}
-                          </div>
-
-                          <div className="loc-card-contents">
-                            {isInst ? (
-                              <div className="loc-inst-info">
-                                <strong>{loc.instrumentCount}</strong> cây đàn
-                                <span className="inst-breakdown">
-                                  ({loc.newInstCount} mới, {loc.usedInstCount} cũ)
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="loc-box-info">
-                                <strong>
-                                  {loc.containerCount}{loc.quantityBox ? ` / ${loc.quantityBox}` : ""}
-                                </strong> thùng linh kiện
-                                {loc.totalPartQuantity > 0 ? (
-                                  <span className="inst-breakdown" style={{ display: "block", fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
-                                    ({loc.totalPartQuantity} linh kiện)
-                                  </span>
-                                ) : (
-                                  <span className="inst-breakdown" style={{ display: "block", fontSize: "11px", color: "#94a3b8", marginTop: "2px" }}>
-                                    (Kệ trống)
-                                  </span>
+                {/* ZONE & AISLE PICKER FOR INSTRUMENTS & ACCESSORIES */}
+                {locationTypeFilter !== "SPARE_PART" && (
+                  <div className="picker-zones-container">
+                    {groupedZones.instAccZones.length === 0 ? (
+                      <div className="location-empty-hint">Không tìm thấy khu vực - dãy nào phù hợp.</div>
+                    ) : (
+                      groupedZones.instAccZones.map((zone) => (
+                        <div key={zone.zoneName} className="picker-zone-block">
+                          {/* Zone Header */}
+                          <div className="picker-zone-header">
+                            <div className="picker-zone-title-group">
+                              <span className="zone-icon">{zone.isAccessory ? "📦" : "🎹"}</span>
+                              <h4 className="picker-zone-title">{zone.zoneName}</h4>
+                              <span className="picker-zone-meta">
+                                ({zone.aisles.length} dãy • {zone.totalLocations} ô vị trí
+                                {zone.isAccessory
+                                  ? ` • ${zone.totalAccessoryStock} sản phẩm phụ kiện`
+                                  : ` • ${zone.totalInstruments} cây đàn (${zone.newInstCount} mới, ${zone.usedInstCount} cũ)`}
+                                {zone.selectedCount > 0 && (
+                                  <strong className="text-primary" style={{ marginLeft: "6px" }}>
+                                    • Đã chọn {zone.selectedCount}/{zone.totalLocations} ô
+                                  </strong>
                                 )}
-                              </div>
-                            )}
+                                )
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              className={`zone-toggle-btn ${zone.isAllSelected ? "selected" : ""}`}
+                              onClick={() => toggleZone(zone)}
+                            >
+                              {zone.isAllSelected ? (
+                                <>
+                                  <CheckSquare size={14} className="text-primary" /> Bỏ chọn cả khu vực
+                                </>
+                              ) : zone.isPartial ? (
+                                <>
+                                  <MinusSquare size={14} className="text-warning" /> Chọn cả khu vực
+                                </>
+                              ) : (
+                                <>
+                                  <Square size={14} /> Chọn cả khu vực
+                                </>
+                              )}
+                            </button>
+                          </div>
+
+                          {/* Aisles Grid in this Zone */}
+                          <div className="picker-aisles-grid">
+                            {zone.aisles.map((aisle) => {
+                              const isExpanded = expandedAisleKeys.has(aisle.aisleKey);
+
+                              return (
+                                <div
+                                  key={aisle.aisleKey}
+                                  className={`aisle-card ${aisle.isSelected ? "selected" : aisle.isPartial ? "partial" : ""}`}
+                                  onClick={() => toggleAisle(aisle)}
+                                >
+                                  <div className="aisle-card-header">
+                                    <div className="aisle-card-checkbox">
+                                      {aisle.isSelected ? (
+                                        <CheckSquare size={18} className="text-primary" />
+                                      ) : aisle.isPartial ? (
+                                        <MinusSquare size={18} className="text-warning" />
+                                      ) : (
+                                        <Square size={18} />
+                                      )}
+                                    </div>
+                                    <div className="aisle-card-title-wrap">
+                                      <span className="aisle-card-name">{aisle.aisleName}</span>
+                                      <span className={`aisle-badge ${aisle.isAccessory ? "badge-acc" : "badge-inst"}`}>
+                                        {aisle.isAccessory ? "📦 Phụ kiện" : "🎹 Đàn piano"}
+                                      </span>
+                                    </div>
+                                    <span className="aisle-loc-count">
+                                      {aisle.selectedCount > 0 ? (
+                                        <strong className="text-primary">{aisle.selectedCount}/{aisle.locations.length} ô</strong>
+                                      ) : (
+                                        <span>{aisle.locations.length} ô</span>
+                                      )}
+                                    </span>
+                                  </div>
+
+                                  <div className="aisle-card-body">
+                                    {aisle.isAccessory ? (
+                                      <div className="aisle-stat-row">
+                                        <strong>{aisle.totalAccessoryStock}</strong> sản phẩm phụ kiện ({aisle.accessoryCount} mặt hàng)
+                                      </div>
+                                    ) : (
+                                      <div className="aisle-stat-row">
+                                        <strong>{aisle.instrumentCount}</strong> cây đàn
+                                        <span className="inst-breakdown">({aisle.newInstCount} mới, {aisle.usedInstCount} cũ)</span>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div className="aisle-card-footer">
+                                    <button
+                                      type="button"
+                                      className="aisle-drawer-toggle"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleExpandAisle(aisle.aisleKey);
+                                      }}
+                                    >
+                                      {isExpanded ? (
+                                        <>
+                                          <ChevronUp size={13} /> Thu gọn các ô ({aisle.locations.length})
+                                        </>
+                                      ) : (
+                                        <>
+                                          <ChevronDown size={13} /> Xem danh sách ô ({aisle.locations.length})
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+
+                                  {/* Collapsible cells drawer */}
+                                  {isExpanded && (
+                                    <div className="aisle-cells-drawer" onClick={(e) => e.stopPropagation()}>
+                                      <div className="drawer-cells-list">
+                                        {aisle.locations.map((loc) => {
+                                          const isLocSelected = selectedLocationIds.has(loc.locationId);
+                                          return (
+                                            <div
+                                              key={loc.locationId}
+                                              className={`drawer-cell-item ${isLocSelected ? "selected" : ""}`}
+                                              onClick={() => toggleLocation(loc.locationId)}
+                                            >
+                                              <span className="cell-checkbox">
+                                                {isLocSelected ? <CheckSquare size={14} className="text-primary" /> : <Square size={14} />}
+                                              </span>
+                                              <span className="cell-code">{loc.locationCode}</span>
+                                              <span className="cell-name">{loc.locationName}</span>
+
+                                              {loc.instruments?.length > 0 && (
+                                                <span className="cell-items-tag">
+                                                  {loc.instruments.map((i) => i.name || i.inventoryNumber).join(", ")}
+                                                </span>
+                                              )}
+                                              {loc.accessories?.length > 0 && (
+                                                <span className="cell-items-tag">
+                                                  {loc.accessories.map((a) => `${a.accessoryName || a.name} (x${a.stockQuantity || a.quantity || 1})`).join(", ")}
+                                                </span>
+                                              )}
+                                              {loc.instruments?.length === 0 && loc.accessories?.length === 0 && (
+                                                <span className="cell-empty-tag">(Ô trống)</span>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
-                      );
-                    })
-                  )}
-                </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {/* SPARE PART RACKS SECTION */}
+                {(locationTypeFilter === "ALL" || locationTypeFilter === "SPARE_PART") && (
+                  <div style={{ marginTop: locationTypeFilter === "ALL" ? "14px" : "0" }}>
+                    {locationTypeFilter === "ALL" && (
+                      <div style={{ marginBottom: "8px", display: "flex", alignItems: "center", gap: "6px" }}>
+                        <span style={{ fontSize: "15px" }}>📦</span>
+                        <strong style={{ fontSize: "13px", color: "#0f172a" }}>KỆ LƯU TRỮ LINH KIỆN</strong>
+                        <span style={{ fontSize: "11.5px", color: "#64748b" }}>({groupedZones.sparePartLocs.length} kệ)</span>
+                      </div>
+                    )}
+                    <div className="spare-parts-rack-grid">
+                      {groupedZones.sparePartLocs.length === 0 ? (
+                        <div className="location-empty-hint">Không tìm thấy kệ linh kiện nào.</div>
+                      ) : (
+                        groupedZones.sparePartLocs.map((loc) => {
+                          const isSelected = selectedLocationIds.has(loc.locationId);
+                          return (
+                            <div
+                              key={loc.locationId}
+                              className={`loc-card-item ${isSelected ? "selected" : ""} type-SPARE_PART`}
+                              onClick={() => toggleLocation(loc.locationId)}
+                            >
+                              <div className="loc-card-top">
+                                <span className="loc-checkbox">
+                                  {isSelected ? <CheckSquare size={18} className="text-primary" /> : <Square size={18} />}
+                                </span>
+                                <span className="loc-type-tag tag-SPARE_PART">📦 Kệ linh kiện</span>
+                                <span className="loc-code-label">{loc.locationCode}</span>
+                              </div>
+                              <div className="loc-card-title">{loc.locationName || `Kệ ${loc.locationCode}`}</div>
+                              <div className="loc-card-meta">
+                                <span>Khu: <strong>{loc.zone || "—"}</strong></span>
+                                {loc.aisle && <span>Dãy: <strong>{loc.aisle}</strong></span>}
+                              </div>
+                              <div className="loc-card-contents">
+                                <div className="loc-box-info">
+                                  <strong>{loc.containerCount}{loc.quantityBox ? ` / ${loc.quantityBox}` : ""}</strong> thùng
+                                  {loc.totalPartQuantity > 0 ? (
+                                    <span className="inst-breakdown" style={{ display: "block", fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
+                                      ({loc.totalPartQuantity} linh kiện)
+                                    </span>
+                                  ) : (
+                                    <span className="inst-breakdown" style={{ display: "block", fontSize: "11px", color: "#94a3b8", marginTop: "2px" }}>
+                                      (Kệ trống)
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Selection Summary Bar */}
                 <div className="modal-selection-summary">
-                  <div className="summary-left">
-                    <span>Đã chọn: <strong>{modalSelectedSummary.locationCount}</strong> vị trí</span>
+                  <div className="summary-left" style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <span>Đã chọn: <strong>{modalSelectedSummary.aisleCount}</strong> dãy • <strong>{modalSelectedSummary.locationCount}</strong> vị trí lưu kho</span>
                     <span className="divider">•</span>
                     <span><strong>{modalSelectedSummary.instCount}</strong> cây đàn ({modalSelectedSummary.newInst} mới, {modalSelectedSummary.usedInst} cũ)</span>
+                    {modalSelectedSummary.accStock > 0 && (
+                      <>
+                        <span className="divider">•</span>
+                        <span><strong>{modalSelectedSummary.accStock}</strong> sản phẩm phụ kiện ({modalSelectedSummary.accCount} loại)</span>
+                      </>
+                    )}
                     <span className="divider">•</span>
                     <span><strong>{modalSelectedSummary.boxCount}</strong> thùng linh kiện</span>
                   </div>
@@ -1126,7 +1721,7 @@ export default function InventoryTaskAssignment() {
                         <table className="mini-audit-table">
                           <thead>
                             <tr>
-                              <th>Mã đàn / Serial</th>
+                              <th>Số Serial đàn</th>
                               <th>Tên đàn</th>
                               <th>Phân loại ban đầu</th>
                               <th>Mô tả hư hỏng</th>
@@ -1137,8 +1732,7 @@ export default function InventoryTaskAssignment() {
                             {activeReport.findings.damagedInstruments.map((item, idx) => (
                               <tr key={idx}>
                                 <td>
-                                  <strong>{item.inventoryNumber || item.instrumentId}</strong>
-                                  <div className="mono-sub">{item.serialNumber || "—"}</div>
+                                  <strong>{item.serialNumber || item.inventoryNumber || item.instrumentId}</strong>
                                 </td>
                                 <td>{item.name}</td>
                                 <td>
@@ -1180,7 +1774,7 @@ export default function InventoryTaskAssignment() {
                         <table className="mini-audit-table">
                           <thead>
                             <tr>
-                              <th>Mã đàn / Serial</th>
+                              <th>Số Serial đàn</th>
                               <th>Tên đàn</th>
                               <th>Vị trí</th>
                               <th>Ghi chú báo mất</th>
@@ -1191,8 +1785,7 @@ export default function InventoryTaskAssignment() {
                             {activeReport.findings.lostInstruments.map((item, idx) => (
                               <tr key={idx}>
                                 <td>
-                                  <strong>{item.inventoryNumber || item.instrumentId}</strong>
-                                  <div className="mono-sub">{item.serialNumber || "—"}</div>
+                                  <strong>{item.serialNumber || item.inventoryNumber || item.instrumentId}</strong>
                                 </td>
                                 <td>{item.name}</td>
                                 <td>{item.locationCode || "—"}</td>
@@ -1232,7 +1825,7 @@ export default function InventoryTaskAssignment() {
                       <tr>
                         <th>Loại</th>
                         <th>Vị trí</th>
-                        <th>Vật phẩm / Mã thùng</th>
+                        <th>Số Serial / Vật phẩm</th>
                         <th>SL kỳ vọng</th>
                         <th>Kết quả kiểm kê</th>
                         <th>Ghi chú</th>
@@ -1290,10 +1883,16 @@ export default function InventoryTaskAssignment() {
                                 <span className="zone-sub">{it.zone}</span>
                               </td>
                               <td>
-                                <strong>{it.name || it.sparePartName}</strong>
-                                <div className="mono-sub">
-                                  {isInst ? `Serial: ${it.serialNumber || "—"}` : `Thùng: ${it.containerCode}`}
-                                </div>
+                                {isInst ? (
+                                  <strong>{it.serialNumber || it.inventoryNumber || "—"}</strong>
+                                ) : (
+                                  <>
+                                    <strong>{it.name || it.sparePartName}</strong>
+                                    <div className="mono-sub">
+                                      {it.containerCode ? `Thùng: ${it.containerCode}` : (it.accessoryCode || "")}
+                                    </div>
+                                  </>
+                                )}
                               </td>
                               <td>{it.expectedQuantity || 1}</td>
                               <td>
@@ -1307,9 +1906,18 @@ export default function InventoryTaskAssignment() {
                                       <span className="res-badge res-lost">❌ Bị mất</span>
                                     )
                                   ) : (
-                                    <span className="res-badge res-box">
-                                      📦 {activeReport.containerResults?.[it.containerId]?.status || "Đầy đủ"}
-                                    </span>
+                                    (() => {
+                                      const contRes = activeReport.containerResults?.[it.containerId] || activeReport.containerResults?.[it.id];
+                                      const statusVal = contRes?.status;
+                                      const badgeClass = getContainerBadgeClass(statusVal);
+                                      const label = formatContainerStatus(statusVal);
+                                      const isOk = String(statusVal).toLowerCase().trim() === "good";
+                                      return (
+                                        <span className={badgeClass}>
+                                          {isOk ? "🟢" : statusVal === "lost" ? "❌" : "📦"} {label}
+                                        </span>
+                                      );
+                                    })()
                                   )
                                 ) : (
                                   <span className="text-muted">Chưa kiểm tra</span>

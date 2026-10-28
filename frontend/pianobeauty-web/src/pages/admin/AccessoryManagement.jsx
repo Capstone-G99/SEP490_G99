@@ -21,11 +21,14 @@ import {
   TrendingDown,
   DollarSign,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { getCurrentUser } from "../../api/authStorage";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
 import accessoryService from "../../api/accessoryService";
 import { warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
+import "./PersonnelManagement.css";
 import "./AccessoryManagement.css";
 
 const CATEGORY_OPTIONS = [
@@ -47,7 +50,7 @@ const EMPTY_FORM = {
   accessoryCode: "",
   accessoryName: "",
   category: "Ghế & Phụ kiện",
-  brand: "YAMAHA",
+  brand: "",
   unit: "Cái",
   stockQuantity: 1,
   purchasePrice: 0,
@@ -59,6 +62,29 @@ const EMPTY_FORM = {
 const PAGE_SIZE = 12;
 
 export default function AccessoryManagement() {
+  const navigate = useNavigate();
+  const user = getCurrentUser();
+  const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
+  const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+
+  useEffect(() => {
+    if (role && !isOwner) {
+      if (['ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(role)) {
+        navigate('/personnel-management', { replace: true });
+      } else if (['WAREHOUSE_STAFF', 'STAFF'].includes(role)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (role === 'REPAIR_TECHNICIAN' || role === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(role)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (role === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [role, isOwner, navigate]);
+
   const [items, setItems] = useState([]);
   const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -102,8 +128,9 @@ export default function AccessoryManagement() {
   };
 
   useEffect(() => {
+    if (role && !isOwner) return;
     loadData();
-  }, []);
+  }, [role, isOwner]);
 
   // Filtered Items
   const filteredItems = useMemo(() => {
@@ -197,7 +224,7 @@ export default function AccessoryManagement() {
       accessoryCode: item.accessoryCode || "",
       accessoryName: item.accessoryName || "",
       category: item.category || "Ghế & Phụ kiện",
-      brand: item.brand || "YAMAHA",
+      brand: item.brand || "",
       unit: item.unit || "Cái",
       stockQuantity: item.stockQuantity ?? 1,
       purchasePrice: item.purchasePrice || 0,
@@ -272,10 +299,14 @@ export default function AccessoryManagement() {
     }
   };
 
+  if (role && !isOwner) {
+    return null;
+  }
+
   return (
-    <div className="am-layout">
+    <div className="personnel-layout am-layout">
       <Sidebar />
-      <div className="am-main">
+      <main className="personnel-main am-main">
         <Header />
 
         <div className="am-container">
@@ -287,32 +318,10 @@ export default function AccessoryManagement() {
               </div>
               <div>
                 <h1 className="am-page-title">Quản lý Phụ kiện Kho</h1>
-                <p className="am-page-subtitle">
-                  Theo dõi danh mục phụ kiện piano, tồn kho, vị trí kệ lưu trữ và đơn giá
-                </p>
               </div>
             </div>
 
-            <div className="am-header-actions">
-              <button
-                type="button"
-                className="am-btn am-btn-outline"
-                onClick={loadData}
-                disabled={loading}
-                title="Tải lại dữ liệu"
-              >
-                <RefreshCw size={15} className={loading ? "spm-spin" : ""} />
-                Làm mới
-              </button>
-              <button
-                type="button"
-                className="am-btn am-btn-primary"
-                onClick={handleOpenCreate}
-              >
-                <Plus size={16} />
-                Thêm phụ kiện mới
-              </button>
-            </div>
+
           </div>
 
           {/* Alerts */}
@@ -329,57 +338,6 @@ export default function AccessoryManagement() {
               <span>{successMessage}</span>
             </div>
           )}
-
-          {/* KPI Cards */}
-          <div className="am-kpi-grid">
-            <div className="am-kpi-card">
-              <div className="am-kpi-icon blue">
-                <Layers size={22} />
-              </div>
-              <div className="am-kpi-info">
-                <div className="am-kpi-label">Loại phụ kiện</div>
-                <div className="am-kpi-val">{kpis.totalKinds}</div>
-                <div className="am-kpi-sub">Danh mục mặt hàng</div>
-              </div>
-            </div>
-
-            <div className="am-kpi-card">
-              <div className="am-kpi-icon green">
-                <Boxes size={22} />
-              </div>
-              <div className="am-kpi-info">
-                <div className="am-kpi-label">Tổng tồn kho</div>
-                <div className="am-kpi-val">{kpis.totalStock.toLocaleString()}</div>
-                <div className="am-kpi-sub">Chiếc / Bộ phụ kiện</div>
-              </div>
-            </div>
-
-            <div className="am-kpi-card">
-              <div className="am-kpi-icon purple">
-                <Tag size={22} />
-              </div>
-              <div className="am-kpi-info">
-                <div className="am-kpi-label">Tổng giá trị tồn</div>
-                <div className="am-kpi-val">
-                  {kpis.totalValue > 0 ? `${Math.round(kpis.totalValue).toLocaleString()} đ` : "0 đ"}
-                </div>
-                <div className="am-kpi-sub">Theo giá niêm yết</div>
-              </div>
-            </div>
-
-            <div className="am-kpi-card">
-              <div className="am-kpi-icon amber">
-                <TrendingDown size={22} />
-              </div>
-              <div className="am-kpi-info">
-                <div className="am-kpi-label">Sắp hết / Hết hàng</div>
-                <div className="am-kpi-val" style={{ color: kpis.lowOrOutStock > 0 ? "#d97706" : "#16a34a" }}>
-                  {kpis.lowOrOutStock}
-                </div>
-                <div className="am-kpi-sub">Cần nhập thêm kho</div>
-              </div>
-            </div>
-          </div>
 
           {/* Main Card */}
           <div className="am-card">
@@ -497,7 +455,7 @@ export default function AccessoryManagement() {
                           Không tìm thấy phụ kiện nào
                         </div>
                         <div style={{ fontSize: "12px", marginTop: "4px" }}>
-                          Thử thay đổi từ khóa tìm kiếm hoặc bấm "Thêm phụ kiện mới".
+                          Thử thay đổi từ khóa tìm kiếm.
                         </div>
                       </td>
                     </tr>
@@ -651,7 +609,7 @@ export default function AccessoryManagement() {
             )}
           </div>
         </div>
-      </div>
+      </main>
 
       {/* MODAL: Thêm / Sửa Phụ Kiện */}
       {isFormOpen && (
@@ -707,6 +665,18 @@ export default function AccessoryManagement() {
                         </option>
                       ))}
                     </select>
+                  </div>
+
+                  {/* Thương hiệu */}
+                  <div className="am-form-group">
+                    <label className="am-label">Thương hiệu</label>
+                    <input
+                      type="text"
+                      className="am-input"
+                      placeholder="VD: YAMAHA, KAWAI, hoặc để trống..."
+                      value={formData.brand}
+                      onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+                    />
                   </div>
 
                   {/* Tên phụ kiện */}
@@ -874,12 +844,14 @@ export default function AccessoryManagement() {
                   <div className="am-detail-val">{viewingItem.category || "—"}</div>
                 </div>
 
-                {viewingItem.brand && (
-                  <div className="am-detail-item">
-                    <div className="am-detail-lbl">Thương hiệu</div>
-                    <div className="am-detail-val">{viewingItem.brand}</div>
+                <div className="am-detail-item">
+                  <div className="am-detail-lbl">Thương hiệu</div>
+                  <div className="am-detail-val">
+                    {viewingItem.brand && viewingItem.brand.trim() && viewingItem.brand !== "—"
+                      ? viewingItem.brand
+                      : "—"}
                   </div>
-                )}
+                </div>
 
                 <div className="am-detail-item">
                   <div className="am-detail-lbl">Số lượng tồn kho</div>

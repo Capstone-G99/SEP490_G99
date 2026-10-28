@@ -69,7 +69,7 @@ public sealed class CreateRepairOrderCommandHandler
         }, cancellationToken);
 
         // Khi đơn sửa chữa được tạo (chưa kết thúc), trạng thái của nhạc cụ chuyển sang Đang sửa chữa (Under-repair)
-        instrument.Status = "Out-for-repair";
+        instrument.Status = "Under-repair";
         instrument.UpdatedAt = DateTime.UtcNow;
         await _instrumentRepository.UpdateAsync(instrument, cancellationToken);
 

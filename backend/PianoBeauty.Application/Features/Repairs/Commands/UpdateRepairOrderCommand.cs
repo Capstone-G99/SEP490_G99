@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using PianoBeauty.Domain.Entities;
 using FluentValidation;
 using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
@@ -77,6 +79,17 @@ public sealed class UpdateRepairOrderCommandHandler
             repairOrder.IsMaterialsIssued = false;
         }
 
+        if (nextStatus == "PENDING_REVIEW")
+        {
+            var details = (await _repairDetailRepository.GetAllAsync(repairOrderId: request.Id, cancellationToken: cancellationToken)).ToList();
+            var activeDetail = details.OrderByDescending(d => d.RepairDetailId).FirstOrDefault();
+            if (activeDetail != null && activeDetail.Status == "APPROVED")
+            {
+                activeDetail.Status = "PENDING";
+                await _repairDetailRepository.UpdateAsync(activeDetail, cancellationToken);
+            }
+        }
+
         if (nextStatus == "APPROVED")
         {
             var details = (await _repairDetailRepository.GetAllAsync(repairOrderId: request.Id, cancellationToken: cancellationToken)).ToList();
@@ -86,15 +99,31 @@ public sealed class UpdateRepairOrderCommandHandler
             if (activeDetail != null)
             {
                 var parts = await _repairPartRepository.GetAllAsync(repairDetailId: activeDetail.RepairDetailId, cancellationToken: cancellationToken);
+                var allSpareParts = (await _sparePartRepository.GetAllAsync(cancellationToken: cancellationToken)).ToList();
                 foreach (var group in parts.Where(p => p.SparePartId.HasValue).GroupBy(p => p.SparePartId!.Value))
                 {
-                    var sp = await _sparePartRepository.GetByIdAsync(group.Key, cancellationToken);
+                    var sp = allSpareParts.FirstOrDefault(s => s.SparePartId == group.Key)
+                             ?? await _sparePartRepository.GetByIdAsync(group.Key, cancellationToken);
                     if (sp == null) return Result<RepairOrderDto>.Failure("Linh kiện trong báo cáo không còn tồn tại.", 400);
                     var required = group.Sum(p => p.Quantity);
-                    if (sp.StockQuantity < required)
+
+                    var baseCode = GetBaseCode(sp.PartCode, sp.Description);
+                    var cleanName = GetCleanName(sp.PartName);
+                    var matchingParts = allSpareParts
+                        .Where(s => s.SparePartId == sp.SparePartId ||
+                                    (!string.IsNullOrEmpty(baseCode) && GetBaseCode(s.PartCode, s.Description) == baseCode) ||
+                                    (!string.IsNullOrEmpty(cleanName) && GetCleanName(s.PartName) == cleanName))
+                        .ToList();
+
+                    var totalAvailable = matchingParts.Sum(s => s.StockQuantity);
+
+                    if (totalAvailable < required)
                     {
+                        var reqFormatted = required == decimal.Truncate(required)
+                            ? ((long)required).ToString()
+                            : required.ToString("0.##");
                         return Result<RepairOrderDto>.Failure(
-                            $"Linh kiện '{sp.PartName}' không đủ tồn kho (cần {required}, hiện có {sp.StockQuantity}). Không thể duyệt đơn.",
+                            $"Linh kiện '{sp.PartName}' không đủ tồn kho (cần {reqFormatted}, hiện có {totalAvailable}). Không thể duyệt đơn.",
                             400);
                     }
                 }
@@ -129,7 +158,38 @@ public sealed class UpdateRepairOrderCommandHandler
 
         return Result<RepairOrderDto>.Success(RepairMappings.ToOrderDto(updated!));
     }
+    private static string GetBaseCode(string? partCode, string? description)
+    {
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            var match = Regex.Match(
+                description,
+                @"Mã linh kiện gốc:\s*([^|\r\n]+)",
+                RegexOptions.IgnoreCase);
+            if (match.Success) return match.Groups[1].Value.Trim().ToLowerInvariant();
+        }
+
+        if (!string.IsNullOrWhiteSpace(partCode))
+        {
+            var code = partCode.Trim();
+            var dashIdx = code.LastIndexOf('-');
+            if (dashIdx > 0) return code.Substring(0, dashIdx).Trim().ToLowerInvariant();
+            return code.ToLowerInvariant();
+        }
+
+        return string.Empty;
+    }
+
+    private static string GetCleanName(string? partName)
+    {
+        if (string.IsNullOrWhiteSpace(partName)) return string.Empty;
+        return Regex.Replace(
+            partName,
+            @"\s*\([^)]*\)\s*$",
+            string.Empty).Trim().ToLowerInvariant();
+    }
 }
+
 
 public sealed class UpdateRepairOrderCommandValidator
     : AbstractValidator<UpdateRepairOrderCommand>

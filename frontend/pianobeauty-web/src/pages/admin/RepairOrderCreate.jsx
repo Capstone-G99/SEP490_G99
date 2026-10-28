@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Sparkles
 } from "lucide-react";
+import { getCurrentUser } from "../../api/authStorage";
 import repairService from "../../api/repairService";
 import instrumentService from "../../api/instrumentService";
 import userService from "../../api/userService";
@@ -25,14 +26,68 @@ import {
   warehouseLocationService
 } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
+import { notificationService } from "../../services/notificationService";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import "./RepairManagement.css";
 
 const formatCurrency = (value) => `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
 
+export const formatDetailedLocation = (location, fallbackCode) => {
+  if (!location) {
+    return fallbackCode || 'Chưa xếp vị trí cụ thể';
+  }
+  
+  const parts = [];
+  if (location.zone) {
+    parts.push(location.zone.trim());
+  }
+  if (location.aisle) {
+    const cleanAisle = String(location.aisle).trim();
+    parts.push(cleanAisle.toLowerCase().startsWith('dãy') ? cleanAisle : `Dãy ${cleanAisle}`);
+  }
+  if (location.rack) {
+    const cleanRack = String(location.rack).trim();
+    parts.push(cleanRack.toLowerCase().startsWith('ô') || cleanRack.toLowerCase().startsWith('kệ') ? cleanRack : `Ô ${cleanRack}`);
+  } else if (location.locationName && !parts.some(p => location.locationName.includes(p))) {
+    parts.push(location.locationName.trim());
+  }
+
+  const prefix = parts.join(' - ');
+  const code = location.locationCode || fallbackCode;
+
+  if (prefix && code) {
+    if (prefix.includes(code)) return prefix;
+    return `${prefix} (${code})`;
+  }
+
+  return prefix || code || 'Chưa xếp vị trí cụ thể';
+};
+
 export default function RepairOrderCreate() {
   const navigate = useNavigate();
+  const user = getCurrentUser();
+  const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
+  const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+
+  useEffect(() => {
+    if (role && !isOwner) {
+      if (role === 'ADMIN') {
+        navigate('/personnel-management', { replace: true });
+      } else if (['STAFF', 'WAREHOUSE_STAFF'].includes(role)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (role === 'REPAIR_TECHNICIAN' || role === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(role)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (role === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [role, isOwner, navigate]);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   
@@ -77,13 +132,17 @@ export default function RepairOrderCreate() {
           const brandName = brand ? brand.brandName : (model?.brandName || '');
           const serialNumber = inst.serialNumber || 'Chưa có serial';
           const locationCode = location?.locationCode || inst.locationCode || 'Chưa xếp vị trí';
+          const detailedLocation = formatDetailedLocation(location, inst.locationCode);
           
           return {
             ...inst,
             typeName,
             modelName,
             brandName,
+            serialNumber,
             locationCode,
+            detailedLocation,
+            location,
             fullName: [brandName, modelName].filter(Boolean).join(' ') || typeName,
             formattedName: `${typeName} - ${brandName ? `${brandName} ` : ''}${modelName} - ${serialNumber}`
           };
@@ -146,6 +205,7 @@ export default function RepairOrderCreate() {
       (item.modelName && item.modelName.toLowerCase().includes(term)) ||
       (item.brandName && item.brandName.toLowerCase().includes(term)) ||
       (item.locationCode && item.locationCode.toLowerCase().includes(term)) ||
+      (item.detailedLocation && item.detailedLocation.toLowerCase().includes(term)) ||
       (item.formattedName && item.formattedName.toLowerCase().includes(term))
     );
   }, [instruments, instrumentSearch]);
@@ -166,11 +226,46 @@ export default function RepairOrderCreate() {
     setLoading(true);
     setError("");
     try {
-      await repairService.createOrder({
+      const createdOrder = await repairService.createOrder({
         instrumentId: Number(formData.instrumentId),
         technicianId: Number(formData.technicianId),
         notes: formData.notes?.trim() || null
       });
+
+      // Cập nhật trạng thái nhạc cụ sang 'Under-repair' (Đang sửa chữa)
+      try {
+        await instrumentService.updateStatus(Number(formData.instrumentId), "Under-repair");
+      } catch (statusErr) {
+        console.warn("Lỗi khi cập nhật trạng thái nhạc cụ sang Under-repair:", statusErr);
+      }
+
+      // Gửi thông báo đến tài khoản của Repair Technician được giao task
+      try {
+        const instSerial = selectedInstrument?.serialNumber || "Chưa có serial";
+        const instName = [selectedInstrument?.brandName, selectedInstrument?.modelName].filter(Boolean).join(" ") || "Đàn piano";
+        const locText = selectedInstrument?.detailedLocation || selectedInstrument?.locationCode || "Kho";
+        const orderId = createdOrder?.repairOrderId || createdOrder?.id;
+        const orderCodeText = orderId ? ` (Mã đơn: #${orderId})` : "";
+
+        notificationService.add({
+          type: "REPAIR_ORDER_ASSIGNED",
+          role: "REPAIR_TECHNICIAN",
+          targetUserId: selectedTechnician?.userId || selectedTechnician?.id || formData.technicianId,
+          targetUsername: selectedTechnician?.username || null,
+          title: "Phân công kiểm định đàn mới",
+          desc: `Bạn được giao kiểm định đàn: ${instName} - Serial: ${instSerial} tại ${locText}.${orderCodeText}`,
+          time: "Vừa xong",
+          data: {
+            repairOrderId: orderId,
+            instrumentId: formData.instrumentId,
+            technicianId: formData.technicianId,
+            serialNumber: instSerial,
+          },
+        });
+      } catch (notifErr) {
+        console.warn("Lỗi khi gửi thông báo phân công kỹ thuật viên:", notifErr);
+      }
+
       navigate("/repair");
     } catch (err) {
       setError(apiErrorMessage(err, "Không thể tạo đơn kiểm định/sửa chữa."));
@@ -290,10 +385,10 @@ export default function RepairOrderCreate() {
                             <span className="repair-status-pill">Chờ sửa chữa</span>
                           </div>
                           <div className="repair-selected-item">
-                            <span>Vị trí kho</span>
+                            <span>Vị trí cụ thể</span>
                             <strong>
                               <MapPin size={13} style={{ verticalAlign: 'middle', marginRight: 4, color: '#7c3aed' }} />
-                              {selectedInstrument.locationCode}
+                              {selectedInstrument.detailedLocation || selectedInstrument.locationCode}
                             </strong>
                           </div>
                           <div className="repair-selected-item">
@@ -318,7 +413,7 @@ export default function RepairOrderCreate() {
                           <input
                             type="text"
                             className="repair-search-input"
-                            placeholder="Tìm nhanh theo số Serial, tên Model, Thương hiệu hoặc Vị trí kho..."
+                            placeholder="Tìm nhanh theo số Serial, tên Model, Thương hiệu hoặc Vị trí cụ thể..."
                             value={instrumentSearch}
                             onChange={(e) => setInstrumentSearch(e.target.value)}
                           />
@@ -358,7 +453,7 @@ export default function RepairOrderCreate() {
                                         </span>
                                         <span>
                                           <MapPin size={12} style={{ verticalAlign: 'middle', marginRight: 2 }} />
-                                          {inst.locationCode}
+                                          {inst.detailedLocation || inst.locationCode}
                                         </span>
                                       </div>
                                     </div>

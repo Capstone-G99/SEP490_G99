@@ -2,6 +2,9 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authService";
 import { AUTH_USER_CHANGED_EVENT } from "../../api/authStorage";
+import { notificationService } from "../../services/notificationService";
+import { invoiceService } from "../../services/invoiceService";
+import { Ship, X, ArrowRight, ClipboardList, PackageCheck, Wrench, Send, Truck } from "lucide-react";
 import "./Header.css";
 
 export function Header() {
@@ -10,12 +13,8 @@ export function Header() {
   const [showNotifications, setShowNotifications] = useState(false);
   const notificationRef = useRef(null);
   const [user, setUser] = useState(() => getCurrentUser());
-
-  const [notifications, setNotifications] = useState([
-    { id: 1, title: 'Lô hàng mới', desc: 'Lô đàn Piano Yamaha U3H vừa về kho.', time: '5 phút trước', isRead: false },
-    { id: 2, title: 'Đơn sửa chữa hoàn tất', desc: 'Đàn Korg LP-380 đã được sửa xong.', time: '2 giờ trước', isRead: false },
-    { id: 3, title: 'Phân công kiểm kho', desc: 'Bạn có nhiệm vụ kiểm kho khu vực A1.', time: '1 ngày trước', isRead: true },
-  ]);
+  const [notifications, setNotifications] = useState(() => notificationService.getAll());
+  const [portModalAlert, setPortModalAlert] = useState(null);
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 4);
@@ -36,6 +35,30 @@ export function Header() {
     };
   }, []);
 
+  // Listen to centralized notifications and port modal alert
+  useEffect(() => {
+    const unsubscribeNotifs = notificationService.subscribe((updatedList) => {
+      setNotifications(updatedList);
+    });
+
+    const unsubscribePortModal = notificationService.subscribePortModal((alertData) => {
+      setPortModalAlert(alertData);
+    });
+
+    // Check active invoices port arrival schedules on mount
+    try {
+      const invoices = invoiceService.getAll();
+      notificationService.checkPortArrivalSchedules(invoices);
+    } catch {
+      // Ignored
+    }
+
+    return () => {
+      unsubscribeNotifs();
+      unsubscribePortModal();
+    };
+  }, []);
+
   // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -48,87 +71,445 @@ export function Header() {
   }, []);
 
   const markAllAsRead = () => {
-    setNotifications(notifications.map(n => ({ ...n, isRead: true })));
+    notificationService.markAllAsRead();
   };
 
-  const unreadCount = notifications.filter(n => !n.isRead).length;
+  const userRole = (user?.role || user?.roleCode || "").trim().toUpperCase();
+  const isOwner = !userRole || ["BUSINESS_OWNER", "OWNER", "ADMIN", "WAREHOUSE_MANAGER", "MANAGER"].includes(userRole);
+  const isWarehouseStaff = ["WAREHOUSE_STAFF", "STAFF"].includes(userRole);
+  const isTechnician = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(userRole);
+  const isSaleStaff = ["SALE_STAFF", "SALE"].includes(userRole);
+  const currentUserId = String(user?.userId || user?.id || "");
+  const currentUsername = String(user?.username || "").toLowerCase();
+
+  const handleNotificationClick = (n) => {
+    notificationService.markAsRead(n.id);
+    if (n.type === "PORT_ARRIVAL_3DAYS" || n.type === "PORT_ARRIVAL_1DAY") {
+      setShowNotifications(false);
+      setPortModalAlert({
+        invoice: n.data,
+        data: n.data,
+        milestone: n.data?.remainingDays || (n.type === "PORT_ARRIVAL_1DAY" ? 1 : 3),
+        remainingDays: n.data?.remainingDays || (n.type === "PORT_ARRIVAL_1DAY" ? 1 : 3),
+        expectedArrivalDate: n.data?.expectedArrivalDate,
+      });
+      return;
+    }
+    if (n.type?.startsWith("INVENTORY_TASK_")) {
+      setShowNotifications(false);
+      const taskId = n.data?.taskId || n.taskId;
+      if (isWarehouseStaff) {
+        navigate(taskId ? `/staff/inventory-stocktake?taskId=${taskId}` : "/staff/inventory-stocktake", {
+          state: { taskId },
+        });
+      } else {
+        navigate(taskId ? `/manager/inventory-task-assignment?taskId=${taskId}` : "/manager/inventory-task-assignment", {
+          state: { taskId },
+        });
+      }
+      return;
+    }
+    if (n.type?.startsWith("REPAIR_ORDER_")) {
+      setShowNotifications(false);
+      const orderId = n.data?.repairOrderId || n.repairOrderId;
+      if (isTechnician) {
+        navigate(orderId ? `/staff/repair-tasks?repairOrderId=${orderId}` : "/staff/repair-tasks", {
+          state: { repairOrderId: orderId },
+        });
+      } else {
+        navigate(orderId ? `/repair/${orderId}` : "/repair", {
+          state: { repairOrderId: orderId },
+        });
+      }
+      return;
+    }
+    if (n.type === "ORDER_HANDOVER_SUBMITTED" || n.type === "HANDOVER_ORDER_CREATED") {
+      setShowNotifications(false);
+      const handoverId = n.data?.orderHandoverId || n.orderHandoverId;
+      const outboundOrderId = n.data?.outboundOrderId || n.outboundOrderId;
+      navigate(
+        handoverId
+          ? `/outbound-orders?tab=handovers&handoverId=${handoverId}`
+          : (outboundOrderId ? `/outbound-orders?tab=orders&highlight=${outboundOrderId}` : "/outbound-orders?tab=handovers"),
+        { state: { handoverId, outboundOrderId } }
+      );
+      return;
+    }
+    if (n.type?.startsWith("OUTBOUND_ORDER_") || n.type === "OUTBOUND_TASK_ASSIGNED") {
+      setShowNotifications(false);
+      const orderId = n.data?.outboundOrderId || n.outboundOrderId;
+      if (isSaleStaff) {
+        navigate("/outbound-orders?tab=handovers", {
+          state: { outboundOrderId: orderId },
+        });
+      } else if (isTechnician || isWarehouseStaff) {
+        navigate(orderId ? `/outbound-orders?tab=tasks&orderId=${orderId}` : "/outbound-orders?tab=tasks", {
+          state: { outboundOrderId: orderId },
+        });
+      } else {
+        navigate(orderId ? `/outbound-orders/${orderId}` : "/outbound-orders", {
+          state: { outboundOrderId: orderId },
+        });
+      }
+      return;
+    }
+    if (n.type?.startsWith("DISPATCH_")) {
+      setShowNotifications(false);
+      if (isTechnician) {
+        navigate("/staff/repair-tasks");
+      } else {
+        navigate("/outbound-orders?tab=dispatch");
+      }
+      return;
+    }
+  };
+
+  // Filter notifications visible to user role
+  const visibleNotifications = notifications.filter((n) => {
+    if (!n.role || n.role === "ALL") return true;
+
+    // Nếu thông báo có targetUserId cụ thể: chỉ tài khoản đó mới nhìn thấy
+    if (n.targetUserId != null || n.assignedToStaffId != null) {
+      const matchId = String(n.targetUserId || n.assignedToStaffId) === currentUserId;
+      const matchName = n.targetUsername && String(n.targetUsername).toLowerCase() === currentUsername;
+      if (matchId || matchName) return true;
+      if (isOwner && n.role === "OWNER") return true;
+      return false;
+    }
+
+    // Thông báo theo Role (không có targetUserId cụ thể)
+    if (isOwner && n.role === "OWNER") return true;
+    if (isWarehouseStaff && (n.role === "WAREHOUSE_STAFF" || n.role === "STAFF")) return true;
+    if (isTechnician && (n.role === "REPAIR_TECHNICIAN" || n.role === "TECHNICIAN" || n.role === "KY_THUAT_VIEN")) return true;
+    if (isSaleStaff && (n.role === "SALE_STAFF" || n.role === "SALE")) return true;
+
+    return false;
+  });
+
+  const unreadCount = visibleNotifications.filter((n) => !n.isRead).length;
 
   return (
-    <header className={`header ${isScrolled ? "header-scrolled" : ""}`}>
-      <div className="header-container">
-        <div className="header-left">
-          <button
-            type="button"
-            className="header-action-button header-sidebar-toggle"
-            onClick={() => window.dispatchEvent(new Event("toggle-sidebar"))}
-            aria-label="Đóng mở thanh điều hướng"
-            title="Đóng / Mở thanh điều hướng"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <line x1="3" y1="6" x2="21" y2="6" />
-              <line x1="3" y1="18" x2="21" y2="18" />
-            </svg>
-          </button>
-        </div>
-        <div className="header-right">
-          
-          <div className="header-notification-wrapper" ref={notificationRef} style={{ position: 'relative' }}>
-            <button 
-              type="button" 
-              className="header-action-button" 
-              aria-label="Thông báo"
-              onClick={() => setShowNotifications(!showNotifications)}
+    <>
+      <header className={`header ${isScrolled ? "header-scrolled" : ""}`}>
+        <div className="header-container">
+          <div className="header-left">
+            <button
+              type="button"
+              className="header-action-button header-sidebar-toggle"
+              onClick={() => window.dispatchEvent(new Event("toggle-sidebar"))}
+              aria-label="Đóng mở thanh điều hướng"
+              title="Đóng / Mở thanh điều hướng"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="18" x2="21" y2="18" />
               </svg>
-              {unreadCount > 0 && <span className="header-notification-dot">{unreadCount}</span>}
             </button>
-
-            {showNotifications && (
-              <div className="notification-dropdown">
-                <div className="notification-header">
-                  <h3>Thông báo</h3>
-                  <button onClick={markAllAsRead}>Đánh dấu đã đọc</button>
-                </div>
-                <div className="notification-list">
-                  {notifications.map(n => (
-                    <div key={n.id} className={`notification-item ${n.isRead ? '' : 'unread'}`}>
-                      <div className="notification-title">{n.title}</div>
-                      <div className="notification-desc">{n.desc}</div>
-                      <div className="notification-time">{n.time}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
-
-          <div className="header-divider" />
-
-          <button
-            type="button"
-            className="header-user-profile"
-            onClick={() => navigate("/profile-management")}
-            aria-label="Mở trang quản lý hồ sơ"
-            title="Quản lý hồ sơ"
-          >
-            <div className="header-user-info">
-              <div className="header-user-name">{user?.username || "Người dùng"}</div>
-              <div className="header-user-role">{user?.role || ""}</div>
-            </div>
-            <div className="header-user-avatar-wrapper">
-              <div className="header-user-avatar">
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path fillRule="evenodd" d="M7.5 6a4.5 4.5 0 119 0 4.5 4.5 0 01-9 0zM3.751 20.105a8.25 8.25 0 0116.498 0 .75.75 0 01-.437.695A18.683 18.683 0 0112 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 01-.437-.695z" clipRule="evenodd" />
+          <div className="header-right">
+            
+            <div className="header-notification-wrapper" ref={notificationRef} style={{ position: 'relative' }}>
+              <button 
+                type="button" 
+                className="header-action-button" 
+                aria-label="Thông báo"
+                onClick={() => setShowNotifications(!showNotifications)}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                 </svg>
-              </div>
-              <span className="header-user-active-dot" title="Đang hoạt động" />
+                {unreadCount > 0 && <span className="header-notification-dot">{unreadCount}</span>}
+              </button>
+
+              {showNotifications && (
+                <div className="notification-dropdown">
+                  <div className="notification-header">
+                    <h3>Thông báo {isWarehouseStaff ? "(Nhân viên kho)" : isTechnician ? "(Kỹ thuật viên)" : isOwner ? "(Quản trị/Owner)" : ""}</h3>
+                    {unreadCount > 0 && (
+                      <button onClick={markAllAsRead}>Đánh dấu đã đọc</button>
+                    )}
+                  </div>
+                  <div className="notification-list">
+                    {visibleNotifications.length === 0 ? (
+                      <div style={{ padding: "20px", textAlign: "center", color: "#94a3b8", fontSize: "13px" }}>
+                        Không có thông báo mới nào.
+                      </div>
+                    ) : (
+                      visibleNotifications.map((n) => (
+                        <div
+                          key={n.id}
+                          className={`notification-item ${n.isRead ? "" : "unread"}`}
+                          onClick={() => handleNotificationClick(n)}
+                          style={{ cursor: "pointer" }}
+                        >
+                          <div className="notification-title" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                            {n.type?.includes("PORT") && <Ship size={14} color="#0284c7" />}
+                            {n.type === "INVENTORY_TASK_ASSIGNED" && <ClipboardList size={14} color="#2563eb" />}
+                            {n.type === "INVENTORY_TASK_SUBMITTED" && <PackageCheck size={14} color="#16a34a" />}
+                            {n.type?.startsWith("REPAIR_ORDER_") && <Wrench size={14} color="#7c3aed" />}
+                            {(n.type === "ORDER_HANDOVER_SUBMITTED" || n.type === "HANDOVER_ORDER_CREATED") && <Send size={14} color="#ea580c" />}
+                            {(n.type === "OUTBOUND_ORDER_ASSIGNED" || n.type === "OUTBOUND_TASK_ASSIGNED") && <Truck size={14} color="#2563eb" />}
+                            {n.type === "OUTBOUND_ORDER_APPROVED" && <PackageCheck size={14} color="#16a34a" />}
+                            <span>{n.title}</span>
+                          </div>
+                          <div className="notification-desc">{n.desc}</div>
+                          <div className="notification-time">{n.time}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
-          </button>
+
+            <div className="header-divider" />
+
+            <button
+              type="button"
+              className="header-user-profile"
+              onClick={() => navigate("/profile-management")}
+              aria-label="Mở trang quản lý hồ sơ"
+              title="Quản lý hồ sơ"
+            >
+              <div className="header-user-info">
+                <div className="header-user-name">{user?.username || "Người dùng"}</div>
+                <div className="header-user-role">{user?.role || ""}</div>
+              </div>
+              <div className="header-user-avatar-wrapper">
+                <div className="header-user-avatar">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path fillRule="evenodd" d="M7.5 6a4.5 4.5 0 119 0 4.5 4.5 0 01-9 0zM3.751 20.105a8.25 8.25 0 0116.498 0 .75.75 0 01-.437.695A18.683 18.683 0 0112 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 01-.437-.695z" clipRule="evenodd" />
+                  </svg>
+                </div>
+                <span className="header-user-active-dot" title="Đang hoạt động" />
+              </div>
+            </button>
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
+
+      {/* ================= MODAL THÔNG BÁO TÀU SẮP ĐẾN CẢNG (DỰ KIẾN CÒN 3 NGÀY / 1 NGÀY CHO OWNER) ================= */}
+      {portModalAlert && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 99999,
+            background: "rgba(15, 23, 42, 0.65)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+          onClick={() => setPortModalAlert(null)}
+        >
+          <div
+            style={{
+              background: "#ffffff",
+              borderRadius: "16px",
+              maxWidth: "520px",
+              width: "100%",
+              boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
+              overflow: "hidden",
+              border: portModalAlert.milestone === 1 ? "2px solid #ea580c" : "2px solid #0284c7",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div
+              style={{
+                padding: "18px 22px",
+                background:
+                  portModalAlert.milestone === 1
+                    ? "linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)"
+                    : "linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)",
+                borderBottom: "1px solid #e2e8f0",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                <div
+                  style={{
+                    width: "44px",
+                    height: "44px",
+                    borderRadius: "12px",
+                    background: portModalAlert.milestone === 1 ? "#ea580c" : "#0284c7",
+                    color: "#ffffff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1)",
+                  }}
+                >
+                  <Ship size={24} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: "16.5px", fontWeight: 700, color: "#0f172a" }}>
+                    {portModalAlert.milestone === 1 ? "Cảnh Báo: Tàu Sắp Đến Cảng!" : "Thông Báo: Tàu Sắp Đến Cảng"}
+                  </h3>
+                  <span
+                    style={{
+                      display: "inline-block",
+                      marginTop: "2px",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      color: portModalAlert.milestone === 1 ? "#c2410c" : "#0369a1",
+                    }}
+                  >
+                    Dự kiến còn {portModalAlert.milestone} ngày nữa Tàu sẽ đến cảng
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  cursor: "pointer",
+                  color: "#64748b",
+                  padding: "4px",
+                  borderRadius: "6px",
+                }}
+                onClick={() => setPortModalAlert(null)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div style={{ padding: "20px 22px" }}>
+              <p style={{ margin: "0 0 16px 0", fontSize: "13.5px", color: "#334155", lineHeight: "1.5" }}>
+                {portModalAlert.milestone === 1 ? (
+                  <span>
+                    <b>Cảnh báo gấp cho Owner:</b> Tàu chở lô hàng theo Commercial Invoice{" "}
+                    <strong style={{ color: "#ea580c" }}>{portModalAlert.invoice?.invoiceNo || portModalAlert.data?.invoiceNo}</strong> dự kiến{" "}
+                    <b>chỉ còn 1 ngày</b> nữa sẽ cập cảng Việt Nam! Vui lòng sẵn sàng kho bãi, nhân lực và các thủ tục nhận container.
+                  </span>
+                ) : (
+                  <span>
+                    <b>Thông báo cho Owner:</b> Tàu chở lô hàng theo Commercial Invoice{" "}
+                    <strong style={{ color: "#0284c7" }}>{portModalAlert.invoice?.invoiceNo || portModalAlert.data?.invoiceNo}</strong> dự kiến{" "}
+                    <b>còn 3 ngày</b> nữa sẽ cập cảng Việt Nam. Vui lòng rà soát lại diện tích kho và kế hoạch tiếp nhận.
+                  </span>
+                )}
+              </p>
+
+              {/* Detail Box */}
+              <div
+                style={{
+                  background: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "10px",
+                  padding: "14px 16px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                  fontSize: "13px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#64748b" }}>Commercial Invoice:</span>
+                  <strong style={{ color: "#7c3aed", fontFamily: "monospace", fontSize: "13.5px" }}>
+                    {portModalAlert.invoice?.invoiceNo || portModalAlert.data?.invoiceNo}
+                  </strong>
+                </div>
+                {(portModalAlert.invoice?.contractNo || portModalAlert.data?.contractNo) && (
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ color: "#64748b" }}>Hợp đồng ngoại thương:</span>
+                    <strong style={{ color: "#1e293b", fontFamily: "monospace" }}>
+                      {portModalAlert.invoice?.contractNo || portModalAlert.data?.contractNo}
+                    </strong>
+                  </div>
+                )}
+                {(portModalAlert.invoice?.sellerName || portModalAlert.data?.sellerName) && (
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span style={{ color: "#64748b" }}>Nhà cung cấp:</span>
+                    <span style={{ color: "#0f172a", fontWeight: 600 }}>
+                      {portModalAlert.invoice?.sellerName || portModalAlert.data?.sellerName}
+                    </span>
+                  </div>
+                )}
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#64748b" }}>Tuyến vận chuyển:</span>
+                  <span style={{ color: "#0f172a", fontWeight: 600 }}>
+                    {(portModalAlert.invoice?.portOfLoading || portModalAlert.data?.portOfLoading || "YOKOHAMA")} ➔ {(portModalAlert.invoice?.portOfDischarge || portModalAlert.data?.portOfDischarge || "CAT LAI")}
+                  </span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#64748b" }}>Thời gian dự kiến còn lại:</span>
+                  <span
+                    style={{
+                      color: portModalAlert.milestone === 1 ? "#c2410c" : "#0369a1",
+                      background: portModalAlert.milestone === 1 ? "#fff7ed" : "#f0f9ff",
+                      padding: "2px 8px",
+                      borderRadius: "6px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    Còn {portModalAlert.milestone} ngày
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div
+              style={{
+                padding: "14px 22px",
+                background: "#f8fafc",
+                borderTop: "1px solid #e2e8f0",
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "10px",
+              }}
+            >
+              <button
+                type="button"
+                style={{
+                  padding: "8px 16px",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  color: "#475569",
+                  cursor: "pointer",
+                }}
+                onClick={() => setPortModalAlert(null)}
+              >
+                Đã hiểu
+              </button>
+              <button
+                type="button"
+                style={{
+                  padding: "8px 18px",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  borderRadius: "8px",
+                  border: "none",
+                  background: portModalAlert.milestone === 1 ? "#ea580c" : "#0284c7",
+                  color: "#ffffff",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                }}
+                onClick={() => {
+                  setPortModalAlert(null);
+                  navigate("/admin/supplier-batches?tab=invoices");
+                }}
+              >
+                <span>Xem Commercial Invoice</span>
+                <ArrowRight size={14} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   ClipboardCheck,
   Clock3,
@@ -27,13 +27,37 @@ import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import inventoryAuditService from "../../api/inventoryAuditService.js";
 import { getCurrentUser } from "../../api/authStorage.js";
+import { notificationService } from "../../services/notificationService";
 import { warehouseLocationService } from "../../api/masterDataService.js";
 import sparePartService from "../../api/sparePartService.js";
 import "./InventoryTaskStaff.css";
 
 export default function InventoryTaskStaff() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const currentUser = getCurrentUser();
+  const role = (currentUser?.role || currentUser?.roleCode || '').trim().toUpperCase();
+  const isWarehouseStaff = ['WAREHOUSE_STAFF', 'STAFF'].includes(role);
+
+  useEffect(() => {
+    if (role && !isWarehouseStaff) {
+      if (['BUSINESS_OWNER', 'OWNER'].includes(role)) {
+        navigate('/manager/inventory-task-assignment', { replace: true });
+      } else if (role === 'ADMIN') {
+        navigate('/personnel-management', { replace: true });
+      } else if (role === 'REPAIR_TECHNICIAN' || role === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(role)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (role === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [role, isWarehouseStaff, navigate]);
+
 
   const [tasks, setTasks] = useState([]);
   const [reports, setReports] = useState([]);
@@ -69,6 +93,14 @@ export default function InventoryTaskStaff() {
   };
 
   useEffect(() => {
+    const targetTaskId = searchParams.get("taskId") || location.state?.taskId;
+    if (targetTaskId) {
+      setSelectedTaskId(targetTaskId);
+    }
+  }, [location.search, location.state]);
+
+  useEffect(() => {
+    if (role && !isWarehouseStaff) return;
     refreshData();
 
     // Fetch locations & spare parts to enrich boxes on shelves if missing from snapshot
@@ -154,15 +186,15 @@ export default function InventoryTaskStaff() {
         if (item.type === "INSTRUMENT") {
           const key = item.instrumentId || item.id;
           initInst[key] = {
-            conditionStatus: "normal", // 'normal' | 'damaged' | 'lost'
+            conditionStatus: "", // Bắt đầu để trống, nhân viên bắt buộc chọn
             note: "",
           };
         } else {
-          // Container
-          const key = item.containerId;
+          // Container or Accessory
+          const key = item.containerId || item.accessoryId || item.id;
           initCont[key] = {
-            status: "good",
-            actualQuantity: item.expectedQuantity ?? 1,
+            status: "", // Bắt đầu để trống, nhân viên bắt buộc chọn
+            actualQuantity: "", // Bắt đầu để trống, nhân viên bắt buộc nhập
             note: "",
           };
         }
@@ -170,7 +202,7 @@ export default function InventoryTaskStaff() {
 
       (selectedTask.locations || []).forEach((loc) => {
         initLoc[loc.locationId] = {
-          actualContainerCount: loc.locationType === "SPARE_PART" ? loc.expectedCount : undefined,
+          actualContainerCount: "", // Bắt đầu để trống, nhân viên bắt buộc nhập
           note: "",
         };
       });
@@ -183,6 +215,19 @@ export default function InventoryTaskStaff() {
       // If pending, mark as in_progress
       if (selectedTask.status === "pending") {
         inventoryAuditService.startTask(selectedTask.id);
+        try {
+          const staffDisplayName = currentUser?.fullName || currentUser?.username || selectedTask.staffName || "Nhân viên kho";
+          notificationService.add({
+            type: "INVENTORY_TASK_IN_PROGRESS",
+            role: "OWNER",
+            title: "Bắt đầu thực hiện kiểm kho",
+            desc: `Nhân viên kho ${staffDisplayName} đã bắt đầu thực hiện kiểm kho cho nhiệm vụ "${selectedTask.title}".`,
+            time: "Vừa xong",
+            data: { taskId: selectedTask.id, taskTitle: selectedTask.title, staffName: staffDisplayName },
+          });
+        } catch (notifErr) {
+          console.warn("Lỗi gửi thông báo bắt đầu kiểm kho:", notifErr);
+        }
       }
     }
   }, [selectedTaskId, selectedReport]);
@@ -197,6 +242,7 @@ export default function InventoryTaskStaff() {
       locMap.set(locKey, {
         ...loc,
         instrumentItems: [],
+        accessoryItems: [],
         containerItems: [],
       });
     });
@@ -207,6 +253,8 @@ export default function InventoryTaskStaff() {
       if (locObj) {
         if (it.type === "INSTRUMENT") {
           locObj.instrumentItems.push(it);
+        } else if (it.type === "ACCESSORY") {
+          locObj.accessoryItems.push(it);
         } else {
           locObj.containerItems.push(it);
         }
@@ -216,7 +264,8 @@ export default function InventoryTaskStaff() {
     // Fallback enrich for spare part locations if containerItems is empty
     locMap.forEach((locObj, locKey) => {
       const isInst = locObj.locationType === "INSTRUMENT";
-      if (!isInst && locObj.containerItems.length === 0) {
+      const isAcc = locObj.locationType === "ACCESSORY" || (locObj.accessoryItems && locObj.accessoryItems.length > 0);
+      if (!isInst && !isAcc && locObj.containerItems.length === 0) {
         const masterLoc = liveLocations.find((l) => String(l.locationId) === String(locKey));
 
         let containers = [];
@@ -324,13 +373,10 @@ export default function InventoryTaskStaff() {
     groupedLocations.forEach((loc) => {
       if (loc.locationType === "SPARE_PART") {
         const expectedCount = loc.expectedCount ?? loc.containerItems.length;
-        if (
-          nextLocSummaries[loc.locationId]?.actualContainerCount === undefined ||
-          nextLocSummaries[loc.locationId]?.actualContainerCount === ""
-        ) {
+        if (nextLocSummaries[loc.locationId]?.actualContainerCount === undefined) {
           nextLocSummaries[loc.locationId] = {
             ...(nextLocSummaries[loc.locationId] || {}),
-            actualContainerCount: expectedCount,
+            actualContainerCount: "", // Để trống, bắt buộc nhập
           };
           hasNew = true;
         }
@@ -338,8 +384,8 @@ export default function InventoryTaskStaff() {
         loc.containerItems.forEach((c) => {
           if (!nextContainers[c.containerId]) {
             nextContainers[c.containerId] = {
-              status: "good",
-              actualQuantity: c.expectedQuantity ?? 1,
+              status: "", // Để trống, bắt buộc chọn
+              actualQuantity: "", // Để trống, bắt buộc nhập
               note: "",
             };
             hasNew = true;
@@ -440,32 +486,34 @@ export default function InventoryTaskStaff() {
 
   // Inspection Stats Summary
   const inspectionSummary = useMemo(() => {
-    if (!selectedTask) return { totalInst: 0, normal: 0, damaged: 0, newDamaged: 0, lost: 0, boxIssues: 0 };
+    if (!selectedTask) return { totalInst: 0, inspected: 0, normal: 0, damaged: 0, newDamaged: 0, lost: 0, boxIssues: 0 };
 
     let totalInst = 0;
     let normal = 0;
     let damaged = 0;
     let newDamaged = 0;
     let lost = 0;
+    let inspected = 0;
 
-    (selectedTask.items || []).forEach((item) => {
-      if (item.type === "INSTRUMENT") {
+    groupedLocations.forEach((loc) => {
+      (loc.instrumentItems || []).forEach((item) => {
         totalInst += 1;
         const res = instrumentResults[item.instrumentId || item.id];
-        const rawStatus = res?.conditionStatus || "normal";
+        const status = res?.conditionStatus;
         const isNew = String(item.condition || "").toLowerCase() === "new" || String(item.condition || "").toLowerCase().includes("mới");
-        // Đàn cũ không có trường hợp bị hỏng
-        const status = (!isNew && rawStatus === "damaged") ? "normal" : rawStatus;
 
         if (status === "lost") {
           lost += 1;
+          inspected += 1;
         } else if (status === "damaged" && isNew) {
           damaged += 1;
           newDamaged += 1;
-        } else {
+          inspected += 1;
+        } else if (status === "normal") {
           normal += 1;
+          inspected += 1;
         }
-      }
+      });
     });
 
     let boxIssues = 0;
@@ -473,59 +521,91 @@ export default function InventoryTaskStaff() {
       if (loc.locationType === "SPARE_PART") {
         const expected = loc.expectedCount ?? loc.containerItems.length;
         const actual = locationSummaries[loc.locationId]?.actualContainerCount;
-        if (actual !== undefined && actual !== expected) {
+        if (actual !== undefined && actual !== "" && actual !== null && Number(actual) !== expected) {
           boxIssues += 1;
         }
       }
     });
 
-    return { totalInst, normal, damaged, newDamaged, lost, boxIssues };
+    return { totalInst, inspected, normal, damaged, newDamaged, lost, boxIssues };
   }, [selectedTask, instrumentResults, groupedLocations, locationSummaries]);
 
   // Submit report to Manager
-  const handleSubmitReport = (e) => {
+  const handleSubmitReport = async (e) => {
     e.preventDefault();
 
     if (!selectedTask) return;
 
-    // 1. Validation for damaged/lost instruments
-    const instList = (selectedTask.items || []).filter((it) => it.type === "INSTRUMENT");
-    for (const inst of instList) {
-      const key = inst.instrumentId || inst.id;
-      const res = instrumentResults[key];
-      const isNew = String(inst.condition || "").toLowerCase() === "new" || String(inst.condition || "").toLowerCase().includes("mới");
+    // 1. Validation BẮT BUỘC: Tất cả đàn phải được nhân viên chọn tình trạng kiểm kê
+    const uninspectedInsts = [];
+    groupedLocations.forEach((loc) => {
+      (loc.instrumentItems || []).forEach((inst) => {
+        const key = inst.instrumentId || inst.id;
+        const res = instrumentResults[key];
+        if (!res?.conditionStatus || !["normal", "damaged", "lost"].includes(res.conditionStatus)) {
+          uninspectedInsts.push(`Serial: ${inst.serialNumber || inst.inventoryNumber || "—"} (${loc.locationCode})`);
+        }
+      });
+    });
 
-      // Chỉ kiểm tra mô tả hư hỏng đối với đàn mới bị hỏng (đàn cũ không có trường hợp hỏng)
-      if (isNew && res?.conditionStatus === "damaged" && !res?.note?.trim()) {
-        alert(
-          `Vui lòng nhập mô tả hư hỏng cụ thể cho cây đàn mới:\n` +
-          `${inst.name} (Serial: ${inst.serialNumber || inst.id}) [ĐÀN MỚI]`
-        );
-        return;
-      }
-
-      if (res?.conditionStatus === "lost" && !res?.note?.trim()) {
-        alert(
-          `Vui lòng nhập ghi chú lý do thất lạc cho cây đàn:\n` +
-          `${inst.name} (Serial: ${inst.serialNumber || inst.id})`
-        );
-        return;
-      }
+    if (uninspectedInsts.length > 0) {
+      alert(
+        `Vui lòng chọn tình trạng kiểm kê cho tất cả các cây đàn trước khi gửi kết quả!\n\n` +
+        `Còn ${uninspectedInsts.length} cây đàn chưa chọn tình trạng:\n• ` +
+        uninspectedInsts.slice(0, 5).join("\n• ") +
+        (uninspectedInsts.length > 5 ? `\n... và ${uninspectedInsts.length - 5} cây khác` : "")
+      );
+      return;
     }
 
-    // 2. Validation for spare part container counts
+    // 2. Validation BẮT BUỘC: Số lượng thùng thực tế tại các kệ linh kiện
     const sparePartLocs = groupedLocations.filter((l) => l.locationType === "SPARE_PART");
     for (const loc of sparePartLocs) {
       const act = locationSummaries[loc.locationId]?.actualContainerCount;
-      if (act === undefined || act === "" || Number(act) < 0) {
-        alert(`Vui lòng nhập số lượng thùng thực tế tại kệ: ${loc.locationCode}`);
+      if (act === undefined || act === "" || act === null || Number(act) < 0) {
+        alert(`Vui lòng nhập số lượng thùng thực tế tại kệ: ${loc.locationCode} - ${loc.locationName || "Kệ linh kiện"}`);
         return;
       }
     }
 
+    // 3. Validation BẮT BUỘC: Số lượng thực tế & Tình trạng của từng thùng linh kiện
+    for (const loc of sparePartLocs) {
+      for (const c of loc.containerItems) {
+        const key = c.containerId;
+        const cRes = containerResults[key];
+        if (cRes?.actualQuantity === undefined || cRes?.actualQuantity === "" || cRes?.actualQuantity === null || Number(cRes.actualQuantity) < 0) {
+          alert(`Vui lòng nhập số lượng thực tế cho: ${c.containerCode} (${c.sparePartName}) tại kệ ${loc.locationCode}`);
+          return;
+        }
+        if (!cRes?.status || cRes.status.trim() === "") {
+          alert(`Vui lòng chọn tình trạng thùng cho: ${c.containerCode} (${c.sparePartName}) tại kệ ${loc.locationCode}`);
+          return;
+        }
+      }
+    }
+
+    // 4. Validation BẮT BUỘC: Phụ kiện (nếu có vị trí phụ kiện)
+    const accLocs = groupedLocations.filter((l) => l.locationType === "ACCESSORY" || (l.accessoryItems && l.accessoryItems.length > 0));
+    for (const loc of accLocs) {
+      for (const acc of loc.accessoryItems) {
+        const key = acc.accessoryId || acc.id;
+        const aRes = containerResults[key];
+        if (aRes?.actualQuantity === undefined || aRes?.actualQuantity === "" || aRes?.actualQuantity === null || Number(aRes.actualQuantity) < 0) {
+          alert(`Vui lòng nhập số lượng thực tế cho mặt hàng phụ kiện: ${acc.name || acc.accessoryName} tại vị trí ${loc.locationCode}`);
+          return;
+        }
+        if (!aRes?.status || aRes.status.trim() === "") {
+          alert(`Vui lòng chọn tình trạng cho mặt hàng phụ kiện: ${acc.name || acc.accessoryName} tại vị trí ${loc.locationCode}`);
+          return;
+        }
+      }
+    }
+
+    // Ghi chú là TÙY CHỌN (không bắt buộc nhập ghi chú)
+
     // Confirmation message highlighting findings
     let confirmPrompt = `Xác nhận gửi kết quả kiểm kê cho Quản lý kho duyệt?\n\n`;
-    confirmPrompt += `• Tổng đàn kiểm tra: ${inspectionSummary.totalInst}\n`;
+    confirmPrompt += `• Tổng đàn kiểm tra: ${inspectionSummary.totalInst} (Đã kiểm: ${inspectionSummary.inspected})\n`;
     if (inspectionSummary.newDamaged > 0) {
       confirmPrompt += `⚠️ CẢNH BÁO: Có ${inspectionSummary.newDamaged} cây ĐÀN MỚI BỊ HỎNG (Quản lý duyệt sẽ tự động chuyển thành Đàn cũ - Chưa sửa chữa)\n`;
     }
@@ -562,7 +642,7 @@ export default function InventoryTaskStaff() {
         });
       }
 
-      inventoryAuditService.submitReport({
+      const report = inventoryAuditService.submitReport({
         taskId: selectedTask.id,
         staffName: currentUser?.fullName || currentUser?.username || selectedTask.staffName,
         generalNote,
@@ -570,6 +650,43 @@ export default function InventoryTaskStaff() {
         containerResults,
         locationSummaries,
       });
+
+      // Tự động gửi thông báo đến Owner (Người giao nhiệm vụ / Quản lý)
+      try {
+        const staffDisplayName = currentUser?.fullName || currentUser?.username || selectedTask.staffName || "Nhân viên kho";
+        let findingsHighlight = "";
+        if (inspectionSummary.newDamaged > 0 || inspectionSummary.lost > 0 || inspectionSummary.boxIssues > 0) {
+          const parts = [];
+          if (inspectionSummary.newDamaged > 0) parts.push(`${inspectionSummary.newDamaged} đàn mới hỏng`);
+          if (inspectionSummary.lost > 0) parts.push(`${inspectionSummary.lost} đàn mất`);
+          if (inspectionSummary.boxIssues > 0) parts.push(`${inspectionSummary.boxIssues} kệ lệch thùng`);
+          findingsHighlight = ` (Phát hiện: ${parts.join(", ")})`;
+        } else {
+          findingsHighlight = ` (Số liệu khớp, không có phát sinh)`;
+        }
+
+        notificationService.add({
+          type: "INVENTORY_TASK_SUBMITTED",
+          role: "OWNER",
+          targetUserId: selectedTask.createdById || null,
+          targetUsername: selectedTask.createdByName || null,
+          taskId: selectedTask.id,
+          taskTitle: selectedTask.title,
+          submittedBy: staffDisplayName,
+          title: "Báo cáo kiểm kê kho mới",
+          desc: `Nhân viên kho ${staffDisplayName} vừa gửi kết quả kiểm kê cho nhiệm vụ "${selectedTask.title}"${findingsHighlight}. Vui lòng xem và phê duyệt.`,
+          time: "Vừa xong",
+          data: {
+            taskId: selectedTask.id,
+            reportId: report?.id,
+            taskTitle: selectedTask.title,
+            staffName: staffDisplayName,
+            findings: report?.findings || null,
+          },
+        });
+      } catch (errNotif) {
+        console.warn("Không thể gửi thông báo cho Owner:", errNotif);
+      }
 
       refreshData();
       alert("Đã gửi kết quả kiểm kê cho Quản lý thành công! Trạng thái nhiệm vụ chuyển sang 'Chờ Quản lý duyệt'.");
@@ -598,6 +715,10 @@ export default function InventoryTaskStaff() {
     }
   };
 
+  if (role && !isWarehouseStaff) {
+    return null;
+  }
+
   return (
     <div className="personnel-layout">
       <Sidebar />
@@ -608,14 +729,6 @@ export default function InventoryTaskStaff() {
         <div className="personnel-content stocktake-staff">
           {/* Unified Branch Navigation Tabs */}
           <div className="stocktake-nav-tabs">
-            <button
-              type="button"
-              className="stocktake-nav-tab"
-              onClick={() => navigate("/manager/inventory-task-assignment")}
-            >
-              <ClipboardList size={16} />
-              <span>Phân công kiểm kho</span>
-            </button>
             <button
               type="button"
               className="stocktake-nav-tab active"
@@ -629,20 +742,8 @@ export default function InventoryTaskStaff() {
           {/* Heading */}
           <div className="stocktake-heading">
             <div>
-              <p className="stocktake-eyebrow">NGHIỆP VỤ NHÂN VIÊN KHO</p>
               <h1>Thực hiện kiểm kê kho hàng</h1>
-              <p className="stocktake-subtitle">
-                Kiểm tra chi tiết từng vị trí được giao: ghi nhận tình trạng đàn hỏng / mất, kiểm tra số lượng đủ thùng linh kiện và gửi báo cáo cho Quản lý.
-              </p>
             </div>
-
-            <button
-              type="button"
-              className="stocktake-secondary-btn"
-              onClick={refreshData}
-            >
-              <RefreshCw size={15} /> Làm mới
-            </button>
           </div>
 
           {/* Main 2-Column Layout: Left (Tasks list) & Right (Execution Workspace) */}
@@ -725,6 +826,13 @@ export default function InventoryTaskStaff() {
                       </div>
                       <div className="stat-sep" />
                       <div>
+                        <span>Đã kiểm</span>
+                        <strong style={{ color: inspectionSummary.inspected === inspectionSummary.totalInst && inspectionSummary.totalInst > 0 ? "#10b981" : "#3b82f6" }}>
+                          {inspectionSummary.inspected}/{inspectionSummary.totalInst}
+                        </strong>
+                      </div>
+                      <div className="stat-sep" />
+                      <div>
                         <span>Bình thường</span>
                         <strong className="text-success">{inspectionSummary.normal}</strong>
                       </div>
@@ -781,31 +889,32 @@ export default function InventoryTaskStaff() {
                   <div className="inspection-locations-container">
                     {groupedLocations.map((loc) => {
                       const isInstLoc = loc.locationType === "INSTRUMENT";
+                      const isAccLoc = loc.locationType === "ACCESSORY" || (loc.accessoryItems && loc.accessoryItems.length > 0);
 
                       return (
                         <div key={loc.locationId} className={`loc-inspection-card type-${loc.locationType}`}>
                           {/* Location Header */}
                           <div className="loc-card-header">
                             <div className="loc-card-title-group">
-                              <span className={`pill-type ${isInstLoc ? "type-inst" : "type-part"}`}>
-                                {isInstLoc ? "🎹 VỊ TRÍ ĐÀN" : "📦 KỆ LINH KIỆN"}
+                              <span className={`pill-type ${isInstLoc ? "type-inst" : isAccLoc ? "type-inst" : "type-part"}`}>
+                                {isInstLoc ? "🎹 VỊ TRÍ ĐÀN" : isAccLoc ? "📦 VỊ TRÍ PHỤ KIỆN" : "📦 KỆ LINH KIỆN"}
                               </span>
                               <h3>{loc.locationCode} - {loc.locationName || `Vị trí kho`}</h3>
                               <span className="zone-pill">Khu: {loc.zone || "—"}</span>
                             </div>
 
                             {/* For spare part locations: check if enough containers at this location */}
-                            {!isInstLoc && (
+                            {!isInstLoc && !isAccLoc && (
                               <div className="rack-box-checker">
                                 <span className="checker-label">Kiểm tra số thùng tại kệ:</span>
                                 <span className="expected-badge">Hệ thống: <strong>{loc.expectedCount ?? loc.containerItems.length} thùng</strong></span>
                                 <div className="actual-input-group">
-                                  <span>Thực tế:</span>
+                                  <span>Thực tế: *</span>
                                   <input
                                     type="number"
                                     min="0"
                                     disabled={isReadOnly}
-                                    placeholder="SL"
+                                    placeholder="Nhập SL"
                                     value={locationSummaries[loc.locationId]?.actualContainerCount ?? ""}
                                     onChange={(e) => setLocationActualContainers(loc.locationId, e.target.value)}
                                   />
@@ -816,7 +925,9 @@ export default function InventoryTaskStaff() {
                                 {(() => {
                                   const exp = loc.expectedCount ?? loc.containerItems.length;
                                   const act = locationSummaries[loc.locationId]?.actualContainerCount;
-                                  if (act === undefined || act === "") return null;
+                                  if (act === undefined || act === "" || act === null) {
+                                    return <span className="eval-badge eval-pending">⏳ Chưa nhập SL</span>;
+                                  }
                                   if (Number(act) === exp) {
                                     return <span className="eval-badge eval-matched">✅ Đủ thùng</span>;
                                   } else if (Number(act) < exp) {
@@ -844,7 +955,7 @@ export default function InventoryTaskStaff() {
                               <table className="staff-check-table">
                                 <thead>
                                   <tr>
-                                    <th style={{ width: "28%" }}>Mã đàn & Tên đàn</th>
+                                    <th style={{ width: "28%" }}>Số Serial đàn</th>
                                     <th style={{ width: "14%" }}>Phân loại ban đầu</th>
                                     <th style={{ width: "32%" }}>Tình trạng kiểm kê *</th>
                                     <th style={{ width: "26%" }}>Ghi chú tình trạng</th>
@@ -860,24 +971,22 @@ export default function InventoryTaskStaff() {
                                   ) : (
                                     loc.instrumentItems.map((inst) => {
                                       const key = inst.instrumentId || inst.id;
-                                      const res = instrumentResults[key] || { conditionStatus: "normal", note: "" };
+                                      const res = instrumentResults[key] || { conditionStatus: "", note: "" };
                                       const isNew = String(inst.condition || "").toLowerCase() === "new" || String(inst.condition || "").toLowerCase().includes("mới");
                                       // Đàn cũ không có trường hợp bị hỏng
                                       const isDamaged = isNew && res.conditionStatus === "damaged";
                                       const isLost = res.conditionStatus === "lost";
-                                      const isNormal = !isDamaged && !isLost;
+                                      const isNormal = res.conditionStatus === "normal";
+                                      const isUnselected = !res.conditionStatus;
 
                                       return (
                                         <tr
                                           key={key}
-                                          className={`inst-row ${isDamaged ? "row-damaged" : ""} ${isLost ? "row-lost" : ""}`}
+                                          className={`inst-row ${isDamaged ? "row-damaged" : ""} ${isLost ? "row-lost" : ""} ${isUnselected ? "row-unselected" : ""}`}
                                         >
                                           <td>
                                             <div className="inst-name-cell">
-                                              <strong>{inst.name || inst.inventoryNumber}</strong>
-                                              <div className="mono-sub">
-                                                Mã: {inst.inventoryNumber} • Serial: {inst.serialNumber || "—"}
-                                              </div>
+                                              <strong>{inst.serialNumber || inst.inventoryNumber || "—"}</strong>
                                             </div>
                                           </td>
 
@@ -920,10 +1029,14 @@ export default function InventoryTaskStaff() {
                                               </button>
                                             </div>
 
+                                            {isUnselected && !isReadOnly && (
+                                              <div className="unselected-hint">⚠️ Chưa chọn tình trạng *</div>
+                                            )}
+
                                             {/* Damage notice for New Piano */}
                                             {isDamaged && isNew && (
                                               <div className="inst-inline-alert alert-new-damaged">
-                                                ⚡ <strong>Đàn mới bị hỏng:</strong> Khi Manager duyệt sẽ tự động chuyển thành <em>Đàn cũ (Chưa sửa chữa)</em>. Vui lòng ghi rõ hư hại bên phải!
+                                                ⚡ <strong>Đàn mới bị hỏng:</strong> Khi Manager duyệt sẽ tự động chuyển thành <em>Đàn cũ (Chưa sửa chữa)</em>.
                                               </div>
                                             )}
 
@@ -939,16 +1052,92 @@ export default function InventoryTaskStaff() {
                                             <input
                                               type="text"
                                               disabled={isReadOnly}
-                                              className={`inst-note-input ${(isDamaged || isLost) && !res.note ? "required-highlight" : ""}`}
-                                              placeholder={
-                                                isDamaged && isNew
-                                                  ? "Mô tả hư hại (bắt buộc)*"
-                                                  : isLost
-                                                  ? "Ghi chú báo mất (bắt buộc)*"
-                                                  : "Ghi chú thêm (nếu có)..."
-                                              }
+                                              className="inst-note-input"
+                                              placeholder="Ghi chú tình trạng (tùy chọn)..."
                                               value={res.note || ""}
                                               onChange={(e) => setInstrumentNote(key, e.target.value)}
+                                            />
+                                          </td>
+                                        </tr>
+                                      );
+                                    })
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : isAccLoc ? (
+                            /* ACCESSORY LOCATION TABLE */
+                            <div className="loc-items-table-wrap">
+                              <table className="staff-check-table">
+                                <thead>
+                                  <tr>
+                                    <th style={{ width: "25%" }}>Mặt hàng phụ kiện</th>
+                                    <th style={{ width: "15%" }}>SL theo hệ thống</th>
+                                    <th style={{ width: "15%" }}>SL thực tế *</th>
+                                    <th style={{ width: "22%" }}>Tình trạng *</th>
+                                    <th style={{ width: "23%" }}>Ghi chú phụ kiện</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {loc.accessoryItems.length === 0 ? (
+                                    <tr>
+                                      <td colSpan={5} className="text-muted text-center py-3">
+                                        Không có mặt hàng phụ kiện nào tại vị trí này.
+                                      </td>
+                                    </tr>
+                                  ) : (
+                                    loc.accessoryItems.map((acc, idx) => {
+                                      const key = acc.accessoryId || acc.id || idx;
+                                      const aRes = containerResults[key] || {
+                                        status: "",
+                                        actualQuantity: "",
+                                        note: "",
+                                      };
+
+                                      return (
+                                        <tr key={key}>
+                                          <td>
+                                            <div className="inst-name-cell">
+                                              <strong>{acc.name || acc.accessoryName}</strong>
+                                              <div className="mono-sub">Mã: {acc.accessoryCode || `PK-${acc.accessoryId || idx + 1}`}</div>
+                                            </div>
+                                          </td>
+                                          <td>
+                                            <strong>{acc.expectedQuantity ?? acc.stockQuantity ?? 1}</strong> sản phẩm
+                                          </td>
+                                          <td>
+                                            <input
+                                              type="number"
+                                              min="0"
+                                              disabled={isReadOnly}
+                                              className="qty-input"
+                                              placeholder="Nhập SL..."
+                                              value={aRes.actualQuantity ?? ""}
+                                              onChange={(e) => setContainerActualQty(key, e.target.value)}
+                                            />
+                                          </td>
+                                          <td>
+                                            <select
+                                              disabled={isReadOnly}
+                                              value={aRes.status || ""}
+                                              onChange={(e) => setContainerStatus(key, e.target.value)}
+                                              className={`box-status-select ${!aRes.status ? "select-unselected" : ""}`}
+                                            >
+                                              <option value="">-- Chọn tình trạng * --</option>
+                                              <option value="good">🟢 Đầy đủ & Nguyên vẹn</option>
+                                              <option value="shortage">⚠️ Hao hụt / Thiếu số lượng</option>
+                                              <option value="damaged">📦 Hư hỏng bao bì/hàng</option>
+                                              <option value="lost">❌ Thất lạc / Mất</option>
+                                            </select>
+                                          </td>
+                                          <td>
+                                            <input
+                                              type="text"
+                                              disabled={isReadOnly}
+                                              className="inst-note-input"
+                                              placeholder="Ghi chú (tùy chọn)..."
+                                              value={aRes.note || ""}
+                                              onChange={(e) => setContainerNote(key, e.target.value)}
                                             />
                                           </td>
                                         </tr>
@@ -966,8 +1155,8 @@ export default function InventoryTaskStaff() {
                                   <tr>
                                     <th style={{ width: "25%" }}>Mã thùng & Tên linh kiện</th>
                                     <th style={{ width: "15%" }}>SL trong hệ thống</th>
-                                    <th style={{ width: "15%" }}>SL thực tế</th>
-                                    <th style={{ width: "22%" }}>Tình trạng thùng</th>
+                                    <th style={{ width: "15%" }}>SL thực tế *</th>
+                                    <th style={{ width: "22%" }}>Tình trạng thùng *</th>
                                     <th style={{ width: "23%" }}>Ghi chú thùng</th>
                                   </tr>
                                 </thead>
@@ -982,8 +1171,8 @@ export default function InventoryTaskStaff() {
                                     loc.containerItems.map((c) => {
                                       const key = c.containerId;
                                       const cRes = containerResults[key] || {
-                                        status: "good",
-                                        actualQuantity: c.expectedQuantity ?? 1,
+                                        status: "",
+                                        actualQuantity: "",
                                         note: "",
                                       };
 
@@ -1006,6 +1195,7 @@ export default function InventoryTaskStaff() {
                                               min="0"
                                               disabled={isReadOnly}
                                               className="qty-input"
+                                              placeholder="Nhập SL..."
                                               value={cRes.actualQuantity ?? ""}
                                               onChange={(e) => setContainerActualQty(key, e.target.value)}
                                             />
@@ -1014,10 +1204,11 @@ export default function InventoryTaskStaff() {
                                           <td>
                                             <select
                                               disabled={isReadOnly}
-                                              value={cRes.status || "good"}
+                                              value={cRes.status || ""}
                                               onChange={(e) => setContainerStatus(key, e.target.value)}
-                                              className="box-status-select"
+                                              className={`box-status-select ${!cRes.status ? "select-unselected" : ""}`}
                                             >
+                                              <option value="">-- Chọn tình trạng thùng * --</option>
                                               <option value="good">🟢 Đầy đủ & Nguyên vẹn</option>
                                               <option value="shortage">⚠️ Hao hụt / Thiếu linh kiện</option>
                                               <option value="damaged_box">📦 Rách / Hư bao bì</option>
@@ -1030,7 +1221,7 @@ export default function InventoryTaskStaff() {
                                               type="text"
                                               disabled={isReadOnly}
                                               className="inst-note-input"
-                                              placeholder="Ghi chú thùng..."
+                                              placeholder="Ghi chú thùng (tùy chọn)..."
                                               value={cRes.note || ""}
                                               onChange={(e) => setContainerNote(key, e.target.value)}
                                             />
@@ -1051,11 +1242,11 @@ export default function InventoryTaskStaff() {
                   {/* General Staff Note & Submit Bar */}
                   <div className="staff-submit-bar">
                     <div className="general-note-field">
-                      <label>Ghi chú tổng kết của nhân viên kiểm kho</label>
+                      <label>Ghi chú tổng kết của nhân viên kiểm kho (tùy chọn)</label>
                       <textarea
                         rows={2}
                         disabled={isReadOnly}
-                        placeholder="Nhập tổng kết quá trình kiểm đếm, các phát sinh đặc biệt hoặc đề xuất xử lý..."
+                        placeholder="Nhập tổng kết quá trình kiểm đếm, các phát sinh đặc biệt hoặc đề xuất xử lý (tùy chọn)..."
                         value={generalNote}
                         onChange={(e) => setGeneralNote(e.target.value)}
                       />
@@ -1073,7 +1264,7 @@ export default function InventoryTaskStaff() {
                           ) : (
                             <Send size={16} />
                           )}
-                          <span>Gửi kết quả kiểm tra cho Manager</span>
+                          <span>Gửi kết quả kiểm tra</span>
                         </button>
                       </div>
                     )}

@@ -4,6 +4,26 @@
  * và quản lý phiếu xuất kho linh kiện cho đơn sửa chữa.
  */
 
+export function formatLocationFull(loc) {
+  if (!loc) return '';
+  if (typeof loc === 'string') return loc;
+  const parts = [];
+  if (loc.zone) {
+    const cleanZone = String(loc.zone).trim();
+    parts.push(cleanZone.toLowerCase().startsWith('khu') ? cleanZone : `Khu vực ${cleanZone}`);
+  }
+  if (loc.aisle) {
+    const cleanAisle = String(loc.aisle).trim();
+    parts.push(cleanAisle.toLowerCase().startsWith('dãy') ? cleanAisle : `Dãy ${cleanAisle}`);
+  }
+  if (loc.rack) {
+    const cleanRack = String(loc.rack).trim();
+    parts.push(cleanRack.toLowerCase().startsWith('kệ') || cleanRack.toLowerCase().startsWith('ô') ? cleanRack : `Kệ ${cleanRack}`);
+  }
+  if (parts.length > 0) return parts.join(' - ');
+  return loc.locationName || loc.locationCode || '';
+}
+
 export function extractBoxCode(notes, fallback = '') {
   if (!notes) return fallback;
   const match = String(notes).match(/Mã thùng:\s*([^;\n\r]+)/i);
@@ -77,7 +97,7 @@ export function serverPickingSlip(order, locations, repairDetailId = null) {
         locationId: location.locationId,
         locationCode: location.locationCode,
         locationName: location.locationName,
-        locationFull: location.locationName || location.locationCode,
+        locationFull: formatLocationFull(location) || location.locationName || location.locationCode,
         isDepleted: box.quantity === 0,
       };
     })));
@@ -333,7 +353,7 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
         zone: loc.zone,
         aisle: loc.aisle,
         rack: loc.rack,
-        locationFull: [loc.zone, loc.aisle, loc.rack].filter(Boolean).join(' - ') || loc.locationName || loc.locationCode || 'Chưa rõ'
+        locationFull: formatLocationFull(loc) || [loc.zone, loc.aisle, loc.rack].filter(Boolean).join(' - ') || loc.locationName || loc.locationCode || 'Chưa rõ'
       });
     });
   });
@@ -376,7 +396,7 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
           zone: loc?.zone || '',
           aisle: loc?.aisle || '',
           rack: loc?.rack || '',
-          locationFull: loc ? [loc.zone, loc.aisle, loc.rack].filter(Boolean).join(' - ') || loc.locationName || loc.locationCode : `Kệ #${sp.locationId}`
+          locationFull: loc ? (formatLocationFull(loc) || [loc.zone, loc.aisle, loc.rack].filter(Boolean).join(' - ') || loc.locationName || loc.locationCode) : `Kệ #${sp.locationId}`
         });
       }
     }

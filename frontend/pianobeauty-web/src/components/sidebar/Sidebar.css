@@ -592,6 +592,25 @@ body.sidebar-collapsed .personnel-main {
 }
 
 /* ========================================
+   MOBILE BACKDROP
+======================================== */
+.sidebar-mobile-backdrop {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .sidebar-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(3px);
+    z-index: 95;
+    cursor: pointer;
+  }
+}
+
+/* ========================================
    RESPONSIVE
 ======================================== */
 
@@ -663,5 +682,51 @@ body.sidebar-collapsed .sidebar-logo-text {
 @media (prefers-reduced-motion: reduce) {
   .sidebar-logo-text {
     animation: none;
+  }
+}
+
+/* ========================================
+   RED BADGE DOT FOR UNCOMPLETED TASKS
+======================================== */
+.sidebar-unread-badge-dot {
+  width: 7px;
+  height: 7px;
+  background-color: #ef4444;
+  border-radius: 50%;
+  margin-left: 6px;
+  display: inline-block;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
+  animation: pulse-red-dot 2s infinite ease-in-out;
+}
+
+.sidebar-submenu-red-dot {
+  width: 7px;
+  height: 7px;
+  background-color: #ef4444;
+  border-radius: 50%;
+  margin-left: auto;
+  margin-right: 6px;
+  display: inline-block;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
+  animation: pulse-red-dot 2s infinite ease-in-out;
+}
+
+.sidebar-sub-dot.has-uncompleted {
+  background-color: #ef4444 !important;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.6);
+}
+
+@keyframes pulse-red-dot {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6);
+  }
+  70% {
+    transform: scale(1.15);
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
   }
 }

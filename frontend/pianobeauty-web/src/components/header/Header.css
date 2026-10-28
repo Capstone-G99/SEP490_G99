@@ -401,6 +401,12 @@ body.sidebar-collapsed .header-sidebar-toggle {
   .header-search-shortcut {
     display: none;
   }
+  .header-container {
+    padding: 10px 14px;
+  }
+  body.sidebar-collapsed .header-container {
+    padding-left: 58px;
+  }
 }
 
 .notification-dropdown {

@@ -6,6 +6,7 @@ import {
   instrumentTypeService,
 } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
+import { getCurrentUser } from "../../api/authStorage";
 import instrumentService from "../../api/instrumentService";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
@@ -36,6 +37,26 @@ import "./MasterData.css";
 
 export default function MasterData() {
   const navigate = useNavigate();
+  const user = getCurrentUser();
+  const role = user?.role?.trim().toUpperCase();
+
+  useEffect(() => {
+    if (role && !["BUSINESS_OWNER", "OWNER"].includes(role)) {
+      if (role === "ADMIN") {
+        navigate("/personnel-management", { replace: true });
+      } else if (["STAFF", "WAREHOUSE_STAFF"].includes(role)) {
+        navigate("/staff/inventory-stocktake", { replace: true });
+      } else if (role === "REPAIR_TECHNICIAN") {
+        navigate("/staff/repair-tasks", { replace: true });
+      } else if (["SALE_STAFF", "SALE"].includes(role)) {
+        navigate("/outbound-orders?tab=handovers", { replace: true });
+      } else if (role === "ACCOUNTANT") {
+        navigate("/accounting", { replace: true });
+      } else {
+        navigate("/login", { replace: true });
+      }
+    }
+  }, [role, navigate]);
   const [types, setTypes] = useState([]);
   const [brands, setBrands] = useState([]);
   const [models, setModels] = useState([]);
@@ -84,7 +105,10 @@ export default function MasterData() {
     }
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    if (role && !["BUSINESS_OWNER", "OWNER"].includes(role)) return;
+    loadData();
+  }, [role]);
 
   const closeModal = () => {
     setIsModalOpen(false);
@@ -106,12 +130,18 @@ export default function MasterData() {
       }
 
       if (hasLinkedInventory) {
-        window.alert("Không thể xóa / ngừng hoạt động vì đang có tồn kho liên kết.");
+        await modal.alert("Không thể xóa / ngừng hoạt động vì đang có tồn kho liên kết.", "Cảnh báo ràng buộc tồn kho", { variant: "warning" });
         return;
       }
     }
     
-    if (!window.confirm(`Bạn có chắc chắn muốn chuyển ${modalType === 'type' ? 'phân loại' : modalType === 'brand' ? 'thương hiệu' : 'dòng model'} này sang trạng thái ${actionText}?`)) return;
+    const confirmed = await modal.confirm({
+      title: "Xác nhận thay đổi trạng thái",
+      message: `Bạn có chắc chắn muốn chuyển ${modalType === 'type' ? 'phân loại' : modalType === 'brand' ? 'thương hiệu' : 'dòng model'} này sang trạng thái ${actionText}?`,
+      variant: isCurrentlyActive ? "danger" : "primary",
+      confirmText: `Xác nhận ${actionText}`
+    });
+    if (!confirmed) return;
     
     setIsSaving(true);
     setError("");
@@ -247,6 +277,10 @@ export default function MasterData() {
   const paginatedTypes = filteredTypes.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
   const paginatedBrands = filteredBrands.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
   const paginatedModels = filteredModels.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
+  if (role && !["BUSINESS_OWNER", "OWNER"].includes(role)) {
+    return null;
+  }
 
   return (
     <div className="personnel-layout">

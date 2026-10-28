@@ -10,6 +10,10 @@ public interface IRepairOrderRepository
         string? status = null,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<RepairOrder>> GetByInstrumentIdsAsync(
+        IEnumerable<long> instrumentIds,
+        CancellationToken cancellationToken = default);
+
     Task<RepairOrder?> GetByIdAsync(
         long repairOrderId,
         CancellationToken cancellationToken = default);

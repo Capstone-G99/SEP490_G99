@@ -53,7 +53,9 @@ public sealed class OutboundOrdersController : ControllerBase
         {
             var order = await _orders.GetByIdAsync(id, cancellationToken);
             if (order is null) return NotFound();
-            if (order.AssignedTo != _actor.UserId) return Forbid();
+            var isStaffOrTech = User.IsInRole("WAREHOUSE_STAFF") || User.IsInRole("STAFF")
+                             || User.IsInRole("REPAIR_TECHNICIAN") || User.IsInRole("TECHNICIAN");
+            if (!isStaffOrTech && order.AssignedTo != _actor.UserId) return Forbid();
             if (order.Status == "Inspected" && status != "INSPECTED") return Forbid();
         }
         var result = await _mediator.Send(new UpdateOutboundOrderCommand(id, dto), cancellationToken);

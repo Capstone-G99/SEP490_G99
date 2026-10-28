@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import RepairMaterialLedger from "../../components/repairs/RepairMaterialLedger";
 import {
   Wrench,
@@ -15,18 +16,32 @@ import {
   User,
   Calendar,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Truck,
+  Phone,
+  MapPin,
+  ExternalLink,
+  RotateCcw,
+  ClipboardCheck
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import repairService from "../../api/repairService";
 import sparePartService from "../../api/sparePartService";
 import repairOutboundService from "../../api/repairOutboundService";
+import { notificationService } from "../../services/notificationService";
+import modal from "../../services/modalService";
 import { warehouseLocationService } from "../../api/masterDataService";
 import { getCurrentUser } from "../../api/authService";
 import { parsePickingSlip, autoAllocateContainers, serverPickingSlip, issueMaterialsPayload, findMatchingMaterial } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
-import { businessGet, businessPost, businessError } from "../../api/businessService";
+import { businessGet, businessPost, businessPut, businessError } from "../../api/businessService";
+import {
+  IssueOnSitePartsModal,
+  StaffReportRepairModal,
+  ConfirmReturnSurplusPartsModal,
+  ReturnInspectionReportModal
+} from "../business/DispatchOrders";
 import "./RepairTaskStaff.css";
 
 const STATUS_FILTERS = [
@@ -38,15 +53,33 @@ const STATUS_FILTERS = [
   { value: "IN_PROGRESS", label: "Đang sửa chữa" },
   { value: "PENDING_QA", label: "Chờ QC" },
   { value: "COMPLETED", label: "Hoàn thành" },
+  { value: "RETURN_INSPECTION", label: "Kiểm tra hàng hoàn" }
 ];
 
 export default function RepairTaskStaff() {
+  const [searchParams] = useSearchParams();
+  const isReturnTab = searchParams.get('tab') === 'return_inspection';
+  const initialCategory = searchParams.get('type') === 'onsite' ? 'ONSITE' : 'WORKSHOP';
+  const initialOnSiteId = searchParams.get('id') && searchParams.get('type') === 'onsite' ? Number(searchParams.get('id')) : null;
+  const initialRepairOrderId = searchParams.get('repairOrderId') ? Number(searchParams.get('repairOrderId')) : null;
+  const initialReturnTaskId = isReturnTab || searchParams.get('returnId') ? Number(searchParams.get('id') || searchParams.get('returnId')) : null;
+
+  const [taskCategory, setTaskCategory] = useState(initialCategory);
   const [tasks, setTasks] = useState([]);
+  const [onSiteTasks, setOnSiteTasks] = useState([]);
+  const [returnInspectionTasks, setReturnInspectionTasks] = useState([]);
+  const [selectedOnSiteId, setSelectedOnSiteId] = useState(initialOnSiteId);
+  const [selectedReturnTaskId, setSelectedReturnTaskId] = useState(initialReturnTaskId);
+  const [onSiteStatusFilter, setOnSiteStatusFilter] = useState("ALL");
+  const [showIssuePartsModal, setShowIssuePartsModal] = useState(false);
+  const [showOnSiteReportModal, setShowOnSiteReportModal] = useState(false);
+  const [showReturnSurplusModal, setShowReturnSurplusModal] = useState(false);
+  const [showInspectionReportModal, setShowInspectionReportModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [selectedTaskId, setSelectedTaskId] = useState(null);
+  const [statusFilter, setStatusFilter] = useState(isReturnTab ? "RETURN_INSPECTION" : "ALL");
+  const [selectedTaskId, setSelectedTaskId] = useState(isReturnTab ? null : initialRepairOrderId);
   const [submitting, setSubmitting] = useState(false);
   const [taskDetails, setTaskDetails] = useState({});
   const [taskParts, setTaskParts] = useState({});
@@ -61,8 +94,29 @@ export default function RepairTaskStaff() {
   const [reportParts, setReportParts] = useState([]);
   const [selectedRoundFilter, setSelectedRoundFilter] = useState('ALL');
 
+  const navigate = useNavigate();
   const currentUser = getCurrentUser();
-  const currentRole = currentUser?.roleCode || currentUser?.roleName || currentUser?.role;
+  const currentRole = (currentUser?.roleCode || currentUser?.roleName || currentUser?.role || '').trim().toUpperCase();
+  const isRepairTechnician = ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'KY_THUAT_VIEN'].includes(currentRole);
+
+  useEffect(() => {
+    if (currentRole && !isRepairTechnician) {
+      if (['BUSINESS_OWNER', 'OWNER'].includes(currentRole)) {
+        navigate('/repair', { replace: true });
+      } else if (currentRole === 'ADMIN') {
+        navigate('/personnel-management', { replace: true });
+      } else if (['STAFF', 'WAREHOUSE_STAFF'].includes(currentRole)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(currentRole)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (currentRole === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [currentRole, isRepairTechnician, navigate]);
+
   const isOwnerOrAdmin = ["BUSINESS_OWNER", "ADMIN"].includes(currentRole) || currentUser?.roleId === 1 || currentUser?.roleId === 2 || currentUser?.roleId === 3;
   const isAdmin = isOwnerOrAdmin;
 
@@ -76,6 +130,7 @@ export default function RepairTaskStaff() {
       }
       const data = await repairService.getOrders(params);
       setTasks(data);
+      window.dispatchEvent(new CustomEvent('repair-task-updated'));
       if (data.length > 0 && !selectedTaskId) {
         setSelectedTaskId(data[0].repairOrderId);
       }
@@ -86,11 +141,306 @@ export default function RepairTaskStaff() {
     }
   };
 
+  const loadOnSiteTasks = async () => {
+    try {
+      const data = await businessGet('dispatch-orders');
+      if (Array.isArray(data)) {
+        const list = data
+          .map(d => {
+            let repair = null;
+            if (d.onSiteRepair) {
+              try {
+                repair = typeof d.onSiteRepair === 'string' ? JSON.parse(d.onSiteRepair) : d.onSiteRepair;
+              } catch {}
+            }
+            return repair ? { ...d, parsedRepair: repair } : null;
+          })
+          .filter(Boolean)
+          .filter(d => {
+            if (isAdmin) return true;
+            return String(d.parsedRepair?.staffId) === String(currentUser?.userId);
+          });
+        setOnSiteTasks(list);
+        window.dispatchEvent(new CustomEvent('repair-task-updated'));
+        if (list.length > 0 && !selectedOnSiteId) {
+          setSelectedOnSiteId(list[0].dispatchOrderId);
+        }
+      }
+    } catch (err) {
+      console.error("Không thể tải danh sách sửa chữa tận nơi:", err);
+    }
+  };
+
+  const loadReturnInspectionTasks = async () => {
+    try {
+      const data = await businessGet('dispatch-orders');
+      if (Array.isArray(data)) {
+        const list = data
+          .map(d => {
+            let ret = null;
+            if (d.directReturn) {
+              try {
+                ret = typeof d.directReturn === 'string' ? JSON.parse(d.directReturn) : d.directReturn;
+              } catch {}
+            }
+            return ret ? { ...d, parsedReturn: ret } : null;
+          })
+          .filter(Boolean)
+          .filter(d => {
+            if (!['ArrivedAtWarehouse', 'InspectionAssigned', 'Completed', 'Rejected'].includes(d.parsedReturn?.status)) {
+              return false;
+            }
+            if (isAdmin) return true;
+            return String(d.parsedReturn?.technicianId) === String(currentUser?.userId);
+          });
+        setReturnInspectionTasks(list);
+        window.dispatchEvent(new CustomEvent('repair-task-updated'));
+        if (list.length > 0 && !selectedReturnTaskId && (isReturnTab || statusFilter === 'RETURN_INSPECTION')) {
+          setSelectedReturnTaskId(list[0].dispatchOrderId);
+        }
+      }
+    } catch (err) {
+      console.error("Không thể tải danh sách kiểm tra sản phẩm hoàn:", err);
+    }
+  };
+
+  const handleInspectionReportSubmit = async (reportData) => {
+    if (!selectedReturnTask) return;
+    setSubmitting(true);
+    try {
+      const isMatched = reportData.isProductMatched;
+      const isRep = reportData.isRepairable;
+      const updated = {
+        ...selectedReturnTask.parsedReturn,
+        status: isMatched ? 'Completed' : 'Rejected',
+        isProductMatched: isMatched,
+        isRepairable: isRep,
+        returnLocationId: reportData.returnLocationId,
+        notes: reportData.notes,
+        priorRepairCost: reportData.priorRepairCost,
+        newPurchasePrice: reportData.newPurchasePrice,
+        inspectedAt: new Date().toISOString(),
+        inspectedBy: currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên'
+      };
+
+      await businessPut(`dispatch-orders/${selectedReturnTask.dispatchOrderId}`, {
+        revision: selectedReturnTask.revision,
+        status: 'Returned',
+        returnLocationId: reportData.returnLocationId,
+        returnCondition: isMatched && isRep ? 'Used' : 'Unrepairable',
+        paymentStatus: (isMatched && reportData.refund) ? 'Refunded' : selectedReturnTask.paymentStatus,
+        directReturn: JSON.stringify(updated)
+      });
+
+      const saleStaffId = selectedReturnTask.handoverInfo?.saleStaffId || null;
+      const saleStaffName = selectedReturnTask.handoverInfo?.saleStaffName || null;
+      const customerText = selectedReturnTask.handoverInfo?.customerName ? ` (${selectedReturnTask.handoverInfo.customerName})` : '';
+
+      if (!isMatched) {
+        if (saleStaffId) {
+          notificationService.add({
+            type: 'DISPATCH_RETURN_REJECTED',
+            role: 'SALE_STAFF',
+            targetUserId: saleStaffId,
+            targetUsername: saleStaffName,
+            title: `Từ chối hoàn hàng đơn #${selectedReturnTask.orderCode}`,
+            desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} bị từ chối hoàn hàng do sản phẩm nhận về không đúng sản phẩm gửi đi ban đầu. Sản phẩm đã chuyển vào khu vực thanh lý.`,
+            time: 'Vừa xong',
+            data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+          });
+        }
+        notificationService.add({
+          type: 'DISPATCH_RETURN_REJECTED',
+          role: 'OWNER',
+          title: 'Báo cáo hoàn hàng: Không đúng sản phẩm',
+          desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} không đúng sản phẩm gửi đi ban đầu. Đã từ chối hoàn hàng và chuyển vào khu vực thanh lý.`,
+          time: 'Vừa xong',
+          data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+        });
+      } else if (isRep) {
+        const priceFormula = `${reportData.newPurchasePrice?.toLocaleString()} VNĐ`;
+        if (saleStaffId) {
+          notificationService.add({
+            type: 'DISPATCH_RETURN_ACCEPTED_REPAIRABLE',
+            role: 'SALE_STAFF',
+            targetUserId: saleStaffId,
+            targetUsername: saleStaffName,
+            title: `Xác nhận hoàn hàng thành công đơn #${selectedReturnTask.orderCode}`,
+            desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} đã được KTV kiểm tra: Đúng sản phẩm và có thể sửa chữa. Đàn đã cất kho với giá nhập mới: ${priceFormula}. Vui lòng xác nhận hoàn hàng với khách hàng.`,
+            time: 'Vừa xong',
+            data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+          });
+        }
+        notificationService.add({
+          type: 'DISPATCH_RETURN_ACCEPTED_REPAIRABLE',
+          role: 'OWNER',
+          title: 'Hoàn hàng thành công: Đàn có thể sửa',
+          desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} đã được KTV kiểm tra và cất kho chờ sửa chữa với giá nhập mới: ${priceFormula}.`,
+          time: 'Vừa xong',
+          data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+        });
+      } else {
+        if (saleStaffId) {
+          notificationService.add({
+            type: 'DISPATCH_RETURN_ACCEPTED_UNREPAIRABLE',
+            role: 'SALE_STAFF',
+            targetUserId: saleStaffId,
+            targetUsername: saleStaffName,
+            title: `Xác nhận hoàn hàng đơn #${selectedReturnTask.orderCode}`,
+            desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} đã được KTV kiểm tra: Đúng sản phẩm nhưng không thể sửa chữa. Đàn đã chuyển vào khu vực thanh lý.`,
+            time: 'Vừa xong',
+            data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+          });
+        }
+        notificationService.add({
+          type: 'DISPATCH_RETURN_ACCEPTED_UNREPAIRABLE',
+          role: 'OWNER',
+          title: 'Hoàn hàng: Đàn không thể sửa',
+          desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} không thể sửa chữa và đã chuyển vào khu vực thanh lý.`,
+          time: 'Vừa xong',
+          data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+        });
+      }
+
+      await modal.alert("Đã gửi báo cáo kiểm tra sản phẩm hoàn thành công!", "Thành công", { variant: "success" });
+      setShowInspectionReportModal(false);
+      await loadReturnInspectionTasks();
+    } catch (err) {
+      await modal.alert(businessError(err, "Không thể gửi báo cáo kiểm tra sản phẩm hoàn."), "Lỗi", { variant: "danger" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleIssueOnSitePartsSubmit = async ({ parts, noPartsNeeded }) => {
+    if (!selectedOnSiteTask) return;
+    setSubmitting(true);
+    try {
+      const dispatchOrderId = selectedOnSiteTask.dispatchOrderId;
+      const outboundOrderId = selectedOnSiteTask.outboundOrderId;
+      const instrument = selectedOnSiteTask.items?.[0] || {};
+      const staffId = selectedOnSiteTask.parsedRepair?.staffId || currentUser?.userId;
+      const staffName = selectedOnSiteTask.parsedRepair?.staffName || currentUser?.fullName || 'Repair Technician';
+
+      let slip = null;
+      if (!noPartsNeeded && parts.length > 0) {
+        slip = repairOutboundService.createDispatchRepairOutbound({
+          dispatchOrderId,
+          outboundOrderId,
+          orderCode: selectedOnSiteTask.orderCode,
+          instrument,
+          staffId,
+          staffName,
+          approvedBy: 'Hệ thống (Tự động duyệt)',
+          parts,
+          remarks: `Xuất kho linh kiện sửa chữa tận nơi cho đơn ${selectedOnSiteTask.orderCode || dispatchOrderId}`
+        });
+      }
+
+      const updatedRepair = {
+        ...selectedOnSiteTask.parsedRepair,
+        status: 'MaterialsIssued',
+        pickingSlipCode: slip ? slip.orderCode : `XK-LK-DSP-${dispatchOrderId}`,
+        issuedAt: new Date().toISOString(),
+        issuedBy: staffName,
+        issuedParts: parts.map((p) => ({
+          sparePartId: p.sparePartId,
+          partName: p.partName,
+          partCode: p.partCode || '',
+          quantity: Number(p.quantity) || 1,
+          unitCost: p.unitCost || 0,
+          note: p.note || ''
+        })),
+        noPartsNeeded: Boolean(noPartsNeeded)
+      };
+
+      await businessPut(`dispatch-orders/${dispatchOrderId}`, {
+        revision: selectedOnSiteTask.revision,
+        onSiteRepair: JSON.stringify(updatedRepair)
+      });
+
+      await modal.alert(
+        noPartsNeeded
+          ? "Đã xác nhận sửa chữa cơ học thuần túy (Không cần xuất linh kiện mang theo)."
+          : `Đã tạo phiếu xuất kho linh kiện ${slip?.orderCode || ''} thành công! Phiếu xuất đã được hệ thống TỰ ĐỘNG PHÊ DUYỆT.`,
+        "Thông báo",
+        { variant: "success" }
+      );
+      setShowIssuePartsModal(false);
+      await loadOnSiteTasks();
+    } catch (err) {
+      await modal.alert(businessError(err, "Không thể tạo phiếu xuất kho linh kiện."), "Lỗi", { variant: "danger" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReportOnSiteSubmit = async (reportData) => {
+    if (!selectedOnSiteTask) return;
+    setSubmitting(true);
+    try {
+      await businessPut(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}`, {
+        revision: selectedOnSiteTask.revision,
+        onSiteRepair: JSON.stringify(reportData)
+      });
+      await modal.alert("Đã lưu và duyệt kết quả sửa chữa tận nơi thành công (Mặc định tự động phê duyệt)!", "Thành công", { variant: "success" });
+      setShowOnSiteReportModal(false);
+      await loadOnSiteTasks();
+    } catch (err) {
+      await modal.alert(businessError(err, "Không thể gửi báo cáo sửa chữa tận nơi."), "Lỗi", { variant: "danger" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReturnSurplusPartsSubmit = async (returnData) => {
+    if (!selectedOnSiteTask) return;
+    setSubmitting(true);
+    try {
+      const updatedRepair = {
+        ...selectedOnSiteTask.parsedRepair,
+        sparePartsReturned: true,
+        partsReturnedAt: new Date().toISOString(),
+        partsReturnedBy: currentUser?.fullName || 'Repair Technician',
+        returnLocationId: returnData.returnLocationId,
+        returnLocationName: returnData.returnLocationName,
+        returnNotes: returnData.returnNotes
+      };
+
+      await businessPut(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}`, {
+        revision: selectedOnSiteTask.revision,
+        onSiteRepair: JSON.stringify(updatedRepair)
+      });
+
+      await modal.alert("Xác nhận đã hoàn trả đầy đủ linh kiện xuất thừa vào kho thành công!", "Thành công", { variant: "success" });
+      setShowReturnSurplusModal(false);
+      await loadOnSiteTasks();
+    } catch (err) {
+      await modal.alert(businessError(err, "Không thể xác nhận hoàn trả linh kiện thừa."), "Lỗi", { variant: "danger" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   useEffect(() => {
+    if (currentRole && !isRepairTechnician) return;
     loadTasks();
+    loadOnSiteTasks();
+    loadReturnInspectionTasks();
     sparePartService.getAll().then(setSparePartsDb).catch(console.error);
-    warehouseLocationService.getAll({ locationType: 'SPARE_PART' }).then(setWarehouseLocations).catch(console.error);
-  }, []);
+    warehouseLocationService.getAll().then(setWarehouseLocations).catch(console.error);
+  }, [currentRole, isRepairTechnician]);
+
+  useEffect(() => {
+    if (initialOnSiteId) {
+      setSelectedOnSiteId(initialOnSiteId);
+      setTaskCategory('ONSITE');
+    } else if (initialReturnTaskId) {
+      setSelectedReturnTaskId(initialReturnTaskId);
+      setTaskCategory('WORKSHOP');
+      setStatusFilter('RETURN_INSPECTION');
+    }
+  }, [initialOnSiteId, initialReturnTaskId]);
 
   const loadTaskDetails = async (id, force = false) => {
     if (!force && taskDetails[id] && taskParts[id] && taskMaterials[id]) return;
@@ -305,7 +655,7 @@ export default function RepairTaskStaff() {
       await loadTasks();
       await loadTaskDetails(selectedTaskId, true);
       await refreshMaterialStock();
-      alert('Đã xác nhận lấy linh kiện thành công!');
+      await modal.alert('Đã xác nhận lấy linh kiện thành công!', 'Thành công', { variant: 'success' });
     } catch (err) {
       setError(apiErrorMessage(err, 'Không thể nhận linh kiện. Vui lòng kiểm tra lại tồn thùng và vị trí.'));
     } finally {
@@ -355,6 +705,34 @@ export default function RepairTaskStaff() {
         }
       }
 
+      try {
+        const currentUser = getCurrentUser();
+        const staffDisplayName = currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên';
+        const instSerial = details.serialNumber || details.inventoryNumber || `#${details.instrumentId}`;
+        const instName = [details.brandName, details.modelName].filter(Boolean).join(' ') || 'Đàn piano';
+        if (newStatus === 'INSPECTING') {
+          notificationService.add({
+            type: 'REPAIR_ORDER_INSPECTING',
+            role: 'OWNER',
+            title: 'Bắt đầu kiểm định đơn sửa chữa',
+            desc: `Kỹ thuật viên ${staffDisplayName} đã bắt đầu kiểm định cho đơn sửa chữa #${selectedTaskId} (${instName} - Serial: ${instSerial}).`,
+            time: 'Vừa xong',
+            data: { repairOrderId: selectedTaskId, instrumentId: details.instrumentId, serialNumber: instSerial },
+          });
+        } else if (newStatus === 'COMPLETED') {
+          notificationService.add({
+            type: 'REPAIR_ORDER_SUBMITTED',
+            role: 'OWNER',
+            title: 'Đơn sửa chữa hoàn thành chờ nghiệm thu',
+            desc: `Kỹ thuật viên ${staffDisplayName} đã hoàn tất sửa chữa cho đơn #${selectedTaskId} (${instName} - Serial: ${instSerial}). Vui lòng nghiệm thu chất lượng.`,
+            time: 'Vừa xong',
+            data: { repairOrderId: selectedTaskId, instrumentId: details.instrumentId, serialNumber: instSerial },
+          });
+        }
+      } catch (notifErr) {
+        console.warn('Lỗi gửi thông báo trạng thái sửa chữa:', notifErr);
+      }
+
       if (newStatus === "COMPLETED") {
         await repairService.updateOrder(selectedTaskId, {
           technicianId: details.technicianId,
@@ -373,7 +751,7 @@ export default function RepairTaskStaff() {
       await loadTaskDetails(selectedTaskId, true);
       await refreshMaterialStock();
     } catch (err) {
-      alert(apiErrorMessage(err, "Không thể cập nhật trạng thái."));
+      await modal.alert(apiErrorMessage(err, "Không thể cập nhật trạng thái."), "Lỗi", { variant: "danger" });
     } finally {
       setSubmitting(false);
     }
@@ -422,10 +800,12 @@ export default function RepairTaskStaff() {
 
   const submitReport = async () => {
     if (!reportNote.trim()) {
-      alert(
+      await modal.alert(
         reportType === "UNREPAIRABLE"
           ? "Vui lòng nhập lý do đàn không thể sửa chữa."
-          : "Vui lòng nhập nội dung báo cáo."
+          : "Vui lòng nhập nội dung báo cáo.",
+        "Thông báo",
+        { variant: "warning" }
       );
       return;
     }
@@ -466,7 +846,7 @@ export default function RepairTaskStaff() {
           notes: newNotes,
         });
 
-        alert("Đã gửi báo cáo không thể sửa chữa lên Owner xem xét thành công!");
+        await modal.alert("Đã gửi báo cáo không thể sửa chữa lên Owner xem xét thành công!", "Thành công", { variant: "success" });
       } else {
         const detail = await repairService.createDetail({
           repairOrderId: selectedTaskId,
@@ -491,7 +871,24 @@ export default function RepairTaskStaff() {
           notes: details.notes,
         });
 
-        alert("Đã gửi báo cáo kiểm định thành công!");
+        await modal.alert("Đã gửi báo cáo kiểm định thành công!", "Thành công", { variant: "success" });
+      }
+
+      try {
+        const currentUser = getCurrentUser();
+        const staffDisplayName = currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên';
+        const instSerial = details.serialNumber || details.inventoryNumber || `#${details.instrumentId}`;
+        const instName = [details.brandName, details.modelName].filter(Boolean).join(' ') || 'Đàn piano';
+        notificationService.add({
+          type: 'REPAIR_ORDER_SUBMITTED',
+          role: 'OWNER',
+          title: 'Báo cáo kiểm định đơn sửa chữa mới',
+          desc: `Kỹ thuật viên ${staffDisplayName} đã gửi báo cáo kiểm định cho đơn #${selectedTaskId} (${instName} - Serial: ${instSerial}) - ${reportType === 'UNREPAIRABLE' ? 'Không thể sửa chữa' : 'Có linh kiện đề xuất thay thế'}. Vui lòng xem xét duyệt.`,
+          time: 'Vừa xong',
+          data: { repairOrderId: selectedTaskId, instrumentId: details.instrumentId, serialNumber: instSerial },
+        });
+      } catch (e) {
+        console.warn('Lỗi gửi thông báo báo cáo kiểm định:', e);
       }
 
       setShowReportModal(false);
@@ -503,18 +900,20 @@ export default function RepairTaskStaff() {
       const updated = await repairService.getOrderById(selectedTaskId);
       setTaskDetails((prev) => ({ ...prev, [selectedTaskId]: updated }));
     } catch (err) {
-      alert(apiErrorMessage(err, "Không thể gửi báo cáo."));
+      await modal.alert(apiErrorMessage(err, "Không thể gửi báo cáo."), "Lỗi", { variant: "danger" });
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleApproveUnrepairable = async () => {
-    if (
-      !window.confirm(
-        "Xác nhận duyệt báo cáo không thể sửa chữa?\nĐàn này sẽ được chuyển Condition sang 'Không thể sửa chữa' và Status sang 'Chờ thanh lý'."
-      )
-    ) {
+    const confirmed = await modal.confirm({
+      title: "Xác nhận kết luận không thể sửa chữa",
+      message: "Xác nhận duyệt báo cáo không thể sửa chữa?\nĐàn này sẽ được chuyển Condition sang 'Không thể sửa chữa' và Status sang 'Chờ thanh lý'.",
+      variant: "warning",
+      confirmText: "Xác nhận duyệt",
+    });
+    if (!confirmed) {
       return;
     }
     setSubmitting(true);
@@ -526,21 +925,30 @@ export default function RepairTaskStaff() {
           notes: "Owner đã duyệt kết luận không thể sửa chữa.",
         }
       );
-      alert(
-        "Đã duyệt báo cáo thành công! Nhạc cụ đã được chuyển Condition 'Không thể sửa chữa' và Status 'Chờ thanh lý'."
+      await modal.alert(
+        "Đã duyệt báo cáo thành công! Nhạc cụ đã được chuyển Condition 'Không thể sửa chữa' và Status 'Chờ thanh lý'.",
+        "Thành công",
+        { variant: "success" }
       );
       await loadTasks();
       const updated = await repairService.getOrderById(selectedTaskId);
       setTaskDetails((prev) => ({ ...prev, [selectedTaskId]: updated }));
     } catch (err) {
-      alert(businessError(err));
+      await modal.alert(businessError(err), "Lỗi", { variant: "danger" });
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleRejectUnrepairable = async () => {
-    const reason = window.prompt("Nhập lý do từ chối (yêu cầu KTV kiểm định lại):");
+    const reason = await modal.prompt({
+      title: "Yêu cầu kiểm định lại",
+      message: "Nhập lý do từ chối (yêu cầu KTV kiểm định lại):",
+      placeholder: "Lý do từ chối...",
+      required: true,
+      variant: "warning",
+      confirmText: "Gửi yêu cầu",
+    });
     if (reason === null) return;
     setSubmitting(true);
     try {
@@ -551,16 +959,64 @@ export default function RepairTaskStaff() {
           notes: reason.trim() || "Yêu cầu kỹ thuật viên kiểm định lại.",
         }
       );
-      alert("Đã gửi yêu cầu kiểm định lại tới kỹ thuật viên.");
+      await modal.alert("Đã gửi yêu cầu kiểm định lại tới kỹ thuật viên.", "Thành công", { variant: "success" });
       await loadTasks();
       const updated = await repairService.getOrderById(selectedTaskId);
       setTaskDetails((prev) => ({ ...prev, [selectedTaskId]: updated }));
     } catch (err) {
-      alert(businessError(err));
+      await modal.alert(businessError(err), "Lỗi", { variant: "danger" });
     } finally {
       setSubmitting(false);
     }
   };
+
+  const onSitePendingCount = useMemo(() => {
+    return onSiteTasks.filter(t => t.parsedRepair?.status === 'Assigned').length;
+  }, [onSiteTasks]);
+
+  const filteredOnSiteTasks = useMemo(() => {
+    const term = search.toLowerCase().trim();
+    return onSiteTasks.filter(t => {
+      const matchSearch = !term ||
+        String(t.dispatchCode || '').toLowerCase().includes(term) ||
+        String(t.orderCode || '').toLowerCase().includes(term) ||
+        String(t.handoverInfo?.customerName || '').toLowerCase().includes(term) ||
+        String(t.handoverInfo?.customerPhone || '').toLowerCase().includes(term) ||
+        t.items?.some(i => `${i.serialNumber || ''} ${i.modelName || ''}`.toLowerCase().includes(term));
+
+      const repairStatus = t.parsedRepair?.status || 'Assigned';
+      const matchStatus = onSiteStatusFilter === "ALL" || repairStatus === onSiteStatusFilter;
+      return matchSearch && matchStatus;
+    });
+  }, [onSiteTasks, search, onSiteStatusFilter]);
+
+  const selectedOnSiteTask = useMemo(() => {
+    if (!onSiteTasks.length) return null;
+    return onSiteTasks.find(t => t.dispatchOrderId === selectedOnSiteId) || onSiteTasks[0];
+  }, [onSiteTasks, selectedOnSiteId]);
+
+  const selectedReturnTask = useMemo(() => {
+    if (!returnInspectionTasks.length) return null;
+    return returnInspectionTasks.find(t => t.dispatchOrderId === selectedReturnTaskId) || returnInspectionTasks[0];
+  }, [returnInspectionTasks, selectedReturnTaskId]);
+
+  const filteredReturnInspectionTasks = useMemo(() => {
+    const term = search.toLowerCase().trim();
+    return returnInspectionTasks.filter(t => {
+      const matchSearch = !term ||
+        String(t.orderCode || '').toLowerCase().includes(term) ||
+        String(t.handoverInfo?.customerName || '').toLowerCase().includes(term) ||
+        String(t.handoverInfo?.customerPhone || '').toLowerCase().includes(term) ||
+        String(t.dispatchOrderId).includes(term) ||
+        t.items?.some(i => `${i.serialNumber || ''} ${i.modelName || ''} ${i.brandName || ''}`.toLowerCase().includes(term));
+      return matchSearch;
+    });
+  }, [returnInspectionTasks, search]);
+
+  const pendingReturnCount = useMemo(() =>
+    returnInspectionTasks.filter(t => t.parsedReturn?.status === 'InspectionAssigned').length,
+    [returnInspectionTasks]
+  );
 
   const filteredTasks = tasks.filter(t => {
     const term = search.toLowerCase();
@@ -598,6 +1054,159 @@ export default function RepairTaskStaff() {
     }
   };
 
+  const renderReturnInspectionWorkspace = () => {
+    if (!selectedReturnTask) return null;
+    const task = selectedReturnTask;
+    const ret = task.parsedReturn || {};
+    const item = task.items?.[0] || {};
+    const purchasePrice = Number(item.purchasePrice || 0);
+    const priorRepairCost = Number(item.priorRepairCost || 0);
+
+    return (
+      <div className="repair-task-detail-workspace">
+        <div className="repair-task-workspace-header">
+          <div>
+            <h2>Kiểm tra sản phẩm hoàn - Đơn {task.orderCode || `DSP-${task.dispatchOrderId}`}</h2>
+            <div className="repair-task-header-meta">
+              <span>Mã điều vận: <strong>DSP-{task.dispatchOrderId}</strong></span>
+              <span>Khách hàng: <strong>{task.handoverInfo?.customerName || 'Khách hàng'}</strong></span>
+              {task.handoverInfo?.customerPhone && <span>SĐT: <strong>{task.handoverInfo.customerPhone}</strong></span>}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                Trạng thái: 
+                {ret.status === 'InspectionAssigned' && (
+                  <span className="repair-status-badge inspecting" style={{ background: '#faf5ff', color: '#7e22ce', border: '1px solid #e9d5ff' }}>
+                    <Clock3 size={12} /> Chờ KTV kiểm tra & Báo cáo
+                  </span>
+                )}
+                {ret.status === 'Completed' && (
+                  <span className="repair-status-badge completed">
+                    <CheckCircle2 size={12} /> {ret.isRepairable ? 'Đã kiểm tra (Đàn có thể sửa)' : 'Đã kiểm tra (Chuyển thanh lý)'}
+                  </span>
+                )}
+                {ret.status === 'Rejected' && (
+                  <span className="repair-status-badge rejected">
+                    <X size={12} /> Từ chối hoàn (Không đúng sản phẩm)
+                  </span>
+                )}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            {ret.status === 'InspectionAssigned' && (
+              <button
+                type="button"
+                className="repair-task-btn primary"
+                style={{ fontSize: '13px', padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#2563eb', color: '#fff' }}
+                onClick={() => setShowInspectionReportModal(true)}
+                disabled={submitting}
+              >
+                <ClipboardCheck size={16} /> Kiểm tra sản phẩm hoàn & Báo cáo
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="repair-workspace-scrollable" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Box 1: Thông tin hoàn trả từ khách hàng */}
+          <div style={{ background: '#eff6ff', borderRadius: '10px', padding: '16px', border: '1px solid #bfdbfe' }}>
+            <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#1e40af', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <RotateCcw size={16} /> Thông tin hoàn trả từ khách hàng
+            </h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '13px' }}>
+              <div>Lý do khách hàng hoàn: <strong style={{ color: '#0f172a' }}>"{ret.reason || 'Khách không ưng ý / lỗi kỹ thuật'}"</strong></div>
+              <div>Yêu cầu hoàn tiền: <strong style={{ color: ret.refund ? '#b45309' : '#059669' }}>{ret.refund ? 'Có hoàn tiền cho khách' : 'Không yêu cầu hoàn tiền'}</strong></div>
+              <div>Hàng về xưởng lúc: <strong>{ret.arrivedAt ? new Date(ret.arrivedAt).toLocaleString('vi-VN') : '—'}</strong></div>
+              <div>Người nhận hoàn tại kho: <strong>{ret.arrivedBy || 'Nhân viên kho'}</strong></div>
+            </div>
+            {ret.instructions && (
+              <div style={{ marginTop: '10px', padding: '10px 14px', background: '#fff', borderRadius: '8px', border: '1px solid #dbeafe', fontSize: '13px', color: '#1e40af' }}>
+                <strong>Chỉ dẫn từ Quản lý/Owner:</strong> {ret.instructions}
+              </div>
+            )}
+          </div>
+
+          {/* Box 2: Thông tin đàn xuất đi ban đầu để đối chiếu */}
+          <div style={{ background: '#ffffff', borderRadius: '10px', padding: '16px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+            <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Package size={16} /> Nhạc cụ xuất đi ban đầu (Cần đối soát tại xưởng)
+            </h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', fontSize: '13px' }}>
+              <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                <span style={{ fontSize: '12px', color: '#64748b', display: 'block' }}>Số Serial ban đầu</span>
+                <strong style={{ fontSize: '15px', color: '#0f172a' }}>{item.serialNumber || 'Chưa có serial'}</strong>
+              </div>
+              <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                <span style={{ fontSize: '12px', color: '#64748b', display: 'block' }}>Thương hiệu & Model</span>
+                <strong style={{ fontSize: '14px', color: '#0f172a' }}>{item.brandName} - {item.modelName}</strong>
+              </div>
+              <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                <span style={{ fontSize: '12px', color: '#64748b', display: 'block' }}>Giá nhập ban đầu</span>
+                <strong style={{ fontSize: '14px', color: '#0f172a' }}>{purchasePrice.toLocaleString()} VNĐ</strong>
+              </div>
+              <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                <span style={{ fontSize: '12px', color: '#64748b', display: 'block' }}>Chi phí sửa trước đó</span>
+                <strong style={{ fontSize: '14px', color: '#0f172a' }}>{priorRepairCost.toLocaleString()} VNĐ</strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Box 3: Kết quả kiểm tra nếu đã hoàn tất */}
+          {ret.status === 'Completed' && (
+            <div style={{ background: '#f0fdf4', borderRadius: '10px', padding: '16px', border: '1px solid #bbf7d0' }}>
+              <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#166534', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <CheckCircle2 size={16} /> Kết quả kiểm tra sản phẩm hoàn
+              </h4>
+              <div style={{ fontSize: '13px', color: '#166534', lineHeight: '1.6' }}>
+                <div>Đối soát sản phẩm: <strong>Đúng sản phẩm gửi đi ban đầu</strong></div>
+                <div>Khả năng sửa chữa: <strong>{ret.isRepairable ? 'Đàn có thể sửa chữa' : 'Không thể sửa chữa (Chuyển thanh lý)'}</strong></div>
+                {ret.isRepairable && (
+                  <div style={{ marginTop: '8px', padding: '10px 14px', background: '#fff', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
+                    <span style={{ fontSize: '12px', color: '#64748b' }}>Giá nhập mới ghi nhận vào kho:</span>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: '#15803d', marginTop: '2px' }}>
+                      {purchasePrice.toLocaleString()} VNĐ (Giá nhập) + {priorRepairCost.toLocaleString()} VNĐ (Giá sửa trước) = {Number(ret.newPurchasePrice || (purchasePrice + priorRepairCost)).toLocaleString()} VNĐ
+                    </div>
+                  </div>
+                )}
+                {ret.notes && <div style={{ marginTop: '8px' }}>Ghi chú KTV: <em>{ret.notes}</em></div>}
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>
+                  Kiểm tra bởi: <strong>{ret.inspectedBy || 'Kỹ thuật viên'}</strong> lúc {ret.inspectedAt ? new Date(ret.inspectedAt).toLocaleString('vi-VN') : '—'}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {ret.status === 'Rejected' && (
+            <div style={{ background: '#fef2f2', borderRadius: '10px', padding: '16px', border: '1px solid #fecaca' }}>
+              <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#991b1b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <AlertTriangle size={16} /> Từ chối hoàn hàng
+              </h4>
+              <div style={{ fontSize: '13px', color: '#991b1b', lineHeight: '1.6' }}>
+                <div>Kết quả đối soát: <strong>Không đúng sản phẩm gửi đi ban đầu (Sai số serial hoặc sai đàn)</strong></div>
+                <div>Xử lý: Đàn đã được phân loại vào <strong>Khu vực thanh lý</strong> và từ chối hoàn tiền.</div>
+                {ret.notes && <div style={{ marginTop: '8px' }}>Ghi chú KTV: <em>{ret.notes}</em></div>}
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>
+                  Kiểm tra bởi: <strong>{ret.inspectedBy || 'Kỹ thuật viên'}</strong> lúc {ret.inspectedAt ? new Date(ret.inspectedAt).toLocaleString('vi-VN') : '—'}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const ON_SITE_STATUS_FILTERS = [
+    { value: "ALL", label: "Tất cả" },
+    { value: "Assigned", label: "Chờ xuất LK" },
+    { value: "MaterialsIssued", label: "Đã xuất LK" },
+    { value: "Approved", label: "Đã duyệt kết quả" }
+  ];
+
+  if (currentRole && !isRepairTechnician) {
+    return null;
+  }
+
   return (
     <div className="personnel-layout">
       <Sidebar />
@@ -616,7 +1225,7 @@ export default function RepairTaskStaff() {
               <button
                 type="button"
                 className="repair-task-btn secondary"
-                onClick={loadTasks}
+                onClick={() => { loadTasks(); loadOnSiteTasks(); loadReturnInspectionTasks(); }}
                 disabled={loading}
               >
                 <RefreshCw size={15} className={loading ? "spin" : ""} /> Làm mới
@@ -624,61 +1233,133 @@ export default function RepairTaskStaff() {
             </div>
           </div>
 
-          {/* Stat Cards */}
-          <div className="repair-task-stats">
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon purple"><Wrench size={19} /></div>
-              <div className="repair-stat-info">
-                <span>Tổng nhiệm vụ</span>
-                <strong>{tasks.length}</strong>
-              </div>
-            </div>
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon amber"><Clock3 size={19} /></div>
-              <div className="repair-stat-info">
-                <span>Chờ kiểm định</span>
-                <strong>{tasks.filter(t => t.status === 'PENDING').length}</strong>
-              </div>
-            </div>
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon indigo"><Search size={19} /></div>
-              <div className="repair-stat-info">
-                <span>Đang kiểm định</span>
-                <strong>{tasks.filter(t => t.status === 'INSPECTING').length}</strong>
-              </div>
-            </div>
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon blue"><Package size={19} /></div>
-              <div className="repair-stat-info">
-                <span>Cần sửa / Đang sửa</span>
-                <strong>{tasks.filter(t => t.status === 'APPROVED' || t.status === 'IN_PROGRESS').length}</strong>
-              </div>
-            </div>
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon green"><CheckCircle2 size={19} /></div>
-              <div className="repair-stat-info">
-                <span>Đã hoàn thành</span>
-                <strong>{tasks.filter(t => t.status === 'COMPLETED').length}</strong>
-              </div>
-            </div>
+          {/* Category Tabs: Sửa chữa tại kho vs Sửa chữa tận nơi */}
+          <div className="repair-task-category-tabs" style={{ display: 'flex', gap: '10px', margin: '0 0 16px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
+            <button
+              type="button"
+              className={`repair-cat-btn ${taskCategory === 'WORKSHOP' ? 'active' : ''}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '9px 18px',
+                borderRadius: '8px',
+                border: '1px solid',
+                borderColor: taskCategory === 'WORKSHOP' ? '#0f172a' : '#cbd5e1',
+                fontWeight: 600,
+                fontSize: '13px',
+                cursor: 'pointer',
+                background: taskCategory === 'WORKSHOP' ? '#0f172a' : '#fff',
+                color: taskCategory === 'WORKSHOP' ? '#fff' : '#475467',
+                transition: 'all 0.15s ease'
+              }}
+              onClick={() => { setTaskCategory('WORKSHOP'); setSearch(''); }}
+            >
+              <Wrench size={15} /> Nhiệm vụ tại xưởng ({tasks.length + returnInspectionTasks.length})
+              {pendingReturnCount > 0 && (
+                <span style={{
+                  background: '#ef4444',
+                  color: '#fff',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '1px 7px',
+                  borderRadius: '10px'
+                }}>
+                  {pendingReturnCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              className={`repair-cat-btn ${taskCategory === 'ONSITE' ? 'active' : ''}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '9px 18px',
+                borderRadius: '8px',
+                border: '1px solid',
+                borderColor: taskCategory === 'ONSITE' ? '#2563eb' : '#cbd5e1',
+                fontWeight: 600,
+                fontSize: '13px',
+                cursor: 'pointer',
+                background: taskCategory === 'ONSITE' ? '#2563eb' : '#fff',
+                color: taskCategory === 'ONSITE' ? '#fff' : '#1d4ed8',
+                transition: 'all 0.15s ease'
+              }}
+              onClick={() => { setTaskCategory('ONSITE'); setSearch(''); }}
+            >
+              <Truck size={15} /> Sửa chữa tận nơi (Khách hàng) ({onSiteTasks.length})
+              {onSitePendingCount > 0 && (
+                <span style={{
+                  background: taskCategory === 'ONSITE' ? '#fff' : '#ef4444',
+                  color: taskCategory === 'ONSITE' ? '#2563eb' : '#fff',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '1px 7px',
+                  borderRadius: '10px'
+                }}>
+                  {onSitePendingCount}
+                </span>
+              )}
+            </button>
           </div>
 
           {/* Filter Pills */}
           <div className="repair-task-filter-pills">
-            {STATUS_FILTERS.map(f => {
-              const count = f.value === "ALL" ? tasks.length : tasks.filter(t => t.status === f.value).length;
-              return (
-                <button
-                  type="button"
-                  key={f.value}
-                  className={`repair-pill-btn ${statusFilter === f.value ? 'active' : ''}`}
-                  onClick={() => setStatusFilter(f.value)}
-                >
-                  {f.label}
-                  <span className="repair-pill-badge">{count}</span>
-                </button>
-              );
-            })}
+            {taskCategory === 'WORKSHOP' ? (
+              STATUS_FILTERS.map(f => {
+                let count = 0;
+                if (f.value === "ALL") {
+                  count = tasks.length + returnInspectionTasks.length;
+                } else if (f.value === "RETURN_INSPECTION") {
+                  count = returnInspectionTasks.length;
+                } else {
+                  count = tasks.filter(t => t.status === f.value).length;
+                }
+                return (
+                  <button
+                    type="button"
+                    key={f.value}
+                    className={`repair-pill-btn ${statusFilter === f.value ? 'active' : ''}`}
+                    onClick={() => {
+                      setStatusFilter(f.value);
+                      if (f.value === "RETURN_INSPECTION") {
+                        if (returnInspectionTasks.length > 0 && !selectedReturnTaskId) {
+                          setSelectedReturnTaskId(returnInspectionTasks[0].dispatchOrderId);
+                          setSelectedTaskId(null);
+                        }
+                      }
+                    }}
+                  >
+                    {f.label}
+                    <span
+                      className="repair-pill-badge"
+                      style={f.value === 'RETURN_INSPECTION' && pendingReturnCount > 0 ? { background: '#ef4444', color: '#fff' } : {}}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })
+            ) : (
+              ON_SITE_STATUS_FILTERS.map(f => {
+                const count = f.value === "ALL"
+                  ? onSiteTasks.length
+                  : onSiteTasks.filter(t => (t.parsedRepair?.status || 'Assigned') === f.value).length;
+                return (
+                  <button
+                    type="button"
+                    key={f.value}
+                    className={`repair-pill-btn ${onSiteStatusFilter === f.value ? 'active' : ''}`}
+                    onClick={() => setOnSiteStatusFilter(f.value)}
+                  >
+                    {f.label}
+                    <span className="repair-pill-badge">{count}</span>
+                  </button>
+                );
+              })
+            )}
           </div>
 
           {/* Main 2-Column Split View */}
@@ -690,67 +1371,190 @@ export default function RepairTaskStaff() {
                 <Search size={16} color="#64748b" />
                 <input
                   type="text"
-                  placeholder="Tìm mã đơn hoặc số serial đàn..."
+                  placeholder={taskCategory === 'WORKSHOP' ? "Tìm mã đơn hoặc số serial đàn..." : "Tìm mã đơn, tên khách, số điện thoại..."}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
 
               <div className="repair-task-list-container">
-                {loading && (
-                  <div style={{ textAlign: "center", padding: "30px", color: "#64748b", fontSize: "13px" }}>
-                    Đang tải danh sách nhiệm vụ...
-                  </div>
-                )}
-                {!loading && filteredTasks.length === 0 && (
-                  <div style={{ textAlign: "center", padding: "40px 20px", color: "#94a3b8", fontSize: "13px" }}>
-                    <Package size={32} style={{ margin: "0 auto 8px", opacity: 0.5 }} />
-                    Không có nhiệm vụ nào phù hợp.
-                  </div>
-                )}
-                {filteredTasks.map((task) => {
-                  const isSelected = selectedTaskId === task.repairOrderId;
-                  const hasSlip = ['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(task.status);
-                  return (
-                    <div
-                      key={task.repairOrderId}
-                      className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
-                      onClick={() => setSelectedTaskId(task.repairOrderId)}
-                    >
-                      <div className="repair-task-item-header">
-                        <span className="repair-task-item-code">#{task.repairOrderId}</span>
-                        {getStatusBadge(task.status)}
+                {taskCategory === 'WORKSHOP' ? (
+                  <>
+                    {loading && (
+                      <div style={{ textAlign: "center", padding: "30px", color: "#64748b", fontSize: "13px" }}>
+                        Đang tải danh sách nhiệm vụ...
                       </div>
+                    )}
+                    {!loading && filteredTasks.length === 0 && (statusFilter !== 'RETURN_INSPECTION' && filteredReturnInspectionTasks.length === 0) && (
+                      <div style={{ textAlign: "center", padding: "40px 20px", color: "#94a3b8", fontSize: "13px" }}>
+                        <Package size={32} style={{ margin: "0 auto 8px", opacity: 0.5 }} />
+                        Không có nhiệm vụ nào phù hợp.
+                      </div>
+                    )}
 
-                      <div className="repair-task-item-sub">
-                        <strong style={{ color: '#0f172a' }}>{task.serialNumber || task.inventoryNumber || `Đàn #${task.instrumentId}`}</strong>
-                        {hasSlip && (
-                          <span style={{ fontSize: '10px', background: '#ecfdf5', color: '#047857', padding: '1px 6px', borderRadius: '4px', fontWeight: 'bold' }}>
-                            📦 Có phiếu LK
-                          </span>
-                        )}
-                      </div>
+                    {/* Danh sách nhiệm vụ kiểm tra sản phẩm hoàn tại xưởng */}
+                    {(statusFilter === 'ALL' || statusFilter === 'RETURN_INSPECTION') && filteredReturnInspectionTasks.map((task) => {
+                      const isSelected = selectedReturnTaskId === task.dispatchOrderId;
+                      const ret = task.parsedReturn || {};
+                      const item = task.items?.[0] || {};
+                      return (
+                        <div
+                          key={`return-${task.dispatchOrderId}`}
+                          className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
+                          style={{ borderLeft: isSelected ? '4px solid #2563eb' : '4px solid #7e22ce' }}
+                          onClick={() => {
+                            setSelectedReturnTaskId(task.dispatchOrderId);
+                            setSelectedTaskId(null);
+                          }}
+                        >
+                          <div className="repair-task-item-header">
+                            <span className="repair-task-item-code">{task.orderCode || `DSP-${task.dispatchOrderId}`}</span>
+                            {ret.status === 'InspectionAssigned' ? (
+                              <span className="repair-status-badge inspecting" style={{ background: '#faf5ff', color: '#7e22ce', border: '1px solid #e9d5ff' }}>
+                                <Clock3 size={12} /> Chờ kiểm tra hoàn
+                              </span>
+                            ) : ret.status === 'Completed' ? (
+                              <span className="repair-status-badge completed">
+                                <CheckCircle2 size={12} /> {ret.isRepairable ? 'Đã nhận hoàn (Cất kho)' : 'Đã duyệt (Thanh lý)'}
+                              </span>
+                            ) : (
+                              <span className="repair-status-badge rejected">
+                                <X size={12} /> Từ chối hoàn
+                              </span>
+                            )}
+                          </div>
 
-                      <div className="repair-task-item-meta">
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <Clock3 size={13} /> {new Date(task.createdAt).toLocaleDateString('vi-VN')}
-                        </span>
-                        {isAdmin && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                            <User size={13} /> {task.technicianUsername || 'Chưa phân công'}
-                          </span>
-                        )}
+                          <div className="repair-task-item-sub">
+                            <strong style={{ color: '#0f172a' }}>{item.brandName} {item.modelName || 'Nhạc cụ'}</strong>
+                            {item.serialNumber && (
+                              <span style={{ fontSize: '11px', color: '#64748b', marginLeft: '6px' }}>
+                                SN: {item.serialNumber}
+                              </span>
+                            )}
+                          </div>
+
+                          <div style={{ fontSize: '12px', color: '#1e40af', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <RotateCcw size={12} /> Khách: {task.handoverInfo?.customerName || 'Khách hàng'}
+                          </div>
+
+                          <div className="repair-task-item-meta" style={{ marginTop: '6px' }}>
+                            <span><Clock3 size={13} /> {ret.arrivedAt ? new Date(ret.arrivedAt).toLocaleDateString('vi-VN') : 'Vừa về xưởng'}</span>
+                            <span style={{ color: '#7e22ce', fontWeight: 600 }}>📦 Hàng hoàn tại xưởng</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Danh sách nhiệm vụ sửa chữa xưởng thông thường */}
+                    {statusFilter !== 'RETURN_INSPECTION' && filteredTasks.map((task) => {
+                      const isSelected = selectedTaskId === task.repairOrderId && !selectedReturnTaskId;
+                      const hasSlip = ['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(task.status);
+                      return (
+                        <div
+                          key={task.repairOrderId}
+                          className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
+                          onClick={() => {
+                            setSelectedTaskId(task.repairOrderId);
+                            setSelectedReturnTaskId(null);
+                          }}
+                        >
+                          <div className="repair-task-item-header">
+                            <span className="repair-task-item-code">#{task.repairOrderId}</span>
+                            {getStatusBadge(task.status)}
+                          </div>
+
+                          <div className="repair-task-item-sub">
+                            <strong style={{ color: '#0f172a' }}>{task.serialNumber || task.inventoryNumber || `Đàn #${task.instrumentId}`}</strong>
+                            {hasSlip && (
+                              <span style={{ fontSize: '10px', background: '#ecfdf5', color: '#047857', padding: '1px 6px', borderRadius: '4px', fontWeight: 'bold' }}>
+                                📦 Có phiếu LK
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="repair-task-item-meta">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <Clock3 size={13} /> {new Date(task.createdAt).toLocaleDateString('vi-VN')}
+                            </span>
+                            {isAdmin && (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <User size={13} /> {task.technicianUsername || 'Chưa phân công'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </>
+                ) : (
+                  <>
+                    {filteredOnSiteTasks.length === 0 && (
+                      <div style={{ textAlign: "center", padding: "40px 20px", color: "#94a3b8", fontSize: "13px" }}>
+                        <Truck size={32} style={{ margin: "0 auto 8px", opacity: 0.5 }} />
+                        Không có nhiệm vụ sửa chữa tận nơi nào.
                       </div>
-                    </div>
-                  );
-                })}
+                    )}
+                    {filteredOnSiteTasks.map((task) => {
+                      const isSelected = (selectedOnSiteTask?.dispatchOrderId === task.dispatchOrderId);
+                      const repair = task.parsedRepair || {};
+                      return (
+                        <div
+                          key={task.dispatchOrderId}
+                          className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
+                          onClick={() => setSelectedOnSiteId(task.dispatchOrderId)}
+                        >
+                          <div className="repair-task-item-header">
+                            <span className="repair-task-item-code">{task.orderCode || `DSP-${task.dispatchOrderId}`}</span>
+                            {(!repair.status || repair.status === 'Assigned') && (
+                              <span className="repair-status-badge inspecting"><Clock3 size={12} /> Chờ xuất LK</span>
+                            )}
+                            {repair.status === 'MaterialsIssued' && (
+                              <span className="repair-status-badge in_progress"><Package size={12} /> Đã xuất LK</span>
+                            )}
+                            {repair.status === 'Reported' && (
+                              <span className="repair-status-badge pending_review"><AlertTriangle size={12} /> Đã báo cáo</span>
+                            )}
+                            {repair.status === 'Approved' && (
+                              <span className={`repair-status-badge ${repair.repairResult === 'Repaired' ? 'completed' : 'rejected'}`}>
+                                <CheckCircle2 size={12} /> {repair.repairResult === 'Repaired' ? 'Đã sửa' : 'Không sửa được'}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="repair-task-item-sub">
+                            <strong style={{ color: '#0f172a' }}>{task.handoverInfo?.customerName || 'Khách hàng'}</strong>
+                            {task.handoverInfo?.customerPhone && (
+                              <span style={{ fontSize: '11px', color: '#64748b', marginLeft: '6px' }}>{task.handoverInfo.customerPhone}</span>
+                            )}
+                          </div>
+
+                          <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px' }}>
+                            {task.items?.map(i => `${i.brandName || ''} ${i.modelName || ''}`).join(', ') || 'Nhạc cụ'}
+                          </div>
+
+                          <div className="repair-task-item-meta" style={{ marginTop: '6px' }}>
+                            <span><Calendar size={13} /> Hạn: {repair.deadline || '—'}</span>
+                            {repair.parts?.length > 0 && (
+                              <span style={{ color: '#059669', fontWeight: 600 }}>🛠️ {repair.parts.length} LK</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
               </div>
             </aside>
 
             {/* Right Column: Task Detail Workspace */}
             <section className="repair-task-workspace-card">
-              {details && <RepairMaterialLedger order={details} onSaved={async () => { await loadTaskDetails(selectedTaskId, true); await refreshMaterialStock(); }} />}
-              {selectedTask ? (
+              {taskCategory === 'WORKSHOP' ? (
+                selectedReturnTaskId && selectedReturnTask ? (
+                  renderReturnInspectionWorkspace()
+                ) : (
+                <>
+                  {details && <RepairMaterialLedger order={details} onSaved={async () => { await loadTaskDetails(selectedTaskId, true); await refreshMaterialStock(); }} />}
+                  {selectedTask ? (
                 <>
                   <div className="repair-task-workspace-header">
                     <div>
@@ -861,8 +1665,14 @@ export default function RepairTaskStaff() {
                         <button
                           type="button"
                           className="repair-task-btn warning"
-                          onClick={() => {
-                            if (window.confirm("Bạn có chắc chắn muốn gửi báo cáo chất lượng lên Manager? Các linh kiện chưa chốt thực dùng sẽ mặc định tính sử dụng tối đa.")) {
+                          onClick={async () => {
+                            const confirmed = await modal.confirm({
+                              title: "Gửi báo cáo chất lượng",
+                              message: "Bạn có chắc chắn muốn gửi báo cáo chất lượng lên Manager? Các linh kiện chưa chốt thực dùng sẽ mặc định tính sử dụng tối đa.",
+                              variant: "primary",
+                              confirmText: "Gửi báo cáo",
+                            });
+                            if (confirmed) {
                               handleUpdateStatus("PENDING_QA");
                             }
                           }}
@@ -1256,8 +2066,312 @@ export default function RepairTaskStaff() {
                   <p style={{ margin: 0, fontSize: '13px' }}>Chọn một nhiệm vụ ở danh sách bên trái để bắt đầu kiểm định hoặc xem chi tiết.</p>
                 </div>
               )}
+                </>
+                )
+              ) : (
+                /* ON-SITE WORKSPACE */
+                selectedOnSiteTask ? (() => {
+                  const repair = selectedOnSiteTask.parsedRepair || {};
+                  const hasIssuedSlip = Boolean(repair.status === 'MaterialsIssued' || repair.status === 'Approved' || repair.issuedParts?.length > 0 || repair.pickingSlipCode || repair.noPartsNeeded);
+                  const isReported = Boolean(repair.status === 'Approved' || repair.reportedAt);
+                  const surplusPartsList = (() => {
+                    if (!repair.parts) {
+                      if (repair.issuedParts && repair.repairResult === 'Unrepairable') {
+                        return repair.issuedParts.map((p) => ({ ...p, surplusQuantity: p.quantity }));
+                      }
+                      return [];
+                    }
+                    return repair.parts.filter((p) => (Number(p.surplusQuantity) || 0) > 0);
+                  })();
+                  const hasSurplusParts = surplusPartsList.length > 0;
+                  const isSurplusReturned = Boolean(repair.sparePartsReturned);
+
+                  return (
+                    <div className="onsite-workspace" style={{ padding: '4px' }}>
+                      <div className="repair-task-workspace-header">
+                        <div>
+                          <h2>Sửa chữa tận nơi - {selectedOnSiteTask.orderCode}</h2>
+                          <div className="repair-task-header-meta">
+                            <span>Mã điều vận: <strong>DSP-{selectedOnSiteTask.dispatchOrderId}</strong></span>
+                            <span>Khách hàng: <strong>{selectedOnSiteTask.handoverInfo?.customerName || '—'}</strong></span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              Trạng thái: 
+                              {!hasIssuedSlip && (
+                                <span className="repair-status-badge inspecting"><Clock3 size={12} /> Chờ xuất linh kiện mang theo</span>
+                              )}
+                              {hasIssuedSlip && !isReported && (
+                                <span className="repair-status-badge in_progress"><Package size={12} /> Đã xuất LK (Đang sửa tận nơi)</span>
+                              )}
+                              {isReported && (
+                                <span className={`repair-status-badge ${repair.repairResult === 'Repaired' ? 'completed' : 'rejected'}`}>
+                                  <CheckCircle2 size={12} /> {repair.repairResult === 'Repaired' ? 'Đã sửa xong (Tự động duyệt)' : 'Không thể sửa (Tự động duyệt)'}
+                                </span>
+                              )}
+                            </span>
+                            {repair.deadline && (
+                              <span>Hạn xử lý: <strong>{repair.deadline}</strong></span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Action buttons on header */}
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                          {!hasIssuedSlip && (
+                            <button
+                              type="button"
+                              className="repair-task-btn primary"
+                              style={{ fontSize: '13px', padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                              onClick={() => setShowIssuePartsModal(true)}
+                            >
+                              <Package size={16} /> Tạo phiếu xuất linh kiện (Tự động duyệt)
+                            </button>
+                          )}
+                          {hasIssuedSlip && !isReported && (
+                            <button
+                              type="button"
+                              className="repair-task-btn success"
+                              style={{ fontSize: '13px', padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#059669', color: '#fff', border: '1px solid #047857' }}
+                              onClick={() => setShowOnSiteReportModal(true)}
+                            >
+                              <FileText size={16} /> Báo cáo kết quả sửa chữa (Tự động duyệt)
+                            </button>
+                          )}
+                          {isReported && hasSurplusParts && !isSurplusReturned && (
+                            <button
+                              type="button"
+                              className="repair-task-btn warning"
+                              style={{ fontSize: '13px', padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#d97706', color: '#fff', border: '1px solid #b45309' }}
+                              onClick={() => setShowReturnSurplusModal(true)}
+                            >
+                              <RotateCcw size={16} /> Xác nhận hoàn trả LK thừa vào kho
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 3-Step Modern Workflow Stepper */}
+                      <div className="onsite-stepper-container" style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, 1fr)',
+                        gap: '12px',
+                        margin: '16px 0 20px',
+                        padding: '14px',
+                        background: '#f8fafc',
+                        borderRadius: '12px',
+                        border: '1px solid #e2e8f0'
+                      }}>
+                        {/* Step 1 */}
+                        <div style={{
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          background: hasIssuedSlip ? '#ecfdf5' : '#eff6ff',
+                          border: hasIssuedSlip ? '1px solid #a7f3d0' : '1px solid #bfdbfe'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: '22px',
+                              height: '22px',
+                              borderRadius: '50%',
+                              background: hasIssuedSlip ? '#10b981' : '#2563eb',
+                              color: '#fff',
+                              fontSize: '11px',
+                              fontWeight: 700
+                            }}>
+                              {hasIssuedSlip ? '✓' : '1'}
+                            </span>
+                            <strong style={{ fontSize: '13px', color: hasIssuedSlip ? '#065f46' : '#1e40af' }}>
+                              1. Xuất linh kiện mang theo
+                            </strong>
+                          </div>
+                          <div style={{ fontSize: '11px', color: hasIssuedSlip ? '#047857' : '#3b82f6', marginLeft: '30px' }}>
+                            {hasIssuedSlip ? `Đã xuất kho (${repair.pickingSlipCode || 'Tự động duyệt'})` : 'Mặc định được đồng ý khi tạo'}
+                          </div>
+                        </div>
+
+                        {/* Step 2 */}
+                        <div style={{
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          background: isReported ? '#ecfdf5' : hasIssuedSlip ? '#eff6ff' : '#f1f5f9',
+                          border: isReported ? '1px solid #a7f3d0' : hasIssuedSlip ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
+                          opacity: hasIssuedSlip ? 1 : 0.6
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: '22px',
+                              height: '22px',
+                              borderRadius: '50%',
+                              background: isReported ? '#10b981' : hasIssuedSlip ? '#2563eb' : '#94a3b8',
+                              color: '#fff',
+                              fontSize: '11px',
+                              fontWeight: 700
+                            }}>
+                              {isReported ? '✓' : '2'}
+                            </span>
+                            <strong style={{ fontSize: '13px', color: isReported ? '#065f46' : hasIssuedSlip ? '#1e40af' : '#64748b' }}>
+                              2. Báo cáo kết quả sửa chữa
+                            </strong>
+                          </div>
+                          <div style={{ fontSize: '11px', color: isReported ? '#047857' : hasIssuedSlip ? '#3b82f6' : '#64748b', marginLeft: '30px' }}>
+                            {isReported ? (repair.repairResult === 'Repaired' ? 'Đã sửa xong (Tự động duyệt)' : 'Không sửa được (Đã duyệt)') : 'Tự động duyệt khi gửi'}
+                          </div>
+                        </div>
+
+                        {/* Step 3 */}
+                        <div style={{
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          background: !hasSurplusParts ? '#f8fafc' : isSurplusReturned ? '#ecfdf5' : '#fffbeb',
+                          border: !hasSurplusParts ? '1px solid #e2e8f0' : isSurplusReturned ? '1px solid #a7f3d0' : '1px solid #fde68a',
+                          opacity: isReported ? 1 : 0.6
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: '22px',
+                              height: '22px',
+                              borderRadius: '50%',
+                              background: !hasSurplusParts ? '#64748b' : isSurplusReturned ? '#10b981' : '#f59e0b',
+                              color: '#fff',
+                              fontSize: '11px',
+                              fontWeight: 700
+                            }}>
+                              {!hasSurplusParts ? '—' : isSurplusReturned ? '✓' : '3'}
+                            </span>
+                            <strong style={{ fontSize: '13px', color: !hasSurplusParts ? '#64748b' : isSurplusReturned ? '#065f46' : '#92400e' }}>
+                              3. Hoàn trả linh kiện thừa
+                            </strong>
+                          </div>
+                          <div style={{ fontSize: '11px', color: !hasSurplusParts ? '#64748b' : isSurplusReturned ? '#047857' : '#b45309', marginLeft: '30px' }}>
+                            {!hasSurplusParts ? 'Không có linh kiện thừa' : isSurplusReturned ? 'Đã hoàn trả vào kho' : 'Cần hoàn trả vào kho'}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Customer & Task Details Grid */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', margin: '20px 0' }}>
+                        <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                          <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <User size={15} color="#475467" /> Thông tin khách hàng
+                          </h4>
+                          <p style={{ margin: '4px 0', fontSize: '13px' }}><strong>Tên khách:</strong> {selectedOnSiteTask.handoverInfo?.customerName || '—'}</p>
+                          <p style={{ margin: '4px 0', fontSize: '13px' }}><strong>Số điện thoại:</strong> {selectedOnSiteTask.handoverInfo?.customerPhone || '—'}</p>
+                          <p style={{ margin: '4px 0', fontSize: '13px' }}><strong>Địa chỉ:</strong> {selectedOnSiteTask.handoverInfo?.deliveryAddress || '—'}</p>
+                        </div>
+
+                        <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                          <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <Wrench size={15} color="#475467" /> Yêu cầu kiểm tra & sửa chữa
+                          </h4>
+                          <p style={{ margin: '4px 0', fontSize: '13px' }}><strong>Sự cố khách phản ánh:</strong></p>
+                          <p style={{ margin: '4px 0', fontSize: '13px', background: '#fff', padding: '8px', borderRadius: '6px', border: '1px solid #e2e8f0', color: '#b45309' }}>
+                            "{repair.issueDescription || 'Khách yêu cầu kiểm tra xử lý sự cố'}"
+                          </p>
+                          {repair.notes && (
+                            <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#64748b' }}>
+                              <strong>Ghi chú điều phối:</strong> {repair.notes}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Danh sách nhạc cụ */}
+                      <div style={{ marginBottom: '20px' }}>
+                        <h4 style={{ fontSize: '14px', margin: '0 0 8px', color: '#0f172a' }}>Nhạc cụ cần kiểm tra trong đơn ({selectedOnSiteTask.items?.length || 0})</h4>
+                        <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                            <thead>
+                              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
+                                <th style={{ padding: '8px 12px' }}>STT</th>
+                                <th style={{ padding: '8px 12px' }}>Mã đàn / Serial</th>
+                                <th style={{ padding: '8px 12px' }}>Thương hiệu & Model</th>
+                                <th style={{ padding: '8px 12px' }}>Tình trạng</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {selectedOnSiteTask.items?.map((item, idx) => (
+                                <tr key={item.outboundOrderItemId || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                  <td style={{ padding: '8px 12px' }}><strong>{idx + 1}</strong></td>
+                                  <td style={{ padding: '8px 12px' }}><span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{item.serialNumber || `ID #${item.instrumentId}`}</span></td>
+                                  <td style={{ padding: '8px 12px' }}><strong>{item.brandName}</strong> {item.modelName}</td>
+                                  <td style={{ padding: '8px 12px' }}>
+                                    <span style={{ fontSize: '12px', padding: '2px 8px', borderRadius: '4px', background: '#f1f5f9', color: '#334155' }}>
+                                      {item.condition || 'Đàn đang giao'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                    </div>
+                  );
+                })() : (
+                  <div className="repair-task-empty-state">
+                    <Truck size={48} style={{ opacity: 0.4 }} />
+                    <h3 style={{ margin: '0 0 6px', color: '#475569' }}>Chưa chọn nhiệm vụ sửa chữa tận nơi</h3>
+                    <p style={{ margin: 0, fontSize: '13px' }}>Chọn một nhiệm vụ ở danh sách bên trái để xem thông tin và thực hiện quy trình.</p>
+                  </div>
+                )
+              )}
             </section>
           </div>
+
+          {/* Modal Tạo phiếu xuất kho linh kiện mang theo */}
+          {showIssuePartsModal && selectedOnSiteTask && (
+            <IssueOnSitePartsModal
+              isOpen={showIssuePartsModal}
+              onClose={() => setShowIssuePartsModal(false)}
+              onSubmit={handleIssueOnSitePartsSubmit}
+              spareParts={sparePartsDb}
+              onSiteRepair={selectedOnSiteTask.parsedRepair}
+              order={selectedOnSiteTask}
+            />
+          )}
+
+          {/* Modal Báo cáo kết quả sửa chữa tận nơi */}
+          {showOnSiteReportModal && selectedOnSiteTask && (
+            <StaffReportRepairModal
+              isOpen={showOnSiteReportModal}
+              onClose={() => setShowOnSiteReportModal(false)}
+              onSubmit={handleReportOnSiteSubmit}
+              onSiteRepair={selectedOnSiteTask.parsedRepair}
+              spareParts={sparePartsDb}
+            />
+          )}
+
+          {/* Modal Xác nhận hoàn trả linh kiện thừa vào lại kho */}
+          {showReturnSurplusModal && selectedOnSiteTask && (
+            <ConfirmReturnSurplusPartsModal
+              isOpen={showReturnSurplusModal}
+              onClose={() => setShowReturnSurplusModal(false)}
+              onSubmit={handleReturnSurplusPartsSubmit}
+              onSiteRepair={selectedOnSiteTask.parsedRepair}
+              locations={warehouseLocations}
+            />
+          )}
+
+          {/* Modal Kỹ thuật viên kiểm tra sản phẩm hoàn & Báo cáo */}
+          {showInspectionReportModal && selectedReturnTask && (
+            <ReturnInspectionReportModal
+              isOpen={showInspectionReportModal}
+              onClose={() => setShowInspectionReportModal(false)}
+              onSubmit={handleInspectionReportSubmit}
+              order={selectedReturnTask}
+              locations={warehouseLocations}
+              directReturn={selectedReturnTask.parsedReturn}
+            />
+          )}
 
           {/* Modal Tạo Báo Cáo Kiểm Định */}
           {showReportModal && (

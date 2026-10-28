@@ -12,7 +12,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/users")]
-[PermissionAuthorize(PermissionCodes.UserManage)]
+[Microsoft.AspNetCore.Authorization.Authorize]
 public sealed class UsersController : ControllerBase
 {
     private readonly IMediator _mediator;
@@ -52,6 +52,7 @@ public sealed class UsersController : ControllerBase
     }
 
     [HttpPost]
+    [PermissionAuthorize(PermissionCodes.UserManage)]
     [ProducesResponseType(typeof(UserDto), StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(
         [FromBody] CreateUserDto dto,
@@ -64,6 +65,7 @@ public sealed class UsersController : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [PermissionAuthorize(PermissionCodes.UserManage)]
     [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Update(
         long id,
@@ -77,6 +79,7 @@ public sealed class UsersController : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [PermissionAuthorize(PermissionCodes.UserManage)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Deactivate(long id, CancellationToken cancellationToken)
     {
@@ -87,6 +90,7 @@ public sealed class UsersController : ControllerBase
     }
 
     [HttpPost("{id:long}/roles")]
+    [PermissionAuthorize(PermissionCodes.UserManage)]
     [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> AssignRole(
         long id,
@@ -103,6 +107,7 @@ public sealed class UsersController : ControllerBase
     }
 
     [HttpGet("password-reset-requests")]
+    [PermissionAuthorize(PermissionCodes.UserManage)]
     public async Task<IActionResult> GetPasswordResetRequests(CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new GetPasswordResetRequestsQuery(), cancellationToken);
@@ -110,6 +115,7 @@ public sealed class UsersController : ControllerBase
     }
 
     [HttpPost("password-reset-requests/{id:long}/approve")]
+    [PermissionAuthorize(PermissionCodes.UserManage)]
     public async Task<IActionResult> ApprovePasswordReset(long id, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new ApprovePasswordResetRequestCommand(id), cancellationToken);
@@ -117,6 +123,7 @@ public sealed class UsersController : ControllerBase
     }
 
     [HttpPost("password-reset-requests/{id:long}/reject")]
+    [PermissionAuthorize(PermissionCodes.UserManage)]
     public async Task<IActionResult> RejectPasswordReset(long id, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new RejectPasswordResetRequestCommand(id), cancellationToken);
@@ -128,4 +135,3 @@ public sealed class UsersController : ControllerBase
         return new { error = new { code, message } };
     }
 }
-

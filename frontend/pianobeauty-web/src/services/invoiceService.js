@@ -104,6 +104,7 @@ export const EPCO_INVOICE_INITIAL = {
   notes: "Hóa đơn thương mại Commercial Invoice gốc từ EPCO INC. đi kèm tàu container",
   createdAt: "2026-06-27T09:00:00Z",
   updatedAt: "2026-06-27T09:00:00Z",
+  status: "PendingConfirmation",
   reconciliationStatus: "MATCHED",
   reconciliationSummary: {
     matchedCount: 99,
@@ -188,6 +189,7 @@ export const generateDemoDiscrepancyInvoice = (contract) => {
     bankDetails: contract?.bankDetails || EPCO_INVOICE_INITIAL.bankDetails,
     items: filteredItems,
     notes: "Hóa đơn thử nghiệm phát hiện sai lệch thực tế: 1 thiếu (KAISER K1A), 1 thừa (KAWAI BS20), 1 nhầm Serial (U3H), 1 sai giá (UX3), thiếu 10 ghế",
+    status: "PendingConfirmation",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -300,10 +302,33 @@ export const invoiceService = {
       if (!Array.isArray(parsed)) {
         return [];
       }
-      return parsed.map((inv) => ({
-        ...inv,
-        items: sanitizeInvoiceItems(inv.items),
-      }));
+      return parsed.map((inv) => {
+        let parsedReceiving = null;
+        if (inv.receivingRecordJson && (!inv.pendingCompensationItems || inv.pendingCompensationItems.length === 0)) {
+          try {
+            parsedReceiving = typeof inv.receivingRecordJson === "string" ? JSON.parse(inv.receivingRecordJson) : inv.receivingRecordJson;
+          } catch {}
+        }
+        const pendingItems = Array.isArray(inv.pendingCompensationItems) && inv.pendingCompensationItems.length > 0
+          ? inv.pendingCompensationItems
+          : Array.isArray(parsedReceiving?.pendingCompensationItems) && parsedReceiving.pendingCompensationItems.length > 0
+          ? parsedReceiving.pendingCompensationItems
+          : Array.isArray(parsedReceiving?.missingItems) && parsedReceiving.missingItems.length > 0
+          ? parsedReceiving.missingItems
+          : [];
+        const shortageCount = inv.shortageCount != null
+          ? Number(inv.shortageCount)
+          : parsedReceiving?.shortageCount != null
+          ? Number(parsedReceiving.shortageCount)
+          : pendingItems.length;
+
+        return {
+          ...inv,
+          pendingCompensationItems: pendingItems,
+          shortageCount,
+          items: sanitizeInvoiceItems(inv.items),
+        };
+      });
     } catch (err) {
       console.error("Error reading commercial invoices from localStorage:", err);
       return [];
@@ -368,7 +393,45 @@ export const invoiceService = {
             currency: inv.currency || "JPY",
             reconciliationStatus: inv.reconciliationStatus || "PENDING",
             reconciliationSummary: recSummary,
-            status: inv.status || "Confirmed",
+            status: inv.status || (inv.contractStatus === "InvoiceConfirmed" ? "WaitingDelivery" : "PendingConfirmation"),
+            finalTotalAmount: inv.finalTotalAmount != null ? Number(inv.finalTotalAmount) : null,
+            finalTotalVnd: inv.finalTotalAmount != null && inv.exchangeRate != null ? Math.round(Number(inv.finalTotalAmount) * Number(inv.exchangeRate)) : null,
+            shortageResolution: inv.shortageResolution || null,
+            shortageDeductedAmount: inv.shortageDeductedAmount != null ? Number(inv.shortageDeductedAmount) : 0,
+            exchangeRate: inv.exchangeRate != null ? Number(inv.exchangeRate) : 165,
+            receivingRecordId: inv.receivingRecordId || null,
+            receivingCode: inv.receivingCode || null,
+            compensationStatus: inv.compensationStatus || null,
+            compensationNote: inv.compensationNote || null,
+            receivingRecordJson: inv.receivingRecordJson || null,
+            pendingCompensationItems: (() => {
+              let parsedReceiving = null;
+              if (inv.receivingRecordJson) {
+                try {
+                  parsedReceiving = typeof inv.receivingRecordJson === "string" ? JSON.parse(inv.receivingRecordJson) : inv.receivingRecordJson;
+                } catch {}
+              }
+              return Array.isArray(inv.pendingCompensationItems) && inv.pendingCompensationItems.length > 0
+                ? inv.pendingCompensationItems
+                : Array.isArray(parsedReceiving?.pendingCompensationItems) && parsedReceiving.pendingCompensationItems.length > 0
+                ? parsedReceiving.pendingCompensationItems
+                : Array.isArray(parsedReceiving?.missingItems) && parsedReceiving.missingItems.length > 0
+                ? parsedReceiving.missingItems
+                : [];
+            })(),
+            shortageCount: (() => {
+              let parsedReceiving = null;
+              if (inv.receivingRecordJson) {
+                try {
+                  parsedReceiving = typeof inv.receivingRecordJson === "string" ? JSON.parse(inv.receivingRecordJson) : inv.receivingRecordJson;
+                } catch {}
+              }
+              return inv.shortageCount != null
+                ? Number(inv.shortageCount)
+                : parsedReceiving?.shortageCount != null
+                ? Number(parsedReceiving.shortageCount)
+                : (parsedReceiving?.pendingCompensationItems?.length || 0);
+            })(),
             items,
             paymentNoteJson: inv.paymentNoteJson || null,
             paymentNote,
@@ -377,21 +440,9 @@ export const invoiceService = {
           };
         });
 
-        // Merge with current local cache so pending/new local invoices are preserved
-        const local = this.getAll();
-        const map = new Map();
-        list.forEach((item) => {
-          map.set(`${String(item.invoiceNo).toLowerCase()}__${String(item.contractNo).toLowerCase()}`, item);
-        });
-        local.forEach((localItem) => {
-          const key = `${String(localItem.invoiceNo).toLowerCase()}__${String(localItem.contractNo).toLowerCase()}`;
-          if (!map.has(key)) {
-            map.set(key, localItem);
-          }
-        });
-        const merged = Array.from(map.values());
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-        return merged;
+        // Backend DB is the single source of truth
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        return list;
       }
     } catch (err) {
       console.warn("Could not fetch invoices from API, using local storage:", err?.message);
@@ -430,6 +481,7 @@ export const invoiceService = {
       invoiceId: invoice.invoiceId || `INV-${Date.now()}`,
       invoiceNo: (invoice.invoiceNo || "").trim(),
       contractNo: (invoice.contractNo || "").trim(),
+      status: invoice.status || "PendingConfirmation",
       totalAmount,
       totalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
       updatedAt: now,
@@ -446,6 +498,35 @@ export const invoiceService = {
     }
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+
+    // Attach linked Invoice reference to Sales Contract without modifying Contract total
+    try {
+      const contractKey = fullInvoice.contractNo || fullInvoice.contractId;
+      if (contractKey) {
+        const rawContracts = localStorage.getItem("pb_sales_contracts");
+        if (rawContracts) {
+          const contracts = JSON.parse(rawContracts);
+          const cIdx = contracts.findIndex(
+            (c) =>
+              (fullInvoice.contractNo && c.contractNo && c.contractNo.toLowerCase() === fullInvoice.contractNo.toLowerCase()) ||
+              (fullInvoice.contractId && String(c.contractId) === String(fullInvoice.contractId))
+          );
+          if (cIdx >= 0) {
+            const finalAmount = Number(fullInvoice.finalTotalAmount ?? fullInvoice.totalAmount ?? 0);
+            contracts[cIdx] = {
+              ...contracts[cIdx],
+              linkedInvoiceNo: fullInvoice.invoiceNo,
+              linkedInvoiceId: fullInvoice.invoiceId,
+              linkedInvoiceFinalAmount: finalAmount,
+              updatedAt: now,
+            };
+            localStorage.setItem("pb_sales_contracts", JSON.stringify(contracts));
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to update linked contract reference in invoiceService.save:", e);
+    }
 
     // Await sync to Backend MySQL Database
     try {
@@ -466,7 +547,7 @@ export const invoiceService = {
         currency: fullInvoice.currency || "JPY",
         reconciliationStatus: fullInvoice.reconciliationStatus || fullInvoice.reconciliationSummary?.status || "PENDING",
         reconciliationSummary: typeof fullInvoice.reconciliationSummary === "object" ? JSON.stringify(fullInvoice.reconciliationSummary) : (fullInvoice.reconciliationSummary || ""),
-        status: fullInvoice.status || "Confirmed",
+        status: fullInvoice.status || "PendingConfirmation",
         itemsJson: JSON.stringify(items),
         paymentNoteJson: fullInvoice.paymentNoteJson || (fullInvoice.paymentNote ? JSON.stringify(fullInvoice.paymentNote) : null),
       };
@@ -519,7 +600,50 @@ export const invoiceService = {
     if (target) {
       Object.assign(target, patchData, { updatedAt: new Date().toISOString() });
       localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+
+      if (patchData.finalTotalAmount != null && (target.contractNo || target.contractId)) {
+        try {
+          const rawContracts = localStorage.getItem("pb_sales_contracts");
+          if (rawContracts) {
+            const contracts = JSON.parse(rawContracts);
+            const cIdx = contracts.findIndex(
+              (c) =>
+                (target.contractNo && c.contractNo && c.contractNo.toLowerCase() === target.contractNo.toLowerCase()) ||
+                (target.contractId && String(c.contractId) === String(target.contractId))
+            );
+            if (cIdx >= 0) {
+              contracts[cIdx] = {
+                ...contracts[cIdx],
+                linkedInvoiceFinalAmount: Number(patchData.finalTotalAmount),
+                updatedAt: new Date().toISOString(),
+              };
+              localStorage.setItem("pb_sales_contracts", JSON.stringify(contracts));
+            }
+          }
+        } catch (e) {
+          console.warn("Failed to update linked contract reference in invoiceService.update:", e);
+        }
+      }
     }
+
+    try {
+      await axiosClient.put('/api/v1/invoices/' + encodeURIComponent(invoiceIdOrNo), {
+        status: patchData.status,
+        finalTotalAmount: patchData.finalTotalAmount != null ? Number(patchData.finalTotalAmount) : undefined,
+        shortageResolution: patchData.shortageResolution,
+        shortageDeductedAmount: patchData.shortageDeductedAmount != null ? Number(patchData.shortageDeductedAmount) : undefined,
+        exchangeRate: patchData.exchangeRate != null ? Number(patchData.exchangeRate) : undefined,
+        receivingRecordId: patchData.receivingRecordId != null ? Number(patchData.receivingRecordId) : undefined,
+        receivingCode: patchData.receivingCode,
+        compensationStatus: patchData.compensationStatus,
+        compensationNote: patchData.compensationNote,
+        receivingRecordJson: patchData.receivingRecordJson,
+        contractStatus: patchData.contractStatus,
+      });
+    } catch (err) {
+      console.warn('Could not sync invoice update to API:', err?.message);
+    }
+
     return target;
   },
 

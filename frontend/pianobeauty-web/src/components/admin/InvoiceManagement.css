@@ -675,13 +675,22 @@
 /* Comparison Metric Cards */
 .inv-rec-summary-bar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 8px;
   margin-bottom: 16px;
-  padding: 14px;
+  padding: 10px 12px;
   background: #f8fafc;
   border-radius: 10px;
   border: 1px solid #e2e8f0;
+  width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .inv-rec-summary-bar {
+    grid-template-columns: repeat(8, minmax(110px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
 }
 
 .inv-rec-metric-item {

@@ -34,7 +34,79 @@ export const toHalfWidth = (str) => {
     .replace(/\u3000/g, " ");
 };
 
+export const cleanContainerName = (val) => {
+  const raw = String(val || "").trim();
+  if (!raw) return "40ftHQ CONTAINER";
+  // Bỏ phần quy cách số lượng container ở đầu: "1 x ", "1X ", "\d+ x "
+  let cleaned = raw.replace(/^\s*\d+\s*[xX*]\s*/, "");
+  // Bỏ phần số lượng đơn vị ở cuối: " 98UNITS.", " 31 UNITS", " 98UNITS"
+  cleaned = cleaned.replace(/\s*\d+\s*(?:UNITS?|PCS|PIECES?|CÂY)\.?\s*$/i, "");
+  // Bỏ các dấu chấm dư ở cuối nếu có
+  cleaned = cleaned.replace(/\.+$/, "").trim();
+  return cleaned || "40ftHQ CONTAINER";
+};
+
+export const validateContractFileName = (fileName) => {
+  if (!fileName || typeof fileName !== "string") {
+    return {
+      isValid: false,
+      error: "Vui lòng chọn file hợp đồng để import.",
+    };
+  }
+  // Bỏ phần đuôi mở rộng file (.pdf, .xlsx, .xls, .csv, .json, v.v.)
+  const baseName = fileName.replace(/\.[^/.]+$/, "").trim();
+
+  // Định dạng bắt buộc: SALES CONTRACT  <Số HĐ> (ví dụ: SALES CONTRACT  EP-260707)
+  // "SALES CONTRACT" là cố định (không phân biệt chữ hoa/thường),
+  // theo sau là 1 hoặc nhiều khoảng trắng (hoặc ký tự phân cách gạch nối) và số hợp đồng
+  const match = baseName.match(/^SALES\s+CONTRACT[\s\-_]+([A-Za-z0-9][A-Za-z0-9\-_./\s]*)$/i);
+  if (!match) {
+    return {
+      isValid: false,
+      error: 'Tên file không đúng định dạng quy định! Chỉ cho phép import file có format: SALES CONTRACT  <Số HĐ> (Ví dụ: "SALES CONTRACT  EP-260707.pdf").',
+    };
+  }
+
+  const contractNo = match[1].trim();
+  if (!contractNo) {
+    return {
+      isValid: false,
+      error: 'Tên file thiếu số hợp đồng! Định dạng yêu cầu: SALES CONTRACT  <Số HĐ> (Ví dụ: "SALES CONTRACT  EP-260707.pdf").',
+    };
+  }
+
+  return {
+    isValid: true,
+    contractNo,
+  };
+};
+
+export const syncContractWithLinkedInvoice = (contract, invoice) => {
+  if (!contract || !invoice) return contract;
+  const invoiceFinalAmount = Number(invoice.finalTotalAmount ?? invoice.totalAmount ?? 0);
+  const invoiceFinalUnits = Number(invoice.totalUnits || 0);
+  const contractAmount = Number(contract.originalTotalAmount || contract.totalAmount || 0);
+  const contractUnits = Number(contract.originalTotalUnits || contract.totalUnits || 0);
+
+  return {
+    ...contract,
+    // Hợp đồng thương mại giữ nguyên giá trị hợp đồng ký kết ban đầu
+    totalAmount: contractAmount > 0 ? contractAmount : contract.totalAmount,
+    totalUnits: contractUnits > 0 ? contractUnits : contract.totalUnits,
+    originalTotalAmount: contractAmount,
+    originalTotalUnits: contractUnits,
+    // Lưu thông tin Hóa đơn thương mại liên kết để hiển thị giá trị chốt thanh toán theo Invoice
+    linkedInvoiceNo: invoice.invoiceNo,
+    linkedInvoiceId: invoice.invoiceId,
+    linkedInvoiceFinalAmount: invoiceFinalAmount,
+    linkedInvoiceTotalUnits: invoiceFinalUnits,
+    linkedInvoiceExchangeRate: invoice.exchangeRate,
+  };
+};
+
 export const salesContractService = {
+  validateContractFileName,
+  syncContractWithLinkedInvoice,
   async saveOriginalPdf(contractNo, file) {
     if (!contractNo || !file || (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name || ""))) return false;
     // Save locally first so a temporarily unavailable/outdated backend never
@@ -125,8 +197,15 @@ export const salesContractService = {
       if (!Array.isArray(parsed)) {
         return [];
       }
+      let invoices = [];
+      try {
+        const rawInv = localStorage.getItem("pb_commercial_invoices");
+        if (rawInv) invoices = JSON.parse(rawInv);
+      } catch {}
+
       return parsed.map((c) => {
         let status = c.status || "Confirmed";
+        if (status === "InvoiceConfirmed" || status === "WaitingDelivery" || status === "ArrivedAtPort") { /* keep */ } else
         // Migration of legacy statuses
         if (status === "Active" || status === "Draft" || status === "PendingApproval") status = "Confirmed";
         else if (status === "PaidPhase1_InTransit" || status === "PortArrived" || status === "PaidPhase2") status = "InProgress";
@@ -135,25 +214,45 @@ export const salesContractService = {
           status = "PendingConfirmation_Discrepancy";
         }
 
-        return {
+        const items = (c.items || []).map((it) => {
+          let modelNo = toHalfWidth(it.modelNo || "").trim();
+          let serialNo = toHalfWidth(it.serialNo || "").trim();
+          if (/^HP245D\b/i.test(modelNo) && (/(ZL|Z\s*L|ＺＬ)/i.test(modelNo) || !serialNo || serialNo === "52413")) {
+            modelNo = "HP245D";
+            serialNo = "ZL 52413";
+          }
+          return {
+            ...it,
+            modelNo,
+            serialNo,
+            condition: it.condition || (/new|mới/i.test(it.usedInstrument || "") ? "New" : "Used"),
+          };
+        });
+
+        const itemsSum = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)), 0);
+        const originalAmount = Number(c.originalTotalAmount || (itemsSum > 0 ? itemsSum : c.totalAmount) || 0);
+        const originalUnits = Number(c.originalTotalUnits || (c.totalUnits || 0));
+
+        let contractObj = {
           ...c,
           status,
           condition: c.condition || "Used",
-          items: (c.items || []).map((it) => {
-            let modelNo = toHalfWidth(it.modelNo || "").trim();
-            let serialNo = toHalfWidth(it.serialNo || "").trim();
-            if (/^HP245D\b/i.test(modelNo) && (/(ZL|Z\s*L|ＺＬ)/i.test(modelNo) || !serialNo || serialNo === "52413")) {
-              modelNo = "HP245D";
-              serialNo = "ZL 52413";
-            }
-            return {
-              ...it,
-              modelNo,
-              serialNo,
-              condition: it.condition || (/new|mới/i.test(it.usedInstrument || "") ? "New" : "Used"),
-            };
-          }),
+          originalTotalAmount: originalAmount,
+          originalTotalUnits: originalUnits,
+          items,
         };
+
+        const linkedInvoice = invoices.find(
+          (inv) =>
+            (inv.contractNo && contractObj.contractNo && inv.contractNo.toLowerCase() === contractObj.contractNo.toLowerCase()) ||
+            (inv.contractId && contractObj.contractId && String(inv.contractId) === String(contractObj.contractId))
+        );
+
+        if (linkedInvoice) {
+          contractObj = syncContractWithLinkedInvoice(contractObj, linkedInvoice);
+        }
+
+        return contractObj;
       });
     } catch (err) {
       console.error("Error reading sales contracts from localStorage:", err);
@@ -166,6 +265,12 @@ export const salesContractService = {
     try {
       const res = await axiosClient.get("/api/v1/sales-contracts");
       if (res && res.data && Array.isArray(res.data)) {
+        let invoices = [];
+        try {
+          const rawInv = localStorage.getItem("pb_commercial_invoices");
+          if (rawInv) invoices = JSON.parse(rawInv);
+        } catch {}
+
         const list = res.data.map((c) => {
           let items = [];
           try {
@@ -215,7 +320,11 @@ export const salesContractService = {
           let status = c.status || "Confirmed";
           if (status === "Active" || status === "Draft" || status === "PendingApproval") status = "Confirmed";
 
-          return {
+          const itemsSum = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)), 0);
+          const originalAmount = Number(c.originalTotalAmount || (itemsSum > 0 ? itemsSum : c.totalAmount) || 0);
+          const originalUnits = Number(c.originalTotalUnits || (c.totalUnits || 0));
+
+          let contractObj = {
             ...c,
             contractId: c.contractId,
             contractNo: c.contractNo,
@@ -236,8 +345,11 @@ export const salesContractService = {
             shipmentDate: c.dateOfShipment,
             totalUnits: Number(c.totalUnits || 0),
             totalAmount: Number(c.totalAmount || 0),
+            originalTotalAmount: originalAmount,
+            originalTotalUnits: originalUnits,
             currency: c.currency || "JPY",
-            containerDetails: c.containerInfo,
+            containerDetails: c.containerInfo || "Container 1",
+            containerName: c.containerInfo || "Container 1",
             status,
             shortageNotes: c.shortageNotes || "",
             bankDetails,
@@ -245,23 +357,22 @@ export const salesContractService = {
             createdAt: c.createdAt,
             updatedAt: c.updatedAt,
           };
+
+          const linkedInvoice = invoices.find(
+            (inv) =>
+              (inv.contractNo && contractObj.contractNo && inv.contractNo.toLowerCase() === contractObj.contractNo.toLowerCase()) ||
+              (inv.contractId && contractObj.contractId && String(inv.contractId) === String(contractObj.contractId))
+          );
+          if (linkedInvoice) {
+            contractObj = syncContractWithLinkedInvoice(contractObj, linkedInvoice);
+          }
+
+          return contractObj;
         });
 
-        // Merge with current local cache so pending/new local contracts are preserved
-        const local = this.getAll();
-        const map = new Map();
-        list.forEach((item) => {
-          map.set(String(item.contractNo).toLowerCase(), item);
-        });
-        local.forEach((localItem) => {
-          const key = String(localItem.contractNo).toLowerCase();
-          if (!map.has(key)) {
-            map.set(key, localItem);
-          }
-        });
-        const merged = Array.from(map.values());
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-        return merged;
+        // Backend DB is the single source of truth
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        return list;
       }
     } catch (err) {
       console.warn("Could not fetch sales contracts from API, using local storage:", err?.message);
@@ -358,7 +469,7 @@ export const salesContractService = {
         totalUnits: Number(fullContract.totalUnits || 0),
         totalAmount: Number(fullContract.totalAmount || 0),
         currency: fullContract.currency || "JPY",
-        containerInfo: fullContract.containerDetails || fullContract.containerInfo || "",
+        containerInfo: fullContract.containerName || fullContract.containerDetails || fullContract.containerInfo || "Container 1",
         status: fullContract.status || "Confirmed",
         shortageNotes: fullContract.shortageNotes || "",
         bankDetails: typeof fullContract.bankDetails === "object" ? JSON.stringify(fullContract.bankDetails) : (fullContract.bankDetails || ""),
@@ -409,10 +520,18 @@ export const salesContractService = {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
 
       try {
-        await axiosClient.put(`/api/v1/sales-contracts/${encodeURIComponent(id)}/status`, {
+        const payload = {
           status: newStatus,
           shortageNotes: extraData.shortageNotes || "",
-        });
+        };
+        if (extraData.totalAmount !== undefined && Number(extraData.totalAmount) > 0) {
+          payload.totalAmount = Number(extraData.totalAmount);
+        }
+        if (extraData.totalUnits !== undefined && Number(extraData.totalUnits) > 0) {
+          payload.totalUnits = Number(extraData.totalUnits);
+        }
+
+        await axiosClient.put(`/api/v1/sales-contracts/${encodeURIComponent(id)}/status`, payload);
       } catch (err) {
         console.warn("Backend update status failed:", err?.message);
       }
@@ -513,7 +632,7 @@ export const salesContractService = {
     let portOfDischarge = "CAT LAI";
     let shipmentDate = "August ,2026";
     let termsOfPayment = "100 % TT ADVANCED PAYMENT";
-    let containerDetails = "1 x 40ftHQ CONTAINER";
+    let containerDetails = "Container 1";
     let currency = "JPY";
 
     let payingBank = "MUFG BANK, LTD.";
@@ -572,7 +691,7 @@ export const salesContractService = {
       }
       if (/TOTAL:\s*(.*)/i.test(line) && /CONTAINER/i.test(line)) {
         const m = line.match(/TOTAL:\s*(.*)/i);
-        if (m) containerDetails = m[1].trim();
+        if (m) containerDetails = cleanContainerName(m[1].trim());
       }
       if (/Paying Bank\s+(.*)/i.test(line)) {
         const m = line.match(/Paying Bank\s+(.*)/i);
@@ -803,7 +922,8 @@ export const salesContractService = {
       shipmentDate,
       termsOfPayment,
       priceTerm: `C.I.F ${portOfDischarge || "CAT LAI"}`,
-      containerDetails: containerDetails || "1 x 40ftHQ CONTAINER",
+      containerName: containerDetails || "Container 1",
+          containerDetails: containerDetails || "Container 1",
       totalUnits: totalUnits || items.length,
       currency,
       totalAmount,
@@ -1000,7 +1120,7 @@ export const salesContractService = {
       if (rowStr.includes("TOTAL:") || rowStr.includes("C.I.F. TOTAL") || rowStr.includes("BANK DETAILS") || rowStr.includes("THE BUYER")) {
         if (rowStr.includes("TOTAL:") && rowStr.includes("CONTAINER")) {
           const m = rowStr.match(/(?:TOTAL:)\s*(.*)/i);
-          if (m) containerDetails = m[1].trim();
+          if (m) containerDetails = cleanContainerName(m[1].trim());
         }
         continue;
       }
@@ -1071,7 +1191,8 @@ export const salesContractService = {
       shipmentDate: shipmentDate || "August ,2026",
       termsOfPayment,
       priceTerm: `C.I.F ${portOfDischarge || "CAT LAI"}`,
-      containerDetails: containerDetails || "1 x 40ftHQ CONTAINER",
+      containerName: containerDetails || "Container 1",
+          containerDetails: containerDetails || "Container 1",
       totalUnits: totalUnits || items.length,
       currency,
       totalAmount,

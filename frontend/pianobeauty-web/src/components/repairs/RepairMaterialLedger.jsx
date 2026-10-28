@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { 
-  Package, 
-  Boxes, 
+import {
+Boxes, 
   CheckCircle2, 
   AlertCircle, 
-  MapPin, 
-  ArrowUpRight, 
-  Clock, 
+  MapPin,
+Clock, 
   Sparkles
 } from 'lucide-react';
 import { businessGet, businessPost, businessError, money } from '../../api/businessService';
@@ -86,14 +84,7 @@ export default function RepairMaterialLedger({ order, onSaved }) {
             <p>Kiểm tra số lượng thực nhận, ghi nhận thực dùng và tự động hoàn trả số dư về đúng thùng và vị trí kho.</p>
           </div>
         </div>
-        <div className="rml-header-actions">
-          <Link to="/warehouse-management/parts" className="rml-header-link" target="_blank" rel="noreferrer">
-            <Package size={14} /> Quản lý linh kiện <ArrowUpRight size={13} />
-          </Link>
-          <Link to="/warehouse-location?tab=SPARE_PART" className="rml-header-link" target="_blank" rel="noreferrer">
-            <MapPin size={14} /> Vị trí kho <ArrowUpRight size={13} />
-          </Link>
-        </div>
+        
       </div>
 
       {error && (
@@ -192,7 +183,7 @@ export default function RepairMaterialLedger({ order, onSaved }) {
                   <td>
                     {row.locationId ? (
                       <Link 
-                        to={`/warehouse-location?tab=SPARE_PART&locationId=${row.locationId}`}
+                        to={`/warehouse-management/locations?tab=SPARE_PART&locationId=${row.locationId}`}
                         className="rml-loc-link"
                         title="Xem vị trí trên sơ đồ kho"
                       >

@@ -8,6 +8,7 @@ import purchaseProposalService from "../../api/purchaseProposalService";
 import sparePartService from "../../api/sparePartService";
 import { brandService, instrumentModelService, instrumentTypeService, warehouseService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
+import { getCurrentUser } from "../../api/authService";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
 
@@ -49,6 +50,27 @@ const formatCondition = (cond) => {
 export default function PurchaseOrderDetail() {
   const { batchId } = useParams();
   const navigate = useNavigate();
+  const currentUser = getCurrentUser();
+  const currentRole = String(currentUser?.role || currentUser?.roleName || "").trim().toUpperCase();
+  const isOwner = ["BUSINESS_OWNER", "OWNER"].includes(currentRole);
+
+  useEffect(() => {
+    if (currentRole && !isOwner) {
+      if (["WAREHOUSE_STAFF", "STAFF"].includes(currentRole)) {
+        navigate("/supplier-batch-management?tab=receiving", { replace: true });
+      } else if (["ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(currentRole)) {
+        navigate("/personnel-management", { replace: true });
+      } else if (["REPAIR_TECHNICIAN"].includes(currentRole)) {
+        navigate("/staff/repair-tasks", { replace: true });
+      } else if (["SALE_STAFF"].includes(currentRole)) {
+        navigate("/outbound-orders?tab=handovers", { replace: true });
+      } else if (["ACCOUNTANT"].includes(currentRole)) {
+        navigate("/accounting", { replace: true });
+      } else {
+        navigate("/login", { replace: true });
+      }
+    }
+  }, [currentRole, isOwner, navigate]);
   const [batch, setBatch] = useState(null);
   const [suppliers, setSuppliers] = useState([]);
   const [models, setModels] = useState([]);
@@ -107,7 +129,8 @@ export default function PurchaseOrderDetail() {
 
   const handleSendOrder = async () => {
     if (!batch?.batchId) return;
-    if (!window.confirm("Bạn có chắc chắn muốn gửi đơn hàng này đến nhà cung cấp? Trạng thái sẽ chuyển sang 'Đang giao'.")) return;
+    const confirmed = await modal.confirm({ title: "Gửi đơn hàng đến NCC", message: "Bạn có chắc chắn muốn gửi đơn hàng này đến nhà cung cấp? Trạng thái sẽ chuyển sang 'Đang giao'.", variant: "primary", confirmText: "Gửi đơn hàng" });
+    if (!confirmed) return;
     setLoading(true);
     setError("");
     try {
@@ -123,7 +146,8 @@ export default function PurchaseOrderDetail() {
 
   const handleCancelOrder = async () => {
     if (!batch?.batchId) return;
-    if (!window.confirm("Bạn có chắc chắn muốn hủy đơn hàng này? Trạng thái sẽ chuyển sang 'Hủy bỏ'.")) return;
+    const confirmed = await modal.confirm({ title: "Hủy đơn hàng", message: "Bạn có chắc chắn muốn hủy đơn hàng này? Trạng thái sẽ chuyển sang 'Hủy bỏ'.", variant: "danger", confirmText: "Hủy đơn hàng" });
+    if (!confirmed) return;
     setLoading(true);
     setError("");
     try {

@@ -1,3 +1,5 @@
+using PianoBeauty.Domain;
+using PianoBeauty.Domain.Entities;
 using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
@@ -31,6 +33,7 @@ public sealed class GetOutboundOrdersQueryHandler
         Status = order.Status,
         Remarks = order.Remarks,
         ItemCount = order.Items.Count,
+        InstrumentIds = order.Items.Where(i => !i.ReplacedByItemId.HasValue).Select(i => i.InstrumentId).ToList(),
         CreatedAt = order.CreatedAt,
         UpdatedAt = order.UpdatedAt,
         AssignedTo = order.AssignedTo,
@@ -42,28 +45,80 @@ public sealed class GetOutboundOrderByIdQueryHandler
     : IRequestHandler<GetOutboundOrderByIdQuery, Result<OutboundOrderDetailDto>>
 {
     private readonly IOutboundOrderRepository _repository;
-    public GetOutboundOrderByIdQueryHandler(IOutboundOrderRepository repository) => _repository = repository;
+    private readonly IRepairOrderRepository _repairOrderRepository;
+
+    public GetOutboundOrderByIdQueryHandler(
+        IOutboundOrderRepository repository,
+        IRepairOrderRepository repairOrderRepository)
+    {
+        _repository = repository;
+        _repairOrderRepository = repairOrderRepository;
+    }
 
     public async Task<Result<OutboundOrderDetailDto>> Handle(GetOutboundOrderByIdQuery request, CancellationToken cancellationToken)
     {
         var order = await _repository.GetByIdAsync(request.Id, cancellationToken);
         if (order is null) return Result<OutboundOrderDetailDto>.Failure("Không tìm thấy đơn xuất kho", 404);
-        var allDtos = order.Items.Select(item => new OutboundOrderItemDto
+
+        var instrumentIds = order.Items.Select(x => x.InstrumentId).Distinct().ToList();
+        var repairOrders = await _repairOrderRepository.GetByInstrumentIdsAsync(instrumentIds, cancellationToken);
+
+        var allDtos = order.Items.Select(item =>
         {
-            OutboundOrderItemId = item.OutboundOrderItemId,
-            InstrumentId = item.InstrumentId,
-            SalePrice = item.SalePrice,
-            CostPrice = item.CostPrice,
-            WasIssued = item.WasIssued,
-            InventoryNumber = item.Instrument?.InventoryNumber ?? "",
-            SerialNumber = item.Instrument?.SerialNumber,
-            Condition = item.Instrument?.Condition,
-            InstrumentStatus = item.Instrument?.Status,
-            FromLocationId = item.FromLocationId,
-            InventoryTransactionId = item.InventoryTransactionId,
-            Status = item.Status,
-            Notes = item.Notes,
-            ReplacedByItemId = item.ReplacedByItemId
+            RepairOrder? ro = null;
+            if (item.RepairOrderId.HasValue)
+            {
+                ro = repairOrders.FirstOrDefault(r => r.RepairOrderId == item.RepairOrderId.Value);
+            }
+            if (ro == null)
+            {
+                ro = repairOrders.FirstOrDefault(r => r.InstrumentId == item.InstrumentId && (r.Notes != null && r.Notes.Contains(order.OrderCode)));
+            }
+            if (ro == null)
+            {
+                var cond = InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition);
+                if (cond == "Used")
+                {
+                    ro = repairOrders.FirstOrDefault(r => r.InstrumentId == item.InstrumentId);
+                }
+            }
+
+            var effectiveStatus = item.Status;
+            if (ro != null)
+            {
+                if (string.Equals(ro.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrEmpty(effectiveStatus) || effectiveStatus.StartsWith("repair_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        effectiveStatus = "pass";
+                    }
+                }
+                else if (!InventoryLifecycle.IsLostReport(effectiveStatus) && !InventoryLifecycle.IsDamageReport(effectiveStatus))
+                {
+                    effectiveStatus = $"repair_{ro.Status.ToLowerInvariant()}";
+                }
+            }
+
+            return new OutboundOrderItemDto
+            {
+                OutboundOrderItemId = item.OutboundOrderItemId,
+                InstrumentId = item.InstrumentId,
+                SalePrice = item.SalePrice,
+                CostPrice = item.CostPrice,
+                WasIssued = item.WasIssued,
+                InventoryNumber = item.Instrument?.InventoryNumber ?? "",
+                SerialNumber = item.Instrument?.SerialNumber,
+                Condition = item.Instrument?.Condition,
+                InstrumentStatus = item.Instrument?.Status,
+                FromLocationId = item.FromLocationId,
+                InventoryTransactionId = item.InventoryTransactionId,
+                Status = effectiveStatus,
+                Notes = item.Notes,
+                ReplacedByItemId = item.ReplacedByItemId,
+                RepairOrderId = ro?.RepairOrderId ?? item.RepairOrderId,
+                RepairStatus = ro?.Status,
+                RepairTechnicianName = ro?.Technician?.FullName ?? ro?.Technician?.Username
+            };
         }).ToList();
 
         var dtoMap = allDtos.ToDictionary(x => x.OutboundOrderItemId);

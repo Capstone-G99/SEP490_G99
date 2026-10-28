@@ -11,6 +11,19 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  margin-left: 250px;
+  background-color: #f8fafc;
+  transition: margin-left 0.25s ease;
+}
+
+body.sidebar-collapsed .am-main {
+  margin-left: 0;
+}
+
+@media (max-width: 900px) {
+  .am-main {
+    margin-left: 0;
+  }
 }
 
 .am-container {

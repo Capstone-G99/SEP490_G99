@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { getCurrentUser } from "../../api/authStorage";
 import {
   ArrowDownToLine, ArrowUpFromLine, Boxes, CalendarDays,
   ChartNoAxesColumn, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download,
@@ -142,6 +144,29 @@ const periodOptions = [
 ];
 
 export default function ReportManagement() {
+  const navigate = useNavigate();
+  const user = getCurrentUser();
+  const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
+  const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+
+  useEffect(() => {
+    if (role && !isOwner) {
+      if (['ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(role)) {
+        navigate('/personnel-management', { replace: true });
+      } else if (['STAFF', 'WAREHOUSE_STAFF'].includes(role)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (role === 'REPAIR_TECHNICIAN' || role === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(role)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (role === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [role, isOwner, navigate]);
+
   const [period, setPeriod] = useState("month");
   const [dateFrom, setDateFrom] = useState("01/10/2026");
   const [dateTo, setDateTo] = useState("14/10/2026");
@@ -222,6 +247,7 @@ export default function ReportManagement() {
   useEffect(() => { setActivityPage(1); }, [period, dateFrom, dateTo]);
 
   useEffect(() => {
+    if (role && !isOwner) return undefined;
     let active = true;
     if (!selectedDateRange.from || !selectedDateRange.to) return undefined;
     setSummaryLoading(true);
@@ -231,7 +257,7 @@ export default function ReportManagement() {
       .catch(() => { if (active) { setInventorySummary(null); setSummaryError("Không thể tải số lượng thực tế từ kho."); } })
       .finally(() => { if (active) setSummaryLoading(false); });
     return () => { active = false; };
-  }, [selectedDateRange, reportGrouping]);
+  }, [selectedDateRange, reportGrouping, role, isOwner]);
 
   const openDatePicker = (ref) => {
     const input = ref.current;
@@ -272,6 +298,10 @@ export default function ReportManagement() {
     { title: "Sản phẩm đã xuất", value: summaryLoading ? "Đang tải..." : `${inventorySummary?.outboundCount ?? 0} sản phẩm`, note: "Phiếu xuất đã hoàn tất trong kỳ", icon: ArrowUpFromLine, tone: "green", trend: "info" },
     { title: "Sản phẩm cũ chờ sửa chữa", value: summaryLoading ? "Đang tải..." : `${inventorySummary?.usedWaitingRepairCount ?? 0} sản phẩm`, note: "Số lượng hiện tại trong kho", icon: Wrench, tone: "orange", trend: "info" },
   ];
+
+  if (role && !isOwner) {
+    return null;
+  }
 
   return <div className="personnel-layout">
     <Sidebar />

@@ -48,6 +48,8 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
         public DbSet<CommercialInvoice> CommercialInvoices => Set<CommercialInvoice>();
         public DbSet<Accessory> Accessories => Set<Accessory>();
+        public DbSet<OrderHandover> OrderHandovers => Set<OrderHandover>();
+        public DbSet<OrderHandoverItem> OrderHandoverItems => Set<OrderHandoverItem>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -109,6 +111,15 @@ namespace PianoBeauty.Infrastructure.Persistence
                 entity.Property(e => e.Status).HasColumnName("status").HasMaxLength(50);
                 entity.Property(e => e.ItemsJson).HasColumnName("items_json");
                 entity.Property(e => e.PaymentNoteJson).HasColumnName("payment_note_json");
+                entity.Property(e => e.FinalTotalAmount).HasColumnName("final_total_amount").HasPrecision(18, 2);
+                entity.Property(e => e.ShortageResolution).HasColumnName("shortage_resolution").HasMaxLength(50);
+                entity.Property(e => e.ShortageDeductedAmount).HasColumnName("shortage_deducted_amount").HasPrecision(18, 2);
+                entity.Property(e => e.ExchangeRate).HasColumnName("exchange_rate").HasPrecision(18, 4);
+                entity.Property(e => e.ReceivingRecordId).HasColumnName("receiving_record_id");
+                entity.Property(e => e.ReceivingCode).HasColumnName("receiving_code").HasMaxLength(100);
+                entity.Property(e => e.CompensationStatus).HasColumnName("compensation_status").HasMaxLength(50);
+                entity.Property(e => e.CompensationNote).HasColumnName("compensation_note");
+                entity.Property(e => e.ReceivingRecordJson).HasColumnName("receiving_record_json");
                 entity.Property(e => e.CreatedAt).HasColumnName("created_at");
                 entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
             });

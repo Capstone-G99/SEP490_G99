@@ -187,7 +187,8 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
   };
 
   const handleDeleteBox = async (entry) => {
-    if (!window.confirm(`Bạn có chắc muốn xóa thùng "${entry.containerName}" (${entry.quantity} cái)?`)) return;
+    const confirmed = await modal.confirm({ title: "Xóa thùng linh kiện", message: `Bạn có chắc muốn xóa thùng "${entry.containerName}" (${entry.quantity} cái)?`, variant: "danger", confirmText: "Xóa thùng" });
+    if (!confirmed) return;
     setSubmitting(true);
     try {
       await receivingService.deleteQuantityEntry(receivingId, entry.receivingQuantityEntryId);
@@ -205,7 +206,8 @@ export default function SparePartReceivingView({ receivingId, detail, onComplete
       onError?.("Vui lòng nhận đủ số lượng linh kiện trước khi hoàn tất.");
       return;
     }
-    if (!window.confirm("Xác nhận hoàn tất nhập kho cho tất cả linh kiện? Tồn kho sẽ được cộng ngay lập tức.")) return;
+    const confirmed = await modal.confirm({ title: "Xác nhận nhập kho", message: "Xác nhận hoàn tất nhập kho cho tất cả linh kiện? Tồn kho sẽ được cộng ngay lập tức.", variant: "primary", confirmText: "Hoàn tất nhập kho" });
+    if (!confirmed) return;
 
     setSubmitting(true);
     try {

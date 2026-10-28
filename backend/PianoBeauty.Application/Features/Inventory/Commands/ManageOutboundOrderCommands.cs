@@ -1,3 +1,4 @@
+using PianoBeauty.Domain.Entities;
 using FluentValidation;
 using PianoBeauty.Domain;
 using MediatR;
@@ -16,7 +17,8 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
 {
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService? _currentUser;
-    public UpdateOutboundOrderCommandHandler(IUnitOfWork uow, ICurrentUserService? currentUser = null) { _uow = uow; _currentUser = currentUser; }
+    private readonly IUserRepository? _users;
+    public UpdateOutboundOrderCommandHandler(IUnitOfWork uow, ICurrentUserService? currentUser = null, IUserRepository? users = null) { _uow = uow; _currentUser = currentUser; _users = users; }
 
     public async Task<Result<OutboundOrderSummaryDto>> Handle(UpdateOutboundOrderCommand request, CancellationToken cancellationToken)
     {
@@ -31,9 +33,18 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         var oldStatus = order.Status;
         var newStatus = request.Dto.Status.Trim().ToLowerInvariant() switch
         {
-            "draft" => "Draft", "assigned" => "Assigned", "picking" => "Picking", "inspected" => "Inspected",
+            "draft" => "Draft", "pendingreview" => "PendingReview", "pending_review" => "PendingReview",
+            "assigned" => "Assigned", "picking" => "Picking", "inspected" => "Inspected",
             "completed" => "Completed", "cancelled" => "Cancelled", _ => request.Dto.Status.Trim()
         };
+
+        if (string.Equals(newStatus, "Assigned", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!order.AssignedTo.HasValue && (!request.Dto.AssignedTo.HasValue || request.Dto.AssignedTo.Value <= 0))
+            {
+                return Result<OutboundOrderSummaryDto>.Failure("Vui lòng phân công nhân viên phụ trách trước khi duyệt đơn", 400);
+            }
+        }
 
 
         var now = DateTime.UtcNow;
@@ -114,17 +125,49 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             foreach (var item in exportable)
             {
                 var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
-                if (instrument?.Status != "Reserved") return Result<OutboundOrderSummaryDto>.Failure("Sản phẩm không còn được giữ cho đơn xuất", 409);
+                if (instrument?.Status is not ("Reserved" or "Available" or "Repaired" or "Under-repair" or "Out-for-repair"))
+                    return Result<OutboundOrderSummaryDto>.Failure("Sản phẩm không còn được giữ cho đơn xuất", 409);
             }
         }
         if (itemsToRemove.Any(i => InventoryLifecycle.IsLostReport(i.Status) || InventoryLifecycle.IsDamageReport(i.Status)))
             return Result<OutboundOrderSummaryDto>.Failure("Dùng thao tác Đổi sản phẩm để giữ báo cáo và lịch sử đàn mất/hỏng", 409);
-        if (instrumentsToAdd.Count > 0 || itemsToRemove.Count > 0) newStatus = "Assigned";
+        if ((instrumentsToAdd.Count > 0 || itemsToRemove.Count > 0) && !string.Equals(oldStatus, "PendingReview", StringComparison.OrdinalIgnoreCase) && !string.Equals(newStatus, "PendingReview", StringComparison.OrdinalIgnoreCase)) newStatus = "Assigned";
         order.OrderCode = code;
         order.OutboundDate = request.Dto.OutboundDate;
         order.Status = newStatus;
         order.Remarks = request.Dto.Remarks?.Trim();
         order.Revision++;
+
+        if (request.Dto.AssignedTo.HasValue && request.Dto.AssignedTo.Value > 0 && _users != null)
+        {
+            var targetStaff = await _users.GetByIdAsync(request.Dto.AssignedTo.Value, cancellationToken);
+            if (targetStaff is null || !targetStaff.IsActive)
+                return Result<OutboundOrderSummaryDto>.Failure("Nhân viên được phân công không hợp lệ", 400);
+
+            if (targetStaff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF" or "REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                return Result<OutboundOrderSummaryDto>.Failure("Nhân viên phụ trách đơn xuất phải là Nhân viên kho hoặc Kỹ thuật viên", 400);
+
+            order.AssignedTo = targetStaff.UserId;
+            order.AssignedStaff = targetStaff;
+        }
+
+        User? targetTechnician = null;
+        if (request.Dto.TechnicianId.HasValue && request.Dto.TechnicianId.Value > 0 && _users != null)
+        {
+            targetTechnician = await _users.GetByIdAsync(request.Dto.TechnicianId.Value, cancellationToken);
+            if (targetTechnician is null || !targetTechnician.IsActive || targetTechnician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                return Result<OutboundOrderSummaryDto>.Failure("Kỹ thuật viên sửa chữa được chỉ định không hợp lệ", 400);
+        }
+
+        if (string.Equals(newStatus, "Picking", StringComparison.OrdinalIgnoreCase) && _currentUser?.UserId != null && _users != null)
+        {
+            var currentActor = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
+            if (currentActor?.Role?.RoleCode is ("WAREHOUSE_STAFF" or "STAFF"))
+            {
+                order.AssignedTo = currentActor.UserId;
+                order.AssignedStaff = currentActor;
+            }
+        }
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
             if (request.Dto.InstrumentIds is not null)
@@ -135,7 +178,8 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
                     if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
                     {
-                        instrument.Status = InventoryLifecycle.NormalizeCondition(instrument.Condition) == "Unrepairable" ? "PendingDisposal" : "Available";
+                        var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                        instrument.Status = condNorm == "Unrepairable" ? "PendingDisposal" : (condNorm == "Used" ? "Out-for-repair" : "Available");
                         instrument.UpdatedAt = now;
                         await _uow.Instruments.UpdateAsync(instrument, ct);
                     }
@@ -143,15 +187,91 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
 
                 foreach (var instrument in instrumentsToAdd)
                 {
+                    var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                    var statusNorm = instrument.Status?.Trim().ToLowerInvariant() ?? "";
+                    var isUsedUnrepaired = condNorm == "Used" && statusNorm is not ("repaired" or "đã sửa chữa");
+
+                    long? repairOrderId = null;
+                    if (isUsedUnrepaired)
+                    {
+                        var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
+                        {
+                            InstrumentId = instrument.InstrumentId,
+                            TechnicianId = targetTechnician?.UserId ?? (order.AssignedStaff?.Role?.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN") ? (order.AssignedTo ?? actor) : actor),
+                            Status = "PENDING",
+                            Notes = $"Nhiệm vụ sửa chữa tự động theo phiếu xuất {order.OrderCode}",
+                            CreatedAt = now,
+                            UpdatedAt = now
+                        };
+                        await _uow.RepairOrders.AddAsync(repairOrder, ct);
+                        repairOrderId = repairOrder.RepairOrderId;
+                    }
+
                     order.Items.Add(new PianoBeauty.Domain.Entities.OutboundOrderItem
                     {
                         InstrumentId = instrument.InstrumentId,
                         FromLocationId = instrument.LocationId!.Value,
-                    SalePrice = instrument.SellingPrice
+                        SalePrice = instrument.SellingPrice,
+                        RepairOrderId = repairOrderId
                     });
                     instrument.Status = "Reserved";
                     instrument.UpdatedAt = now;
                     await _uow.Instruments.UpdateAsync(instrument, ct);
+                }
+            }
+
+            if (string.Equals(newStatus, "Assigned", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var item in order.Items.Where(i => !i.ReplacedByItemId.HasValue && !itemsToRemove.Contains(i)))
+                {
+                    if (!item.RepairOrderId.HasValue)
+                    {
+                        var inst = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
+                        if (inst != null)
+                        {
+                            var condNorm = InventoryLifecycle.NormalizeCondition(inst.Condition);
+                            var statusNorm = inst.Status?.Trim().ToLowerInvariant() ?? "";
+                            var isUsedUnrepaired = condNorm == "Used" && statusNorm is not ("repaired" or "đã sửa chữa");
+                            if (isUsedUnrepaired)
+                            {
+                                long techId = targetTechnician?.UserId
+                                    ?? (order.AssignedStaff?.Role?.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN") ? (order.AssignedTo ?? actor) : actor);
+
+                                var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
+                                {
+                                    InstrumentId = inst.InstrumentId,
+                                    TechnicianId = techId,
+                                    Status = "PENDING",
+                                    Notes = $"Nhiệm vụ sửa chữa tự động theo phiếu xuất {order.OrderCode}",
+                                    CreatedAt = now,
+                                    UpdatedAt = now
+                                };
+                                await _uow.RepairOrders.AddAsync(repairOrder, ct);
+                                item.RepairOrderId = repairOrder.RepairOrderId;
+                            }
+                        }
+                    }
+                    else if (targetTechnician != null)
+                    {
+                        var existingRo = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
+                        if (existingRo != null)
+                        {
+                            existingRo.TechnicianId = targetTechnician.UserId;
+                            existingRo.UpdatedAt = now;
+                            await _uow.RepairOrders.UpdateAsync(existingRo, ct);
+                        }
+                    }
+                }
+
+                if (_uow.OrderHandovers != null)
+                {
+                    var handover = await _uow.OrderHandovers.GetByOutboundOrderIdAsync(order.OutboundOrderId, ct);
+                    if (handover != null && handover.Status != "WAITING_PICKING")
+                    {
+                        handover.Status = "WAITING_PICKING";
+                        handover.UpdatedAt = now;
+                        await _uow.OrderHandovers.UpdateAsync(handover, ct);
+                    }
                 }
             }
 
@@ -258,9 +378,21 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
                     if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
                     {
-                        instrument.Status = InventoryLifecycle.NormalizeCondition(instrument.Condition) == "Unrepairable" ? "PendingDisposal" : "Available";
+                        var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                        instrument.Status = condNorm == "Unrepairable" ? "PendingDisposal" : (condNorm == "Used" ? "Out-for-repair" : "Available");
                         instrument.UpdatedAt = now;
                         await _uow.Instruments.UpdateAsync(instrument, ct);
+                    }
+                }
+
+                if (_uow.OrderHandovers != null)
+                {
+                    var handover = await _uow.OrderHandovers.GetByOutboundOrderIdAsync(order.OutboundOrderId, ct);
+                    if (handover != null && handover.Status != "CANCELLED")
+                    {
+                        handover.Status = "CANCELLED";
+                        handover.UpdatedAt = now;
+                        await _uow.OrderHandovers.UpdateAsync(handover, ct);
                     }
                 }
             }
@@ -273,6 +405,17 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     OutboundOrder = order, OutboundOrderId = order.OutboundOrderId,
                     CreatedAt = now, UpdatedAt = now
                 };
+
+                if (_uow.OrderHandovers != null)
+                {
+                    var handover = await _uow.OrderHandovers.GetByOutboundOrderIdAsync(order.OutboundOrderId, ct);
+                    if (handover != null && handover.Status != "DISPATCHED")
+                    {
+                        handover.Status = "DISPATCHED";
+                        handover.UpdatedAt = now;
+                        await _uow.OrderHandovers.UpdateAsync(handover, ct);
+                    }
+                }
             }
             await _uow.OutboundOrders.UpdateAsync(order, ct);
             await _uow.SaveChangesAsync(ct);
@@ -304,7 +447,8 @@ public sealed class DeleteOutboundOrderCommandHandler : IRequestHandler<DeleteOu
                     var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
                     if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
                     {
-                        instrument.Status = InventoryLifecycle.NormalizeCondition(instrument.Condition) == "Unrepairable" ? "PendingDisposal" : "Available";
+                        var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                        instrument.Status = condNorm == "Unrepairable" ? "PendingDisposal" : (condNorm == "Used" ? "Out-for-repair" : "Available");
                         instrument.UpdatedAt = now;
                         await _uow.Instruments.UpdateAsync(instrument, ct);
                     }
@@ -435,6 +579,38 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
                 targetItem.Notes = request.Dto.Reason.Trim();
             }
 
+            var repCondNorm = InventoryLifecycle.NormalizeCondition(replacementInstrument.Condition);
+            var repStatusNorm = replacementInstrument.Status?.Trim().ToLowerInvariant() ?? "";
+            var repIsUsedUnrepaired = repCondNorm == "Used" && repStatusNorm is not ("repaired" or "đã sửa chữa");
+
+            long? repRepairOrderId = null;
+            if (repIsUsedUnrepaired)
+            {
+                long techId = actor;
+                var existingRepairOrder = order.Items.FirstOrDefault(i => i.RepairOrderId.HasValue);
+                if (existingRepairOrder != null)
+                {
+                    var ro = await _uow.RepairOrders.GetByIdAsync(existingRepairOrder.RepairOrderId!.Value, ct);
+                    if (ro != null && ro.TechnicianId > 0) techId = ro.TechnicianId;
+                }
+                else if (order.AssignedStaff?.Role?.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                {
+                    techId = order.AssignedTo ?? actor;
+                }
+
+                var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
+                {
+                    InstrumentId = replacementInstrument.InstrumentId,
+                    TechnicianId = techId,
+                    Status = "PENDING",
+                    Notes = $"Nhiệm vụ sửa chữa tự động đổi cho đàn hỏng trong phiếu xuất {order.OrderCode}",
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                await _uow.RepairOrders.AddAsync(repairOrder, ct);
+                repRepairOrderId = repairOrder.RepairOrderId;
+            }
+
             var newItem = new PianoBeauty.Domain.Entities.OutboundOrderItem
             {
                 OutboundOrderId = order.OutboundOrderId,
@@ -442,7 +618,8 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
                 FromLocationId = replacementInstrument.LocationId!.Value,
                 Status = null,
                 SalePrice = replacementInstrument.SellingPrice,
-                Notes = $"Đổi thay thế cho {targetInstrument?.InventoryNumber ?? $"#{targetItem.OutboundOrderItemId}"}"
+                Notes = $"Đổi thay thế cho {targetInstrument?.InventoryNumber ?? $"#{targetItem.OutboundOrderItemId}"}",
+                RepairOrderId = repRepairOrderId
             };
             order.Items.Add(newItem);
 
@@ -531,7 +708,7 @@ public sealed class SwapOutboundOrderItemCommandValidator : AbstractValidator<Sw
 
 public sealed class UpdateOutboundOrderCommandValidator : AbstractValidator<UpdateOutboundOrderCommand>
 {
-    private static readonly string[] Statuses = ["Draft", "Assigned", "Picking", "Inspected", "Completed", "Cancelled"];
+    private static readonly string[] Statuses = ["Draft", "PendingReview", "Assigned", "Picking", "Inspected", "Completed", "Cancelled"];
     public UpdateOutboundOrderCommandValidator()
     {
         RuleFor(x => x.Id).GreaterThan(0);

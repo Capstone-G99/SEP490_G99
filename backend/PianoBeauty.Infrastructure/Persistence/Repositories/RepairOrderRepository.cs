@@ -46,6 +46,22 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<RepairOrder>> GetByInstrumentIdsAsync(
+        IEnumerable<long> instrumentIds,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = instrumentIds.Distinct().ToList();
+        if (ids.Count == 0) return Array.Empty<RepairOrder>();
+
+        return await _context.RepairOrders
+            .Include(order => order.Instrument)
+            .Include(order => order.Technician)
+            .Where(order => ids.Contains(order.InstrumentId))
+            .OrderByDescending(order => order.CreatedAt)
+            .ThenByDescending(order => order.RepairOrderId)
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<RepairOrder?> GetByIdAsync(
         long repairOrderId,
         CancellationToken cancellationToken = default)
@@ -60,6 +76,16 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
         RepairOrder repairOrder,
         CancellationToken cancellationToken = default)
     {
+        if (_context.Database.CurrentTransaction != null)
+        {
+            var now = DateTime.UtcNow;
+            if (repairOrder.CreatedAt == default) repairOrder.CreatedAt = now;
+            if (repairOrder.UpdatedAt == default) repairOrder.UpdatedAt = now;
+            _context.RepairOrders.Add(repairOrder);
+            await _context.SaveChangesAsync(cancellationToken);
+            return repairOrder;
+        }
+
         await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
@@ -112,7 +138,19 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
             var instrument = await _context.Instruments.SingleAsync(i => i.InstrumentId == repairOrder.InstrumentId, cancellationToken);
             if (instrument.Condition != "Unrepairable" && instrument.Status != "PendingDisposal")
             {
-                instrument.Status = repairOrder.Status is "IN_PROGRESS" or "PENDING_QA" ? "Under-repair" : "Out-for-repair";
+                if (repairOrder.Status == "COMPLETED")
+                {
+                    instrument.Condition = "Repaired";
+                    instrument.Status = "Available";
+                }
+                else if (repairOrder.Status is "CANCELLED" or "REJECTED")
+                {
+                    instrument.Status = "Out-for-repair";
+                }
+                else
+                {
+                    instrument.Status = "Under-repair";
+                }
             }
             instrument.UpdatedAt = DateTime.UtcNow;
             repairOrder.UpdatedAt = DateTime.UtcNow;

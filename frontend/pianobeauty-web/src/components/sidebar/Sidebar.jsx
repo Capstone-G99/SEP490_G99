@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { getCurrentUser, logout } from "../../api/authService";
+import inventoryAuditService from "../../api/inventoryAuditService";
+import repairService from "../../api/repairService";
+import { businessGet } from "../../api/businessService";
+import outboundOrderService from "../../api/outboundOrderService";
+import orderHandoverService from "../../api/orderHandoverService";
+import { receivingService } from "../../api/supplyService";
+import userService from "../../api/userService";
 import {
   LayoutDashboard,
   PanelsTopLeft,
@@ -22,32 +29,52 @@ import {
 
 import "./Sidebar.css";
 
-const supplierBatchChildren = [
+const ownerSupplierBatchChildren = [
   { label: "Hợp đồng thương mại", path: "/supplier-batch-management?tab=contracts" },
   { label: "Hóa đơn thương mại", path: "/supplier-batch-management?tab=invoices" },
   { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
   { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
 ];
 
+const warehouseStaffSupplierBatchChildren = [
+  { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
+];
+
 const warehouseManagementChildren = [
   { label: "Quản lý đàn", path: "/warehouse-management/instruments" },
   { label: "Quản lý phụ kiện", path: "/warehouse-management/accessories" },
   { label: "Quản lý linh kiện", path: "/warehouse-management/parts" },
+  { label: "Vị trí lưu kho", path: "/warehouse-management/locations" },
 ];
 
-const outboundOrderChildren = [
+const ownerOutboundOrderChildren = [
   { label: "Danh sách đơn xuất kho", path: "/outbound-orders?tab=orders" },
+  { label: "Quản lý đơn đang xuất", path: "/outbound-orders?tab=dispatch" },
   { label: "Xuất linh kiện sửa chữa", path: "/outbound-orders?tab=parts" },
+];
+
+const saleStaffOutboundOrderChildren = [
+  { label: "Bàn giao đơn hàng", path: "/outbound-orders?tab=handovers" },
+  { label: "Quản lý đơn đang xuất", path: "/outbound-orders?tab=dispatch" },
+];
+
+const taskOutboundOrderChildren = [
   { label: "Danh sách nhiệm vụ", path: "/outbound-orders?tab=tasks" },
 ];
 
-const repairChildren = [
+const ownerRepairChildren = [
   { label: "Quản lý đơn sửa chữa", path: "/repair" },
+];
+
+const technicianRepairChildren = [
   { label: "Nhiệm vụ sửa chữa", path: "/staff/repair-tasks" },
 ];
 
-const inventoryAuditChildren = [
+const ownerInventoryAuditChildren = [
   { label: "Phân công kiểm kho", path: "/manager/inventory-task-assignment" },
+];
+
+const staffInventoryAuditChildren = [
   { label: "Thực hiện kiểm kho", path: "/staff/inventory-stocktake" },
 ];
 
@@ -56,12 +83,47 @@ const userManagementChildren = [
   { label: "Yêu cầu đặt lại mật khẩu", path: "/password-reset-requests" },
 ];
 
+const ownerReportItem = { label: "Báo cáo", path: "/report", icon: ChartNoAxesColumn };
+
+const adminUserManagementItem = {
+  label: "Quản lý người dùng",
+  path: "/user-management",
+  defaultPath: "/personnel-management",
+  icon: Users,
+  children: userManagementChildren,
+};
+
+const ownerWarehouseManagementItem = { 
+  label: "Quản lý kho", 
+  path: "/warehouse-management", 
+  defaultPath: "/warehouse-management/instruments",
+  icon: Warehouse,
+  children: warehouseManagementChildren,
+};
+
+const ownerInventoryAuditItem = {
+  label: "Kiểm kê kho hàng",
+  path: "/manager/inventory-task-assignment",
+  defaultPath: "/manager/inventory-task-assignment",
+  icon: ClipboardList,
+  children: ownerInventoryAuditChildren,
+};
+
+const ownerRepairItem = {
+  label: "Quản lý sửa chữa",
+  path: "/repair",
+  defaultPath: "/repair",
+  icon: Wrench,
+  children: ownerRepairChildren,
+};
+
 // Menu dành cho từng role
 const menuByRole = {
-  ADMIN: [
+  // Thống kê, Quản lý Danh mục, Quản lý Nhà cung cấp, Hợp đồng/Hóa đơn nhập hàng, Danh sách đơn xuất kho, Quản lý kho, Phân công kiểm kho, Quản lý sửa chữa, Báo cáo CHỈ DÀNH CHO OWNER
+  BUSINESS_OWNER: [
     { label: "Thống kê", path: "/admin-dashboard", icon: LayoutDashboard },
     {
-      label: "Dữ Liệu Gốc (Master)",
+      label: "Quản lý Danh mục",
       path: "/master-data",
       icon: PanelsTopLeft,
     },
@@ -75,129 +137,96 @@ const menuByRole = {
       path: "/supplier-batch-management",
       defaultPath: "/supplier-batch-management?tab=contracts",
       icon: Package,
-      children: supplierBatchChildren,
+      children: ownerSupplierBatchChildren,
     },
     {
       label: "Quản lý xuất hàng",
       path: "/outbound-orders",
+      defaultPath: "/outbound-orders?tab=orders",
       icon: Truck,
-      children: outboundOrderChildren,
+      children: ownerOutboundOrderChildren,
     },
-    { 
-      label: "Quản lý kho", 
-      path: "/warehouse-management", 
-      defaultPath: "/warehouse-management/instruments",
-      icon: Warehouse,
-      children: warehouseManagementChildren,
-    },
-    { label: "Vị trí lưu kho", path: "/warehouse-location", icon: MapPin },
-    {
-      label: "Quản lý người dùng",
-      path: "/user-management",
-      defaultPath: "/personnel-management",
-      icon: Users,
-      children: userManagementChildren,
-    },
-    {
-      label: "Kiểm kê kho hàng",
-      path: "/manager/inventory-task-assignment",
-      defaultPath: "/manager/inventory-task-assignment",
-      icon: ClipboardList,
-      children: inventoryAuditChildren,
-    },
-    {
-      label: "Quản lý sửa chữa",
-      path: "/repair",
-      defaultPath: "/repair",
-      icon: Wrench,
-      children: repairChildren,
-    },
-    { label: "Báo cáo", path: "/report", icon: ChartNoAxesColumn },
+    ownerWarehouseManagementItem,
+    ownerInventoryAuditItem,
+    ownerRepairItem,
+    ownerReportItem,
   ],
 
-  MANAGER: [
+  // Admin quản trị hệ thống: Quản lý người dùng DÀNH CHO ADMIN
+  ADMIN: [
+    adminUserManagementItem,
+  ],
+
+  // Manager quản lý nghiệp vụ kho: KHÔNG có quyền truy cập các danh mục quản lý của Owner/Admin
+  MANAGER: [],
+
+  STAFF: [
     {
       label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
-      defaultPath: "/supplier-batch-management?tab=contracts",
+      defaultPath: "/supplier-batch-management?tab=receiving",
       icon: Package,
-      children: supplierBatchChildren,
+      children: warehouseStaffSupplierBatchChildren,
     },
     {
       label: "Quản lý xuất hàng",
       path: "/outbound-orders",
+      defaultPath: "/outbound-orders?tab=tasks",
       icon: Truck,
-      children: outboundOrderChildren,
-    },
-    {
-      label: "Quản lý sửa chữa",
-      path: "/repair",
-      defaultPath: "/repair",
-      icon: Wrench,
-      children: repairChildren,
-    },
-    { label: "Thống kê", path: "/manager-dashboard", icon: LayoutDashboard },
-    {
-      label: "Kiểm kê kho hàng",
-      path: "/manager/inventory-task-assignment",
-      defaultPath: "/manager/inventory-task-assignment",
-      icon: ClipboardList,
-      children: inventoryAuditChildren,
-    },
-  ],
-
-  STAFF: [
-    { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
-    {
-      label: "Quản lý xuất hàng",
-      path: "/outbound-orders",
-      icon: Truck,
-      children: outboundOrderChildren,
+      children: taskOutboundOrderChildren,
     },
     {
       label: "Kiểm kê kho hàng",
       path: "/staff/inventory-stocktake",
       defaultPath: "/staff/inventory-stocktake",
       icon: ClipboardList,
-      children: inventoryAuditChildren,
+      children: staffInventoryAuditChildren,
     },
   ],
 
   REPAIR_TECHNICIAN: [
-    { label: "Nhiệm vụ sửa chữa", path: "/staff/repair-tasks", icon: Wrench },
+    {
+      label: "Quản lý xuất hàng",
+      path: "/outbound-orders",
+      defaultPath: "/outbound-orders?tab=tasks",
+      icon: Truck,
+      children: taskOutboundOrderChildren,
+    },
+    {
+      label: "Quản lý sửa chữa",
+      path: "/staff/repair-tasks",
+      defaultPath: "/staff/repair-tasks",
+      icon: Wrench,
+      children: technicianRepairChildren,
+    },
   ],
 };
 
-if (!menuByRole.ADMIN.some(m => m.path === "/accounting")) {
-  menuByRole.ADMIN.push({ label: "Kế toán", path: "/accounting", icon: ChartNoAxesColumn });
-}
-menuByRole.ADMIN.push({ label: "Quản lý đơn đang xuất", path: "/dispatch-orders", icon: Truck });
-menuByRole.STAFF.push({ label: "Quản lý đơn đang xuất", path: "/dispatch-orders", icon: Truck });
-menuByRole.BUSINESS_OWNER = menuByRole.ADMIN;
-menuByRole.WAREHOUSE_MANAGER = menuByRole.BUSINESS_OWNER;
-menuByRole.MANAGER = menuByRole.BUSINESS_OWNER;
+menuByRole.OWNER = menuByRole.BUSINESS_OWNER;
+menuByRole.WAREHOUSE_MANAGER = menuByRole.ADMIN;
 menuByRole.WAREHOUSE_STAFF = menuByRole.STAFF;
-if (!menuByRole.STAFF.some(m => m.path === "/customer-returns")) {
-  menuByRole.STAFF.push({ label: "Nhập lại hàng hoàn", path: "/customer-returns", icon: Package });
-}
-if (!menuByRole.REPAIR_TECHNICIAN.some(m => m.path === "/customer-returns")) {
-  menuByRole.REPAIR_TECHNICIAN.push(
-    { label: "Kiểm định hàng hoàn", path: "/customer-returns", icon: Package }
-  );
-}
 menuByRole.ACCOUNTANT = [
-  { label: "Quản lý đơn đang xuất", path: "/dispatch-orders", icon: Truck },
   { label: "Kế toán", path: "/accounting", icon: ChartNoAxesColumn },
-  { label: "Nhập lại hàng hoàn", path: "/customer-returns", icon: Package },
+];
+menuByRole.SALE_STAFF = [
+  {
+    label: "Quản lý xuất hàng",
+    path: "/outbound-orders",
+    defaultPath: "/outbound-orders?tab=handovers",
+    icon: Truck,
+    children: saleStaffOutboundOrderChildren,
+  },
 ];
 
 function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [isCollapsed, setIsCollapsed] = useState(
-    () => localStorage.getItem("sidebar-collapsed") === "true",
-  );
+  const [isCollapsed, setIsCollapsed] = useState(() => {
+    const stored = localStorage.getItem("sidebar-collapsed");
+    if (stored !== null) return stored === "true";
+    return typeof window !== "undefined" && window.innerWidth <= 768;
+  });
 
   const [expandedSubmenus, setExpandedSubmenus] = useState(() => ({
     "/supplier-batch-management": location.pathname.startsWith("/supplier-batch-management"),
@@ -250,6 +279,365 @@ function Sidebar() {
     return () => window.removeEventListener("toggle-sidebar", handleToggleEvent);
   }, []);
 
+  // Đếm nhiệm vụ kiểm kho chưa hoàn thành để đánh dấu chấm đỏ
+  const [uncompletedAuditCount, setUncompletedAuditCount] = useState(0);
+
+  useEffect(() => {
+    const checkUncompletedTasks = () => {
+      try {
+        const tasks = inventoryAuditService.getTasks();
+        const currentUser = getCurrentUser();
+        const currentRole = currentUser?.role?.trim().toUpperCase();
+        const currentUserId = String(currentUser?.userId || currentUser?.id || "");
+        const currentUsername = (currentUser?.fullName || currentUser?.username || "").toLowerCase();
+        const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(currentRole);
+        const isManager = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+
+        if (isStaff) {
+          let myTasks = tasks.filter((t) => {
+            const matchId = currentUserId && String(t.staffId || "") === currentUserId;
+            const matchName = currentUsername && (
+              String(t.staffName || "").toLowerCase().includes(currentUsername) ||
+              currentUsername.includes(String(t.staffName || "").toLowerCase())
+            );
+            return matchId || matchName;
+          });
+          // Fallback if tasks were assigned in demo/dev mode
+          if (myTasks.length === 0 && tasks.length > 0) {
+            myTasks = tasks;
+          }
+          // Uncompleted: pending, in_progress, rejected, or anything not approved/completed
+          const uncompleted = myTasks.filter((t) => t.status !== "approved" && t.status !== "completed");
+          setUncompletedAuditCount(uncompleted.length);
+        } else if (isManager) {
+          const pendingReview = tasks.filter((t) => t.status === "submitted");
+          setUncompletedAuditCount(pendingReview.length);
+        } else {
+          setUncompletedAuditCount(0);
+        }
+      } catch (err) {
+        console.warn("Lỗi kiểm tra nhiệm vụ kiểm kho trong Sidebar:", err);
+      }
+    };
+
+    checkUncompletedTasks();
+
+    window.addEventListener("storage", checkUncompletedTasks);
+    window.addEventListener("stocktake-updated", checkUncompletedTasks);
+    window.addEventListener("inventory-audit-changed", checkUncompletedTasks);
+    window.addEventListener("pb_notification_updated", checkUncompletedTasks);
+
+    return () => {
+      window.removeEventListener("storage", checkUncompletedTasks);
+      window.removeEventListener("stocktake-updated", checkUncompletedTasks);
+      window.removeEventListener("inventory-audit-changed", checkUncompletedTasks);
+      window.removeEventListener("pb_notification_updated", checkUncompletedTasks);
+    };
+  }, [location.pathname]);
+
+  // Đếm nhiệm vụ sửa chữa chưa hoàn thành để đánh dấu chấm đỏ
+  const [uncompletedRepairCount, setUncompletedRepairCount] = useState(0);
+
+  useEffect(() => {
+    let isMounted = true;
+    const checkUncompletedRepairTasks = async () => {
+      try {
+        const currentUser = getCurrentUser();
+        const currentRole = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
+        const currentUserId = currentUser?.userId || currentUser?.id;
+        const isTechnician = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(currentRole);
+        const isManager = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+
+        if (isTechnician) {
+          let workshopCount = 0;
+          try {
+            const params = currentUserId ? { technicianId: currentUserId } : {};
+            const orders = await repairService.getOrders(params);
+            if (Array.isArray(orders)) {
+              workshopCount = orders.filter(
+                (o) => o.status !== "COMPLETED" && o.status !== "CANCELLED"
+              ).length;
+            }
+          } catch (e) {
+            console.warn("Lỗi tải đơn sửa chữa trong Sidebar:", e);
+          }
+
+          let onSiteCount = 0;
+          try {
+            const dispatchData = await businessGet("dispatch-orders");
+            if (Array.isArray(dispatchData)) {
+              onSiteCount = dispatchData.filter((d) => {
+                let repair = null;
+                if (d.onSiteRepair) {
+                  try {
+                    repair = typeof d.onSiteRepair === "string" ? JSON.parse(d.onSiteRepair) : d.onSiteRepair;
+                  } catch {}
+                }
+                if (!repair) return false;
+                const matchStaff = !currentUserId || String(repair.staffId) === String(currentUserId);
+                const isNotDone = repair.status !== "Approved" && repair.status !== "Cancelled" && repair.status !== "Completed";
+                return matchStaff && isNotDone;
+              }).length;
+            }
+          } catch (e) {
+            // Optional
+          }
+
+          if (isMounted) {
+            setUncompletedRepairCount(workshopCount + onSiteCount);
+          }
+        } else if (isManager) {
+          try {
+            const orders = await repairService.getOrders();
+            if (Array.isArray(orders)) {
+              const pendingCount = orders.filter(
+                (o) => o.status === "PENDING_REVIEW" || o.status === "PENDING_QA"
+              ).length;
+              if (isMounted) setUncompletedRepairCount(pendingCount);
+            }
+          } catch (e) {
+            // Optional
+          }
+        } else {
+          if (isMounted) setUncompletedRepairCount(0);
+        }
+      } catch (err) {
+        console.warn("Lỗi kiểm tra nhiệm vụ sửa chữa trong Sidebar:", err);
+      }
+    };
+
+    checkUncompletedRepairTasks();
+
+    window.addEventListener("storage", checkUncompletedRepairTasks);
+    window.addEventListener("repair-task-updated", checkUncompletedRepairTasks);
+    window.addEventListener("pb_notification_updated", checkUncompletedRepairTasks);
+    const intervalId = setInterval(checkUncompletedRepairTasks, 30000);
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener("storage", checkUncompletedRepairTasks);
+      window.removeEventListener("repair-task-updated", checkUncompletedRepairTasks);
+      window.removeEventListener("pb_notification_updated", checkUncompletedRepairTasks);
+      clearInterval(intervalId);
+    };
+  }, [location.pathname]);
+
+  // Đếm nhiệm vụ xuất kho & bàn giao chưa hoàn thành
+  const [uncompletedOutboundCount, setUncompletedOutboundCount] = useState(0);
+  const [uncompletedHandoverCount, setUncompletedHandoverCount] = useState(0);
+  const [uncompletedDispatchCount, setUncompletedDispatchCount] = useState(0);
+  const [uncompletedTaskCount, setUncompletedTaskCount] = useState(0);
+  const [uncompletedOrderCount, setUncompletedOrderCount] = useState(0);
+
+  useEffect(() => {
+    let isMounted = true;
+    const checkUncompletedOutbound = async () => {
+      try {
+        const currentUser = getCurrentUser();
+        const currentRole = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
+        const currentUserId = currentUser?.userId || currentUser?.id;
+        const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(currentRole);
+        const isTech = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(currentRole);
+        const isSale = ["SALE_STAFF", "SALE"].includes(currentRole);
+        const isOwner = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+
+        if (isTech || isStaff) {
+          const orders = await outboundOrderService.getOrders().catch(() => []);
+          if (Array.isArray(orders) && isMounted) {
+            const myTasks = orders.filter((o) => {
+              const matchAssigned = !currentUserId || String(o.assignedTo) === String(currentUserId);
+              const isNotDone = o.status !== "Completed" && o.status !== "Cancelled";
+              return matchAssigned && isNotDone;
+            });
+            setUncompletedOutboundCount(myTasks.length);
+          }
+        } else if (isSale) {
+          const [handovers, dispatchOrders] = await Promise.all([
+            orderHandoverService.getAll().catch(() => []),
+            businessGet('dispatch-orders').catch(() => [])
+          ]);
+          if (isMounted) {
+            const myHandovers = Array.isArray(handovers) ? handovers.filter((h) => {
+              const matchSale = !currentUserId || String(h.saleStaffId) === String(currentUserId);
+              return matchSale && h.status === "PENDING";
+            }) : [];
+            const myDispatches = Array.isArray(dispatchOrders) ? dispatchOrders.filter((d) => {
+              const matchSale = !currentUserId || String(d.handoverInfo?.saleStaffId) === String(currentUserId);
+              return matchSale && (d.status === "PendingDispatch" || d.status === "Delivering");
+            }) : [];
+            setUncompletedHandoverCount(myHandovers.length);
+            setUncompletedDispatchCount(myDispatches.length);
+            setUncompletedOutboundCount(myHandovers.length + myDispatches.length);
+          }
+        } else if (isOwner) {
+          const [orders, handovers, dispatchOrders] = await Promise.all([
+            outboundOrderService.getOrders().catch(() => []),
+            orderHandoverService.getAll().catch(() => []),
+            businessGet('dispatch-orders').catch(() => [])
+          ]);
+          if (isMounted) {
+            const pendingOrders = Array.isArray(orders)
+              ? orders.filter((o) => o.status === "PendingReview" || o.status === "Inspected").length
+              : 0;
+            const pendingHandovers = Array.isArray(handovers)
+              ? handovers.filter((h) => h.status === "PENDING").length
+              : 0;
+            const pendingDispatches = Array.isArray(dispatchOrders)
+              ? dispatchOrders.filter((d) => d.status === "PendingDispatch" || d.status === "Delivering").length
+              : 0;
+            setUncompletedOrderCount(pendingOrders);
+            setUncompletedHandoverCount(pendingHandovers);
+            setUncompletedDispatchCount(pendingDispatches);
+            setUncompletedOutboundCount(pendingOrders + pendingHandovers + pendingDispatches);
+          }
+        } else {
+          if (isMounted) setUncompletedOutboundCount(0);
+        }
+      } catch (e) {
+        console.warn("Lỗi kiểm tra đơn xuất kho trong Sidebar:", e);
+      }
+    };
+
+    checkUncompletedOutbound();
+    window.addEventListener("storage", checkUncompletedOutbound);
+    window.addEventListener("outbound-order-updated", checkUncompletedOutbound);
+    window.addEventListener("pb_notification_updated", checkUncompletedOutbound);
+    const intervalId = setInterval(checkUncompletedOutbound, 30000);
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener("storage", checkUncompletedOutbound);
+      window.removeEventListener("outbound-order-updated", checkUncompletedOutbound);
+      window.removeEventListener("pb_notification_updated", checkUncompletedOutbound);
+      clearInterval(intervalId);
+    };
+  }, [location.pathname]);
+
+  // Đếm nhiệm vụ nhập kho chưa hoàn thành
+  const [uncompletedReceivingCount, setUncompletedReceivingCount] = useState(0);
+
+  useEffect(() => {
+    let isMounted = true;
+    const checkUncompletedReceiving = async () => {
+      try {
+        const currentUser = getCurrentUser();
+        const currentRole = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
+        const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(currentRole);
+        const isOwner = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+
+        if (isStaff || isOwner) {
+          const res = await receivingService.getAll().catch(() => []);
+          const list = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : []);
+          if (isMounted) {
+            const pending = list.filter((r) => r.status === "Draft" || r.status === "Inspecting" || (isOwner && r.status === "PendingReview"));
+            setUncompletedReceivingCount(pending.length);
+          }
+        } else {
+          if (isMounted) setUncompletedReceivingCount(0);
+        }
+      } catch (e) {
+        console.warn("Lỗi kiểm tra phiếu nhập kho trong Sidebar:", e);
+      }
+    };
+
+    checkUncompletedReceiving();
+    window.addEventListener("storage", checkUncompletedReceiving);
+    window.addEventListener("receiving-updated", checkUncompletedReceiving);
+    window.addEventListener("pb_notification_updated", checkUncompletedReceiving);
+    const intervalId = setInterval(checkUncompletedReceiving, 30000);
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener("storage", checkUncompletedReceiving);
+      window.removeEventListener("receiving-updated", checkUncompletedReceiving);
+      window.removeEventListener("pb_notification_updated", checkUncompletedReceiving);
+      clearInterval(intervalId);
+    };
+  }, [location.pathname]);
+
+  // Đếm yêu cầu admin chưa hoàn thành
+  const [uncompletedAdminCount, setUncompletedAdminCount] = useState(0);
+
+  useEffect(() => {
+    let isMounted = true;
+    const checkAdminTasks = async () => {
+      try {
+        const currentUser = getCurrentUser();
+        const currentRole = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
+        const isAdmin = ["ADMIN", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+
+        if (isAdmin) {
+          const requests = await userService.getPasswordResetRequests().catch(() => []);
+          const list = Array.isArray(requests) ? requests : (requests?.items || []);
+          if (isMounted) {
+            const pending = list.filter((r) => r.status === "PENDING" || r.status == null);
+            setUncompletedAdminCount(pending.length);
+          }
+        } else {
+          if (isMounted) setUncompletedAdminCount(0);
+        }
+      } catch (e) {
+        console.warn("Lỗi kiểm tra yêu cầu admin trong Sidebar:", e);
+      }
+    };
+
+    checkAdminTasks();
+    window.addEventListener("storage", checkAdminTasks);
+    window.addEventListener("password-reset-updated", checkAdminTasks);
+    window.addEventListener("pb_notification_updated", checkAdminTasks);
+    const intervalId = setInterval(checkAdminTasks, 30000);
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener("storage", checkAdminTasks);
+      window.removeEventListener("password-reset-updated", checkAdminTasks);
+      window.removeEventListener("pb_notification_updated", checkAdminTasks);
+      clearInterval(intervalId);
+    };
+  }, [location.pathname]);
+
+  const getItemUncompletedCount = (path) => {
+    if (path === "/staff/inventory-stocktake" || path === "/manager/inventory-task-assignment") {
+      return uncompletedAuditCount;
+    }
+    if (path === "/staff/repair-tasks" || path === "/repair") {
+      return uncompletedRepairCount;
+    }
+    if (path === "/outbound-orders") {
+      return uncompletedOutboundCount;
+    }
+    if (path === "/supplier-batch-management") {
+      return uncompletedReceivingCount;
+    }
+    if (path === "/user-management") {
+      return uncompletedAdminCount;
+    }
+    return 0;
+  };
+
+  const getChildUncompletedCount = (path) => {
+    if (path.startsWith("/staff/inventory-stocktake") || path.startsWith("/manager/inventory-task-assignment")) {
+      return uncompletedAuditCount;
+    }
+    if (path.startsWith("/staff/repair-tasks") || path.startsWith("/repair")) {
+      return uncompletedRepairCount;
+    }
+    if (path.includes("/outbound-orders")) {
+      if (path.includes("tab=handovers")) return uncompletedHandoverCount;
+      if (path.includes("tab=dispatch")) return uncompletedDispatchCount;
+      if (path.includes("tab=tasks")) return uncompletedTaskCount;
+      if (path.includes("tab=orders")) return uncompletedOrderCount;
+      return uncompletedOutboundCount;
+    }
+    if (path.includes("tab=receiving") || path.startsWith("/customer-returns")) {
+      return uncompletedReceivingCount;
+    }
+    if (path.startsWith("/password-reset-requests")) {
+      return uncompletedAdminCount;
+    }
+    return 0;
+  };
+
   // Lấy user đã đăng nhập
   const user = getCurrentUser();
   const role = user?.role?.trim().toUpperCase();
@@ -266,8 +654,21 @@ function Sidebar() {
     setIsCollapsed((collapsed) => !collapsed);
   };
 
+  const handleLinkClick = () => {
+    if (typeof window !== "undefined" && window.innerWidth <= 768) {
+      setIsCollapsed(true);
+    }
+  };
+
   return (
     <>
+      {!isCollapsed && (
+        <div
+          className="sidebar-mobile-backdrop"
+          onClick={() => setIsCollapsed(true)}
+          aria-label="Đóng thanh điều hướng"
+        />
+      )}
       <aside id="app-sidebar" className="app-sidebar">
         <div
           className="sidebar-content"
@@ -314,6 +715,12 @@ function Sidebar() {
                       <span className="sidebar-link-label">
                         <Icon size={17} strokeWidth={1.8} />
                         <span>{item.label}</span>
+                        {getItemUncompletedCount(item.path) > 0 && (
+                          <span
+                            className="sidebar-unread-badge-dot"
+                            title={`Có ${getItemUncompletedCount(item.path)} nhiệm vụ chưa hoàn thành`}
+                          />
+                        )}
                       </span>
 
                       <ChevronDown
@@ -342,26 +749,40 @@ function Sidebar() {
                             }
                           } else if (child.path.startsWith("/outbound-orders")) {
                             if (location.pathname === "/outbound-orders") {
-                              isChildActive = currentTab === targetTab;
+                              const outboundDefaultTab = (role === 'SALE_STAFF' || role === 'SALE')
+                                ? 'handovers'
+                                : (['STAFF', 'WAREHOUSE_STAFF', 'REPAIR_TECHNICIAN'].includes(role) ? 'tasks' : 'orders');
+                              const effectiveTab = requestedTab || outboundDefaultTab;
+                              isChildActive = effectiveTab === targetTab;
                             } else if (location.pathname.startsWith("/outbound-orders/")) {
                               isChildActive = targetTab === "orders";
                             }
                           } else if (child.path.startsWith("/repair") || child.path.startsWith("/staff/repair-tasks")) {
                             isChildActive = location.pathname.startsWith(child.path);
                           } else if (child.path.startsWith("/warehouse-management")) {
-                            isChildActive = location.pathname === child.path;
+                            isChildActive = location.pathname === child.path || (child.path === "/warehouse-management/locations" && location.pathname === "/warehouse-location");
                           } else {
                             isChildActive = location.pathname === child.path.split('?')[0];
                           }
+
+                          const childUncompletedCount = getChildUncompletedCount(child.path);
+                          const hasChildUncompleted = childUncompletedCount > 0;
 
                           return (
                             <NavLink
                               key={child.path}
                               to={child.path}
+                              onClick={handleLinkClick}
                               className={`sidebar-sub-link ${isChildActive ? "active" : ""}`}
                             >
-                              <span className="sidebar-sub-dot" />
+                              <span className={`sidebar-sub-dot ${hasChildUncompleted ? "has-uncompleted" : ""}`} />
                               <span>{child.label}</span>
+                              {hasChildUncompleted && (
+                                <span
+                                  className="sidebar-submenu-red-dot"
+                                  title={`Có ${childUncompletedCount} nhiệm vụ chưa hoàn thành`}
+                                />
+                              )}
                             </NavLink>
                           );
                         })}
@@ -376,6 +797,7 @@ function Sidebar() {
                   key={item.path}
                   to={item.path}
                   end
+                  onClick={handleLinkClick}
                   className={({ isActive }) =>
                     `sidebar-link ${isActive ? "active" : ""}`
                   }
@@ -383,6 +805,12 @@ function Sidebar() {
                   <span className="sidebar-link-label">
                     <Icon size={17} strokeWidth={1.8} />
                     <span>{item.label}</span>
+                    {getItemUncompletedCount(item.path) > 0 && (
+                      <span
+                        className="sidebar-unread-badge-dot"
+                        title={`Có ${getItemUncompletedCount(item.path)} nhiệm vụ chưa hoàn thành`}
+                      />
+                    )}
                   </span>
 
                   <ChevronDown size={14} className="sidebar-link-chevron" />

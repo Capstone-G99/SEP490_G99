@@ -10,13 +10,14 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/dispatch-orders")]
-[Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,WAREHOUSE_STAFF,STAFF,ACCOUNTANT")]
+[Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,WAREHOUSE_STAFF,STAFF,ACCOUNTANT,REPAIR_TECHNICIAN,TECHNICIAN,SALE_STAFF,SALE")]
 public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserService actor) : ControllerBase
 {
     public record UpdateInput(int Revision, string? Status = null, string? PaymentStatus = null,
         decimal? DepositAmount = null, long? ReturnLocationId = null,
         string? ReturnCondition = null, string? ReturnStatus = null,
-        string? DeliveryInfo = null, string? OnSiteRepair = null);
+        string? DeliveryInfo = null, string? OnSiteRepair = null,
+        string? DirectReturn = null);
 
     private static string? ExtractSection(string? remarks, string tag)
     {
@@ -56,7 +57,7 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         .Include(d => d.ReturnReceivingRecord)
         .Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).ThenInclude(i => i.Model).ThenInclude(m => m.Brand);
 
-    private static object View(DispatchOrder d) => new
+    private static object View(DispatchOrder d, OrderHandover? handover = null, Dictionary<long, decimal>? repairCosts = null) => new
     {
         d.DispatchOrderId, DispatchCode = $"DSP-{d.OutboundOrderId:D6}", d.OutboundOrderId,
         d.OutboundOrder.OrderCode, OutboundStatus = d.OutboundOrder.Status, d.Status, d.PaymentStatus,
@@ -64,20 +65,52 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         d.ReturnReceivingRecordId, ReturnReceivingCode = d.ReturnReceivingRecord?.ReceivingCode,
         Remarks = d.OutboundOrder.Remarks,
         DeliveryInfo = ExtractSection(d.OutboundOrder.Remarks, "DELIVERY_INFO"),
+        HandoverInfo = handover == null ? null : new
+        {
+            handover.OrderHandoverId,
+            handover.HandoverCode,
+            handover.CustomerName,
+            handover.CustomerPhone,
+            handover.DeliveryAddress,
+            handover.ExpectedDeliveryDate,
+            handover.Notes,
+            SaleStaffId = handover.SaleStaffId,
+            SaleStaffName = handover.SaleStaff != null ? (handover.SaleStaff.FullName ?? handover.SaleStaff.Username) : null
+        },
         OnSiteRepair = ExtractSection(d.OutboundOrder.Remarks, "ON_SITE_REPAIR"),
+        DirectReturn = ExtractSection(d.OutboundOrder.Remarks, "DIRECT_RETURN"),
         Items = d.OutboundOrder.Items.Where(i => i.WasIssued && !i.ReplacedByItemId.HasValue).Select(i => new
         {
             i.OutboundOrderItemId, i.InstrumentId, i.Instrument.SerialNumber,
             BrandName = i.Instrument.Model.Brand.BrandName, ModelName = i.Instrument.Model.ModelName,
             Condition = i.IssuedCondition ?? i.Instrument.Condition, CurrentCondition = i.Instrument.Condition,
             InstrumentStatus = i.Instrument.Status, i.SalePrice, i.FromLocationId,
+            PurchasePrice = i.Instrument.PurchasePrice,
+            PriorRepairCost = repairCosts != null && repairCosts.TryGetValue(i.InstrumentId, out var cost) ? cost : 0m,
             CanReturn = InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) != "Unrepairable"
         })
     };
 
     [HttpGet]
-    public async Task<IActionResult> GetAll(CancellationToken ct) =>
-        Ok((await Query().AsNoTracking().OrderByDescending(d => d.CreatedAt).ToListAsync(ct)).Select(View));
+    public async Task<IActionResult> GetAll(CancellationToken ct)
+    {
+        var dispatches = await Query().AsNoTracking().OrderByDescending(d => d.CreatedAt).ToListAsync(ct);
+        var outboundOrderIds = dispatches.Select(d => d.OutboundOrderId).Distinct().ToList();
+        var handovers = await db.OrderHandovers.AsNoTracking()
+            .Include(h => h.SaleStaff)
+            .Where(h => h.OutboundOrderId.HasValue && outboundOrderIds.Contains(h.OutboundOrderId.Value))
+            .ToListAsync(ct);
+        var handoverMap = handovers.ToDictionary(h => h.OutboundOrderId!.Value);
+
+        var instrumentIds = dispatches.SelectMany(d => d.OutboundOrder.Items).Select(i => i.InstrumentId).Distinct().ToList();
+        var repairCostMap = new Dictionary<long, decimal>();
+        foreach (var instId in instrumentIds)
+        {
+            repairCostMap[instId] = await InventoryValuation.SpentRepairCostAsync(db, instId, ct);
+        }
+
+        return Ok(dispatches.Select(d => View(d, handoverMap.GetValueOrDefault(d.OutboundOrderId), repairCostMap)));
+    }
 
     [HttpPut("{id:long}")]
     public async Task<IActionResult> Update(long id, UpdateInput input, CancellationToken ct)
@@ -96,14 +129,29 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             var nextPayment = input.PaymentStatus ?? dispatch.PaymentStatus;
             if (nextPayment != dispatch.PaymentStatus || input.DepositAmount.HasValue)
             {
-                if (!new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT" }.Any(User.IsInRole))
+                if (!new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT", "SALE_STAFF", "SALE" }.Any(User.IsInRole))
                 { failure = Forbid(); return; }
             }
             if (nextPayment is not ("Unpaid" or "Deposit" or "Paid" or "Refunded"))
             { failure = BadRequest("Trạng thái thanh toán không hợp lệ."); return; }
             if (nextStatus != dispatch.Status && !((dispatch.Status == "PendingDispatch" && nextStatus == "Delivering")
-                || (dispatch.Status == "Delivering" && nextStatus is "Delivered" or "Returned")))
-            { failure = Conflict("Chỉ được chuyển Chờ xuất sang Đang giao, sau đó Đã giao hoặc Hoàn hàng."); return; }
+                || (dispatch.Status == "Delivering" && nextStatus is "Delivered" or "Returned" or "Returning")
+                || (dispatch.Status == "Returning" && nextStatus is "Returned")))
+            { failure = Conflict("Chỉ được chuyển Chờ xuất sang Đang giao, sau đó Đang hoàn hàng, Đã giao hoặc Hoàn hàng."); return; }
+
+            var existingDirectReturn = ExtractSection(dispatch.OutboundOrder.Remarks, "DIRECT_RETURN");
+            var isReturnActive = existingDirectReturn != null &&
+                (existingDirectReturn.Contains("\"status\":\"ReturnRequested\"") || existingDirectReturn.Contains("\"status\": \"ReturnRequested\"") ||
+                 existingDirectReturn.Contains("\"status\":\"ArrivedAtWarehouse\"") || existingDirectReturn.Contains("\"status\": \"ArrivedAtWarehouse\"") ||
+                 existingDirectReturn.Contains("\"status\":\"InspectionAssigned\"") || existingDirectReturn.Contains("\"status\": \"InspectionAssigned\""));
+            if (nextStatus == "Delivered" && isReturnActive)
+            { failure = Conflict("Đơn hàng đang trong quy trình hoàn hàng trực tiếp, không thể xác nhận đã giao."); return; }
+
+            if (input.DirectReturn != null && (input.DirectReturn.Contains("\"status\":\"InspectionAssigned\"") || input.DirectReturn.Contains("\"status\": \"InspectionAssigned\"")))
+            {
+                if (!new[] { "BUSINESS_OWNER", "OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(User.IsInRole))
+                { failure = Forbid(); return; }
+            }
             if (dispatch.Status == "Delivered" && dispatch.PaymentStatus == "Paid" && nextPayment != "Paid")
             { failure = Conflict("Đơn đã giao và thanh toán đầy đủ."); return; }
             if (dispatch.Status == "Returned" && nextPayment is not ("Refunded") && nextPayment != dispatch.PaymentStatus)
@@ -127,10 +175,11 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
                 if (await db.CustomerReturns.AnyAsync(r => returning.Select(i => i.OutboundOrderItemId).Contains(r.OutboundOrderItemId), ct))
                 { failure = Conflict("Sản phẩm đã có phiếu hoàn hàng."); return; }
                 var activeLocations = await db.WarehouseLocations.Where(l => l.IsActive).Select(l => l.LocationId).ToListAsync(ct);
+                var liquidationLoc = await db.WarehouseLocations.Where(l => l.IsActive && (l.Zone.Contains("Thanh Lý") || l.LocationName.Contains("Thanh Lý"))).Select(l => l.LocationId).FirstOrDefaultAsync(ct);
                 foreach (var item in returning)
                 {
-                    var locationId = input.ReturnLocationId ?? item.FromLocationId;
-                    if (!activeLocations.Contains(locationId)) { failure = BadRequest("Vị trí kho cũ không còn hoạt động. Hãy chọn vị trí nhận hoàn."); return; }
+                    var locationId = input.ReturnLocationId ?? (liquidationLoc != 0 ? liquidationLoc : item.FromLocationId);
+                    if (!activeLocations.Contains(locationId)) { failure = BadRequest("Vị trí kho không còn hoạt động. Hãy chọn vị trí nhận hoàn."); return; }
                     returnLocations[item.OutboundOrderItemId] = locationId;
                 }
             }
@@ -158,25 +207,53 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             }
             if (nextStatus == "Returned" && dispatch.Status == "Delivering")
             {
-                var isUnrepairable = string.Equals(input.ReturnCondition, "Unrepairable", StringComparison.OrdinalIgnoreCase)
+                var directReturnJson = input.DirectReturn ?? ExtractSection(order.Remarks, "DIRECT_RETURN");
+                var isDirectReturnMismatch = directReturnJson?.Contains("\"isProductMatched\":false") == true
+                    || directReturnJson?.Contains("\"isProductMatched\": false") == true;
+                var isDirectRepairable = directReturnJson?.Contains("\"isRepairable\":true") == true
+                    || directReturnJson?.Contains("\"isRepairable\": true") == true;
+
+                var isUnrepairable = isDirectReturnMismatch
+                    || (!isDirectRepairable && (string.Equals(input.ReturnCondition, "Unrepairable", StringComparison.OrdinalIgnoreCase)
                     || input.OnSiteRepair?.Contains("\"status\":\"Unrepairable\"") == true
-                    || ExtractSection(order.Remarks, "ON_SITE_REPAIR")?.Contains("\"status\":\"Unrepairable\"") == true;
+                    || ExtractSection(order.Remarks, "ON_SITE_REPAIR")?.Contains("\"status\":\"Unrepairable\"") == true));
+
                 var targetCond = isUnrepairable ? "Unrepairable" : "Used";
                 var targetStatus = isUnrepairable ? "PendingDisposal" : "Out-for-repair";
+
+                if (isDirectReturnMismatch)
+                {
+                    nextPayment = dispatch.PaymentStatus; // Do not refund if product mismatch
+                }
+
+                var receiptNote = isDirectReturnMismatch
+                    ? $"Hàng hoàn sai lệch từ đơn {order.OrderCode} — Không đúng sản phẩm gửi đi. Chuyển khu vực thanh lý. Từ chối hoàn tiền."
+                    : (isUnrepairable
+                        ? $"Nhập hoàn từ phiếu xuất {order.OrderCode}; đơn đang xuất DSP-{order.OutboundOrderId:D6}. Đàn không thể sửa chữa — chuyển chờ thanh lý."
+                        : $"Nhập hoàn từ phiếu xuất {order.OrderCode}; đơn đang xuất DSP-{order.OutboundOrderId:D6}. Đàn có thể sửa chữa.");
 
                 var receipt = new ReceivingRecord
                 {
                     ReceivingCode = $"RCV-RET-{dispatch.DispatchOrderId:D6}", Status = "Completed", CreatedBy = actor.UserId.Value,
                     ReceivedDate = now, CreatedAt = now, UpdatedAt = now,
-                    Notes = isUnrepairable
-                        ? $"Nhập hoàn từ phiếu xuất {order.OrderCode}; đơn đang xuất DSP-{order.OutboundOrderId:D6}. Đàn không thể sửa chữa — chuyển chờ thanh lý."
-                        : $"Nhập hoàn từ phiếu xuất {order.OrderCode}; đơn đang xuất DSP-{order.OutboundOrderId:D6}. Không nhận hàng thanh lý."
+                    Notes = receiptNote
                 };
                 foreach (var item in returning)
                 {
                     var instrument = item.Instrument;
                     instrument.Condition = targetCond; instrument.Status = targetStatus;
                     instrument.LocationId = returnLocations[item.OutboundOrderItemId]; instrument.ReceivedAt = now; instrument.UpdatedAt = now;
+
+                    decimal priorRepairCost = 0;
+                    decimal effectivePurchasePrice = instrument.PurchasePrice;
+                    if (!isUnrepairable)
+                    {
+                        priorRepairCost = await InventoryValuation.SpentRepairCostAsync(db, instrument.InstrumentId, ct);
+                        effectivePurchasePrice = instrument.PurchasePrice + priorRepairCost;
+                        instrument.PurchasePrice = effectivePurchasePrice;
+                        instrument.CurrentCostPrice = effectivePurchasePrice;
+                    }
+
                     await InventoryValuation.AssignVersionAsync(db, instrument, ct);
                     // Make the price version available to the next returned serial.
                     await db.SaveChangesAsync(ct);
@@ -185,9 +262,13 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
                         InstrumentTypeId = instrument.InstrumentTypeId, ModelId = instrument.ModelId,
                         SerialNumber = instrument.SerialNumber, Color = instrument.Color, Size = instrument.Size,
                         Year = instrument.Year, Origin = instrument.Origin, Condition = targetCond, LocationId = instrument.LocationId,
-                        PurchasePrice = instrument.PurchasePrice, CurrentCostPrice = instrument.CurrentCostPrice,
-                        InspectionResult = "Failed", IsRepairable = !isUnrepairable, MaterialisedInstrumentId = instrument.InstrumentId,
-                        Notes = isUnrepairable ? "Hàng hoàn — không thể sửa chữa (chờ thanh lý)" : "Hàng hoàn — chờ sửa chữa",
+                        PurchasePrice = effectivePurchasePrice, CurrentCostPrice = effectivePurchasePrice,
+                        InspectionResult = isUnrepairable ? "Failed" : "Passed", IsRepairable = !isUnrepairable, MaterialisedInstrumentId = instrument.InstrumentId,
+                        Notes = isDirectReturnMismatch
+                            ? "Hàng hoàn — sai lệch, không đúng sản phẩm gửi đi (chờ thanh lý)"
+                            : (isUnrepairable
+                                ? "Hàng hoàn — không thể sửa chữa (chờ thanh lý)"
+                                : $"Hàng hoàn — có thể sửa chữa. Giá nhập mới: {effectivePurchasePrice:N0} ₫ (Giá nhập cũ + Chi phí sửa trước đó: {priorRepairCost:N0} ₫)"),
                         CreatedAt = now, UpdatedAt = now
                     });
                     receipt.QuantityEntries.Add(new ReceivingQuantityEntry
@@ -195,8 +276,8 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
                         InstrumentTypeId = instrument.InstrumentTypeId, ModelId = instrument.ModelId,
                         LocationId = instrument.LocationId, InstrumentName = instrument.Model.ModelName,
                         ContainerName = $"Hàng hoàn DSP-{order.OutboundOrderId:D6}", Quantity = 1,
-                        PurchaseUnitPrice = instrument.PurchasePrice,
-                        Notes = $"Serial: {instrument.SerialNumber}; {(isUnrepairable ? "Không thể sửa chữa / Chờ thanh lý" : "Đàn cũ / Chờ sửa chữa")}",
+                        PurchaseUnitPrice = effectivePurchasePrice,
+                        Notes = $"Serial: {instrument.SerialNumber}; {(isDirectReturnMismatch ? "Sai lệch / Chờ thanh lý" : (isUnrepairable ? "Không thể sửa chữa / Chờ thanh lý" : "Đàn cũ / Chờ sửa chữa"))}",
                         ReceivedAt = now, CreatedBy = actor.UserId.Value, CreatedAt = now
                     });
                     db.CustomerReturns.Add(new CustomerReturn
@@ -207,7 +288,7 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
                     });
                     db.InventoryTransactions.Add(new InventoryTransaction
                     {
-                        InstrumentId = instrument.InstrumentId, TransactionType = "CustomerReturn", ToLocationId = instrument.LocationId,
+                        InstrumentId = instrument.InstrumentId, TransactionType = isDirectReturnMismatch ? "LiquidationDisposal" : "CustomerReturn", ToLocationId = instrument.LocationId,
                         ReferenceType = "DispatchOrder", ReferenceId = dispatch.DispatchOrderId, PerformedBy = actor.UserId.Value,
                         TransactionDate = now, Notes = receipt.Notes
                     });
@@ -225,15 +306,40 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             {
                 order.Remarks = UpsertSection(order.Remarks, "ON_SITE_REPAIR", input.OnSiteRepair);
             }
+            if (input.DirectReturn != null)
+            {
+                order.Remarks = UpsertSection(order.Remarks, "DIRECT_RETURN", input.DirectReturn);
+            }
             dispatch.Status = nextStatus; dispatch.PaymentStatus = nextPayment;
             dispatch.DepositAmount = nextPayment == "Unpaid" ? 0 : deposit;
             dispatch.UpdatedAt = now; dispatch.Revision++;
             order.Status = nextStatus switch
             {
-                "PendingDispatch" => "PendingDispatch", "Returned" => "Failed",
-                "Delivered" when nextPayment == "Paid" => "Completed", _ => "Dispatched"
+                "PendingDispatch" => "PendingDispatch",
+                "Returned" => "Failed",
+                "Returning" => "Returning",
+                "Delivered" when nextPayment == "Paid" => "Completed",
+                _ => "Dispatched"
             };
             order.UpdatedAt = now; order.Revision++;
+
+            var linkedHandover = await db.OrderHandovers.FirstOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, ct);
+            if (linkedHandover != null)
+            {
+                var targetHandoverStatus = nextStatus switch
+                {
+                    "Delivered" => "COMPLETED",
+                    "Returned" => "RETURNED",
+                    "Returning" => "RETURNED",
+                    "Delivering" => "DELIVERING",
+                    _ => "DISPATCHED"
+                };
+                if (linkedHandover.Status != targetHandoverStatus)
+                {
+                    linkedHandover.Status = targetHandoverStatus;
+                    linkedHandover.UpdatedAt = now;
+                }
+            }
             db.BusinessAuditEntries.Add(new BusinessAuditEntry
             {
                 EntityType = "DispatchOrder", EntityId = id, Action = "Update",
@@ -241,6 +347,16 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             });
             await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         });
-        return failure ?? Ok(View(dispatch!));
+        OrderHandover? ho = null;
+        var repairCostMap = new Dictionary<long, decimal>();
+        if (failure == null && dispatch != null)
+        {
+            ho = await db.OrderHandovers.AsNoTracking().Include(h => h.SaleStaff).FirstOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, ct);
+            foreach (var item in dispatch.OutboundOrder.Items)
+            {
+                repairCostMap[item.InstrumentId] = await InventoryValuation.SpentRepairCostAsync(db, item.InstrumentId, ct);
+            }
+        }
+        return failure ?? Ok(View(dispatch!, ho, repairCostMap));
     }
 }

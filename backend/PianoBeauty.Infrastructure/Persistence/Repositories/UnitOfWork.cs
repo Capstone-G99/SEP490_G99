@@ -27,6 +27,8 @@ public class UnitOfWork : IUnitOfWork
     private IStockAdjustmentRepository? _stockAdjustments;
     private ISparePartRepository? _spareParts;
     private IOutboundOrderRepository? _outboundOrders;
+    private IRepairOrderRepository? _repairOrders;
+    private IOrderHandoverRepository? _orderHandovers;
 
     public UnitOfWork(PianoBeautyDbContext context)
     {
@@ -48,6 +50,8 @@ public class UnitOfWork : IUnitOfWork
     public IStockAdjustmentRepository StockAdjustments => _stockAdjustments ??= new StockAdjustmentRepository(_context);
     public ISparePartRepository SpareParts => _spareParts ??= new SparePartRepository(_context);
     public IOutboundOrderRepository OutboundOrders => _outboundOrders ??= new OutboundOrderRepository(_context);
+    public IRepairOrderRepository RepairOrders => _repairOrders ??= new RepairOrderRepository(_context);
+    public IOrderHandoverRepository OrderHandovers => _orderHandovers ??= new OrderHandoverRepository(_context);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

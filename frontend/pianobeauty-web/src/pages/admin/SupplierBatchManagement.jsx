@@ -640,7 +640,8 @@ export default function SupplierBatchManagement() {
   };
 
   const handleDeleteEntry = async (entry) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa đợt nhận "${entry.containerName}" (${entry.quantity} cây)?`)) return;
+    const confirmed = await modal.confirm({ title: "Xóa đợt nhận", message: `Bạn có chắc chắn muốn xóa đợt nhận "${entry.containerName}" (${entry.quantity} cây)?`, variant: "danger", confirmText: "Xóa đợt nhận" });
+    if (!confirmed) return;
     setLoading(true); setError(""); setSuccessMessage("");
     try {
       const updated = await receivingService.deleteQuantityEntry(selectedReceivingId, entry.receivingQuantityEntryId);
@@ -944,7 +945,7 @@ export default function SupplierBatchManagement() {
     };
   }, [invoiceItemsWithLocation, extraItems]);
 
-  const handleAddExtraItem = (e) => {
+  const handleAddExtraItem = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
 
     const cat = extraItemForm.category || detectItemCategory({
@@ -959,17 +960,17 @@ export default function SupplierBatchManagement() {
     const isPiano = cat === "PIANO";
 
     if (!extraItemForm.usedInstrument?.trim()) {
-      alert("Vui lòng nhập Tên sản phẩm / Tên linh kiện!");
+      await modal.alert("Vui lòng nhập Tên sản phẩm / Tên linh kiện!", "Thông báo", { variant: "warning" });
       return;
     }
 
     if (isPiano && !extraItemForm.modelNo?.trim()) {
-      alert("Vui lòng nhập Model cho đàn!");
+      await modal.alert("Vui lòng nhập Model cho đàn!", "Thông báo", { variant: "warning" });
       return;
     }
 
     if (!isSparePart && !extraItemForm.locationId) {
-      alert("Vui lòng chọn vị trí lưu kho!");
+      await modal.alert("Vui lòng chọn vị trí lưu kho!", "Thông báo", { variant: "warning" });
       return;
     }
 
@@ -999,7 +1000,7 @@ export default function SupplierBatchManagement() {
     }
 
     if (isPiano && qty > 1 && extraItemForm.serialNo && extraItemForm.serialNo.trim()) {
-      alert("Nếu sản phẩm là Đàn Piano có số lượng > 1 thì không được nhập Số Serial. Chỉ được nhập Serial khi số lượng = 1.");
+      await modal.alert("Nếu sản phẩm là Đàn Piano có số lượng > 1 thì không được nhập Số Serial. Chỉ được nhập Serial khi số lượng = 1.", "Thông báo", { variant: "warning" });
       return;
     }
 
@@ -1391,7 +1392,7 @@ export default function SupplierBatchManagement() {
       setSuccessMessage(`Đã duyệt thành công đơn đề xuất ${proposalToApprove.proposalCode || ""}`);
       await loadData();
     } catch (cause) {
-      alert(apiErrorMessage(cause, "Không thể duyệt đơn đề xuất."));
+      await modal.alert(apiErrorMessage(cause, "Không thể duyệt đơn đề xuất."), "Lỗi", { variant: "danger" });
     } finally {
       setProposalActionLoading(false);
     }
@@ -1402,7 +1403,7 @@ export default function SupplierBatchManagement() {
     const targetId = proposalToReject.purchaseProposalId || proposalToReject.proposalId || proposalToReject.id;
     if (!targetId) return setError("Không tìm thấy mã đơn đề xuất.");
     if (!proposalRejectionReason.trim()) {
-      alert("Vui lòng nhập lý do từ chối.");
+      await modal.alert("Vui lòng nhập lý do từ chối.", "Thông báo", { variant: "warning" });
       return;
     }
     setProposalActionLoading(true);
@@ -1413,7 +1414,7 @@ export default function SupplierBatchManagement() {
       setSuccessMessage(`Đã từ chối đơn đề xuất ${proposalToReject.proposalCode || ""}`);
       await loadData();
     } catch (cause) {
-      alert(apiErrorMessage(cause, "Không thể từ chối đơn đề xuất."));
+      await modal.alert(apiErrorMessage(cause, "Không thể từ chối đơn đề xuất."), "Lỗi", { variant: "danger" });
     } finally {
       setProposalActionLoading(false);
     }
@@ -1433,7 +1434,7 @@ export default function SupplierBatchManagement() {
     e.preventDefault();
     if (!proposalToCreatePo) return;
     if (!createPoForm.supplierId) {
-      alert("Vui lòng chọn Nhà cung cấp.");
+      await modal.alert("Vui lòng chọn Nhà cung cấp.", "Thông báo", { variant: "warning" });
       return;
     }
     const targetId = proposalToCreatePo.purchaseProposalId || proposalToCreatePo.proposalId || proposalToCreatePo.id;
@@ -1453,7 +1454,7 @@ export default function SupplierBatchManagement() {
         navigate(`/supplier-batch-management/orders/${createdPo.batchId}`);
       }
     } catch (cause) {
-      alert(apiErrorMessage(cause, "Không thể tạo đơn nhập hàng từ đề xuất."));
+      await modal.alert(apiErrorMessage(cause, "Không thể tạo đơn nhập hàng từ đề xuất."), "Lỗi", { variant: "danger" });
     } finally {
       setCreatePoLoading(false);
     }
@@ -1925,7 +1926,7 @@ export default function SupplierBatchManagement() {
         const alreadySelected = prev.some((it) => it !== current &&
           (it.category || detectItemCategory(it)) === "PIANO" && Number(it.locationId) === Number(newLocId));
         if (!location || Number(location.instrumentCount || 0) > 0 || alreadySelected) {
-          alert("Đàn mới và đàn cũ còn sử dụng được phải được xếp riêng, mỗi ô chỉ một cây đàn.");
+          modal.alert("Đàn mới và đàn cũ còn sử dụng được phải được xếp riêng, mỗi ô chỉ một cây đàn.", "Thông báo", { variant: "warning" });
           return prev;
         }
       }
@@ -2323,7 +2324,7 @@ export default function SupplierBatchManagement() {
       return invalid;
     });
     if (invalidPianoAllocation) {
-      alert("Đàn mới và đàn cũ còn sử dụng được phải lưu riêng, mỗi cây một ô trống. Dòng có nhiều đàn cần được tách để chọn từng ô.");
+      await modal.alert("Đàn mới và đàn cũ còn sử dụng được phải lưu riêng, mỗi cây một ô trống. Dòng có nhiều đàn cần được tách để chọn từng ô.", "Thông báo", { variant: "warning" });
       return;
     }
 
@@ -2757,7 +2758,8 @@ export default function SupplierBatchManagement() {
   };
 
   const handleSendOrder = async (batchId) => {
-    if (!window.confirm("Bạn có chắc chắn muốn gửi đơn hàng này đến nhà cung cấp? Trạng thái sẽ chuyển sang 'Đang giao'.")) return;
+    const confirmed = await modal.confirm({ title: "Gửi đơn hàng", message: "Bạn có chắc chắn muốn gửi đơn hàng này đến nhà cung cấp? Trạng thái sẽ chuyển sang 'Đang giao'.", variant: "primary", confirmText: "Gửi đơn hàng" });
+    if (!confirmed) return;
     setLoading(true);
     setError("");
     try {
@@ -2771,7 +2773,8 @@ export default function SupplierBatchManagement() {
   };
 
   const handleCancelOrder = async (batchId) => {
-    if (!window.confirm("Bạn có chắc chắn muốn hủy đơn hàng này? Trạng thái sẽ chuyển sang 'Hủy bỏ'.")) return;
+    const confirmed = await modal.confirm({ title: "Hủy đơn hàng", message: "Bạn có chắc chắn muốn hủy đơn hàng này? Trạng thái sẽ chuyển sang 'Hủy bỏ'.", variant: "danger", confirmText: "Hủy đơn hàng" });
+    if (!confirmed) return;
     setLoading(true);
     setError("");
     try {
@@ -7173,9 +7176,9 @@ export default function SupplierBatchManagement() {
                         type="button"
                         className="sbm-btn sbm-btn-sm"
                         style={{ padding: "4px 12px", fontSize: "12px", background: "#0d9488", color: "#fff", borderColor: "#0d9488", fontWeight: 600, whiteSpace: "nowrap" }}
-                        onClick={() => {
+                        onClick={async () => {
                           if (!boxQuickLocationId) {
-                            alert("Vui lòng chọn vị trí trước khi áp dụng!");
+                            await modal.alert("Vui lòng chọn vị trí trước khi áp dụng!", "Thông báo", { variant: "warning" });
                             return;
                           }
                           setEditingBoxes((prev) =>
@@ -7444,11 +7447,11 @@ export default function SupplierBatchManagement() {
                       type="button"
                       className="sbm-btn sbm-btn-sm"
                       style={{ background: "#0d9488", color: "#fff", borderColor: "#0d9488", fontWeight: 700, padding: "6px 16px" }}
-                      onClick={() => {
+                      onClick={async () => {
                         // Kiểm tra mã thùng
                         const emptyCodeBox = editingBoxes.find((b) => !b.boxCode || !b.boxCode.trim());
                         if (emptyCodeBox) {
-                          alert(`Vui lòng nhập mã định danh cho Thùng #${emptyCodeBox.boxIndex}!`);
+                          await modal.alert(`Vui lòng nhập mã định danh cho Thùng #${emptyCodeBox.boxIndex}!`, "Thông báo", { variant: "warning" });
                           setBoxModalPage(Math.ceil(emptyCodeBox.boxIndex / BOX_PER_PAGE));
                           return;
                         }
@@ -7456,7 +7459,7 @@ export default function SupplierBatchManagement() {
                         // Kiểm tra vị trí kho cho từng thùng
                         const unassignedBox = editingBoxes.find((b) => !b.locationId);
                         if (unassignedBox) {
-                          alert(`Vui lòng chọn vị trí lưu kho cho Thùng #${unassignedBox.boxIndex}!`);
+                          await modal.alert(`Vui lòng chọn vị trí lưu kho cho Thùng #${unassignedBox.boxIndex}!`, "Thông báo", { variant: "warning" });
                           setBoxModalPage(Math.ceil(unassignedBox.boxIndex / BOX_PER_PAGE));
                           return;
                         }
@@ -8158,7 +8161,7 @@ export function PurchaseOrderCreate() {
         console.error("Lỗi cập nhật Note cần mua sau khi tạo PO:", storageErr);
       }
 
-      alert(`Tạo đơn đặt hàng ${poForm.batchCode} thành công!`);
+      await modal.alert(`Tạo đơn đặt hàng ${poForm.batchCode} thành công!`, "Thành công", { variant: "success" });
       const newId = res?.batchId || res?.data?.batchId;
       if (newId) {
         navigate(`/supplier-batch-management/orders/${newId}`, { replace: true });

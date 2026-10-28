@@ -67,6 +67,7 @@ public class OutboundOrderSummaryDto
     public string Status { get; set; } = null!;
     public string? Remarks { get; set; }
     public int ItemCount { get; set; }
+    public List<long> InstrumentIds { get; set; } = [];
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public long? AssignedTo { get; set; }
@@ -82,6 +83,8 @@ public class CreateOutboundOrderDto
     public string ReferenceDocument { get; set; } = null!;
     public string? Remarks { get; set; }
     public long AssignedTo { get; set; }
+    public long? HandoverId { get; set; }
+    public long? TechnicianId { get; set; }
 }
 
 public class UpdateOutboundOrderDto
@@ -90,6 +93,8 @@ public class UpdateOutboundOrderDto
     public DateTime OutboundDate { get; set; }
     public string Status { get; set; } = null!;
     public string? Remarks { get; set; }
+    public long? AssignedTo { get; set; }
+    public long? TechnicianId { get; set; }
     public List<UpdateOutboundOrderItemDto>? Items { get; set; }
     public List<long>? InstrumentIds { get; set; }
 }
@@ -131,6 +136,9 @@ public class OutboundOrderItemDto
     public string? Status { get; set; }
     public string? Notes { get; set; }
     public long? ReplacedByItemId { get; set; }
+    public long? RepairOrderId { get; set; }
+    public string? RepairStatus { get; set; }
+    public string? RepairTechnicianName { get; set; }
     public List<OutboundOrderItemDto> ReplacementHistory { get; set; } = [];
 }
 

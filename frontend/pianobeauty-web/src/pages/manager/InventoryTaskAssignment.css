@@ -1192,3 +1192,301 @@
 @keyframes spin {
   100% { transform: rotate(360deg); }
 }
+
+
+/* ========================================================
+   ZONE & AISLE MULTI-PICKER STYLES (ĐÀN & PHỤ KIỆN)
+   ======================================================== */
+.picker-mode-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: #166534;
+  margin-bottom: 12px;
+}
+
+.picker-zones-container {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.picker-zone-block {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.picker-zone-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.picker-zone-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.picker-zone-title-group .zone-icon {
+  font-size: 16px;
+}
+
+.picker-zone-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.picker-zone-meta {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.zone-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.zone-toggle-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.zone-toggle-btn.selected {
+  border-color: var(--stocktake-primary);
+  color: var(--stocktake-primary);
+  background: #fffdfb;
+}
+
+.picker-aisles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+/* AISLE CARD */
+.aisle-card {
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+
+.aisle-card:hover {
+  border-color: #cbd5e1;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
+}
+
+.aisle-card.selected {
+  border-color: var(--stocktake-primary);
+  background: #fffcf8;
+  box-shadow: 0 0 0 1px var(--stocktake-primary);
+}
+
+.aisle-card.partial {
+  border-color: #f59e0b;
+  background: #fffdf5;
+}
+
+.aisle-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.aisle-card-checkbox {
+  display: flex;
+  align-items: center;
+}
+
+.aisle-card-checkbox svg {
+  color: #94a3b8;
+}
+
+.aisle-card-checkbox svg.text-primary {
+  color: var(--stocktake-primary);
+}
+
+.aisle-card-checkbox svg.text-warning {
+  color: #d97706;
+}
+
+.aisle-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.aisle-card-name {
+  font-size: 13px;
+  font-weight: 750;
+  color: #0f172a;
+}
+
+.aisle-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.aisle-badge.badge-inst {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.aisle-badge.badge-acc {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.aisle-loc-count {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.aisle-card-body {
+  font-size: 12px;
+  color: #1e293b;
+  background: #f8fafc;
+  padding: 6px 9px;
+  border-radius: 6px;
+}
+
+.aisle-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.aisle-drawer-toggle {
+  background: transparent;
+  border: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: #2563eb;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+}
+
+.aisle-drawer-toggle:hover {
+  text-decoration: underline;
+}
+
+/* DRAWER CELLS */
+.aisle-cells-drawer {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #e2e8f0;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.drawer-cells-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.drawer-cell-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #f1f5f9;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.drawer-cell-item:hover {
+  background: #e2e8f0;
+}
+
+.drawer-cell-item.selected {
+  background: #e0f2fe;
+  font-weight: 600;
+}
+
+.drawer-cell-item .cell-code {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.drawer-cell-item .cell-name {
+  color: #475569;
+}
+
+.drawer-cell-item .cell-items-tag {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: #2563eb;
+  background: #ffffff;
+  padding: 1px 6px;
+  border-radius: 4px;
+  max-width: 130px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drawer-cell-item .cell-empty-tag {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+/* LINH KIỆN RACK CARDS */
+.spare-parts-rack-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 4px;
+}

@@ -328,11 +328,29 @@
   overflow: hidden;
   min-width: 0;
 }
-.im-table-responsive { overflow-x: auto; flex: 1; width: 100%; min-width: 0; }
+.im-table-responsive {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f8fafc;
+}
+.im-table-responsive::-webkit-scrollbar {
+  height: 6px;
+}
+.im-table-responsive::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+.im-table-responsive::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
 .im-table {
   width: 100%;
+  min-width: 980px;
   border-collapse: collapse;
-  /* removed min-width 1000px to avoid horizontal scrollbar */
 }
 .im-table th {
   background: #f8fafc;
@@ -1488,3 +1506,325 @@
 
 
 
+
+
+/* ===================================================
+   RESPONSIVE CHO MOBILE & IPHONE 16 (<= 768px, <= 600px, <= 480px)
+=================================================== */
+
+@media (max-width: 768px) {
+  /* Giữ cột Thao tác cố định bên phải khi vuốt ngang bảng trên điện thoại */
+  .im-table th:last-child {
+    position: sticky;
+    right: 0;
+    background: #f8fafc;
+    z-index: 2;
+    box-shadow: -3px 0 6px rgba(0, 0, 0, 0.05);
+  }
+  .im-table td:last-child {
+    position: sticky;
+    right: 0;
+    background: #ffffff;
+    z-index: 2;
+    box-shadow: -3px 0 6px rgba(0, 0, 0, 0.05);
+  }
+  .im-table tr:hover td:last-child {
+    background: #f8fafc;
+  }
+  .im-table td,
+  .im-table th {
+    padding: 10px 8px;
+  }
+}
+
+@media (max-width: 600px) {
+  .im-main-content {
+    padding: 12px 10px;
+    overflow-x: hidden;
+  }
+
+  .im-container {
+    gap: 12px;
+  }
+
+  .im-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .im-title {
+    font-size: 18px;
+    line-height: 1.35;
+  }
+
+  .im-header-actions {
+    width: 100%;
+  }
+
+  .im-header-actions .im-btn {
+    width: 100%;
+    justify-content: center;
+    height: 38px;
+  }
+
+  /* Bộ lọc và tìm kiếm */
+  .im-filter-section {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .im-search-row {
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .im-search-box {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .im-search-input {
+    height: 40px;
+    font-size: 13px;
+  }
+
+  .im-btn-dark {
+    width: 100%;
+    height: 38px;
+    justify-content: center;
+  }
+
+  .im-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding-top: 10px;
+  }
+
+  .im-filter-item label {
+    font-size: 9.5px;
+  }
+
+  .im-select {
+    height: 36px;
+    font-size: 11.5px;
+    padding: 6px 22px 6px 8px;
+  }
+
+  /* Nhóm phân loại đàn */
+  .im-condition-card {
+    border-radius: 12px;
+  }
+
+  .im-condition-header {
+    padding: 12px 12px;
+  }
+
+  .im-condition-header-left {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .im-condition-title {
+    font-size: 13px;
+  }
+
+  .im-condition-badge {
+    font-size: 11px;
+    padding: 2px 7px;
+  }
+
+  .im-condition-body {
+    padding: 10px;
+    gap: 12px;
+  }
+
+  /* Section Thương hiệu & Model */
+  .im-brand-section {
+    padding: 10px 10px 12px;
+    border-radius: 8px;
+  }
+
+  .im-brand-header {
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+  }
+
+  .im-brand-title {
+    font-size: 13px;
+  }
+
+  .im-brand-badge {
+    font-size: 10.5px;
+  }
+
+  .im-model-section {
+    border-radius: 8px;
+  }
+
+  .im-model-header {
+    padding: 8px 10px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .im-model-title {
+    font-size: 12.5px;
+  }
+
+  .im-model-badge {
+    font-size: 10px;
+  }
+
+  /* Form cập nhật giá bán hàng loạt */
+  .im-selling-price-groups {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .im-selling-price-group {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .im-selling-price-group > div {
+    min-width: 0;
+    width: 100%;
+    font-size: 12px;
+  }
+
+  .im-selling-price-group form {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .im-selling-price-group label {
+    width: 100%;
+  }
+
+  .im-selling-price-group input {
+    width: 100% !important;
+    height: 38px;
+  }
+
+  .im-selling-price-group button {
+    width: 100%;
+    height: 38px;
+    justify-content: center;
+  }
+
+  /* Modals trên điện thoại */
+  .im-modal-overlay {
+    padding: 10px;
+    align-items: center;
+  }
+
+  .im-modal,
+  .im-detail-modal,
+  .im-modal-sm,
+  .im-action-modal {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    max-height: 90vh;
+    border-radius: 14px;
+  }
+
+  .im-modal-header {
+    padding: 12px 14px;
+  }
+
+  .im-modal-title {
+    font-size: 15px;
+  }
+
+  .im-modal-body,
+  .im-action-modal-body {
+    padding: 14px;
+    overflow-y: auto;
+  }
+
+  .im-modal-footer {
+    padding: 12px 14px;
+    flex-direction: column-reverse;
+    gap: 8px;
+  }
+
+  .im-modal-footer .im-btn {
+    width: 100%;
+    height: 38px;
+    justify-content: center;
+  }
+
+  .im-detail-header {
+    padding: 14px 10px;
+    text-align: center;
+  }
+
+  .im-detail-img,
+  .im-detail-img-placeholder {
+    width: 70px;
+    height: 70px;
+    margin: 0 auto 10px;
+  }
+
+  .im-detail-name {
+    font-size: 16px;
+  }
+
+  .im-detail-brand {
+    font-size: 12px;
+  }
+
+  .im-detail-row {
+    padding: 9px 0;
+    font-size: 12px;
+  }
+
+  .im-repair-meta-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .im-discount-mode-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .im-form-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  /* Phân trang */
+  .im-pagination-bar {
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 8px;
+    text-align: center;
+  }
+
+  .im-pagination-controls {
+    justify-content: center;
+    width: 100%;
+  }
+
+  .im-page-btn {
+    min-width: 36px;
+    height: 36px;
+  }
+}
+
+@media (max-width: 380px) {
+  .im-filter-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -30,13 +30,13 @@ public sealed class CompleteRepairCommandHandler
             cancellationToken);
         if (repairOrder is null)
         {
-            return Result<RepairOrderDto>.Failure("KhA'ng tAm thy repair order", 404);
+            return Result<RepairOrderDto>.Failure("Không tìm thấy repair order", 404);
         }
 
         if (!string.Equals(repairOrder.Status, "PENDING_QA", StringComparison.OrdinalIgnoreCase))
         {
             return Result<RepairOrderDto>.Failure(
-                "Ch repair order PENDING_QA mi c hoAn tt",
+                "Chỉ repair order PENDING_QA mới được hoàn tất",
                 409);
         }
 
@@ -45,7 +45,7 @@ public sealed class CompleteRepairCommandHandler
         if (completionDate < startDate)
         {
             return Result<RepairOrderDto>.Failure(
-                "Completion date khA'ng c trc start date",
+                "Completion date không được trước start date",
                 400);
         }
 
@@ -62,7 +62,10 @@ public sealed class CompleteRepairCommandHandler
         if (instrument != null)
         {
             instrument.Condition = "Repaired";
-            instrument.Status = "Available";
+            if (instrument.Status != "Reserved")
+            {
+                instrument.Status = "Available";
+            }
             instrument.UpdatedAt = DateTime.UtcNow;
             await _instrumentRepository.UpdateAsync(instrument, cancellationToken);
         }
@@ -82,9 +85,9 @@ public sealed class CompleteRepairCommandValidator
     public CompleteRepairCommandValidator()
     {
         RuleFor(request => request.Id)
-            .GreaterThan(0).WithMessage("ID khA'ng hp l");
+            .GreaterThan(0).WithMessage("ID không hợp lệ");
 
         RuleFor(request => request.Dto.Notes)
-            .MaximumLength(1000).WithMessage("Ghi chA khA'ng c vt quA 1000 kA t");
+            .MaximumLength(65535).WithMessage("Ghi chú không được vượt quá 65535 ký tự");
     }
 }

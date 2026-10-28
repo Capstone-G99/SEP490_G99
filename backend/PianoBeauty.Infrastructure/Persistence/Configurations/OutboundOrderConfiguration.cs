@@ -26,10 +26,12 @@ public class OutboundOrderItemConfiguration : IEntityTypeConfiguration<OutboundO
         builder.HasKey(x => x.OutboundOrderItemId);
         builder.Property(x => x.Status).HasMaxLength(50);
         builder.Property(x => x.Notes).HasMaxLength(500);
+        builder.Property(x => x.RepairOrderId);
         builder.HasIndex(x => new { x.OutboundOrderId, x.InstrumentId }).IsUnique();
         builder.HasOne(x => x.OutboundOrder).WithMany(x => x.Items).HasForeignKey(x => x.OutboundOrderId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne(x => x.Instrument).WithMany().HasForeignKey(x => x.InstrumentId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.InventoryTransaction).WithMany().HasForeignKey(x => x.InventoryTransactionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.ReplacedByItem).WithMany().HasForeignKey(x => x.ReplacedByItemId).OnDelete(DeleteBehavior.SetNull);
+        builder.HasOne(x => x.RepairOrder).WithMany().HasForeignKey(x => x.RepairOrderId).IsRequired(false).OnDelete(DeleteBehavior.SetNull);
     }
 }

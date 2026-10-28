@@ -21,6 +21,7 @@ import {
   Calendar,
   ExternalLink,
 } from 'lucide-react';
+import { getCurrentUser } from '../../api/authStorage';
 import repairService from '../../api/repairService';
 import { apiErrorMessage } from '../../api/apiError';
 import './RepairManagement.css';
@@ -53,6 +54,28 @@ const STATUS_PILLS = [
 
 export default function RepairManagement() {
   const navigate = useNavigate();
+  const user = getCurrentUser();
+  const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
+  const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+
+  useEffect(() => {
+    if (role && !isOwner) {
+      if (role === 'ADMIN') {
+        navigate('/personnel-management', { replace: true });
+      } else if (['STAFF', 'WAREHOUSE_STAFF'].includes(role)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (role === 'REPAIR_TECHNICIAN' || role === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(role)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (role === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [role, isOwner, navigate]);
+
   const [searchParams] = useSearchParams();
   const linkedRepairOrderId = searchParams.get('repairOrderId');
 
@@ -85,8 +108,9 @@ export default function RepairManagement() {
   }, []);
 
   useEffect(() => {
+    if (role && !isOwner) return;
     loadRepairs();
-  }, [loadRepairs]);
+  }, [role, isOwner, loadRepairs]);
 
   useEffect(() => {
     if (!linkedRepairOrderId) {
@@ -182,6 +206,10 @@ export default function RepairManagement() {
     };
   }, [repairs]);
 
+  if (role && !isOwner) {
+    return null;
+  }
+
   return (
     <div className="personnel-layout">
       <Sidebar />
@@ -199,14 +227,6 @@ export default function RepairManagement() {
               <p>Theo dõi quá trình kiểm định, duyệt vật tư và tiến độ sửa chữa nhạc cụ.</p>
             </div>
             <div className="repair-heading-actions">
-              <button
-                type="button"
-                className="repair-btn secondary"
-                onClick={loadRepairs}
-                disabled={repairsLoading}
-              >
-                <RefreshCw size={16} className={repairsLoading ? 'spin' : ''} /> Làm mới
-              </button>
               <button
                 type="button"
                 className="repair-btn primary"

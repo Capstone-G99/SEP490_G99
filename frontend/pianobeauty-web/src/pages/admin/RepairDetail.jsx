@@ -24,6 +24,8 @@ import { warehouseLocationService } from "../../api/masterDataService";
 import { getCurrentUser } from "../../api/authService";
 import { autoAllocateContainers, findMatchingMaterial, parsePickingSlip, savePickingSlip, serverPickingSlip } from "../../utils/repairPickingHelper";
 import repairOutboundService from "../../api/repairOutboundService";
+import { notificationService } from "../../services/notificationService";
+import modal from "../../services/modalService";
 import { apiErrorMessage } from "../../api/apiError";
 import { businessGet, businessPost, businessError } from "../../api/businessService";
 import Sidebar from "../../components/sidebar/Sidebar";
@@ -889,6 +891,45 @@ export default function RepairDetail() {
       savePickingSlip(order.repairOrderId, newSlip);
       repairOutboundService.createOutbound(order, flattenedItems, newSlip.approvedBy, currentDetail?.repairDetailId, roundNumber);
 
+      // Gửi thông báo đến Kỹ thuật viên phụ trách & Nhân viên kho
+      try {
+        const instSerial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
+        const instName = [order.brandName, order.modelName].filter(Boolean).join(" ") || "Đàn piano";
+
+        notificationService.add({
+          type: "REPAIR_ORDER_APPROVED",
+          role: "REPAIR_TECHNICIAN",
+          targetUserId: order.technicianId,
+          targetUsername: order.technicianUsername || null,
+          title: "Báo cáo kiểm định đã được duyệt",
+          desc: `Đơn sửa chữa #${order.repairOrderId} (${instName} - Serial: ${instSerial}) đã được duyệt và tạo phiếu xuất linh kiện #${newSlip.slipCode}. Vui lòng kiểm tra và tiến hành sửa chữa.`,
+          time: "Vừa xong",
+          data: {
+            repairOrderId: order.repairOrderId,
+            instrumentId: order.instrumentId,
+            technicianId: order.technicianId,
+            serialNumber: instSerial,
+            slipCode: newSlip.slipCode,
+          },
+        });
+
+        notificationService.add({
+          type: "REPAIR_PARTS_OUTBOUND_READY",
+          role: "WAREHOUSE_STAFF",
+          title: "Yêu cầu chuẩn bị linh kiện sửa chữa",
+          desc: `Phiếu xuất linh kiện #${newSlip.slipCode} cho đơn sửa chữa #${order.repairOrderId} (${instName} - Serial: ${instSerial}) đã được duyệt. Vui lòng chuẩn bị linh kiện.`,
+          time: "Vừa xong",
+          data: {
+            repairOrderId: order.repairOrderId,
+            instrumentId: order.instrumentId,
+            technicianId: order.technicianId,
+            slipCode: newSlip.slipCode,
+          },
+        });
+      } catch (notifErr) {
+        console.warn("Lỗi gửi thông báo duyệt kiểm định có linh kiện:", notifErr);
+      }
+
       setShowLocationModal(false);
       setShowWarningModal(false);
       setShowApproveModal(false);
@@ -909,6 +950,30 @@ export default function RepairDetail() {
         status: "APPROVED",
         notes: order.notes
       });
+
+      // Gửi thông báo đến Kỹ thuật viên phụ trách
+      try {
+        const instSerial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
+        const instName = [order.brandName, order.modelName].filter(Boolean).join(" ") || "Đàn piano";
+        notificationService.add({
+          type: "REPAIR_ORDER_APPROVED",
+          role: "REPAIR_TECHNICIAN",
+          targetUserId: order.technicianId,
+          targetUsername: order.technicianUsername || null,
+          title: "Báo cáo kiểm định đã được duyệt",
+          desc: `Đơn sửa chữa #${order.repairOrderId} (${instName} - Serial: ${instSerial}) đã được duyệt. Vui lòng tiến hành sửa chữa.`,
+          time: "Vừa xong",
+          data: {
+            repairOrderId: order.repairOrderId,
+            instrumentId: order.instrumentId,
+            technicianId: order.technicianId,
+            serialNumber: instSerial,
+          },
+        });
+      } catch (notifErr) {
+        console.warn("Lỗi gửi thông báo duyệt kiểm định:", notifErr);
+      }
+
       setShowWarningModal(false);
       setShowApproveModal(false);
       window.location.reload();
@@ -958,6 +1023,24 @@ export default function RepairDetail() {
       });
       syncOutbound();
 
+      // Gửi thông báo hủy đơn đến Kỹ thuật viên
+      try {
+        const instSerial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
+        const instName = [order.brandName, order.modelName].filter(Boolean).join(" ") || "Đàn piano";
+        notificationService.add({
+          type: "REPAIR_ORDER_CANCELLED",
+          role: "REPAIR_TECHNICIAN",
+          targetUserId: order.technicianId,
+          targetUsername: order.technicianUsername || null,
+          title: "Đơn sửa chữa đã bị hủy",
+          desc: `Đơn sửa chữa #${order.repairOrderId} (${instName} - Serial: ${instSerial}) đã bị hủy bởi Owner.`,
+          time: "Vừa xong",
+          data: { repairOrderId: order.repairOrderId, instrumentId: order.instrumentId, technicianId: order.technicianId },
+        });
+      } catch (notifErr) {
+        console.warn("Lỗi gửi thông báo hủy đơn sửa chữa:", notifErr);
+      }
+
       setShowCancelModal(false);
       window.location.reload();
     } catch (err) {
@@ -989,6 +1072,25 @@ export default function RepairDetail() {
         completionDate: new Date().toISOString(),
         notes: order.notes
       });
+
+      // Gửi thông báo nghiệm thu hoàn tất đến Kỹ thuật viên phụ trách
+      try {
+        const instSerial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
+        const instName = [order.brandName, order.modelName].filter(Boolean).join(" ") || "Đàn piano";
+        notificationService.add({
+          type: "REPAIR_ORDER_COMPLETED",
+          role: "REPAIR_TECHNICIAN",
+          targetUserId: order.technicianId,
+          targetUsername: order.technicianUsername || null,
+          title: "Đơn sửa chữa đã được nghiệm thu hoàn tất",
+          desc: `Đơn sửa chữa #${order.repairOrderId} (${instName} - Serial: ${instSerial}) đã được duyệt nghiệm thu hoàn tất.`,
+          time: "Vừa xong",
+          data: { repairOrderId: order.repairOrderId, instrumentId: order.instrumentId, technicianId: order.technicianId, serialNumber: instSerial },
+        });
+      } catch (notifErr) {
+        console.warn("Lỗi gửi thông báo nghiệm thu:", notifErr);
+      }
+
       window.location.reload();
     } catch (err) {
       alert(apiErrorMessage(err, "Không thể duyệt sửa chữa."));
@@ -1005,6 +1107,25 @@ export default function RepairDetail() {
         status: "INSPECTING",
         notes: (order.notes ? order.notes + "\n" : "") + "[Yêu cầu sửa lại]: " + reason
       });
+
+      // Gửi thông báo yêu cầu sửa lại đến Kỹ thuật viên phụ trách
+      try {
+        const instSerial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
+        const instName = [order.brandName, order.modelName].filter(Boolean).join(" ") || "Đàn piano";
+        notificationService.add({
+          type: "REPAIR_ORDER_REWORK",
+          role: "REPAIR_TECHNICIAN",
+          targetUserId: order.technicianId,
+          targetUsername: order.technicianUsername || null,
+          title: "Yêu cầu sửa chữa lại đàn",
+          desc: `Đơn sửa chữa #${order.repairOrderId} (${instName} - Serial: ${instSerial}) có yêu cầu sửa lại từ Owner: "${reason}".`,
+          time: "Vừa xong",
+          data: { repairOrderId: order.repairOrderId, instrumentId: order.instrumentId, technicianId: order.technicianId, serialNumber: instSerial },
+        });
+      } catch (notifErr) {
+        console.warn("Lỗi gửi thông báo yêu cầu sửa lại:", notifErr);
+      }
+
       window.location.reload();
     } catch (err) {
       alert(apiErrorMessage(err, "Không thể tạo yêu cầu sửa lại."));

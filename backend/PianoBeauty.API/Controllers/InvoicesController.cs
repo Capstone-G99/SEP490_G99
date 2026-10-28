@@ -139,6 +139,15 @@ public class InvoicesController : ControllerBase
             if (!string.IsNullOrWhiteSpace(invoice.Status)) existing.Status = invoice.Status;
             existing.ItemsJson = invoice.ItemsJson;
             if (invoice.PaymentNoteJson != null) existing.PaymentNoteJson = invoice.PaymentNoteJson;
+            if (invoice.FinalTotalAmount.HasValue) existing.FinalTotalAmount = invoice.FinalTotalAmount;
+            if (!string.IsNullOrWhiteSpace(invoice.ShortageResolution)) existing.ShortageResolution = invoice.ShortageResolution;
+            if (invoice.ShortageDeductedAmount.HasValue) existing.ShortageDeductedAmount = invoice.ShortageDeductedAmount;
+            if (invoice.ExchangeRate.HasValue) existing.ExchangeRate = invoice.ExchangeRate;
+            if (invoice.ReceivingRecordId.HasValue) existing.ReceivingRecordId = invoice.ReceivingRecordId;
+            if (!string.IsNullOrWhiteSpace(invoice.ReceivingCode)) existing.ReceivingCode = invoice.ReceivingCode;
+            if (!string.IsNullOrWhiteSpace(invoice.CompensationStatus)) existing.CompensationStatus = invoice.CompensationStatus;
+            if (invoice.CompensationNote != null) existing.CompensationNote = invoice.CompensationNote;
+            if (invoice.ReceivingRecordJson != null) existing.ReceivingRecordJson = invoice.ReceivingRecordJson;
             existing.UpdatedAt = DateTime.UtcNow;
 
             await _dbContext.SaveChangesAsync();
@@ -148,7 +157,7 @@ public class InvoicesController : ControllerBase
         {
             invoice.CreatedAt = DateTime.UtcNow;
             invoice.UpdatedAt = DateTime.UtcNow;
-            if (string.IsNullOrWhiteSpace(invoice.Status)) invoice.Status = "Confirmed";
+            if (string.IsNullOrWhiteSpace(invoice.Status)) invoice.Status = "PendingConfirmation";
 
             await _dbContext.CommercialInvoices.AddAsync(invoice);
             await _dbContext.SaveChangesAsync();
@@ -248,6 +257,111 @@ public class InvoicesController : ControllerBase
         _ => "application/octet-stream"
     };
 
+    public class UpdateInvoiceDto
+    {
+        public string? Status { get; set; }
+        public decimal? FinalTotalAmount { get; set; }
+        public string? ShortageResolution { get; set; }
+        public decimal? ShortageDeductedAmount { get; set; }
+        public decimal? ExchangeRate { get; set; }
+        public long? ReceivingRecordId { get; set; }
+        public string? ReceivingCode { get; set; }
+        public string? CompensationStatus { get; set; }
+        public string? CompensationNote { get; set; }
+        public string? ReceivingRecordJson { get; set; }
+        public string? PaymentNoteJson { get; set; }
+        public string? ContractStatus { get; set; }
+    }
+
+    [HttpPut("{id}")]
+    public async Task<IActionResult> UpdateInvoice(string id, [FromBody] UpdateInvoiceDto dto)
+    {
+        var invoice = await FindInvoiceAsync(id);
+        if (invoice == null)
+        {
+            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
+        }
+
+        if (!string.IsNullOrWhiteSpace(dto.Status)) invoice.Status = dto.Status;
+        if (dto.FinalTotalAmount.HasValue) invoice.FinalTotalAmount = dto.FinalTotalAmount.Value;
+        if (dto.ShortageResolution != null) invoice.ShortageResolution = dto.ShortageResolution;
+        if (dto.ShortageDeductedAmount.HasValue) invoice.ShortageDeductedAmount = dto.ShortageDeductedAmount.Value;
+        if (dto.ExchangeRate.HasValue) invoice.ExchangeRate = dto.ExchangeRate.Value;
+        if (dto.ReceivingRecordId.HasValue) invoice.ReceivingRecordId = dto.ReceivingRecordId.Value;
+        if (!string.IsNullOrWhiteSpace(dto.ReceivingCode)) invoice.ReceivingCode = dto.ReceivingCode;
+        if (dto.CompensationStatus != null) invoice.CompensationStatus = dto.CompensationStatus;
+        if (dto.CompensationNote != null) invoice.CompensationNote = dto.CompensationNote;
+        if (dto.ReceivingRecordJson != null) invoice.ReceivingRecordJson = dto.ReceivingRecordJson;
+        if (dto.PaymentNoteJson != null) invoice.PaymentNoteJson = dto.PaymentNoteJson;
+        invoice.UpdatedAt = DateTime.UtcNow;
+
+        var contractStatus = !string.IsNullOrWhiteSpace(dto.ContractStatus) ? dto.ContractStatus : (dto.Status == "WaitingDelivery" ? "InvoiceConfirmed" : dto.Status);
+        if (!string.IsNullOrWhiteSpace(contractStatus))
+        {
+            if (invoice.ContractId.HasValue)
+            {
+                var contract = await _dbContext.SalesContracts.FindAsync(invoice.ContractId.Value);
+                if (contract != null)
+                {
+                    contract.Status = contractStatus;
+                    contract.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(invoice.ContractNo))
+            {
+                var contracts = await _dbContext.SalesContracts
+                    .Where(c => c.ContractNo.ToLower() == invoice.ContractNo.ToLower())
+                    .ToListAsync();
+                foreach (var c in contracts)
+                {
+                    c.Status = contractStatus;
+                    c.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(invoice.ReceivingCode))
+        {
+            try
+            {
+                var existingRec = await _dbContext.ReceivingRecords
+                    .FirstOrDefaultAsync(r => r.ReceivingCode.ToLower() == invoice.ReceivingCode.ToLower());
+
+                if (existingRec == null)
+                {
+                    var newRec = new ReceivingRecord
+                    {
+                        ReceivingCode = invoice.ReceivingCode,
+                        SupplierId = 1,
+                        BatchId = null,
+                        Notes = invoice.CompensationNote ?? $"Phiếu nhập kho cho hóa đơn {invoice.InvoiceNo}",
+                        Status = "Completed",
+                        CreatedBy = 1,
+                        ReceivedDate = DateTime.UtcNow,
+                        CreatedAt = DateTime.UtcNow,
+                        UpdatedAt = DateTime.UtcNow,
+                        CifTotal = invoice.FinalTotalAmount ?? invoice.TotalAmount,
+                        ContainerName = invoice.PortOfDischarge
+                    };
+                    await _dbContext.ReceivingRecords.AddAsync(newRec);
+                }
+                else
+                {
+                    existingRec.Status = "Completed";
+                    existingRec.CifTotal = invoice.FinalTotalAmount ?? invoice.TotalAmount;
+                    existingRec.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[InvoicesController] Warning syncing receiving record: {ex.Message}");
+            }
+        }
+
+        await _dbContext.SaveChangesAsync();
+        return Ok(invoice);
+    }
+
     public class UpdatePaymentNoteDto
     {
         public string? PaymentNoteJson { get; set; }
@@ -283,6 +397,7 @@ public class InvoicesController : ControllerBase
     public class UpdateInvoiceStatusDto
     {
         public string Status { get; set; } = null!;
+        public string? ContractStatus { get; set; }
     }
 
     [HttpPut("{id}/status")]
@@ -309,12 +424,13 @@ public class InvoicesController : ControllerBase
         invoice.UpdatedAt = DateTime.UtcNow;
 
         // Cascade status to linked Sales Contract
+        var contractStatus = !string.IsNullOrWhiteSpace(dto.ContractStatus) ? dto.ContractStatus : (dto.Status == "WaitingDelivery" ? "InvoiceConfirmed" : dto.Status);
         if (invoice.ContractId.HasValue)
         {
             var contract = await _dbContext.SalesContracts.FindAsync(invoice.ContractId.Value);
             if (contract != null)
             {
-                contract.Status = dto.Status;
+                contract.Status = contractStatus;
                 contract.UpdatedAt = DateTime.UtcNow;
             }
         }
@@ -325,7 +441,7 @@ public class InvoicesController : ControllerBase
                 .ToListAsync();
             foreach (var c in contracts)
             {
-                c.Status = dto.Status;
+                c.Status = contractStatus;
                 c.UpdatedAt = DateTime.UtcNow;
             }
         }

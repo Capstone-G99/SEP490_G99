@@ -605,6 +605,12 @@
   transform: translateY(-1px);
 }
 
+.supplier-pill-badge.disabled {
+  opacity: 0.65;
+  cursor: not-allowed !important;
+  transform: none !important;
+}
+
 .supplier-badge-active {
   background: #ecfdf5;
   color: #047857;
@@ -699,6 +705,17 @@
   background: #f0fdf4;
   color: #16a34a;
   border-color: #bbf7d0;
+}
+
+.sup-action-icon-btn:disabled {
+  opacity: 0.35 !important;
+  cursor: not-allowed !important;
+  background: #f8fafc !important;
+  color: #94a3b8 !important;
+  border-color: #e2e8f0 !important;
+  transform: none !important;
+  box-shadow: none !important;
+  pointer-events: auto !important;
 }
 
 /* --------------------------------------------------------------------------

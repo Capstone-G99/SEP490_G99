@@ -25,6 +25,8 @@ import {
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
 import sparePartService from "../../api/sparePartService";
+import modal from "../../services/modalService";
+import { warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import "./PersonnelManagement.css";
 import "./InstrumentManagement.css";
@@ -56,8 +58,100 @@ const EMPTY_FORM = {
   minStockThreshold: 5,
 };
 
+
+export const groupSpareParts = (rawItems, customThresholds = {}) => {
+  if (!Array.isArray(rawItems)) return [];
+  const groupsMap = new Map();
+
+  for (const item of rawItems) {
+    // 1. Identify base code
+    const descMatch = (item.description || item.Description)?.match(/Mã linh kiện gốc:\s*([^|\n\r]+)/i);
+    let baseCode = descMatch ? descMatch[1].trim() : "";
+    if (!baseCode) {
+      baseCode = (item.partCode || item.PartCode || "").replace(/-\d+$/, '').trim();
+    }
+    if (!baseCode) baseCode = item.partCode || item.PartCode || "SP";
+
+    // 2. Identify base name (remove trailing box suffix like " (DB-01)")
+    const rawName = item.partName || item.PartName || "";
+    const baseName = rawName.replace(/\s*\([^)]*-\d+\)$/, '').trim() || rawName;
+
+    // 3. Category
+    const category = item.category || item.Category || "Khác";
+
+    // Group key
+    const groupKey = `${category}:::${baseCode}:::${baseName}`;
+
+    if (!groupsMap.has(groupKey)) {
+      groupsMap.set(groupKey, {
+        groupId: `group-${baseCode}-${category}`,
+        partCode: baseCode,
+        partName: baseName,
+        category: category,
+        unit: item.unit || item.Unit || "Cái",
+        items: [],
+      });
+    }
+
+    groupsMap.get(groupKey).items.push(item);
+  }
+
+  return Array.from(groupsMap.values()).map((g) => {
+    const totalBoxes = g.items.length;
+    const totalStock = g.items.reduce((s, it) => s + (Number(it.stockQuantity ?? it.StockQuantity) || 0), 0);
+    const firstItem = g.items[0];
+
+    // Group threshold: Check customThresholds (localStorage) first, then firstItem's threshold, default to 5
+    const storedThreshold = customThresholds[g.groupId];
+    const threshold = storedThreshold != null
+      ? Number(storedThreshold)
+      : Number(firstItem.minStockThreshold ?? firstItem.MinStockThreshold ?? 5);
+
+    const isBelow = totalStock < threshold;
+    const isOut = totalStock === 0;
+
+    return {
+      groupId: g.groupId,
+      sparePartId: firstItem.sparePartId || firstItem.SparePartId,
+      partCode: g.partCode,
+      partName: g.partName,
+      category: g.category,
+      unit: g.unit,
+      totalBoxes,
+      stockQuantity: totalStock,
+      minStockThreshold: threshold,
+      isBelowThreshold: isBelow,
+      isOutOfStock: isOut,
+      unitPrice: Number(firstItem.unitPrice ?? firstItem.UnitPrice ?? 0),
+      rawItems: g.items,
+      boxes: g.items.map((it, idx) => ({
+        boxIndex: idx + 1,
+        boxCode: it.partCode || it.PartCode,
+        boxName: it.partName || it.PartName,
+        stockQuantity: Number(it.stockQuantity ?? it.StockQuantity) || 0,
+        locationId: it.locationId || it.LocationId,
+        locationCode: it.locationCode || it.LocationCode,
+        locationName: it.locationName || it.LocationName,
+        description: it.description || it.Description,
+        sparePartId: it.sparePartId || it.SparePartId,
+        unitPrice: Number(it.unitPrice ?? it.UnitPrice ?? 0),
+      })),
+      priceBranches: firstItem.priceBranches || [],
+    };
+  });
+};
+
 export default function SparePartManagement() {
   const [items, setItems] = useState([]);
+  const [locations, setLocations] = useState([]);
+  const [customThresholds, setCustomThresholds] = useState(() => {
+    try {
+      const saved = localStorage.getItem("pb_spare_part_group_thresholds");
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -82,8 +176,8 @@ export default function SparePartManagement() {
     const next = !allExpanded;
     setAllExpanded(next);
     const updated = {};
-    items.forEach((it) => {
-      updated[it.sparePartId] = next;
+    groupedItems.forEach((it) => {
+      updated[it.groupId] = next;
     });
     setExpandedRows(updated);
   };
@@ -145,11 +239,12 @@ export default function SparePartManagement() {
     setError("");
     try {
       const params = {};
-      if (search.trim()) params.search = search.trim();
-      if (filterCategory) params.category = filterCategory;
-      if (filterBelowThreshold) params.belowThreshold = true;
-      const data = await sparePartService.getAll(params);
+      const [data, locs] = await Promise.all([
+        sparePartService.getAll(params),
+        warehouseLocationService.getAll().catch(() => []),
+      ]);
       setItems(Array.isArray(data) ? data : []);
+      setLocations(Array.isArray(locs) ? locs : []);
       setPage(1);
     } catch (cause) {
       setError(apiErrorMessage(cause, "Không thể tải danh sách linh kiện."));
@@ -175,28 +270,28 @@ export default function SparePartManagement() {
     setIsFormOpen(true);
   };
 
-  const handleEditClick = (item) => {
-    setEditingItem(item);
+  const handleEditClick = (group) => {
+    setEditingItem(group);
     setFormData({
-      partCode: item.partCode || "",
-      partName: item.partName || "",
-      description: item.description || "",
-      category: item.category || "Khác",
-      unit: item.unit || "Cái",
-      stockQuantity: item.stockQuantity ?? 0,
-      minStockThreshold: item.minStockThreshold ?? 5,
+      partCode: group.partCode || "",
+      partName: group.partName || "",
+      description: group.rawItems?.[0]?.description || "",
+      category: group.category || "Khác",
+      unit: group.unit || "Cái",
+      stockQuantity: group.stockQuantity ?? 0,
+      minStockThreshold: group.minStockThreshold ?? 5,
     });
     setFormError("");
     setIsFormOpen(true);
   };
 
-  const handleViewClick = (item) => {
-    setViewingItem(item);
+  const handleViewClick = (group) => {
+    setViewingItem(group);
     setIsDetailOpen(true);
   };
 
-  const handleDeleteClick = (item) => {
-    setDeletingItem(item);
+  const handleDeleteClick = (group) => {
+    setDeletingItem(group);
     setIsDeleteOpen(true);
   };
 
@@ -217,15 +312,35 @@ export default function SparePartManagement() {
     setFormError("");
     try {
       if (editingItem) {
-        const payload = {
-          partCode: formData.partCode.trim(),
-          partName: formData.partName.trim(),
-          description: formData.description?.trim() || null,
-          category: formData.category,
-          unit: formData.unit,
-          minStockThreshold: Number(formData.minStockThreshold) || 0,
-        };
-        await sparePartService.update(editingItem.sparePartId, payload);
+        const newThreshold = Math.max(0, Number(formData.minStockThreshold) || 0);
+
+        // 1. Lưu ngưỡng theo nhóm vào state và localStorage
+        const updatedThresholds = { ...customThresholds, [editingItem.groupId]: newThreshold };
+        setCustomThresholds(updatedThresholds);
+        try {
+          localStorage.setItem("pb_spare_part_group_thresholds", JSON.stringify(updatedThresholds));
+        } catch {}
+
+        // 2. Cập nhật tất cả các thùng trong nhóm lên DB
+        const targetItems = Array.isArray(editingItem.rawItems) && editingItem.rawItems.length > 0
+          ? editingItem.rawItems
+          : [editingItem];
+
+        for (const it of targetItems) {
+          const payload = {
+            partCode: it.partCode,
+            partName: it.partName,
+            description: it.description,
+            category: formData.category || it.category,
+            unit: formData.unit || it.unit,
+            minStockThreshold: newThreshold,
+          };
+          try {
+            await sparePartService.update(it.sparePartId, payload);
+          } catch (e) {
+            console.warn("Failed updating sparePart threshold:", it.sparePartId, e);
+          }
+        }
       } else {
         const payload = {
           partCode: formData.partCode.trim(),
@@ -249,7 +364,12 @@ export default function SparePartManagement() {
   const handleConfirmDelete = async () => {
     if (!deletingItem) return;
     try {
-      await sparePartService.remove(deletingItem.sparePartId);
+      const targetItems = Array.isArray(deletingItem.rawItems) && deletingItem.rawItems.length > 0
+        ? deletingItem.rawItems
+        : [deletingItem];
+      for (const it of targetItems) {
+        await sparePartService.remove(it.sparePartId);
+      }
       setIsDeleteOpen(false);
       setDeletingItem(null);
       await loadData();
@@ -258,18 +378,50 @@ export default function SparePartManagement() {
     }
   };
 
-  // Derived metrics — chỉ tính LK có threshold > 0 mới "dưới ngưỡng"
-  const total = items.length;
+  // Grouped items by base part
+  const groupedItems = useMemo(() => {
+    return groupSpareParts(items, customThresholds);
+  }, [items, customThresholds]);
+
+  // Client-side filtering on grouped items
+  const filteredItems = useMemo(() => {
+    let list = groupedItems;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter((g) =>
+        g.partCode.toLowerCase().includes(q) ||
+        g.partName.toLowerCase().includes(q) ||
+        (g.category && g.category.toLowerCase().includes(q)) ||
+        g.boxes.some((b) => b.boxCode.toLowerCase().includes(q) || (b.boxName && b.boxName.toLowerCase().includes(q)))
+      );
+    }
+    if (filterCategory) {
+      list = list.filter((g) => g.category === filterCategory);
+    }
+    if (filterBelowThreshold) {
+      list = list.filter((g) => g.isBelowThreshold && g.minStockThreshold > 0);
+    }
+    return list;
+  }, [groupedItems, search, filterCategory, filterBelowThreshold]);
+
+  const total = filteredItems.length;
+  const pagedItems = useMemo(() => {
+    const start = (page - 1) * PAGE_SIZE;
+    return filteredItems.slice(start, start + PAGE_SIZE);
+  }, [filteredItems, page]);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  // Derived metrics — tính theo nhóm linh kiện
   const belowThresholdCount = useMemo(
-    () => items.filter((i) =>
-      (i.minStockThreshold ?? 0) > 0 &&
-      (i.stockQuantity ?? 0) < (i.minStockThreshold ?? 0)
+    () => groupedItems.filter((g) =>
+      (g.minStockThreshold ?? 0) > 0 &&
+      (g.stockQuantity ?? 0) < (g.minStockThreshold ?? 0)
     ).length,
-    [items]
+    [groupedItems]
   );
   const outOfStockCount = useMemo(
-    () => items.filter((i) => (i.stockQuantity ?? 0) === 0).length,
-    [items]
+    () => groupedItems.filter((g) => (g.stockQuantity ?? 0) === 0).length,
+    [groupedItems]
   );
   const totalValue = useMemo(
     () =>
@@ -288,44 +440,51 @@ export default function SparePartManagement() {
     [items]
   );
 
-  const handleAddToNote = (item) => {
+  const handleAddToNote = (groupItem) => {
     setNoteItems((prev) => {
-      if (prev.some((n) => n.sparePartId === item.sparePartId)) return prev;
-      const threshold = item.minStockThreshold ?? 0;
-      const stock = item.stockQuantity ?? 0;
+      if (prev.some((n) => n.groupId === groupItem.groupId || n.sparePartId === groupItem.sparePartId)) return prev;
+      const threshold = groupItem.minStockThreshold ?? 0;
+      const stock = groupItem.stockQuantity ?? 0;
       const suggested = Math.max(1, threshold * 2 - stock);
       return [
         ...prev,
         {
-          sparePartId: item.sparePartId,
-          partCode: item.partCode || "",
-          partName: item.partName || "",
-          category: item.category || "",
-          unit: item.unit || "Cái",
+          groupId: groupItem.groupId,
+          sparePartId: groupItem.sparePartId,
+          partCode: groupItem.partCode || "",
+          partName: groupItem.partName || "",
+          category: groupItem.category || "",
+          unit: groupItem.unit || "Cái",
           stockQuantity: stock,
           minStockThreshold: threshold,
           suggestedQty: suggested,
           customQty: suggested,
-          purchasePrice: Number(item.unitPrice) || 0,
+          purchasePrice: Number(groupItem.unitPrice) || 0,
           addedAt: new Date().toISOString(),
         },
       ];
     });
   };
 
-  const handleRemoveFromNote = (sparePartId) => {
-    setNoteItems((prev) => prev.filter((it) => it.sparePartId !== sparePartId));
+  const handleRemoveFromNote = (idOrGroupId) => {
+    setNoteItems((prev) => prev.filter((it) => it.sparePartId !== idOrGroupId && it.groupId !== idOrGroupId));
   };
 
-  const handleUpdateNoteQty = (sparePartId, qty) => {
+  const handleUpdateNoteQty = (idOrGroupId, qty) => {
     const val = Math.max(1, Number(qty) || 1);
     setNoteItems((prev) =>
-      prev.map((it) => (it.sparePartId === sparePartId ? { ...it, customQty: val } : it))
+      prev.map((it) => (it.sparePartId === idOrGroupId || it.groupId === idOrGroupId ? { ...it, customQty: val } : it))
     );
   };
 
-  const handleClearNote = () => {
-    if (window.confirm("Bạn có chắc chắn muốn xóa toàn bộ linh kiện trong Note cần mua?")) {
+  const handleClearNote = async () => {
+    const confirmed = await modal.confirm({
+      title: "Xóa Note cần mua",
+      message: "Bạn có chắc chắn muốn xóa toàn bộ linh kiện trong Note cần mua?",
+      variant: "danger",
+      confirmText: "Xóa toàn bộ"
+    });
+    if (confirmed) {
       setNoteItems([]);
     }
   };
@@ -337,13 +496,6 @@ export default function SparePartManagement() {
       state: { noteSpareParts: noteItems },
     });
   };
-
-  // Pagination
-  const pagedItems = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
-    return items.slice(start, start + PAGE_SIZE);
-  }, [items, page]);
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const formatCurrency = (value) =>
     `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
@@ -551,36 +703,23 @@ export default function SparePartManagement() {
                         </td>
                       </tr>
                     ) : (
-                      pagedItems.map((item) => {
-                        const isBelow = (item.stockQuantity ?? 0) < (item.minStockThreshold ?? 0);
-                        const isOut = (item.stockQuantity ?? 0) === 0;
-                        // Hết hàng có ngưỡng = 0 thì KHÔNG tính là "Dưới ngưỡng"
-                        // (chỉ LK có threshold > 0 mà stock < threshold mới là dưới ngưỡng)
-                        const threshold = item.minStockThreshold ?? 0;
+                      pagedItems.map((group) => {
+                        const isBelow = (group.stockQuantity ?? 0) < (group.minStockThreshold ?? 0);
+                        const isOut = (group.stockQuantity ?? 0) === 0;
+                        const threshold = group.minStockThreshold ?? 0;
                         const showBelow = isBelow && threshold > 0;
-                        const isExpanded = expandedRows[item.sparePartId] ?? true;
-                        const branches =
-                          Array.isArray(item.priceBranches) && item.priceBranches.length > 0
-                            ? item.priceBranches
-                            : (item.stockQuantity > 0 || (item.totalBoxes ?? 0) > 0)
-                            ? [
-                                {
-                                  unitCost: item.unitPrice ?? 0,
-                                  totalBoxes: item.totalBoxes ?? 1,
-                                  totalQuantity: item.stockQuantity ?? 0,
-                                },
-                              ]
-                            : [];
+                        const isExpanded = expandedRows[group.groupId] ?? true;
+                        const branches = Array.isArray(group.priceBranches) ? group.priceBranches : [];
 
                         return (
-                          <Fragment key={item.sparePartId}>
+                          <Fragment key={group.groupId}>
                             <tr className={`spm-parent-row ${isExpanded ? "expanded" : ""}`}>
                               <td className="text-center">
                                 <button
                                   type="button"
                                   className={`spm-toggle-btn ${isExpanded ? "expanded" : ""}`}
-                                  onClick={() => toggleRow(item.sparePartId)}
-                                  title={isExpanded ? "Thu gọn nhánh giá" : "Mở rộng nhánh giá"}
+                                  onClick={() => toggleRow(group.groupId)}
+                                  title={isExpanded ? "Thu gọn danh sách thùng" : "Mở rộng danh sách thùng"}
                                 >
                                   <ChevronRight
                                     size={16}
@@ -592,31 +731,33 @@ export default function SparePartManagement() {
                                 </button>
                               </td>
                               <td className="text-center">
-                                <span className="spm-id-badge">{item.partCode}</span>
+                                <span className="spm-id-badge" style={{ fontWeight: 700, color: "#1e40af", background: "#eff6ff", borderColor: "#bfdbfe" }}>
+                                  {group.partCode}
+                                </span>
                               </td>
                               <td>
-                                <div className="spm-part-name">{item.partName}</div>
-                                {item.description && (
-                                  <div className="spm-part-desc">{item.description}</div>
-                                )}
+                                <div className="spm-part-name" style={{ fontSize: "14px" }}>{group.partName}</div>
+                                <div className="spm-part-desc" style={{ color: "#64748b" }}>
+                                  {group.totalBoxes} thùng lưu trữ tại các vị trí kệ kho
+                                </div>
                               </td>
                               <td>
-                                {item.category ? (
+                                {group.category ? (
                                   <span className="spm-category-tag">
                                     <Tag size={10} style={{ marginRight: 4 }} />
-                                    {item.category}
+                                    {group.category}
                                   </span>
                                 ) : (
                                   "—"
                                 )}
                               </td>
                               <td className="text-center">
-                                <span className="spm-category-tag" style={{ fontWeight: 600 }}>
+                                <span className="spm-category-tag" style={{ fontWeight: 700, background: "#ecfdf5", color: "#065f46", border: "1px solid #a7f3d0" }}>
                                   <Package size={12} style={{ marginRight: 4, color: "#0e7c66" }} />
-                                  {item.totalBoxes != null ? `${item.totalBoxes} thùng` : "0 thùng"}
+                                  {group.totalBoxes} thùng
                                 </span>
                               </td>
-                              <td className="text-center">{item.unit}</td>
+                              <td className="text-center" style={{ fontWeight: 600 }}>{group.unit}</td>
                               <td className="text-center">
                                 <div className="spm-stock-cell">
                                   <span
@@ -624,12 +765,12 @@ export default function SparePartManagement() {
                                       isOut ? "danger" : showBelow ? "warning" : "success"
                                     }`}
                                   >
-                                    {item.stockQuantity}
+                                    {group.stockQuantity.toLocaleString()}
                                   </span>
-                                  <span className="spm-stock-threshold">
+                                  <span className="spm-stock-threshold" title="Ngưỡng cảnh báo áp dụng cho cả nhóm linh kiện">
                                     {isOut && threshold === 0
                                       ? "(chưa nhập kho)"
-                                      : `/ ngưỡng ${item.minStockThreshold}`}
+                                      : `/ ngưỡng nhóm ${group.minStockThreshold}`}
                                   </span>
                                 </div>
                               </td>
@@ -640,7 +781,7 @@ export default function SparePartManagement() {
                                       <span className="spm-badge-dot spm-bg-danger"></span>
                                       Hết hàng
                                     </span>
-                                    {noteItems.some((n) => n.sparePartId === item.sparePartId) ? (
+                                    {noteItems.some((n) => n.groupId === group.groupId || n.sparePartId === group.sparePartId) ? (
                                       <button
                                         type="button"
                                         className="spm-note-btn in-note"
@@ -653,8 +794,8 @@ export default function SparePartManagement() {
                                       <button
                                         type="button"
                                         className="spm-note-btn add"
-                                        onClick={() => handleAddToNote(item)}
-                                        title="Thêm linh kiện này vào Note cần mua"
+                                        onClick={() => handleAddToNote(group)}
+                                        title="Thêm nhóm linh kiện này vào Note cần mua"
                                       >
                                         + Thêm vào Note
                                       </button>
@@ -671,7 +812,7 @@ export default function SparePartManagement() {
                                       <span className="spm-badge-dot spm-bg-danger"></span>
                                       Dưới ngưỡng
                                     </span>
-                                    {noteItems.some((n) => n.sparePartId === item.sparePartId) ? (
+                                    {noteItems.some((n) => n.groupId === group.groupId || n.sparePartId === group.sparePartId) ? (
                                       <button
                                         type="button"
                                         className="spm-note-btn in-note"
@@ -684,8 +825,8 @@ export default function SparePartManagement() {
                                       <button
                                         type="button"
                                         className="spm-note-btn add"
-                                        onClick={() => handleAddToNote(item)}
-                                        title="Thêm linh kiện này vào Note cần mua"
+                                        onClick={() => handleAddToNote(group)}
+                                        title="Thêm nhóm linh kiện này vào Note cần mua"
                                       >
                                         + Thêm vào Note
                                       </button>
@@ -702,22 +843,22 @@ export default function SparePartManagement() {
                                 <div className="spm-actions">
                                   <button
                                     className="spm-icon-btn"
-                                    onClick={() => handleViewClick(item)}
-                                    title="Xem chi tiết"
+                                    onClick={() => handleViewClick(group)}
+                                    title="Xem chi tiết nhóm linh kiện"
                                   >
                                     <Eye size={15} />
                                   </button>
                                   <button
                                     className="spm-icon-btn"
-                                    onClick={() => handleEditClick(item)}
-                                    title="Chỉnh sửa"
+                                    onClick={() => handleEditClick(group)}
+                                    title="Chỉnh sửa thông tin & cài đặt ngưỡng nhóm"
                                   >
                                     <Pencil size={15} />
                                   </button>
                                   <button
                                     className="spm-icon-btn danger"
-                                    onClick={() => handleDeleteClick(item)}
-                                    title="Xóa"
+                                    onClick={() => handleDeleteClick(group)}
+                                    title="Xóa nhóm linh kiện này"
                                   >
                                     <Trash2 size={15} />
                                   </button>
@@ -726,71 +867,108 @@ export default function SparePartManagement() {
                             </tr>
                             {isExpanded && (
                               <tr className="spm-branch-expansion-row">
-                                <td colSpan="9" className="spm-branch-expansion-cell">
+                                <td colSpan="9" className="spm-branch-expansion-cell" style={{ background: "#f8fafc", padding: "14px 18px" }}>
                                   <div className="spm-branches-container">
-                                    <div className="spm-branches-title">
-                                      <Layers size={14} className="spm-branches-title-icon" />
-                                      <span>Nhánh giá nhập từ lô hàng ({branches.length} mức giá)</span>
-                                    </div>
-                                    {branches.length === 0 ? (
-                                      <div className="spm-branches-empty">
-                                        Chưa có lô hàng nhập kho nào ghi nhận giá cho linh kiện này.
+                                    <div className="spm-branches-title" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                        <Package size={15} color="#0e7c66" />
+                                        <span style={{ fontWeight: 700, color: "#0f172a" }}>
+                                          Chi tiết các thùng thuộc nhóm ({group.boxes.length} thùng)
+                                        </span>
                                       </div>
-                                    ) : (
-                                      <div className="spm-branches-table-wrapper">
-                                        <table className="spm-branches-subtable">
-                                          <thead>
-                                            <tr>
-                                              <th style={{ width: 80 }} className="text-center">NHÁNH</th>
-                                              <th>GIÁ</th>
-                                              <th className="text-center">TỔNG SỐ THÙNG CÓ GIÁ ĐẤY</th>
-                                              <th className="text-center">TỔNG SỐ LƯỢNG</th>
-                                            </tr>
-                                          </thead>
-                                          <tbody>
-                                            {branches.map((b, bIdx) => (
-                                              <tr key={bIdx}>
-                                                <td className="text-center">
-                                                  <span className="spm-branch-num-badge">Nhánh {bIdx + 1}</span>
+                                      <span style={{ fontSize: "12px", color: "#64748b" }}>
+                                        Tổng tồn: <strong style={{ color: "#0f172a" }}>{group.stockQuantity.toLocaleString()} {group.unit}</strong> • Ngưỡng nhóm: <strong style={{ color: "#2563eb" }}>{group.minStockThreshold} {group.unit}</strong>
+                                      </span>
+                                    </div>
+
+                                    <div className="spm-branches-table-wrapper" style={{ borderRadius: "8px", border: "1px solid #e2e8f0", background: "#ffffff" }}>
+                                      <table className="spm-branches-subtable" style={{ width: "100%", fontSize: "12px" }}>
+                                        <thead>
+                                          <tr style={{ background: "#f1f5f9" }}>
+                                            <th style={{ width: 50 }} className="text-center">STT</th>
+                                            <th style={{ width: 140 }}>MÃ THÙNG</th>
+                                            <th>TÊN THÙNG / PHÂN LOẠI</th>
+                                            <th className="text-center" style={{ width: 220 }}>VỊ TRÍ KHO</th>
+                                            <th className="text-center" style={{ width: 140 }}>SỐ LƯỢNG / THÙNG</th>
+                                            <th className="text-center" style={{ width: 140 }}>ĐƠN GIÁ</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody>
+                                          {group.boxes.map((box, bIdx) => {
+                                            const loc = locations.find((l) => Number(l.locationId) === Number(box.locationId));
+                                            return (
+                                              <tr key={box.sparePartId || bIdx}>
+                                                <td className="text-center" style={{ color: "#64748b" }}>{bIdx + 1}</td>
+                                                <td>
+                                                  <span className="spm-id-badge" style={{ background: "#f0fdf4", color: "#166534", borderColor: "#bbf7d0", fontWeight: 700 }}>
+                                                    {box.boxCode}
+                                                  </span>
                                                 </td>
                                                 <td>
-                                                  <span className="spm-branch-price-text">
-                                                    {formatCurrency(b.unitCost)}
-                                                  </span>
-                                                  <span className="spm-branch-unit-text"> / {item.unit}</span>
-                                                  {Number(b.unitCost) === 0 && (
-                                                    <span
-                                                      style={{
-                                                        marginLeft: 8,
-                                                        fontSize: 11,
-                                                        padding: "2px 6px",
-                                                        background: "#fef3c7",
-                                                        color: "#92400e",
-                                                        borderRadius: 4,
-                                                        border: "1px solid #fde68a",
-                                                        fontWeight: 600,
-                                                      }}
-                                                    >
-                                                      Ngoài PO (Dư)
-                                                    </span>
+                                                  <div style={{ fontWeight: 600, color: "#1e293b" }}>{box.boxName}</div>
+                                                  {box.description && (
+                                                    <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>{box.description}</div>
                                                   )}
                                                 </td>
                                                 <td className="text-center">
-                                                  <span className="spm-branch-box-badge">
-                                                    <Package size={13} style={{ marginRight: 5 }} />
-                                                    <b>{b.totalBoxes}</b>&nbsp;thùng
-                                                  </span>
+                                                  {loc ? (
+                                                    <span className="spm-category-tag" style={{ background: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe" }}>
+                                                      <MapPin size={11} style={{ marginRight: 3, verticalAlign: "-1px" }} />
+                                                      {loc.locationName || loc.locationCode} ({loc.locationCode})
+                                                    </span>
+                                                  ) : (
+                                                    <span style={{ color: "#94a3b8", fontSize: "12px" }}>Chưa xếp kệ</span>
+                                                  )}
                                                 </td>
                                                 <td className="text-center">
-                                                  <span className="spm-branch-qty-text">
-                                                    {Number(b.totalQuantity).toLocaleString("vi-VN")}
-                                                  </span>
-                                                  <span className="spm-branch-unit-text"> {item.unit}</span>
+                                                  <strong style={{ color: "#0f172a", fontSize: "13px" }}>{Number(box.stockQuantity).toLocaleString()}</strong> {group.unit}
+                                                </td>
+                                                <td className="text-center">
+                                                  {Number(box.unitPrice) > 0 ? `${formatCurrency(box.unitPrice)} / ${group.unit}` : "—"}
                                                 </td>
                                               </tr>
-                                            ))}
-                                          </tbody>
-                                        </table>
+                                            );
+                                          })}
+                                        </tbody>
+                                      </table>
+                                    </div>
+
+                                    {branches.length > 0 && (
+                                      <div style={{ marginTop: 12 }}>
+                                        <div style={{ fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: 6 }}>
+                                          Mức giá nhập theo lô:
+                                        </div>
+                                        <div className="spm-branches-table-wrapper" style={{ borderRadius: "8px", border: "1px solid #e2e8f0", background: "#ffffff" }}>
+                                          <table className="spm-branches-subtable" style={{ width: "100%", fontSize: "12px" }}>
+                                            <thead>
+                                              <tr style={{ background: "#f1f5f9" }}>
+                                                <th style={{ width: 80 }} className="text-center">NHÁNH</th>
+                                                <th>GIÁ NHẬP</th>
+                                                <th className="text-center">TỔNG THÙNG</th>
+                                                <th className="text-center">TỔNG SỐ LƯỢNG</th>
+                                              </tr>
+                                            </thead>
+                                            <tbody>
+                                              {branches.map((b, bIdx) => (
+                                                <tr key={bIdx}>
+                                                  <td className="text-center">
+                                                    <span className="spm-branch-num-badge">Nhánh {bIdx + 1}</span>
+                                                  </td>
+                                                  <td>
+                                                    <span className="spm-branch-price-text">{formatCurrency(b.unitCost)}</span>
+                                                    <span className="spm-branch-unit-text"> / {group.unit}</span>
+                                                  </td>
+                                                  <td className="text-center">
+                                                    <b>{b.totalBoxes}</b> thùng
+                                                  </td>
+                                                  <td className="text-center">
+                                                    <b>{Number(b.totalQuantity).toLocaleString("vi-VN")}</b> {group.unit}
+                                                  </td>
+                                                </tr>
+                                              ))}
+                                            </tbody>
+                                          </table>
+                                        </div>
                                       </div>
                                     )}
                                   </div>
@@ -916,7 +1094,7 @@ export default function SparePartManagement() {
                   </div>
                 </div>
                 <div className="spm-form-group">
-                  <label>Số lượng tồn</label>
+                  <label>{editingItem ? `Tổng tồn kho nhóm (${editingItem.totalBoxes || 1} thùng)` : "Số lượng tồn"}</label>
                   <input
                     type="number"
                     min="0"
@@ -933,7 +1111,7 @@ export default function SparePartManagement() {
                   </span>
                 </div>
                 <div className="spm-form-group">
-                  <label>Ngưỡng tồn kho</label>
+                  <label>{editingItem ? `Ngưỡng cảnh báo theo nhóm (${formData.unit || "đơn vị"})` : "Ngưỡng tồn kho"}</label>
                   <input
                     type="number"
                     min="0"
@@ -943,6 +1121,11 @@ export default function SparePartManagement() {
                       setFormData({ ...formData, minStockThreshold: e.target.value })
                     }
                   />
+                  {editingItem && (
+                    <span className="spm-field-hint" style={{ color: "#2563eb", fontWeight: 500 }}>
+                      💡 Ngưỡng cảnh báo áp dụng cho tổng số lượng của toàn bộ các thùng trong nhóm.
+                    </span>
+                  )}
                 </div>
                 <div className="spm-form-group full-width">
                   <label>Mô tả</label>
@@ -979,6 +1162,11 @@ export default function SparePartManagement() {
             <div className="spm-detail-header">
               <PackageOpen size={32} style={{ marginBottom: 8 }} />
               <h2 className="spm-detail-name">{viewingItem.partName}</h2>
+              {viewingItem.totalBoxes != null && (
+                <div style={{ color: "#0e7c66", fontWeight: 600, fontSize: "13px", marginTop: "2px" }}>
+                  Gồm {viewingItem.totalBoxes} thùng linh kiện
+                </div>
+              )}
               <p className="spm-detail-meta">
                 {viewingItem.category || "Chưa phân loại"} • Đơn vị: {viewingItem.unit}
               </p>
@@ -999,8 +1187,8 @@ export default function SparePartManagement() {
                 </strong>
               </div>
               <div className="spm-detail-row">
-                <span>Ngưỡng cảnh báo</span>
-                <strong>{viewingItem.minStockThreshold} {viewingItem.unit}</strong>
+                <span>Ngưỡng cảnh báo theo nhóm</span>
+                <strong style={{ color: "#2563eb" }}>{viewingItem.minStockThreshold} {viewingItem.unit}</strong>
               </div>
               <div className="spm-detail-row">
                 <span>Trạng thái</span>
@@ -1095,6 +1283,46 @@ export default function SparePartManagement() {
                   )}
                 </strong>
               </div>
+              {Array.isArray(viewingItem.boxes) && viewingItem.boxes.length > 0 && (
+                <div className="spm-detail-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+                  <span style={{ fontWeight: 600, color: "#0f172a" }}>Danh sách {viewingItem.boxes.length} thùng trong nhóm:</span>
+                  <div style={{ width: "100%", overflowX: "auto" }}>
+                    <table className="spm-branches-subtable" style={{ width: "100%", marginTop: 4, fontSize: "12px" }}>
+                      <thead>
+                        <tr style={{ background: "#f1f5f9" }}>
+                          <th style={{ width: 45 }} className="text-center">STT</th>
+                          <th>MÃ THÙNG</th>
+                          <th>VỊ TRÍ KHO</th>
+                          <th className="text-center">SỐ LƯỢNG</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {viewingItem.boxes.map((bx, i) => {
+                          const loc = locations.find((l) => Number(l.locationId) === Number(bx.locationId));
+                          return (
+                            <tr key={bx.sparePartId || i}>
+                              <td className="text-center" style={{ color: "#64748b" }}>{i + 1}</td>
+                              <td><span className="spm-id-badge" style={{ fontWeight: 700, color: "#166534", background: "#f0fdf4" }}>{bx.boxCode}</span></td>
+                              <td>
+                                {loc ? (
+                                  <span style={{ color: "#1d4ed8", fontWeight: 600 }}>
+                                    {loc.locationName || loc.locationCode} ({loc.locationCode})
+                                  </span>
+                                ) : (
+                                  bx.locationName || bx.locationCode || (bx.locationId ? `Kệ vị trí #${bx.locationId}` : "Chưa xếp kệ")
+                                )}
+                              </td>
+                              <td className="text-center">
+                                <strong>{bx.stockQuantity}</strong> {viewingItem.unit}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                                        </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
               {viewingItem.description && (
                 <div className="spm-detail-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
                   <span>Mô tả</span>
@@ -1304,7 +1532,7 @@ export default function SparePartManagement() {
                           </tr>
                         );
                       })}
-                    </tbody>
+                                        </tbody>
                     <tfoot>
                       <tr style={{ background: "var(--spm-bg-soft, #f9fafb)" }}>
                         <td

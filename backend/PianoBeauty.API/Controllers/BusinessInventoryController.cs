@@ -205,7 +205,7 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     }
 
     [HttpGet("instrument-groups")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF,REPAIR_TECHNICIAN,ACCOUNTANT")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF,REPAIR_TECHNICIAN,ACCOUNTANT,SALE_STAFF,SALE")]
     public async Task<IActionResult> InstrumentGroups(CancellationToken ct)
     {
         var instruments = await db.Instruments.AsNoTracking().Include(i => i.Model).ThenInclude(m => m.Brand).Include(i => i.PriceVersion)

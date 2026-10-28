@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { getCurrentUser } from "../../api/authStorage.js";
 import userService from "../../api/userService.js";
 import { apiErrorMessage } from "../../api/apiError.js";
 import { businessGet, businessPost } from "../../api/businessService.js";
@@ -77,6 +79,32 @@ const statsConfig = [
 ];
 
 export default function PersonnelPage() {
+  const navigate = useNavigate();
+  const user = getCurrentUser();
+  const currentUserRole = (user?.role || user?.roleCode || '').trim().toUpperCase();
+  const isAdmin = currentUserRole === 'ADMIN';
+
+  useEffect(() => {
+    if (currentUserRole && !isAdmin) {
+      if (['BUSINESS_OWNER', 'OWNER'].includes(currentUserRole)) {
+        navigate('/admin-dashboard', { replace: true });
+      } else if (['STAFF', 'WAREHOUSE_STAFF'].includes(currentUserRole)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (currentUserRole === 'REPAIR_TECHNICIAN' || currentUserRole === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(currentUserRole)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (currentUserRole === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else if (['MANAGER', 'WAREHOUSE_MANAGER'].includes(currentUserRole)) {
+        navigate('/manager/inventory-task-assignment', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [currentUserRole, isAdmin, navigate]);
+
+
   const [keyword, setKeyword] = useState("");
 
   const [role, setRole] = useState("all");
@@ -136,8 +164,9 @@ export default function PersonnelPage() {
   };
 
   useEffect(() => {
+    if (currentUserRole && !isAdmin) return;
     loadStaff();
-  }, []);
+  }, [currentUserRole, isAdmin]);
 
   const filteredStaff = useMemo(() => {
     const q = keyword.trim().toLocaleLowerCase("vi");
@@ -220,13 +249,14 @@ export default function PersonnelPage() {
 
   const handleResetPassword = async (userId) => {
     try {
-      if (window.confirm("Bạn có chắc chắn muốn cấp lại mật khẩu cho người dùng này?")) {
+      const confirmed = await modal.confirm({ title: "Cấp lại mật khẩu", message: "Bạn có chắc chắn muốn cấp lại mật khẩu cho người dùng này?", variant: "warning", confirmText: "Cấp lại mật khẩu" });
+      if (confirmed) {
         const result = await userService.resetPassword(userId);
-        alert(`Mật khẩu mới đã được tạo:\n\n${result.newPassword}\n\nVui lòng cung cấp mật khẩu này cho người dùng.`);
+        await modal.alert(`Mật khẩu mới đã được tạo:\n\n${result.newPassword}\n\nVui lòng cung cấp mật khẩu này cho người dùng.`, "Cấp lại mật khẩu thành công", { variant: "success" });
         loadStaff();
       }
     } catch (error) {
-      alert("Lỗi khi cấp lại mật khẩu: " + apiErrorMessage(error));
+      await modal.alert("Lỗi khi cấp lại mật khẩu: " + apiErrorMessage(error), "Lỗi", { variant: "danger" });
     }
   };
 

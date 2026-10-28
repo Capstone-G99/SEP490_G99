@@ -231,7 +231,7 @@ public static class RepairRules
             "PENDING" => next is "INSPECTING" or "CANCELLED",
             "INSPECTING" => next is "PENDING_REVIEW" or "CANCELLED",
             "PENDING_REVIEW" => next is "REJECTED" or "APPROVED" or "CANCELLED" or "INSPECTING",
-            "APPROVED" => next is "IN_PROGRESS" or "CANCELLED",
+            "APPROVED" => next is "IN_PROGRESS" or "CANCELLED" or "PENDING_REVIEW",
             "IN_PROGRESS" => next is "PENDING_QA" or "CANCELLED",
             "PENDING_QA" => next is "COMPLETED" or "IN_PROGRESS" or "INSPECTING" or "CANCELLED",
             _ => false

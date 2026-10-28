@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { getCurrentUser } from "../../api/authStorage.js";
 import { CheckCircle2, KeyRound, RefreshCw, Search, X } from "lucide-react";
 import userService from "../../api/userService";
 import { apiErrorMessage } from "../../api/apiError";
@@ -17,6 +19,32 @@ const statusLabels = {
 };
 
 export default function PasswordResetRequests() {
+  const navigate = useNavigate();
+  const user = getCurrentUser();
+  const currentUserRole = (user?.role || user?.roleCode || '').trim().toUpperCase();
+  const isAdmin = currentUserRole === 'ADMIN';
+
+  useEffect(() => {
+    if (currentUserRole && !isAdmin) {
+      if (['BUSINESS_OWNER', 'OWNER'].includes(currentUserRole)) {
+        navigate('/admin-dashboard', { replace: true });
+      } else if (['STAFF', 'WAREHOUSE_STAFF'].includes(currentUserRole)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (currentUserRole === 'REPAIR_TECHNICIAN' || currentUserRole === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(currentUserRole)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (currentUserRole === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else if (['MANAGER', 'WAREHOUSE_MANAGER'].includes(currentUserRole)) {
+        navigate('/manager/inventory-task-assignment', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [currentUserRole, isAdmin, navigate]);
+
+
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState(null);
@@ -46,7 +74,7 @@ export default function PasswordResetRequests() {
     finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { loadRequests(); }, [loadRequests]);
+  useEffect(() => { if (currentUserRole && !isAdmin) return; loadRequests(); }, [currentUserRole, isAdmin, loadRequests]);
 
   const processRequest = async (request, approve) => {
     setProcessingId(request.requestId);
@@ -64,6 +92,10 @@ export default function PasswordResetRequests() {
       setProcessingId(null);
     }
   };
+
+  if (currentUserRole && !isAdmin) {
+    return null;
+  }
 
   return <div className="personnel-management-page">
     <Sidebar />

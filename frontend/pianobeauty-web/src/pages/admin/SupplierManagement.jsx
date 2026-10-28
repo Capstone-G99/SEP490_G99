@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { getCurrentUser } from "../../api/authStorage.js";
 import {
   Building2,
   CheckCircle2,
@@ -25,6 +27,8 @@ import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import { supplierService } from "../../api/supplyService.js";
 import { apiErrorMessage } from "../../api/apiError.js";
+import { salesContractService } from "../../services/salesContractService";
+import { invoiceService } from "../../services/invoiceService";
 import "./PersonnelManagement.css";
 import "./SupplierManagement.css";
 
@@ -68,7 +72,31 @@ const getAvatarGradient = (str) => {
 };
 
 export default function SupplierManagement() {
+  const navigate = useNavigate();
+  const user = getCurrentUser();
+  const role = user?.role?.trim().toUpperCase();
+
+  useEffect(() => {
+    if (role && !["BUSINESS_OWNER", "OWNER"].includes(role)) {
+      if (role === "ADMIN") {
+        navigate("/personnel-management", { replace: true });
+      } else if (["STAFF", "WAREHOUSE_STAFF"].includes(role)) {
+        navigate("/staff/inventory-stocktake", { replace: true });
+      } else if (role === "REPAIR_TECHNICIAN") {
+        navigate("/staff/repair-tasks", { replace: true });
+      } else if (["SALE_STAFF", "SALE"].includes(role)) {
+        navigate("/outbound-orders?tab=handovers", { replace: true });
+      } else if (role === "ACCOUNTANT") {
+        navigate("/accounting", { replace: true });
+      } else {
+        navigate("/login", { replace: true });
+      }
+    }
+  }, [role, navigate]);
+
   const [suppliers, setSuppliers] = useState([]);
+  const [contracts, setContracts] = useState(() => salesContractService.getAll() || []);
+  const [invoices, setInvoices] = useState(() => invoiceService.getAll() || []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -106,9 +134,68 @@ export default function SupplierManagement() {
     }
   };
 
+  const loadContractsAndInvoices = async () => {
+    try {
+      const [scList, invList] = await Promise.all([
+        salesContractService.fetchAll().catch(() => salesContractService.getAll()),
+        invoiceService.fetchAll().catch(() => invoiceService.getAll()),
+      ]);
+      if (Array.isArray(scList)) setContracts(scList);
+      if (Array.isArray(invList)) setInvoices(invList);
+    } catch {
+      // Fallback already populated
+    }
+  };
+
   useEffect(() => {
+    if (role && !["BUSINESS_OWNER", "OWNER"].includes(role)) return;
     loadSuppliers();
-  }, []);
+    loadContractsAndInvoices();
+  }, [role]);
+
+  // Match a supplier against seller name or supplier id
+  const isSupplierMatch = (supplier, entitySellerName, entitySupplierId) => {
+    if (!supplier) return false;
+    if (entitySupplierId && (String(supplier.supplierId) === String(entitySupplierId) || String(supplier.id) === String(entitySupplierId))) {
+      return true;
+    }
+    if (!entitySellerName || !supplier.supplierName) return false;
+
+    const sName = supplier.supplierName.trim().toLowerCase();
+    const sCode = (supplier.supplierCode || "").trim().toLowerCase();
+    const seller = entitySellerName.trim().toLowerCase();
+
+    if (sName === seller) return true;
+    if (sCode && (seller === sCode || seller.includes(sCode) || sCode.includes(seller))) return true;
+    if (seller.includes(sName) || sName.includes(seller)) return true;
+
+    return false;
+  };
+
+  // Check if a supplier has active Sales Contracts or Invoices (in progress / not finished)
+  const getActiveSupplierWorkflows = (supplier) => {
+    if (!supplier) return { hasActive: false, activeContracts: [], activeInvoices: [] };
+
+    // Contracts in progress (not cancelled and not completed)
+    const activeContracts = (contracts || []).filter((c) => {
+      const isMatch = isSupplierMatch(supplier, c.sellerName, c.supplierId);
+      const isActive = c.status !== "Cancelled" && c.status !== "Completed";
+      return isMatch && isActive;
+    });
+
+    const activeContractNos = new Set(activeContracts.map((c) => c.contractNo).filter(Boolean));
+
+    // Invoices in progress (not cancelled and not completed)
+    const activeInvoices = (invoices || []).filter((inv) => {
+      const isDirectMatch = isSupplierMatch(supplier, inv.sellerName, inv.supplierId);
+      const isContractMatch = inv.contractNo && activeContractNos.has(inv.contractNo);
+      const isActive = inv.status !== "Cancelled" && inv.status !== "Completed";
+      return (isDirectMatch || isContractMatch) && isActive;
+    });
+
+    const hasActive = activeContracts.length > 0 || activeInvoices.length > 0;
+    return { hasActive, activeContracts, activeInvoices };
+  };
 
   // Filtered & Sorted suppliers
   const filteredSuppliers = useMemo(() => {
@@ -251,6 +338,19 @@ export default function SupplierManagement() {
         await supplierService.create(payload);
         showToast(`Đã thêm mới nhà cung cấp "${payload.supplierName}".`);
       } else {
+        if (payload.status === "Inactive") {
+          const targetSupplier = suppliers.find((s) => s.supplierId === editingId);
+          const { hasActive, activeContracts, activeInvoices } = getActiveSupplierWorkflows(targetSupplier);
+          if (hasActive) {
+            const details = [
+              activeContracts.length > 0 ? `${activeContracts.length} Hợp đồng (${activeContracts.map((c) => c.contractNo).join(", ")})` : null,
+              activeInvoices.length > 0 ? `${activeInvoices.length} Invoice (${activeInvoices.map((i) => i.invoiceNo).join(", ")})` : null,
+            ].filter(Boolean).join(" và ");
+            setFormError(`Không thể chuyển sang "Tạm ngừng" do nhà cung cấp đang có ${details} đang thực hiện.`);
+            setSubmitting(false);
+            return;
+          }
+        }
         await supplierService.update(editingId, payload);
         showToast(`Đã cập nhật nhà cung cấp "${payload.supplierName}".`);
       }
@@ -266,11 +366,27 @@ export default function SupplierManagement() {
   // Delete / Soft-delete
   const handleDelete = async (item) => {
     const isCurrentlyActive = item.status === "Active";
+
+    if (isCurrentlyActive) {
+      const { hasActive, activeContracts, activeInvoices } = getActiveSupplierWorkflows(item);
+      if (hasActive) {
+        const details = [
+          activeContracts.length > 0 ? `${activeContracts.length} Hợp đồng (${activeContracts.map((c) => c.contractNo).join(", ")})` : null,
+          activeInvoices.length > 0 ? `${activeInvoices.length} Invoice (${activeInvoices.map((i) => i.invoiceNo).join(", ")})` : null,
+        ].filter(Boolean).join(" và ");
+        const alertMsg = `Không thể ngừng hợp tác với nhà cung cấp "${item.supplierName}" do đang có ${details} đang thực hiện.`;
+        await modal.alert(alertMsg, "Cảnh báo", { variant: "warning" });
+        setError(alertMsg);
+        return;
+      }
+    }
+
     const promptMsg = isCurrentlyActive
       ? `Bạn có chắc chắn muốn ngừng hợp tác với nhà cung cấp "${item.supplierName}"?`
       : `Bạn có chắc chắn muốn xóa nhà cung cấp "${item.supplierName}" khỏi hệ thống?`;
 
-    if (!window.confirm(promptMsg)) return;
+    const confirmed = await modal.confirm({ title: "Thay đổi trạng thái hợp tác", message: promptMsg, variant: "warning", confirmText: "Xác nhận" });
+    if (!confirmed) return;
 
     try {
       await supplierService.remove(item.supplierId);
@@ -283,6 +399,20 @@ export default function SupplierManagement() {
 
   // Quick Toggle Status
   const handleToggleStatus = async (item) => {
+    if (item.status === "Active") {
+      const { hasActive, activeContracts, activeInvoices } = getActiveSupplierWorkflows(item);
+      if (hasActive) {
+        const details = [
+          activeContracts.length > 0 ? `${activeContracts.length} Hợp đồng (${activeContracts.map((c) => c.contractNo).join(", ")})` : null,
+          activeInvoices.length > 0 ? `${activeInvoices.length} Invoice (${activeInvoices.map((i) => i.invoiceNo).join(", ")})` : null,
+        ].filter(Boolean).join(" và ");
+        const alertMsg = `Không thể ngừng hợp tác với nhà cung cấp "${item.supplierName}" do đang có ${details} đang thực hiện.`;
+        await modal.alert(alertMsg, "Cảnh báo", { variant: "warning" });
+        setError(alertMsg);
+        return;
+      }
+    }
+
     const newStatus = item.status === "Active" ? "Inactive" : "Active";
     try {
       await supplierService.update(item.supplierId, {
@@ -301,9 +431,9 @@ export default function SupplierManagement() {
   };
 
   // Export to CSV
-  const handleExportCSV = () => {
+  const handleExportCSV = async () => {
     if (filteredSuppliers.length === 0) {
-      alert("Không có dữ liệu nhà cung cấp để xuất.");
+      await modal.alert("Không có dữ liệu nhà cung cấp để xuất.", "Thông báo", { variant: "warning" });
       return;
     }
     const headers = ["STT", "Mã NCC", "Tên nhà cung cấp", "Số điện thoại", "Email", "Địa chỉ", "Trạng thái", "Ngày tạo"];
@@ -327,6 +457,10 @@ export default function SupplierManagement() {
     link.click();
     URL.revokeObjectURL(url);
   };
+
+  if (role && !["BUSINESS_OWNER", "OWNER"].includes(role)) {
+    return null;
+  }
 
   return (
     <div className="personnel-layout">
@@ -509,44 +643,6 @@ export default function SupplierManagement() {
                   </button>
                 )}
               </div>
-
-              <div className="supplier-filter-tabs">
-                <button
-                  type="button"
-                  className={`supplier-filter-tab ${statusFilter === "all" ? "active" : ""}`}
-                  onClick={() => {
-                    setStatusFilter("all");
-                    setPage(1);
-                  }}
-                >
-                  <span>Tất cả</span>
-                  <span className="supplier-tab-count">{kpis.total}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`supplier-filter-tab ${statusFilter === "Active" ? "active" : ""}`}
-                  onClick={() => {
-                    setStatusFilter("Active");
-                    setPage(1);
-                  }}
-                >
-                  <span>Đang hợp tác</span>
-                  <span className="supplier-tab-count">{kpis.active}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`supplier-filter-tab ${statusFilter === "Inactive" ? "active" : ""}`}
-                  onClick={() => {
-                    setStatusFilter("Inactive");
-                    setPage(1);
-                  }}
-                >
-                  <span>Tạm ngừng</span>
-                  <span className="supplier-tab-count">{kpis.inactive}</span>
-                </button>
-              </div>
             </section>
 
             {/* Main Data Table Card */}
@@ -642,6 +738,11 @@ export default function SupplierManagement() {
                       paginatedSuppliers.map((item, index) => {
                         const rowNumber = (page - 1) * PAGE_SIZE + index + 1;
                         const isActive = item.status === "Active";
+                        const { hasActive, activeContracts, activeInvoices } = getActiveSupplierWorkflows(item);
+                        const activeDetailsSummary = [
+                          activeContracts.length > 0 ? `${activeContracts.length} Hợp đồng (${activeContracts.map((c) => c.contractNo).join(", ")})` : null,
+                          activeInvoices.length > 0 ? `${activeInvoices.length} Invoice (${activeInvoices.map((i) => i.invoiceNo).join(", ")})` : null,
+                        ].filter(Boolean).join(" và ");
                         const initials = getInitials(item.supplierName);
                         const avatarGrad = getAvatarGradient(item.supplierName || String(item.supplierId));
 
@@ -711,9 +812,20 @@ export default function SupplierManagement() {
 
                             <td style={{ textAlign: "center" }}>
                               <span
-                                className={`supplier-pill-badge ${isActive ? "supplier-badge-active" : "supplier-badge-inactive"}`}
-                                onClick={() => handleToggleStatus(item)}
-                                title="Nhấp để chuyển đổi trạng thái hoạt động"
+                                className={`supplier-pill-badge ${isActive ? "supplier-badge-active" : "supplier-badge-inactive"}${isActive && hasActive ? " disabled" : ""}`}
+                                onClick={async () => {
+                                  if (isActive && hasActive) {
+                                    await modal.alert(`Không thể ngừng hợp tác với "${item.supplierName}" do đang có ${activeDetailsSummary} đang thực hiện.`, "Không thể ngừng hợp tác", { variant: "warning" });
+                                    return;
+                                  }
+                                  handleToggleStatus(item);
+                                }}
+                                style={isActive && hasActive ? { opacity: 0.7, cursor: "not-allowed" } : { cursor: "pointer" }}
+                                title={
+                                  isActive && hasActive
+                                    ? `Đang có ${activeDetailsSummary} đang thực hiện, không thể ngừng hợp tác`
+                                    : "Nhấp để chuyển đổi trạng thái hoạt động"
+                                }
                               >
                                 <span className="supplier-badge-dot" />
                                 <span>{isActive ? "Đang hợp tác" : "Tạm ngừng"}</span>
@@ -750,8 +862,14 @@ export default function SupplierManagement() {
                                   <button
                                     type="button"
                                     className="sup-action-icon-btn sup-action-delete"
-                                    onClick={() => handleDelete(item)}
-                                    title="Ngừng hợp tác / Vô hiệu hóa"
+                                    disabled={hasActive}
+                                    style={hasActive ? { opacity: 0.35, cursor: "not-allowed", color: "#94a3b8" } : {}}
+                                    onClick={() => !hasActive && handleDelete(item)}
+                                    title={
+                                      hasActive
+                                        ? `Không thể ngừng hợp tác do đang có ${activeDetailsSummary} đang thực hiện`
+                                        : "Ngừng hợp tác / Vô hiệu hóa"
+                                    }
                                   >
                                     <Trash2 size={15} />
                                   </button>
@@ -905,14 +1023,45 @@ export default function SupplierManagement() {
                       <span>Đang hợp tác</span>
                     </div>
 
-                    <div
-                      className={`sup-radio-card ${formData.status === "Inactive" ? "selected card-inactive" : ""}`}
-                      onClick={() => setFormData({ ...formData, status: "Inactive" })}
-                    >
-                      <Clock3 size={16} />
-                      <span>Tạm ngừng</span>
-                    </div>
+                    {(() => {
+                      const editingSupplier = editingId ? suppliers.find((s) => s.supplierId === editingId) : null;
+                      const { hasActive, activeContracts, activeInvoices } = getActiveSupplierWorkflows(editingSupplier);
+                      const activeDetails = [
+                        activeContracts.length > 0 ? `${activeContracts.length} Hợp đồng (${activeContracts.map((c) => c.contractNo).join(", ")})` : null,
+                        activeInvoices.length > 0 ? `${activeInvoices.length} Invoice (${activeInvoices.map((i) => i.invoiceNo).join(", ")})` : null,
+                      ].filter(Boolean).join(" và ");
+
+                      return (
+                        <div
+                          className={`sup-radio-card ${formData.status === "Inactive" ? "selected card-inactive" : ""}`}
+                          style={hasActive ? { opacity: 0.5, cursor: "not-allowed" } : {}}
+                          onClick={async () => {
+                            if (hasActive) {
+                              await modal.alert(`Không thể chọn Tạm ngừng do nhà cung cấp đang có ${activeDetails} đang thực hiện.`, "Không thể tạm ngừng", { variant: "warning" });
+                              return;
+                            }
+                            setFormData({ ...formData, status: "Inactive" });
+                          }}
+                          title={hasActive ? `Đang có ${activeDetails} đang thực hiện, không thể chọn Tạm ngừng` : ""}
+                        >
+                          <Clock3 size={16} />
+                          <span>Tạm ngừng</span>
+                        </div>
+                      );
+                    })()}
                   </div>
+
+                  {editingId && (() => {
+                    const editingSupplier = suppliers.find((s) => s.supplierId === editingId);
+                    const { hasActive, activeContracts, activeInvoices } = getActiveSupplierWorkflows(editingSupplier);
+                    if (!hasActive) return null;
+                    return (
+                      <div style={{ fontSize: "12px", color: "#b45309", background: "#fef3c7", border: "1px solid #fde68a", padding: "6px 10px", borderRadius: "6px", marginTop: "8px", display: "flex", alignItems: "center", gap: "6px" }}>
+                        <AlertCircle size={14} style={{ flexShrink: 0 }} />
+                        <span>Đang có {activeContracts.length > 0 ? `${activeContracts.length} Hợp đồng` : ""} {activeInvoices.length > 0 ? `${activeInvoices.length} Invoice` : ""} đang thực hiện — Không thể ngừng hợp tác.</span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Số điện thoại */}

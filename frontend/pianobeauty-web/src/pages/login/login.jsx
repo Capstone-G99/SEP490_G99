@@ -57,10 +57,11 @@ export default function Login() {
     navigate("/accounting");
     break;
   case "ADMIN":
-    navigate("/admin-dashboard");
+    navigate("/personnel-management");
     break;
 
   case "BUSINESS_OWNER":
+  case "OWNER":
     navigate("/owner/dashboard");
     break;
 
@@ -76,6 +77,11 @@ export default function Login() {
 
   case "REPAIR_TECHNICIAN":
     navigate("/staff/repair-tasks");
+    break;
+
+  case "SALE_STAFF":
+  case "SALE":
+    navigate("/outbound-orders?tab=handovers");
     break;
 
   default:

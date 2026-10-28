@@ -54,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<ISparePartRepository, SparePartRepository>();
         services.AddScoped<ISparePartNoteRepository, SparePartNoteRepository>();
         services.AddScoped<IOutboundOrderRepository, OutboundOrderRepository>();
+        services.AddScoped<IOrderHandoverRepository, OrderHandoverRepository>();
 
         return services;
     }

@@ -250,6 +250,14 @@ public class SalesContractsController : ControllerBase
         {
             contract.ShortageNotes = request.ShortageNotes;
         }
+        if (request.TotalAmount.HasValue && request.TotalAmount.Value > 0)
+        {
+            contract.TotalAmount = request.TotalAmount.Value;
+        }
+        if (request.TotalUnits.HasValue && request.TotalUnits.Value > 0)
+        {
+            contract.TotalUnits = request.TotalUnits.Value;
+        }
         contract.UpdatedAt = DateTime.UtcNow;
 
         await _dbContext.SaveChangesAsync();
@@ -335,4 +343,6 @@ public class StatusUpdateRequest
 {
     public string Status { get; set; } = "Confirmed";
     public string? ShortageNotes { get; set; }
+    public decimal? TotalAmount { get; set; }
+    public int? TotalUnits { get; set; }
 }

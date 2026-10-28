@@ -31,10 +31,6 @@ public sealed class CreateOutboundOrderCommandHandler
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
             return Result<OutboundOrderSummaryDto>.Failure("Chưa đăng nhập", 401);
 
-        var staff = await _users.GetByIdAsync(request.Dto.AssignedTo, cancellationToken);
-        if (staff is null || !staff.IsActive || staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF"))
-            return Result<OutboundOrderSummaryDto>.Failure("Nhân viên kho được giao không hợp lệ", 400);
-
         var code = request.Dto.ReferenceDocument.Trim();
         if (await _uow.OutboundOrders.CodeExistsAsync(code, cancellationToken: cancellationToken))
             return Result<OutboundOrderSummaryDto>.Failure("Mã phiếu xuất đã tồn tại", 409);
@@ -48,6 +44,42 @@ public sealed class CreateOutboundOrderCommandHandler
             if (!InventoryLifecycle.CanIssue(instrument))
                 return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để giao nhặt hàng", 409);
             instruments.Add(instrument);
+        }
+
+        var hasUsedUnrepaired = instruments.Any(i =>
+        {
+            var cond = InventoryLifecycle.NormalizeCondition(i.Condition);
+            var status = i.Status?.Trim().ToLowerInvariant() ?? "";
+            return cond == "Used" && status is not ("repaired" or "đã sửa chữa");
+        });
+
+        var staff = await _users.GetByIdAsync(request.Dto.AssignedTo, cancellationToken);
+        if (staff is null || !staff.IsActive)
+            return Result<OutboundOrderSummaryDto>.Failure("Nhân viên được phân công không hợp lệ", 400);
+
+        if (staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF" or "REPAIR_TECHNICIAN" or "TECHNICIAN"))
+            return Result<OutboundOrderSummaryDto>.Failure("Nhân viên phụ trách đơn xuất phải là Nhân viên kho hoặc Kỹ thuật viên", 400);
+
+        User? technician = null;
+        if (hasUsedUnrepaired)
+        {
+            if (request.Dto.TechnicianId.HasValue && request.Dto.TechnicianId.Value > 0)
+            {
+                technician = await _users.GetByIdAsync(request.Dto.TechnicianId.Value, cancellationToken);
+                if (technician is null || !technician.IsActive || technician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                    return Result<OutboundOrderSummaryDto>.Failure("Kỹ thuật viên sửa chữa được chỉ định không hợp lệ", 400);
+            }
+            else if (staff.Role.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+            {
+                technician = staff;
+            }
+            else
+            {
+                var allUsers = await _users.GetAllAsync(cancellationToken);
+                technician = allUsers.FirstOrDefault(u => u.IsActive && u.Role.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"));
+                if (technician is null)
+                    return Result<OutboundOrderSummaryDto>.Failure("Đơn xuất có đàn cũ chưa sửa chữa cần phân công Kỹ thuật viên sửa chữa (Repair Technician)", 400);
+            }
         }
 
         var older = InventoryLifecycle.FindFifoViolation(await _uow.Instruments.GetAllAsync(), instruments);
@@ -80,17 +112,53 @@ public sealed class CreateOutboundOrderCommandHandler
             await _uow.OutboundOrders.AddAsync(order, ct);
             foreach (var instrument in instruments)
             {
+                var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                var statusNorm = instrument.Status?.Trim().ToLowerInvariant() ?? "";
+                var isUsedUnrepaired = condNorm == "Used" && statusNorm is not ("repaired" or "đã sửa chữa");
+
+                long? repairOrderId = null;
+                if (isUsedUnrepaired)
+                {
+                    var repairOrder = new RepairOrder
+                    {
+                        InstrumentId = instrument.InstrumentId,
+                        TechnicianId = technician!.UserId,
+                        Status = "PENDING",
+                        Notes = $"Nhiệm vụ sửa chữa tự động theo phiếu xuất {order.OrderCode}",
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
+                    await _uow.RepairOrders.AddAsync(repairOrder, ct);
+                    repairOrderId = repairOrder.RepairOrderId;
+                }
+
                 order.Items.Add(new OutboundOrderItem
                 {
                     InstrumentId = instrument.InstrumentId,
                     SalePrice = instrument.SellingPrice,
-                    FromLocationId = instrument.LocationId!.Value
+                    FromLocationId = instrument.LocationId!.Value,
+                    RepairOrderId = repairOrderId
                 });
                 instrument.Status = "Reserved";
                 instrument.UpdatedAt = now;
                 await _uow.Instruments.UpdateAsync(instrument, ct);
             }
+
             await _uow.SaveChangesAsync(ct);
+
+            if (request.Dto.HandoverId.HasValue)
+            {
+                var handover = await _uow.OrderHandovers.GetByIdAsync(request.Dto.HandoverId.Value, ct);
+                if (handover != null)
+                {
+                    handover.Status = "WAITING_PICKING";
+                    handover.OutboundOrderId = order.OutboundOrderId;
+                    handover.OutboundOrder = order;
+                    handover.UpdatedAt = now;
+                    await _uow.OrderHandovers.UpdateAsync(handover, ct);
+                    await _uow.SaveChangesAsync(ct);
+                }
+            }
         }, cancellationToken);
 
         order.AssignedStaff = staff;

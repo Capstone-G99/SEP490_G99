@@ -406,6 +406,7 @@
 .eval-matched { background: #dcfce7; color: #15803d; }
 .eval-shortage { background: #fee2e2; color: #b91c1c; }
 .eval-surplus { background: #eff6ff; color: #1d4ed8; }
+.eval-pending { background: #f1f5f9; color: #64748b; border: 1px dashed #cbd5e1; }
 
 /* CHECK TABLES */
 .loc-items-table-wrap {
@@ -553,6 +554,20 @@
   background: #ffffff;
   font-size: 12.5px;
   outline: none;
+}
+
+.box-status-select.select-unselected {
+  color: #94a3b8;
+  border-color: #fca5a5;
+  background-color: #fffaf0;
+}
+
+.unselected-hint {
+  display: block;
+  font-size: 11px;
+  color: #dc2626;
+  font-weight: 600;
+  margin-top: 4px;
 }
 
 /* SUBMIT BAR */

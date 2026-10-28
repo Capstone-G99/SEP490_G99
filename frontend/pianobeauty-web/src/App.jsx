@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useSearchParams } from "react-router-dom";
 import Login from "./pages/login/login";
 import ErrorBoundary from "./components/ErrorBoundary";
 import PersonnelManagement from "./pages/admin/PersonnelManagement";
@@ -27,6 +27,7 @@ import RepairTaskStaff from "./pages/staff/RepairTaskStaff";
 import ManagerDashboard from "./pages/manager/ManagerDashboard";
 import ProfileManagement from "./pages/ProfileManagement";
 import PasswordResetRequests from "./pages/admin/PasswordResetRequests";
+import GlobalModal from "./components/common/GlobalModal";
 import { hasSession } from "./api/authService";
 
 import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
@@ -42,9 +43,27 @@ function RequireAuth() {
   return hasSession() ? <Outlet /> : <Navigate to="/login" replace />;
 }
 
+function DispatchOrdersRedirect() {
+  const [params] = useSearchParams();
+  const searchStr = params.toString();
+  const orderId = params.get('orderId');
+  const target = orderId
+    ? `/outbound-orders?tab=dispatch&orderId=${orderId}`
+    : (searchStr ? `/outbound-orders?tab=dispatch&${searchStr}` : '/outbound-orders?tab=dispatch');
+  return <Navigate to={target} replace />;
+}
+
+function WarehouseLocationRedirect() {
+  const [params] = useSearchParams();
+  const searchStr = params.toString();
+  const target = searchStr ? `/warehouse-management/locations?${searchStr}` : '/warehouse-management/locations';
+  return <Navigate to={target} replace />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
+      <GlobalModal />
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -56,11 +75,12 @@ export default function App() {
           <Route path="/password-reset-requests" element={<PasswordResetRequests />} />
           <Route path="/admin-dashboard" element={<Dashboard />} />
           <Route path="/owner/dashboard" element={<Dashboard />} />
-          <Route path="/warehouse-location" element={<WarehouseLocation />} />
+          <Route path="/warehouse-location" element={<WarehouseLocationRedirect />} />
           <Route path="/warehouse-management" element={<Navigate to="/warehouse-management/instruments" replace />} />
           <Route path="/warehouse-management/instruments" element={<InstrumentManagement />} />
           <Route path="/warehouse-management/accessories" element={<AccessoryManagement />} />
           <Route path="/warehouse-management/parts" element={<SparePartManagement />} />
+          <Route path="/warehouse-management/locations" element={<WarehouseLocation />} />
           <Route path="/accessories" element={<Navigate to="/warehouse-management/accessories" replace />} />
           <Route path="/purchase-proposals/create" element={<PurchaseProposalCreate />} />
           <Route path="/purchase-proposals/:proposalId" element={<PurchaseProposalDetail />} />
@@ -83,7 +103,7 @@ export default function App() {
           <Route path="/repair/:repairOrderId" element={<RepairDetail />} />
           <Route path="/report" element={<ReportManagement />} />
           <Route path="/outbound-orders" element={<OutboundOrderManagement />} />
-          <Route path="/dispatch-orders" element={<DispatchOrders />} />
+          <Route path="/dispatch-orders" element={<DispatchOrdersRedirect />} />
           <Route path="/outbound-orders/create" element={<OutboundOrderCreate />} />
           <Route path="/outbound-orders/:orderId" element={<OutboundOrderDetail />} />
           <Route path="/manager-dashboard" element={<ManagerDashboard />} />

@@ -29,6 +29,7 @@ public class OutboundOrderItem
     public long InstrumentId { get; set; }
     public long FromLocationId { get; set; }
     public long? InventoryTransactionId { get; set; }
+    public long? RepairOrderId { get; set; }
     public string? Status { get; set; }
     public decimal? SalePrice { get; set; }
     public decimal? CostPrice { get; set; }
@@ -40,4 +41,5 @@ public class OutboundOrderItem
     public Instrument Instrument { get; set; } = null!;
     public InventoryTransaction? InventoryTransaction { get; set; }
     public OutboundOrderItem? ReplacedByItem { get; set; }
+    public RepairOrder? RepairOrder { get; set; }
 }

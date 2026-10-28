@@ -20,6 +20,8 @@ public static class DevelopmentDataSeeder
     public const string ManagerPassword = "PianoManager123!";
     public const string TechnicianEmail = "technician@pianobeauty.local";
     public const string TechnicianPassword = "PianoTechnician123!";
+    public const string SaleEmail = "sale@pianobeauty.local";
+    public const string SalePassword = "PianoSale123!";
 
     private static readonly SeedRole[] Roles =
     [
@@ -28,6 +30,7 @@ public static class DevelopmentDataSeeder
         new("ACCOUNTANT", "Accountant", "Cash, payroll and financial reports"),
         new("WAREHOUSE_STAFF", "Warehouse Staff", "Development warehouse staff role"),
         new("REPAIR_TECHNICIAN", "Repair Technician", "Development repair technician role"),
+        new("SALE_STAFF", "Sale Staff", "Sales staff creating order handovers"),
         new("STAFF", "Staff", "Legacy development role from KAN-25")
     ];
 
@@ -87,6 +90,7 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.PermissionManage
             ],
             ["ACCOUNTANT"] = [PermissionCodes.InventoryRead, PermissionCodes.MasterDataRead],
+            ["SALE_STAFF"] = [PermissionCodes.MasterDataRead, PermissionCodes.InventoryRead],
             ["WAREHOUSE_STAFF"] =
             [
                 PermissionCodes.MasterDataRead,
@@ -100,6 +104,7 @@ public static class DevelopmentDataSeeder
             [
                 PermissionCodes.MasterDataRead,
                 PermissionCodes.InventoryRead,
+                PermissionCodes.InventoryWrite,
                 PermissionCodes.InspectionRead,
                 PermissionCodes.InspectionWrite,
                 PermissionCodes.RepairRead,
@@ -201,8 +206,20 @@ public static class DevelopmentDataSeeder
             roleId: roleEntities["REPAIR_TECHNICIAN"].RoleId,
             cancellationToken);
 
+        await CreateUserIfMissingAsync(
+            dbContext,
+            passwordHasher,
+            username: "sale",
+            email: SaleEmail,
+            password: SalePassword,
+            fullName: "Nguyễn Văn Bán Hàng (Sale)",
+            roleId: roleEntities["SALE_STAFF"].RoleId,
+            cancellationToken);
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        // Master data auto-seeding disabled to keep database clean (only users/roles/permissions)
+        /*
         // Ensure default warehouse locations exist (Instruments by Zone; Spare Parts by Zone/Aisle/Rack/BoxCode)
         if (!await dbContext.WarehouseLocations.AnyAsync(cancellationToken))
         {
@@ -327,6 +344,7 @@ public static class DevelopmentDataSeeder
             );
             await dbContext.SaveChangesAsync(cancellationToken);
         }
+        */
 
         // Default suppliers disabled to allow testing clean slate
 

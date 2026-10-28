@@ -21,6 +21,8 @@ public interface IUnitOfWork : IDisposable
     IStockAdjustmentRepository StockAdjustments { get; }
     ISparePartRepository SpareParts { get; }
     IOutboundOrderRepository OutboundOrders { get; }
+    IRepairOrderRepository RepairOrders { get; }
+    IOrderHandoverRepository OrderHandovers { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task RecordSparePartLotsAsync(PianoBeauty.Domain.Entities.ReceivingRecord record, CancellationToken cancellationToken = default);

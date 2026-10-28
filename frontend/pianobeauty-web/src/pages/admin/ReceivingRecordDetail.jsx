@@ -9,6 +9,8 @@ import { instrumentModelService, instrumentTypeService, warehouseLocationService
 import { apiErrorMessage } from "../../api/apiError";
 import sparePartService from "../../api/sparePartService";
 import userService from "../../api/userService";
+import { notificationService } from "../../services/notificationService";
+import modal from "../../services/modalService";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
 
@@ -129,7 +131,26 @@ export default function ReceivingRecordDetail() {
   const navigate = useNavigate();
   const currentUser = getCurrentUser();
   const currentRole = String(currentUser?.role || currentUser?.roleName || "").trim().toUpperCase();
-  const canApproveDiscrepancy = ["ADMIN", "BUSINESS_OWNER"].includes(currentRole);
+  const isOwner = ["BUSINESS_OWNER", "OWNER"].includes(currentRole);
+  const isWarehouseStaff = ["WAREHOUSE_STAFF", "STAFF"].includes(currentRole);
+  const isAllowedUser = isOwner || isWarehouseStaff;
+  const canApproveDiscrepancy = isOwner;
+
+  useEffect(() => {
+    if (currentRole && !isAllowedUser) {
+      if (["ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(currentRole)) {
+        navigate("/personnel-management", { replace: true });
+      } else if (["REPAIR_TECHNICIAN"].includes(currentRole)) {
+        navigate("/staff/repair-tasks", { replace: true });
+      } else if (["SALE_STAFF"].includes(currentRole)) {
+        navigate("/outbound-orders?tab=handovers", { replace: true });
+      } else if (["ACCOUNTANT"].includes(currentRole)) {
+        navigate("/accounting", { replace: true });
+      } else {
+        navigate("/login", { replace: true });
+      }
+    }
+  }, [currentRole, isAllowedUser, navigate]);
   const [discrepancyReport, setDiscrepancyReport] = useState(null);
   const [detail, setDetail] = useState(null);
   const [types, setTypes] = useState([]);
@@ -395,7 +416,7 @@ export default function ReceivingRecordDetail() {
     setEditingEntryModal((current) => {
       if (!current || !current.items) return current;
       if (current.items.length <= 1) {
-        alert("Mỗi đợt nhận cần có ít nhất 1 sản phẩm. Để xóa toàn bộ đợt nhận này, vui lòng dùng nút Xóa ngoài danh sách.");
+        modal.alert("Mỗi đợt nhận cần có ít nhất 1 sản phẩm. Để xóa toàn bộ đợt nhận này, vui lòng dùng nút Xóa ngoài danh sách.", "Thông báo", { variant: "warning" });
         return current;
       }
       const nextItems = current.items.filter((_, idx) => idx !== index);
@@ -665,7 +686,8 @@ export default function ReceivingRecordDetail() {
   };
 
   const handleDeleteEntry = async (entry) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa đợt nhận "${entry.containerName}" (${entry.quantity} cây)?`)) return;
+    const confirmed = await modal.confirm({ title: "Xóa đợt nhận", message: `Bạn có chắc chắn muốn xóa đợt nhận "${entry.containerName}" (${entry.quantity} cây)?`, variant: "danger", confirmText: "Xóa đợt nhận" });
+    if (!confirmed) return;
     setLoading(true); setError(""); setSuccessMessage("");
     try {
       const updated = await receivingService.deleteQuantityEntry(receivingRecordId, entry.receivingQuantityEntryId);
@@ -714,7 +736,8 @@ export default function ReceivingRecordDetail() {
     if (entriesToDelete.length === 0) return;
 
     const totalQty = entriesToDelete.reduce((sum, e) => sum + Number(e.quantity || 0), 0);
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa toàn bộ Container "${containerName}" (gồm ${entriesToDelete.length} đợt nhận, tổng ${totalQty} cây)?`)) return;
+    const confirmed = await modal.confirm({ title: "Xóa Container", message: `Bạn có chắc chắn muốn xóa toàn bộ Container "${containerName}" (gồm ${entriesToDelete.length} đợt nhận, tổng ${totalQty} cây)?`, variant: "danger", confirmText: "Xóa toàn bộ" });
+    if (!confirmed) return;
 
     setLoading(true); setError(""); setSuccessMessage("");
     try {
@@ -791,7 +814,7 @@ export default function ReceivingRecordDetail() {
   });
 
   const formatDate = (value) => value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
-  const isEditable = ["Draft", "Inspecting"].includes(detail?.status);
+  const isEditable = !isWarehouseStaff && ["Draft", "Inspecting"].includes(detail?.status);
   const allMatched = Boolean(detail?.quantityComparisons?.length) && detail.quantityComparisons.every((item) => item.status === "Matched");
 
   // F-5: Helper phân biệt đàn/lk với fallback batchItems (cho data cũ)
@@ -1902,7 +1925,8 @@ export default function ReceivingRecordDetail() {
     const confirmPrompt = isAccept
       ? "Bạn có chắc chắn muốn chấp nhận số lượng thực tế và nhập kho?"
       : "Bạn có chắc chắn muốn yêu cầu nhà cung cấp giao bổ sung và tạo PO bổ sung?";
-    if (!window.confirm(confirmPrompt)) return;
+    const confirmed = await modal.confirm({ title: "Xác nhận nhập kho", message: confirmPrompt, variant: "primary", confirmText: "Xác nhận" });
+    if (!confirmed) return;
 
     setLoading(true); setError(""); setSuccessMessage("");
     try {
@@ -1916,6 +1940,26 @@ export default function ReceivingRecordDetail() {
           ? "Đã chấp nhận sai lệch và cộng số lượng thực tế vào kho."
           : `Đã xử lý sai lệch và tạo PO bổ sung ${result?.supplementalBatchCode || ""}.`
       );
+
+      // Gửi thông báo đến nhân viên kho
+      try {
+        notificationService.add({
+          type: "RECEIVING_DISCREPANCY_DECIDED",
+          role: "WAREHOUSE_STAFF",
+          title: "Báo cáo sai lệch nhận hàng đã được duyệt",
+          desc: `Báo cáo sai lệch cho phiếu nhận hàng #${detail?.receivingCode || detail?.receivingRecordId} đã được Owner phê duyệt: ${isAccept ? "Chấp nhận số lượng thực tế và nhập kho." : `Yêu cầu giao bổ sung (Đã tạo PO bổ sung ${result?.supplementalBatchCode || ""}).`}`,
+          time: "Vừa xong",
+          data: {
+            receivingRecordId: detail?.receivingRecordId,
+            receivingCode: detail?.receivingCode,
+            decision,
+            supplementalBatchCode: result?.supplementalBatchCode || null,
+          },
+        });
+      } catch (notifErr) {
+        console.warn("Lỗi gửi thông báo duyệt sai lệch:", notifErr);
+      }
+
       await load();
     } catch (cause) {
       setError(apiErrorMessage(cause, "Không thể xử lý báo cáo sai lệch."));
@@ -2918,7 +2962,7 @@ export default function ReceivingRecordDetail() {
                             )}
                             <input className="sbm-input" type="number" placeholder="Năm" value={item.year || ""} onChange={(event) => patchContainerItem(item.localId, 'year', event.target.value)} />
                             <input className="sbm-input" type="text" placeholder="Xuất xứ" value={item.origin || ""} onChange={(event) => patchContainerItem(item.localId, 'origin', event.target.value)} />
-                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho"><option value="">Chọn vị trí đàn</option>{instrumentLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""} ({location.instrumentCount ?? 0} đàn)</option>)}</select>
+                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho"><option value="">Chọn vị trí đàn</option>{instrumentLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""}</option>)}</select>
                             <div style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%" }}>
                               <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ sản phẩm khỏi container"><X size={16} /></button>
                             </div>
@@ -3967,7 +4011,7 @@ export default function ReceivingRecordDetail() {
                                 <option value="">Chọn vị trí đàn...</option>
                                 {instrumentLocations.map((loc) => (
                                   <option key={loc.locationId} value={loc.locationId}>
-                                    {loc.locationCode}{loc.locationName ? ` — ${loc.locationName}` : ""} ({loc.instrumentCount ?? 0} đàn)
+                                    {loc.locationCode}{loc.locationName ? ` — ${loc.locationName}` : ""}
                                   </option>
                                 ))}
                               </select>

@@ -4,6 +4,7 @@ import { ArrowLeft, Boxes, ClipboardList, ExternalLink, Check, CheckCircle2, X, 
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import purchaseProposalService from "../../api/purchaseProposalService";
+import modal from "../../services/modalService";
 import sparePartService from "../../api/sparePartService";
 import { batchService, supplierService } from "../../api/supplyService";
 import { apiErrorMessage } from "../../api/apiError";
@@ -91,7 +92,7 @@ export default function PurchaseProposalDetail() {
       setShowApproveModal(false);
       await fetchProposalDetail();
     } catch (cause) {
-      alert(apiErrorMessage(cause, "Không thể duyệt đơn đề xuất."));
+      await modal.alert(apiErrorMessage(cause, "Không thể duyệt đơn đề xuất."), "Lỗi", { variant: "danger" });
     } finally {
       setActionLoading(false);
     }
@@ -100,7 +101,7 @@ export default function PurchaseProposalDetail() {
   const handleReject = async () => {
     const targetId = proposal?.purchaseProposalId || proposal?.proposalId || proposalId;
     if (!rejectionReason.trim()) {
-      alert("Vui lòng nhập lý do từ chối.");
+      await modal.alert("Vui lòng nhập lý do từ chối.", "Thông báo", { variant: "warning" });
       return;
     }
     setActionLoading(true);
@@ -110,7 +111,7 @@ export default function PurchaseProposalDetail() {
       setRejectionReason("");
       await fetchProposalDetail();
     } catch (cause) {
-      alert(apiErrorMessage(cause, "Không thể từ chối đơn đề xuất."));
+      await modal.alert(apiErrorMessage(cause, "Không thể từ chối đơn đề xuất."), "Lỗi", { variant: "danger" });
     } finally {
       setActionLoading(false);
     }
@@ -119,7 +120,7 @@ export default function PurchaseProposalDetail() {
   const handleCreatePoFromProposal = async (e) => {
     e.preventDefault();
     if (!createPoForm.supplierId) {
-      alert("Vui lòng chọn Nhà cung cấp.");
+      await modal.alert("Vui lòng chọn Nhà cung cấp.", "Thông báo", { variant: "warning" });
       return;
     }
     const targetId = proposal?.purchaseProposalId || proposal?.proposalId || proposalId;
@@ -139,7 +140,7 @@ export default function PurchaseProposalDetail() {
         await fetchProposalDetail();
       }
     } catch (cause) {
-      alert(apiErrorMessage(cause, "Không thể tạo đơn nhập hàng từ đề xuất."));
+      await modal.alert(apiErrorMessage(cause, "Không thể tạo đơn nhập hàng từ đề xuất."), "Lỗi", { variant: "danger" });
     } finally {
       setCreatePoLoading(false);
     }

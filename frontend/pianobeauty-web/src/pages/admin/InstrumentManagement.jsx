@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { getCurrentUser } from "../../api/authStorage";
 import instrumentService from "../../api/instrumentService";
 import repairService from "../../api/repairService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
@@ -163,6 +164,29 @@ const getInstrumentAge = (item) => {
 };
 
 export default function InstrumentManagement() {
+  const navigate = useNavigate();
+  const user = getCurrentUser();
+  const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
+  const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+
+  useEffect(() => {
+    if (role && !isOwner) {
+      if (['ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(role)) {
+        navigate('/personnel-management', { replace: true });
+      } else if (['WAREHOUSE_STAFF', 'STAFF'].includes(role)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (role === 'REPAIR_TECHNICIAN' || role === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(role)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (role === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [role, isOwner, navigate]);
+
   const [data, setData] = useState([]);
   const [catalogs, setCatalogs] = useState({ brands: [], models: [], locations: [] });
   const [total, setTotal] = useState(0);
@@ -193,7 +217,6 @@ export default function InstrumentManagement() {
   const [deletingItem, setDeletingItem] = useState(null);
 
   const [formData, setFormData] = useState({});
-  const navigate = useNavigate();
 
   const loadData = async (targetPage = page, query = search, overrides = {}) => {
     setLoading(true);
@@ -233,7 +256,7 @@ export default function InstrumentManagement() {
     }
   };
 
-  useEffect(() => { loadData(1, search); }, []);
+  useEffect(() => { if (role && !isOwner) return; loadData(1, search); }, [role, isOwner]);
 
   const handleAddClick = () => {
     setEditingItem(null);
@@ -519,6 +542,10 @@ export default function InstrumentManagement() {
     ? (Number(repairContext.cost?.currentCostPrice) || viewingPurchasePrice) + activeRepairPartsCost
     : Number(repairContext.cost?.currentCostPrice) || Number(viewingItem?.raw?.currentCostPrice) || viewingPurchasePrice;
 
+  if (role && !isOwner) {
+    return null;
+  }
+
   return (
     <div className="personnel-layout">
       <Sidebar />
@@ -529,7 +556,7 @@ export default function InstrumentManagement() {
           <div className="im-container">
             
             <div className="im-header">
-              <h1 className="im-title">Danh Mục & Chi Tiết Sản Phẩm (Kho Đàn)</h1>
+              <h1 className="im-title">Quản lý Đàn</h1>
               <div className="im-header-actions">
                 <button className="im-btn im-btn-outline" onClick={() => loadData(1, search)}>
                   <RefreshCw size={14} />

@@ -1,10 +1,14 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useNavigate } from "react-router-dom";
+import { getCurrentUser } from "../../api/authStorage";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import instrumentService from "../../api/instrumentService";
 import sparePartService from "../../api/sparePartService";
 import repairService from "../../api/repairService";
 import { warehouseLocationService } from "../../api/masterDataService";
+import modal from "../../services/modalService";
+import accessoryService from "../../api/accessoryService";
 import { parsePickingSlip, getPartStockContainers, extractBoxCode } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
 import { 
@@ -16,7 +20,22 @@ import {
 } from "lucide-react";
 import "./WarehouseLocation.css";
 
-const getInstrumentRowName = (loc) => loc.aisle || loc.zone || "Hàng chưa đặt tên";
+export const getInstrumentZoneName = (loc) => {
+  const z = String(loc?.zone || '').trim();
+  if (z) {
+    if (z.toLowerCase() === 'mới' || z.toUpperCase() === 'NEW') return 'Khu vực Đàn Mới';
+    if (z.toLowerCase() === 'cũ' || z.toUpperCase() === 'USED') return 'Khu vực Đàn Cũ';
+    if (z.toLowerCase() === 'thanh lý' || z.toUpperCase() === 'LIQUIDATION') return 'Khu vực Đàn Thanh Lý';
+    if (z.toLowerCase() === 'phụ kiện' || z.toUpperCase() === 'ACCESSORY') return 'Khu vực Phụ Kiện';
+    return z;
+  }
+  const cat = getCategoryKey(loc);
+  const catConfig = CATEGORY_CONFIG[cat] || CATEGORY_CONFIG.NEW;
+  return `Khu vực ${catConfig.label}`;
+};
+
+export const getInstrumentAisleName = (loc) => loc?.aisle || "Dãy chung";
+export const getInstrumentRowName = (loc) => getInstrumentAisleName(loc);
 const INSTRUMENT_ROW_PLACEHOLDER = '__INSTRUMENT_ROW_PLACEHOLDER__';
 const isInstrumentRowPlaceholder = (loc) => loc?.description === INSTRUMENT_ROW_PLACEHOLDER;
 const normalizeSearchText = (value) => String(value || '')
@@ -31,19 +50,228 @@ const getInstrumentCellSequence = (loc) => {
   return matches?.length ? Number(matches[matches.length - 1]) : null;
 };
 
+export const CATEGORY_CONFIG = {
+  NEW: {
+    key: 'NEW',
+    label: 'Mới',
+    fullLabel: 'Đàn Mới',
+    color: '#059669',
+    bgColor: '#ecfdf5',
+    borderColor: '#a7f3d0',
+    icon: '✨',
+    hasCells: true,
+  },
+  USED: {
+    key: 'USED',
+    label: 'Cũ',
+    fullLabel: 'Đàn Cũ (Secondhand)',
+    color: '#7c3aed',
+    bgColor: '#f5f3ff',
+    borderColor: '#ddd6fe',
+    icon: '🎹',
+    hasCells: true,
+  },
+  LIQUIDATION: {
+    key: 'LIQUIDATION',
+    label: 'Thanh Lý',
+    fullLabel: 'Đàn Thanh Lý',
+    color: '#d97706',
+    bgColor: '#fffbeb',
+    borderColor: '#fde68a',
+    icon: '🏷️',
+    hasCells: false,
+  },
+  ACCESSORY: {
+    key: 'ACCESSORY',
+    label: 'Phụ Kiện',
+    fullLabel: 'Phụ Kiện',
+    color: '#0284c7',
+    bgColor: '#f0f9ff',
+    borderColor: '#bae6fd',
+    icon: '📦',
+    hasCells: false,
+  },
+};
+
+export const getCategoryKey = (loc) => {
+  const z = String(loc?.zone || '').toUpperCase().trim();
+  const d = String(loc?.description || '').toUpperCase().trim();
+  const c = String(loc?.locationCode || '').toUpperCase().trim();
+  const a = String(loc?.aisle || '').toUpperCase().trim();
+  
+  if (d.includes('[CAT:LIQUIDATION]') || z.includes('THANH') || z.includes('LIQUIDATION') || d.includes('THANH LÝ') || c.startsWith('TL-') || (!loc?.rack && c.startsWith('TL'))) {
+    return 'LIQUIDATION';
+  }
+  if (d.includes('[CAT:ACCESSORY]') || z.includes('PHỤ KIỆN') || z.includes('PHU KIEN') || z.includes('ACCESSORY') || d.includes('PHỤ KIỆN') || c.startsWith('PK-') || (!loc?.rack && c.startsWith('PK'))) {
+    return 'ACCESSORY';
+  }
+  if (d.includes('[CAT:USED]') || z.includes('CŨ') || z.includes('USED') || d.includes('ĐÀN CŨ')) {
+    return 'USED';
+  }
+  if (d.includes('[CAT:NEW]') || z.includes('MỚI') || z.includes('NEW') || d.includes('ĐÀN MỚI')) {
+    return 'NEW';
+  }
+  if (a.includes('THANH LÝ')) return 'LIQUIDATION';
+  if (a.includes('PHỤ KIỆN')) return 'ACCESSORY';
+  if (a.includes('CŨ')) return 'USED';
+  return 'NEW';
+};
+
+export const getZoneCategoryKey = (zoneLocs, fallback = 'NEW') => {
+  if (!zoneLocs || zoneLocs.length === 0) return fallback;
+  for (const loc of zoneLocs) {
+    const k = getCategoryKey(loc);
+    if (k && k !== 'NEW') return k;
+  }
+  return getCategoryKey(zoneLocs[0]) || fallback;
+};
+
+export const generateNoCellCode = (aisleName, categoryKey) => {
+  const rawAisle = String(aisleName || '').trim();
+  const cleanPrefix = rawAisle.replace(/^(dãy|hang|hàng|khu)\s+/i, '').trim() || rawAisle || 'K';
+  const cleanCode = cleanPrefix.replace(/\s+/g, '-').toUpperCase();
+  if (categoryKey === 'LIQUIDATION') {
+    return cleanCode.startsWith('TL') ? cleanCode : `TL-${cleanCode}`;
+  }
+  if (categoryKey === 'ACCESSORY') {
+    return cleanCode.startsWith('PK') ? cleanCode : `PK-${cleanCode}`;
+  }
+  return cleanCode;
+};
+
+export const displayDescription = (desc) => {
+  return String(desc || '')
+    .replace(/\s*\[cat:[A-Z_]+\]/gi, '')
+    .replace(/\s*\[grid:\d+,[01]\]/g, '')
+    .trim();
+};
+
+export const parseLocationGridPos = (loc) => {
+  if (!loc || !loc.description) return null;
+  const match = String(loc.description).match(/\[grid:(\d+),([01])\]/);
+  if (match) {
+    return { row: parseInt(match[1], 10), col: parseInt(match[2], 10) };
+  }
+  return null;
+};
+
+export const setLocationGridPos = (description, row, col) => {
+  const clean = displayDescription(description);
+  return clean ? `${clean} [grid:${row},${col}]` : `[grid:${row},${col}]`;
+};
+
+export const getDãyGridRows = (cellLocs) => {
+  const activeCells = (cellLocs || []).filter(loc => loc && loc.isActive !== false && !isInstrumentRowPlaceholder(loc));
+  if (activeCells.length === 0) return [];
+
+  const hasAnyGridPos = activeCells.some(loc => parseLocationGridPos(loc) !== null);
+
+  if (!hasAnyGridPos) {
+    // Legacy / initial pairing: sorted by sequence
+    const sorted = [...activeCells].sort((a, b) => {
+      const aSeq = getInstrumentCellSequence(a);
+      const bSeq = getInstrumentCellSequence(b);
+      if (aSeq !== null && bSeq !== null && aSeq !== bSeq) return aSeq - bSeq;
+      return (a.rack || a.locationCode || '').localeCompare(b.rack || b.locationCode || '', 'vi', { numeric: true });
+    });
+
+    const rows = [];
+    for (let i = 0; i < sorted.length; i += 2) {
+      rows.push({
+        rowIndex: Math.floor(i / 2),
+        left: sorted[i] || null,
+        right: sorted[i + 1] || null,
+      });
+    }
+    return rows;
+  }
+
+  // Explicit grid positions mode
+  const cellPositions = new Map();
+  const unpositioned = [];
+
+  activeCells.forEach(loc => {
+    const pos = parseLocationGridPos(loc);
+    if (pos) {
+      cellPositions.set(loc.locationId, pos);
+    } else {
+      unpositioned.push(loc);
+    }
+  });
+
+  let maxRow = -1;
+  cellPositions.forEach(pos => {
+    if (pos.row > maxRow) maxRow = pos.row;
+  });
+
+  unpositioned.forEach((loc, idx) => {
+    const row = maxRow + 1 + Math.floor(idx / 2);
+    const col = idx % 2;
+    cellPositions.set(loc.locationId, { row, col });
+  });
+
+  const rowMap = new Map();
+  activeCells.forEach(loc => {
+    const pos = cellPositions.get(loc.locationId);
+    if (!pos) return;
+    if (!rowMap.has(pos.row)) {
+      rowMap.set(pos.row, { left: null, right: null });
+    }
+    const r = rowMap.get(pos.row);
+    if (pos.col === 0) {
+      r.left = loc;
+    } else {
+      r.right = loc;
+    }
+  });
+
+  const sortedRowIndices = Array.from(rowMap.keys()).sort((a, b) => a - b);
+  return sortedRowIndices.map(rIdx => ({
+    rowIndex: rIdx,
+    left: rowMap.get(rIdx).left,
+    right: rowMap.get(rIdx).right,
+  }));
+};
+
 export default function WarehouseLocation() {
+  const navigate = useNavigate();
+  const user = getCurrentUser();
+  const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
+  const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+
+  useEffect(() => {
+    if (role && !isOwner) {
+      if (['ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(role)) {
+        navigate('/personnel-management', { replace: true });
+      } else if (['WAREHOUSE_STAFF', 'STAFF'].includes(role)) {
+        navigate('/staff/inventory-stocktake', { replace: true });
+      } else if (role === 'REPAIR_TECHNICIAN' || role === 'TECHNICIAN') {
+        navigate('/staff/repair-tasks', { replace: true });
+      } else if (['SALE_STAFF', 'SALE'].includes(role)) {
+        navigate('/outbound-orders?tab=handovers', { replace: true });
+      } else if (role === 'ACCOUNTANT') {
+        navigate('/accounting', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [role, isOwner, navigate]);
+
   const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'SPARE_PART' ? 'SPARE_PART' : 'INSTRUMENT');
   const [locations, setLocations] = useState([]);
   const [archivedInstrumentLocations, setArchivedInstrumentLocations] = useState([]);
   const [instruments, setInstruments] = useState([]);
   const [spareParts, setSpareParts] = useState([]);
   const [repairOrders, setRepairOrders] = useState([]);
+  const [accessories, setAccessories] = useState([]);
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("");
   const [selectedLocationId, setSelectedLocationId] = useState(() => Number(new URLSearchParams(window.location.search).get('locationId')) || null);
   const [isModalOpen, setIsModalOpen] = useState(() => !!new URLSearchParams(window.location.search).get('locationId'));
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createIntent, setCreateIntent] = useState('CELL');
   const [bulkQuantity, setBulkQuantity] = useState(5);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState(null);
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [isMapPanning, setIsMapPanning] = useState(false);
   const [bulkDeleteRow, setBulkDeleteRow] = useState(null);
@@ -56,6 +284,19 @@ export default function WarehouseLocation() {
   const [toast, setToast] = useState(null);
   const mapPanStateRef = useRef(null);
   const suppressMapClickRef = useRef(false);
+
+  useEffect(() => {
+    const handleGlobalClick = () => setContextMenu(null);
+    const handleGlobalKeyDown = (e) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('click', handleGlobalClick);
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('click', handleGlobalClick);
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -185,9 +426,11 @@ export default function WarehouseLocation() {
   // Create Form State: For spare parts, location is configured up to Rack (Zone -> Aisle -> Rack)
   const initialForm = {
     locationType: 'INSTRUMENT',
+    category: 'NEW',
     zone: '',
     aisle: '',
     rack: '',
+    cellCount: '',
     quantityBox: '',
     locationCode: '',
     locationName: '',
@@ -203,6 +446,7 @@ export default function WarehouseLocation() {
     locationName: '',
     description: '',
     locationType: 'INSTRUMENT',
+    category: 'NEW',
     zone: '',
     aisle: '',
     rack: '',
@@ -215,12 +459,13 @@ export default function WarehouseLocation() {
     setLoading(true);
     setError("");
     try {
-      const [locResult, archivedLocResult, instResult, spResult, repResult] = await Promise.all([
+      const [locResult, archivedLocResult, instResult, spResult, repResult, accResult] = await Promise.all([
         warehouseLocationService.getAll({ isActive: true }),
         warehouseLocationService.getAll({ isActive: false }).catch(() => []),
         instrumentService.getEveryItem().catch(() => []),
         sparePartService.getAll().catch(() => []),
         repairService.getOrders().catch(() => []),
+        accessoryService.getAll().catch(() => []),
       ]);
       setLocations(Array.isArray(locResult) ? locResult : []);
       setArchivedInstrumentLocations((Array.isArray(archivedLocResult) ? archivedLocResult : [])
@@ -229,6 +474,7 @@ export default function WarehouseLocation() {
         .filter(item => String(item.status || '').toLowerCase() !== 'scrapped'));
       setSpareParts(Array.isArray(spResult) ? spResult : []);
       setRepairOrders(Array.isArray(repResult) ? repResult : []);
+      setAccessories(Array.isArray(accResult) ? accResult : []);
     } catch (cause) {
       setError(apiErrorMessage(cause, "Không thể tải dữ liệu vị trí kho."));
     } finally {
@@ -237,9 +483,12 @@ export default function WarehouseLocation() {
   };
 
   const handleDeleteAllTestInventory = async () => {
-    const confirmed = window.confirm(
-      'Xóa toàn bộ dữ liệu hàng hóa để test? Thao tác này sẽ xóa tất cả đàn, phụ kiện và linh kiện đang có trong hệ thống, nhưng giữ nguyên sơ đồ hàng/ô kho.'
-    );
+    const confirmed = await modal.confirm({
+      title: "Xóa toàn bộ dữ liệu test",
+      message: 'Xóa toàn bộ dữ liệu hàng hóa để test? Thao tác này sẽ xóa tất cả đàn, phụ kiện và linh kiện đang có trong hệ thống, nhưng giữ nguyên sơ đồ hàng/ô kho.',
+      variant: 'danger',
+      confirmText: 'Xác nhận xóa hết'
+    });
     if (!confirmed) return;
 
     setLoading(true);
@@ -265,8 +514,9 @@ export default function WarehouseLocation() {
   };
 
   useEffect(() => {
+    if (role && !isOwner) return;
     loadData();
-  }, []);
+  }, [role, isOwner]);
 
   // Helper to extract base container name without disambiguation suffixes like " (TG1)" or " (Thùng 1)"
   const cleanBaseContainerName = (name) => {
@@ -646,21 +896,42 @@ export default function WarehouseLocation() {
         (loc.aisle && loc.aisle.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (loc.zone && loc.zone.toLowerCase().includes(searchTerm.toLowerCase()));
 
-      const groupValue = activeTab === 'INSTRUMENT' ? getInstrumentRowName(loc) : loc.zone;
+      const groupValue = activeTab === 'INSTRUMENT' ? getInstrumentZoneName(loc) : loc.zone;
       const matchGroup = !selectedZoneFilter || groupValue === selectedZoneFilter;
-      return matchSearch && matchGroup;
+      const matchCategory = !selectedCategoryFilter || (
+        activeTab === 'INSTRUMENT' && getCategoryKey(loc) === selectedCategoryFilter
+      );
+      return matchSearch && matchGroup && matchCategory;
     });
-  }, [currentLocations, searchTerm, selectedZoneFilter, activeTab]);
+  }, [currentLocations, searchTerm, selectedZoneFilter, selectedCategoryFilter, activeTab]);
 
-  // Distinct rows for instruments, distinct zones for spare parts.
+  // Distinct zones for instruments and spare parts.
   const availableGroups = useMemo(() => {
     const set = new Set();
     currentLocations.forEach(l => {
-      const value = activeTab === 'INSTRUMENT' ? getInstrumentRowName(l) : l.zone;
+      const value = activeTab === 'INSTRUMENT' ? getInstrumentZoneName(l) : l.zone;
       if (value) set.add(value);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
   }, [currentLocations, activeTab]);
+
+  const availableInstrumentZones = useMemo(() => {
+    const set = new Set();
+    instrumentLayoutLocations.forEach(l => {
+      const z = getInstrumentZoneName(l);
+      if (z) set.add(z);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+  }, [instrumentLayoutLocations]);
+
+  const availableInstrumentAisles = useMemo(() => {
+    const set = new Set();
+    instrumentLayoutLocations.forEach(l => {
+      const a = (l.aisle || '').trim();
+      if (a) set.add(a);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+  }, [instrumentLayoutLocations]);
 
   const searchableGroups = useMemo(() => {
     const query = normalizeSearchText(groupFilterSearch.trim());
@@ -673,19 +944,27 @@ export default function WarehouseLocation() {
     return instruments.filter(i => Number(i.locationId) === Number(locId));
   };
 
+  const getAccessoriesAtLocation = (locId) => {
+    return accessories.filter(a => Number(a.locationId) === Number(locId));
+  };
+
   const getSparePartsAtLocation = (locId) => {
     const location = locations.find(l => Number(l.locationId) === Number(locId));
-    const directParts = spareParts.filter(sp => Number(sp.locationId) === Number(locId));
+    const directParts = spareParts.filter(sp => {
+      const partLocId = sp.locationId != null ? sp.locationId : sp.LocationId;
+      return Number(partLocId) === Number(locId) ||
+        (location && (sp.locationCode || sp.LocationCode) && (sp.locationCode || sp.LocationCode) === location.locationCode);
+    });
 
     if (Array.isArray(location?.partStock) && location.partStock.length > 0) {
       const quantities = new Map();
       location.partStock.forEach(s => quantities.set(s.sparePartId, (quantities.get(s.sparePartId) || 0) + s.remainingQuantity));
       const fromPartStock = [...quantities].filter(([, quantity]) => quantity > 0).map(([id, quantity]) => ({
-        ...spareParts.find(p => p.sparePartId === id), sparePartId: id, stockQuantity: quantity,
+        ...spareParts.find(p => (p.sparePartId || p.SparePartId) === id), sparePartId: id, stockQuantity: quantity,
       }));
       const mergedMap = new Map();
-      directParts.forEach(p => mergedMap.set(p.sparePartId, p));
-      fromPartStock.forEach(p => mergedMap.set(p.sparePartId, p));
+      directParts.forEach(p => mergedMap.set(p.sparePartId || p.SparePartId, p));
+      fromPartStock.forEach(p => mergedMap.set(p.sparePartId || p.SparePartId, p));
       return Array.from(mergedMap.values());
     }
 
@@ -703,6 +982,11 @@ export default function WarehouseLocation() {
     return getInstrumentsAtLocation(selectedLocation.locationId);
   }, [selectedLocation, instruments]);
 
+  const selectedLocationAccessories = useMemo(() => {
+    if (!selectedLocation) return [];
+    return getAccessoriesAtLocation(selectedLocation.locationId);
+  }, [selectedLocation, accessories]);
+
   const selectedLocationSpareParts = useMemo(() => {
     if (!selectedLocation) return [];
     return getSparePartsAtLocation(selectedLocation.locationId);
@@ -710,8 +994,9 @@ export default function WarehouseLocation() {
 
   // Containers (thùng hàng) placed on the selected location: all, active (chưa hết) and depleted (đã hết)
   const selectedLocationAllContainers = useMemo(() => {
-    if (!selectedLocation || !Array.isArray(selectedLocation.containers)) return [];
-    return getRackContainerDetails(selectedLocation.locationId, selectedLocation.containers);
+    if (!selectedLocation) return [];
+    const containers = getPartStockContainers(selectedLocation);
+    return getRackContainerDetails(selectedLocation.locationId, containers);
   }, [selectedLocation, getRackContainerDetails]);
 
   const selectedLocationActiveContainers = useMemo(() => {
@@ -779,8 +1064,9 @@ export default function WarehouseLocation() {
     const occupied = instrumentLocations.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length;
     const empty = total - occupied;
     const totalStored = instrumentLocations.reduce((sum, l) => sum + getInstrumentsAtLocation(l.locationId).length, 0);
-    const rowsCount = new Set(instrumentLocations.map(getInstrumentRowName)).size;
-    return { total, occupied, empty, totalStored, rowsCount };
+    const zonesCount = new Set(instrumentLocations.map(getInstrumentZoneName)).size;
+    const aislesCount = new Set(instrumentLocations.map(l => `${getInstrumentZoneName(l)}_${l.aisle || ''}`)).size;
+    return { total, occupied, empty, totalStored, zonesCount, aislesCount };
   }, [instrumentLocations, instruments]);
 
   const sparePartKpis = useMemo(() => {
@@ -806,42 +1092,72 @@ export default function WarehouseLocation() {
     return { totalRacks, occupiedRacks, emptyRacks, totalContainers: totalActiveContainers, storedPartsCount, totalUnits, zonesCount, aislesCount };
   }, [sparePartLocations, spareParts, getRackContainerDetails]);
 
-  // Instrument layout: Row -> Cells. Legacy zone data is treated as a row name.
-  const instrumentGroupedByRow = useMemo(() => {
-    const map = {};
+  // Instrument layout: Zone (Khu vực) -> Aisle (Dãy) -> Cells (Ô)
+  const instrumentHierarchy = useMemo(() => {
+    const zoneMap = new Map();
     filteredLocations.forEach(loc => {
-      const rowKey = getInstrumentRowName(loc);
-      if (!map[rowKey]) map[rowKey] = [];
-      map[rowKey].push(loc);
+      const zoneName = getInstrumentZoneName(loc);
+      if (!zoneMap.has(zoneName)) zoneMap.set(zoneName, []);
+      zoneMap.get(zoneName).push(loc);
     });
-    Object.values(map).forEach(rowLocs => rowLocs.sort((a, b) => {
-      if (isInstrumentRowPlaceholder(a)) return 1;
-      if (isInstrumentRowPlaceholder(b)) return -1;
 
-      // Display cells by their physical sequence, descending: 8-7, 6-5,
-      // 4-3, 2-1. This remains stable when an older soft-deleted cell is restored.
-      const aSequence = getInstrumentCellSequence(a);
-      const bSequence = getInstrumentCellSequence(b);
-      if (aSequence !== null && bSequence !== null && aSequence !== bSequence) {
-        return bSequence - aSequence;
-      }
-      if (aSequence !== null && bSequence === null) return -1;
-      if (aSequence === null && bSequence !== null) return 1;
+    const zones = [];
+    zoneMap.forEach((zoneLocs, zoneName) => {
+      const category = getZoneCategoryKey(zoneLocs);
+      const catConfig = CATEGORY_CONFIG[category] || CATEGORY_CONFIG.NEW;
+      const isNoCell = !catConfig.hasCells;
 
-      const labelDifference = (b.rack || b.locationCode || '').localeCompare(
-        a.rack || a.locationCode || '',
-        'vi',
-        { numeric: true }
-      );
-      if (labelDifference !== 0) return labelDifference;
+      const aisleMap = new Map();
+      zoneLocs.forEach(loc => {
+        const aisleName = loc.aisle || "Dãy chung";
+        if (!aisleMap.has(aisleName)) aisleMap.set(aisleName, []);
+        aisleMap.get(aisleName).push(loc);
+      });
 
-      return Number(b.locationId || 0) - Number(a.locationId || 0);
-    }));
-    // Keep the ordered entries as an array. Converting back to an object would
-    // make JavaScript move integer-like keys ("10", "11"...) before "00"/"01".
-    return Object.entries(map).sort(([rowA], [rowB]) =>
-      rowA.localeCompare(rowB, 'vi', { numeric: true })
-    );
+      const aisles = [];
+      aisleMap.forEach((aisleLocs, aisleName) => {
+        const sortedAisleLocs = [...aisleLocs].sort((a, b) => {
+          if (isInstrumentRowPlaceholder(a)) return 1;
+          if (isInstrumentRowPlaceholder(b)) return -1;
+
+          const aSequence = getInstrumentCellSequence(a);
+          const bSequence = getInstrumentCellSequence(b);
+          if (aSequence !== null && bSequence !== null && aSequence !== bSequence) {
+            return aSequence - bSequence;
+          }
+          if (aSequence !== null && bSequence === null) return -1;
+          if (aSequence === null && bSequence !== null) return 1;
+
+          const labelDifference = (a.rack || a.locationCode || '').localeCompare(
+            b.rack || b.locationCode || '',
+            'vi',
+            { numeric: true }
+          );
+          if (labelDifference !== 0) return labelDifference;
+
+          return Number(a.locationId || 0) - Number(b.locationId || 0);
+        });
+
+        aisles.push({
+          aisleName,
+          locations: sortedAisleLocs,
+        });
+      });
+
+      aisles.sort((a, b) => a.aisleName.localeCompare(b.aisleName, 'vi', { numeric: true }));
+
+      zones.push({
+        zoneName,
+        category,
+        catConfig,
+        isNoCell,
+        locations: zoneLocs,
+        aisles,
+      });
+    });
+
+    zones.sort((a, b) => a.zoneName.localeCompare(b.zoneName, 'vi', { numeric: true }));
+    return zones;
   }, [filteredLocations]);
 
   // Grouping for Spare Part view: Zone -> Aisle -> Racks (Locations)
@@ -908,34 +1224,103 @@ export default function WarehouseLocation() {
     return list;
   }, [modalContainerList, modalActiveList, modalDepletedList, historyFilterTab, historySearchTerm]);
 
-  // Open modal with a specific type and optionally preselect an instrument row.
+  // Open modal with a specific type and optionally preselect an instrument zone or aisle.
   const openCreateModal = (type = activeTab, options = {}) => {
-    const { rowName = '', intent = 'CELL', zoneName = '', aisleName = '', rackName = '' } = options;
-    const suggestedCell = type === 'INSTRUMENT' && intent === 'CELL' && rowName
-      ? buildQuickCellPayloads(rowName, 1)[0]
-      : null;
+    const { rowName = '', intent = 'CELL', zoneName = '', aisleName = '', rackName = '', category = null } = options;
     const rackCells = type === 'SPARE_PART' && rackName
       ? sparePartLocations.filter(loc => (loc.zone || '') === zoneName && (loc.aisle || '') === aisleName && (loc.rack || '') === rackName)
       : [];
     const nextCellNumber = rackCells.length + 1;
-    const cleanAisle = aisleName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const cleanAisle = (aisleName || rowName || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     const cleanRack = rackName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     const spareCellCode = intent === 'SP_CELL' ? `LK-A${cleanAisle}-R${cleanRack}-O${String(nextCellNumber).padStart(2, '0')}` : '';
+
+    let targetZone = zoneName;
+    let resolvedCategory = category;
+
+    if (!resolvedCategory && type === 'INSTRUMENT' && targetZone) {
+      const existingInZone = instrumentLayoutLocations.find(l =>
+        getInstrumentZoneName(l).localeCompare(targetZone, 'vi', { sensitivity: 'base' }) === 0
+      );
+      if (existingInZone) resolvedCategory = getCategoryKey(existingInZone);
+    }
+    if (!resolvedCategory && type === 'INSTRUMENT' && rowName) {
+      const existingLoc = instrumentLayoutLocations.find(l => (l.aisle || '').localeCompare(rowName, 'vi', { sensitivity: 'base' }) === 0);
+      if (existingLoc) {
+        resolvedCategory = getCategoryKey(existingLoc);
+        if (!targetZone) targetZone = getInstrumentZoneName(existingLoc);
+      }
+    }
+    if (!resolvedCategory) resolvedCategory = 'NEW';
+    if (type === 'INSTRUMENT' && !targetZone) {
+      targetZone = `Khu vực ${CATEGORY_CONFIG[resolvedCategory]?.label || 'Mới'}`;
+    }
+
+    const targetAisle = aisleName || rowName || '';
+
     setError("");
     setForm({
       ...initialForm,
       locationType: type,
-      zone: type === 'SPARE_PART' ? zoneName : '',
-      aisle: type === 'INSTRUMENT' ? rowName : (type === 'SPARE_PART' ? aisleName : ''),
-      rack: suggestedCell?.rack || (type === 'SPARE_PART' ? rackName : ''),
-      locationCode: suggestedCell?.locationCode || spareCellCode,
-      locationName: suggestedCell?.locationName || (spareCellCode ? `Ô ${String(nextCellNumber).padStart(2, '0')} - Kệ ${rackName}` : ''),
-      description: suggestedCell?.description || '',
-      restoreLocationId: suggestedCell?.restoreLocationId || null,
+      category: resolvedCategory,
+      zone: type === 'INSTRUMENT' ? targetZone : zoneName,
+      aisle: targetAisle,
+      rack: type === 'SPARE_PART' ? rackName : '',
+      cellCount: type === 'INSTRUMENT' ? (CATEGORY_CONFIG[resolvedCategory]?.hasCells ? 10 : '') : '',
+      locationCode: spareCellCode,
+      locationName: spareCellCode ? `Ô ${String(nextCellNumber).padStart(2, '0')} - Kệ ${rackName}` : '',
+      description: '',
+      restoreLocationId: null,
     });
     setCreateIntent(intent);
     if (intent === 'BULK') setBulkQuantity(5);
     setIsCreateOpen(true);
+  };
+
+  const buildInstrumentCellPayloads = (zoneName, aisleName, quantity, categoryKey = 'NEW') => {
+    const rawZone = String(zoneName || '').trim() || `Khu vực ${CATEGORY_CONFIG[categoryKey]?.label || 'Mới'}`;
+    const rawAisle = String(aisleName || '').trim();
+    const cleanPrefix = rawAisle.replace(/^(dãy|hang|hàng|khu)\s+/i, '').trim() || rawAisle || 'O';
+    const catConfig = CATEGORY_CONFIG[categoryKey] || CATEGORY_CONFIG.NEW;
+    const catLabel = catConfig.label;
+
+    const existingInAisle = instrumentLayoutLocations
+      .filter(loc => !isInstrumentRowPlaceholder(loc))
+      .filter(loc =>
+        getInstrumentZoneName(loc).localeCompare(rawZone, 'vi', { sensitivity: 'base' }) === 0 &&
+        (loc.aisle || '').localeCompare(rawAisle, 'vi', { sensitivity: 'base' }) === 0
+      );
+
+    const usedNumbers = existingInAisle
+      .map(loc => {
+        const val = String(loc.rack || loc.locationCode || '');
+        const m = val.match(/(\d+)(?!.*\d)/);
+        return m ? Number(m[1]) : 0;
+      })
+      .filter(Number.isFinite);
+
+    const startSeq = usedNumbers.length > 0 ? (Math.max(0, ...usedNumbers) + 1) : 1;
+
+    const payloads = [];
+    const safeQty = Math.max(1, Math.min(Number(quantity) || 1, 200));
+    for (let i = 0; i < safeQty; i++) {
+      const seq = startSeq + i;
+      const locationCode = `${cleanPrefix}${seq}`;
+      const rowIdx = Math.floor(i / 2);
+      const colIdx = i % 2;
+      payloads.push({
+        locationCode,
+        locationName: `Ô ${seq} - ${rawAisle}`,
+        description: setLocationGridPos(`Đàn ${catLabel} [cat:${categoryKey}]`, rowIdx, colIdx),
+        locationType: 'INSTRUMENT',
+        zone: rawZone,
+        aisle: rawAisle,
+        rack: String(seq),
+        quantityBox: null,
+        isActive: true,
+      });
+    }
+    return payloads;
   };
 
   const buildQuickCellPayloads = (rowName, quantity) => {
@@ -1018,9 +1403,37 @@ export default function WarehouseLocation() {
     return payloads;
   };
 
-  // Auto-generate suggested location code and name when fields change for spare parts
+  // Auto-generate suggested location code and name when fields change
   const handleFormChange = (field, value) => {
     const updated = { ...form, [field]: value };
+    if (field === 'category') {
+      const catConfig = CATEGORY_CONFIG[value] || CATEGORY_CONFIG.NEW;
+      if (!updated.zone || updated.zone.startsWith('Khu vực')) {
+        updated.zone = `Khu vực ${catConfig.label}`;
+      }
+      if (!catConfig.hasCells) {
+        updated.cellCount = '';
+        updated.rack = '';
+      } else if (!updated.cellCount) {
+        updated.cellCount = '10';
+      }
+    }
+
+    if (field === 'zone' && updated.locationType === 'INSTRUMENT') {
+      const normalizedZone = value.trim();
+      const existingLoc = instrumentLayoutLocations.find(l =>
+        getInstrumentZoneName(l).localeCompare(normalizedZone, 'vi', { sensitivity: 'base' }) === 0
+      );
+      if (existingLoc) {
+        const cat = getCategoryKey(existingLoc);
+        updated.category = cat;
+        if (!CATEGORY_CONFIG[cat]?.hasCells) {
+          updated.cellCount = '';
+        } else if (!updated.cellCount) {
+          updated.cellCount = '10';
+        }
+      }
+    }
 
     if (field === 'aisle' && updated.locationType === 'INSTRUMENT' && createIntent === 'CELL') {
       const normalizedRow = value.trim();
@@ -1043,31 +1456,203 @@ export default function WarehouseLocation() {
       updated.restoreLocationId = null;
     }
 
-    if (['aisle', 'rack'].includes(field)) {
-      if (updated.locationType === 'SPARE_PART') {
-        const cleanAisle = (updated.aisle || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-        const cleanRack = (updated.rack || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-        if (cleanAisle || cleanRack) {
-          const parts = ['LK'];
-          if (cleanAisle) parts.push(`A${cleanAisle}`);
-          if (cleanRack) parts.push(`R${cleanRack}`);
-          updated.locationCode = parts.join('-');
-        }
-        if (updated.rack && !updated.locationName) {
-          updated.locationName = `Kệ ${updated.rack}${updated.aisle ? ` - ${updated.aisle}` : ''}`;
-        }
-      } else {
-        const cleanRow = (updated.aisle || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-        const cleanCell = (updated.rack || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-        if ((cleanRow || cleanCell) && !updated.restoreLocationId) {
-          updated.locationCode = ['NC', cleanRow, cleanCell].filter(Boolean).join('-');
-        }
-        if (updated.rack && !updated.locationName) {
-          updated.locationName = `Ô ${updated.rack}${updated.aisle ? ` - ${updated.aisle}` : ''}`;
-        }
+    if (['aisle', 'rack'].includes(field) && updated.locationType === 'SPARE_PART') {
+      const cleanAisle = (updated.aisle || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      const cleanRack = (updated.rack || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      if (cleanAisle || cleanRack) {
+        const parts = ['LK'];
+        if (cleanAisle) parts.push(`A${cleanAisle}`);
+        if (cleanRack) parts.push(`R${cleanRack}`);
+        updated.locationCode = parts.join('-');
+      }
+      if (updated.rack && (!updated.locationName || updated.locationName.startsWith('Kệ '))) {
+        const cleanRackName = updated.rack.replace(/^Kệ\s*/i, '');
+        updated.locationName = `Kệ ${cleanRackName}`;
       }
     }
     setForm(updated);
+  };
+
+  // Cell Context Menu & Grid Insert Handlers
+  const handleCellContextMenu = (e, loc, zoneName, aisleName, rowIndex, colIndex) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menuWidth = 260;
+    const menuHeight = 220;
+    const x = Math.min(e.clientX, window.innerWidth - menuWidth - 10);
+    const y = Math.min(e.clientY, window.innerHeight - menuHeight - 10);
+    setContextMenu({
+      mouseX: Math.max(10, x),
+      mouseY: Math.max(10, y),
+      targetLoc: loc,
+      zoneName,
+      aisleName,
+      rowIndex,
+      colIndex,
+    });
+  };
+
+  const handleInsertCellAction = async (direction) => {
+    if (!contextMenu || !contextMenu.targetLoc) return;
+    const { targetLoc, zoneName, aisleName } = contextMenu;
+    setContextMenu(null);
+
+    const rawZone = String(zoneName || '').trim() || getInstrumentZoneName(targetLoc);
+    const rawAisle = String(aisleName || '').trim() || targetLoc.aisle || 'Dãy';
+    const cleanPrefix = rawAisle.replace(/^(dãy|hang|hàng|khu)\s+/i, '').trim() || rawAisle || 'O';
+    const rowCategory = getCategoryKey(targetLoc);
+    const catLabel = CATEGORY_CONFIG[rowCategory]?.label || 'Mới';
+
+    // Get all current active cells for this Dãy in this Khu vực
+    const fullRowLocs = instrumentLayoutLocations.filter(loc => 
+      !isInstrumentRowPlaceholder(loc) &&
+      loc.isActive !== false &&
+      getInstrumentZoneName(loc).localeCompare(rawZone, 'vi', { sensitivity: 'base' }) === 0 &&
+      (loc.aisle || '').localeCompare(rawAisle, 'vi', { sensitivity: 'base' }) === 0
+    );
+
+    const gridRows = getDãyGridRows(fullRowLocs);
+
+    // Locate the target row index and column in the current grid
+    let targetRowIdx = -1;
+    let targetCol = contextMenu.colIndex ?? 0;
+    gridRows.forEach((r) => {
+      if (r.left?.locationId === targetLoc.locationId) {
+        targetRowIdx = r.rowIndex;
+        targetCol = 0;
+      } else if (r.right?.locationId === targetLoc.locationId) {
+        targetRowIdx = r.rowIndex;
+        targetCol = 1;
+      }
+    });
+
+    if (targetRowIdx === -1) {
+      targetRowIdx = contextMenu.rowIndex ?? 0;
+    }
+
+    const insertRowIdx = direction === 'ABOVE' ? targetRowIdx : (targetRowIdx + 1);
+    const insertCol = targetCol; // Same column as clicked cell; other column stays empty
+
+    // Find next available sequence number in this Dãy
+    const usedNumbers = fullRowLocs
+      .map(loc => {
+        const val = String(loc.rack || loc.locationCode || '');
+        const m = val.match(/(\d+)(?!.*\d)/);
+        return m ? Number(m[1]) : 0;
+      })
+      .filter(Number.isFinite);
+
+    const nextSeq = usedNumbers.length > 0 ? (Math.max(0, ...usedNumbers) + 1) : 1;
+    const locationCode = `${cleanPrefix}${nextSeq}`;
+
+    const newPayload = {
+      locationCode,
+      locationName: `Ô ${nextSeq} - ${rawAisle}`,
+      description: setLocationGridPos(`Đàn ${catLabel} [cat:${rowCategory}]`, insertRowIdx, insertCol),
+      locationType: 'INSTRUMENT',
+      zone: rawZone,
+      aisle: rawAisle,
+      rack: String(nextSeq),
+      quantityBox: null,
+      isActive: true,
+    };
+
+    // Prepare shift updates for existing cells
+    const locationsToUpdate = [];
+    gridRows.forEach(r => {
+      const finalRowIdx = r.rowIndex >= insertRowIdx ? (r.rowIndex + 1) : r.rowIndex;
+      if (r.left) {
+        const expectedDesc = setLocationGridPos(r.left.description, finalRowIdx, 0);
+        if (r.left.description !== expectedDesc) {
+          locationsToUpdate.push({ loc: r.left, newDescription: expectedDesc });
+        }
+      }
+      if (r.right) {
+        const expectedDesc = setLocationGridPos(r.right.description, finalRowIdx, 1);
+        if (r.right.description !== expectedDesc) {
+          locationsToUpdate.push({ loc: r.right, newDescription: expectedDesc });
+        }
+      }
+    });
+
+    setLoading(true);
+    setError("");
+    setSuccessMessage("");
+    try {
+      await warehouseLocationService.create(newPayload);
+
+      for (const item of locationsToUpdate) {
+        await warehouseLocationService.update(item.loc.locationId, {
+          locationName: item.loc.locationName || null,
+          description: item.newDescription,
+          locationType: 'INSTRUMENT',
+          zone: item.loc.zone || rawZone,
+          aisle: item.loc.aisle || rawAisle,
+          rack: item.loc.rack || null,
+          quantityBox: null,
+          isActive: true,
+        });
+      }
+
+      setSuccessMessage(`Đã chèn ô "${locationCode}" vào Dãy "${rawAisle}" (${direction === 'ABOVE' ? 'bên trên' : 'bên dưới'}).`);
+      await loadData();
+    } catch (cause) {
+      await loadData();
+      setError(apiErrorMessage(cause, "Không thể chèn ô vị trí mới."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleInsertAtEmptySlot = async (zoneName, aisleName, targetRowIdx, targetColIdx, referenceLoc) => {
+    const rawZone = String(zoneName || '').trim() || getInstrumentZoneName(referenceLoc);
+    const rawAisle = String(aisleName || '').trim() || referenceLoc?.aisle || 'Dãy';
+    const cleanPrefix = rawAisle.replace(/^(dãy|hang|hàng|khu)\s+/i, '').trim() || rawAisle || 'O';
+    const rowCategory = getCategoryKey(referenceLoc);
+    const catLabel = CATEGORY_CONFIG[rowCategory]?.label || 'Mới';
+
+    const fullRowLocs = instrumentLayoutLocations.filter(loc => 
+      !isInstrumentRowPlaceholder(loc) &&
+      getInstrumentZoneName(loc).localeCompare(rawZone, 'vi', { sensitivity: 'base' }) === 0 &&
+      (loc.aisle || '').localeCompare(rawAisle, 'vi', { sensitivity: 'base' }) === 0
+    );
+
+    const usedNumbers = fullRowLocs
+      .map(loc => {
+        const val = String(loc.rack || loc.locationCode || '');
+        const m = val.match(/(\d+)(?!.*\d)/);
+        return m ? Number(m[1]) : 0;
+      })
+      .filter(Number.isFinite);
+
+    const nextSeq = usedNumbers.length > 0 ? (Math.max(0, ...usedNumbers) + 1) : 1;
+    const locationCode = `${cleanPrefix}${nextSeq}`;
+
+    const newPayload = {
+      locationCode,
+      locationName: `Ô ${nextSeq} - ${rawAisle}`,
+      description: setLocationGridPos(`Đàn ${catLabel} [cat:${rowCategory}]`, targetRowIdx, targetColIdx),
+      locationType: 'INSTRUMENT',
+      zone: rawZone,
+      aisle: rawAisle,
+      rack: String(nextSeq),
+      quantityBox: null,
+      isActive: true,
+    };
+
+    setLoading(true);
+    setError("");
+    setSuccessMessage("");
+    try {
+      await warehouseLocationService.create(newPayload);
+      setSuccessMessage(`Đã thêm ô "${locationCode}" vào vị trí trống của Dãy "${rawAisle}".`);
+      await loadData();
+    } catch (cause) {
+      await loadData();
+      setError(apiErrorMessage(cause, "Không thể tạo ô tại vị trí trống."));
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Submit Create Location
@@ -1076,89 +1661,83 @@ export default function WarehouseLocation() {
     setError("");
     setSuccessMessage("");
 
-    if (form.locationType === 'INSTRUMENT' && createIntent === 'ROW') {
-      const rowName = form.aisle.trim();
-      if (!rowName) {
-        setError("Vui lòng nhập tên hàng cần tạo.");
+    if (form.locationType === 'INSTRUMENT') {
+      const zoneName = form.zone.trim();
+      const aisleName = form.aisle.trim();
+      const categoryKey = form.category || 'NEW';
+      const categoryConfig = CATEGORY_CONFIG[categoryKey] || CATEGORY_CONFIG.NEW;
+
+      if (!zoneName) {
+        setError("Vui lòng nhập tên Khu vực (Zone).");
+        return;
+      }
+      if (!aisleName) {
+        setError("Vui lòng nhập tên Dãy.");
         return;
       }
 
-      const rowAlreadyExists = instrumentLayoutLocations.some(
-        loc => getInstrumentRowName(loc).localeCompare(rowName, 'vi', { sensitivity: 'base' }) === 0
-      );
-      if (rowAlreadyExists) {
-        setError(`Hàng "${rowName}" đã tồn tại.`);
-        return;
-      }
+      if (!categoryConfig.hasCells) {
+        // Không chia ô: tạo 1 vị trí lưu trữ mở cho toàn Dãy
+        const locationCode = generateNoCellCode(aisleName, categoryKey);
+        const existingCode = locations.find(l => 
+          (l.locationCode || '').toUpperCase() === locationCode.toUpperCase() && l.isActive !== false
+        );
+        if (existingCode) {
+          setError(`Mã vị trí "${locationCode}" đã tồn tại trong hệ thống. Vui lòng chọn tên Dãy khác.`);
+          return;
+        }
 
-      const cleanRow = rowName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'ROW';
-      const locationCode = `ROW-${cleanRow}-${Date.now().toString(36).toUpperCase()}`.slice(0, 50);
-      setLoading(true);
-      try {
-        // There is no separate row entity yet. Keep the empty row as an inactive,
-        // specially-marked location so it survives reloads without becoming a real cell.
-        const placeholder = await warehouseLocationService.create({
+        const payload = {
           locationCode,
-          locationName: `Hàng ${rowName}`,
-          description: INSTRUMENT_ROW_PLACEHOLDER,
+          locationName: form.locationName?.trim() || `${aisleName} (${categoryConfig.label})`,
+          description: form.description?.trim() || `Khu vực lưu trữ tập trung ${categoryConfig.label} (Không chia ô) [cat:${categoryKey}]`,
           locationType: 'INSTRUMENT',
-          zone: null,
-          aisle: rowName,
+          zone: zoneName,
+          aisle: aisleName,
           rack: null,
           quantityBox: null,
-        });
-        await warehouseLocationService.remove(placeholder.locationId);
+          isActive: true,
+        };
 
-        setSuccessMessage(`Đã tạo hàng "${rowName}". Bấm dấu + để thêm ô đầu tiên.`);
-        setIsCreateOpen(false);
-        setForm(initialForm);
-        await loadData();
-      } catch (cause) {
-        await loadData();
-        setError(apiErrorMessage(cause, "Không thể tạo hàng mới."));
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
-    if (form.locationType === 'INSTRUMENT' && createIntent === 'BULK') {
-      const quantity = Number(bulkQuantity);
-      if (!form.aisle.trim()) {
-        setError("Vui lòng chọn hàng cần thêm ô.");
-        return;
-      }
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
-        setError("Số lượng thêm nhanh phải từ 1 đến 100 ô.");
+        setLoading(true);
+        try {
+          await warehouseLocationService.create(payload);
+          setSuccessMessage(`Đã tạo thành công Dãy ${categoryConfig.label} "${aisleName}" thuộc Khu vực "${zoneName}" (Mã: ${locationCode}).`);
+          setIsCreateOpen(false);
+          setForm(initialForm);
+          await loadData();
+        } catch (cause) {
+          await loadData();
+          setError(apiErrorMessage(cause, `Không thể tạo Dãy ${categoryConfig.label}.`));
+        } finally {
+          setLoading(false);
+        }
         return;
       }
 
-      const payloads = buildQuickCellPayloads(form.aisle, quantity);
+      // Có chia ô (Mới / Cũ)
+      const count = Number(form.cellCount);
+      if (!Number.isInteger(count) || count < 1) {
+        setError("Vui lòng nhập số lượng ô hợp lệ (tối thiểu 1 ô).");
+        return;
+      }
+
+      const payloads = buildInstrumentCellPayloads(zoneName, aisleName, count, categoryKey);
       let createdCount = 0;
       setLoading(true);
       try {
         for (const payload of payloads) {
-          const { restoreLocationId, locationCode, ...locationData } = payload;
-          if (restoreLocationId) {
-            await warehouseLocationService.update(restoreLocationId, {
-              ...locationData,
-              isActive: true,
-            });
-          } else {
-            await warehouseLocationService.create({ locationCode, ...locationData });
-          }
+          await warehouseLocationService.create(payload);
           createdCount += 1;
         }
-        setSuccessMessage(`Đã thêm nhanh ${createdCount} ô vào hàng "${form.aisle}".`);
+        setSuccessMessage(`Đã tạo thành công ${createdCount} ô cho Dãy "${aisleName}" thuộc Khu vực "${zoneName}" (${categoryConfig.label}).`);
         setIsCreateOpen(false);
         setForm(initialForm);
         await loadData();
       } catch (cause) {
         await loadData();
-        const detail = apiErrorMessage(cause, "Không thể hoàn tất thao tác thêm nhanh.");
-        setError(createdCount > 0
-          ? `Đã tạo ${createdCount}/${payloads.length} ô. ${detail}`
-          : detail);
+        const detail = apiErrorMessage(cause, "Không thể hoàn tất tạo ô vị trí.");
+        setError(createdCount > 0 ? `Đã tạo ${createdCount}/${payloads.length} ô. ${detail}` : detail);
       } finally {
         setLoading(false);
       }
@@ -1212,17 +1791,19 @@ export default function WarehouseLocation() {
   // Open Edit Modal with selected location
   const openEditModal = (loc) => {
     if (!loc) return;
+    const cat = getCategoryKey(loc);
     setEditForm({
       locationId: loc.locationId,
       locationCode: loc.locationCode || '',
       locationName: loc.locationName || '',
-      description: loc.description || '',
+      description: displayDescription(loc.description),
       locationType: (loc.locationType || 'INSTRUMENT').toUpperCase(),
-      zone: loc.zone || '',
-      aisle: (loc.locationType || 'INSTRUMENT').toUpperCase() === 'INSTRUMENT'
-        ? getInstrumentRowName(loc)
-        : (loc.aisle || ''),
-      rack: loc.rack || ((loc.locationType || 'INSTRUMENT').toUpperCase() === 'INSTRUMENT' ? loc.locationCode : ''),
+      category: cat,
+      zone: (loc.locationType || 'INSTRUMENT').toUpperCase() === 'INSTRUMENT'
+        ? getInstrumentZoneName(loc)
+        : (loc.zone || ''),
+      aisle: loc.aisle || '',
+      rack: loc.rack || '',
       quantityBox: loc.quantityBox != null ? String(loc.quantityBox) : '',
     });
     closeLocationInspector();
@@ -1240,24 +1821,36 @@ export default function WarehouseLocation() {
     setSuccessMessage("");
     try {
       const isSp = editForm.locationType === 'SPARE_PART';
-      if (isSp && !editForm.zone.trim()) {
+      const catConfig = CATEGORY_CONFIG[editForm.category] || CATEGORY_CONFIG.NEW;
+      if (!editForm.zone.trim()) {
         setError("Vui lòng nhập khu vực (Zone).");
         return;
       }
-      if (!editForm.aisle.trim() || !editForm.rack.trim()) {
-        setError(isSp
-          ? "Vui lòng nhập đầy đủ Dãy (Aisle) và Kệ (Rack) cho vị trí linh kiện."
-          : "Vui lòng nhập đầy đủ tên hàng và tên/số ô.");
+      if (!editForm.aisle.trim()) {
+        setError("Vui lòng nhập tên Dãy.");
         return;
+      }
+      if (isSp && !editForm.rack.trim()) {
+        setError("Vui lòng nhập đầy đủ Dãy (Aisle) và Kệ (Rack) cho vị trí linh kiện.");
+        return;
+      }
+      if (!isSp && catConfig.hasCells && !editForm.rack.trim()) {
+        setError("Vui lòng nhập số ô / ký hiệu ô.");
+        return;
+      }
+
+      let desc = editForm.description.trim() || null;
+      if (!isSp && editForm.category) {
+        desc = desc ? `${desc} [cat:${editForm.category}]` : `[cat:${editForm.category}]`;
       }
 
       const payload = {
         locationName: editForm.locationName.trim() || null,
-        description: editForm.description.trim() || null,
+        description: desc,
         locationType: editForm.locationType,
-        zone: isSp ? (editForm.zone.trim() || null) : null,
+        zone: editForm.zone.trim() || null,
         aisle: editForm.aisle.trim() || null,
-        rack: editForm.rack.trim() || null,
+        rack: isSp ? (editForm.rack.trim() || null) : (catConfig.hasCells ? (editForm.rack.trim() || null) : null),
         quantityBox: isSp && editForm.quantityBox !== '' ? parseInt(editForm.quantityBox, 10) : null,
         isActive: true,
       };
@@ -1275,15 +1868,23 @@ export default function WarehouseLocation() {
   const handleDeleteLocation = async (loc) => {
     if (!loc) return;
     const isInst = (loc.locationType || 'INSTRUMENT') === 'INSTRUMENT';
+    const isAccessory = loc.locationType === 'ACCESSORY' || getCategoryKey(loc) === 'ACCESSORY';
+    const isSparePart = loc.locationType === 'SPARE_PART';
+
     const hasItems = isInst 
       ? getInstrumentsAtLocation(loc.locationId).length > 0
-      : (getSparePartsAtLocation(loc.locationId).length > 0 || (Array.isArray(loc.containers) && loc.containers.length > 0));
+      : isAccessory
+        ? getAccessoriesAtLocation(loc.locationId).length > 0
+        : (getSparePartsAtLocation(loc.locationId).length > 0 || 
+           getRackContainerDetails(loc.locationId, getPartStockContainers(loc)).some(c => !c.isDepleted));
 
     if (hasItems) {
       setError("");
       showToast(isInst
         ? `Không thể xóa ô "${loc.locationCode}" vì đang có đàn. Hãy chuyển đàn sang ô khác trước.`
-        : `Không thể xóa vị trí "${loc.locationCode}" vì đang có hàng lưu trữ.`);
+        : isAccessory
+          ? `Không thể xóa vị trí "${loc.locationCode}" vì đang có phụ kiện lưu trữ.`
+          : `Không thể xóa vị trí "${loc.locationCode}" vì đang có thùng hoặc linh kiện lưu trữ trên kệ.`);
       return;
     }
 
@@ -1291,7 +1892,8 @@ export default function WarehouseLocation() {
       ? `Xóa ô "${loc.locationCode}"? Vị trí của ô vẫn được giữ trên sơ đồ để không làm các ô phía sau dồn lên.`
       : `Bạn có chắc chắn muốn xóa vị trí "${loc.locationCode}"?`;
 
-    if (!window.confirm(confirmPrompt)) return;
+    const confirmed = await modal.confirm({ title: "Xóa vị trí ô kho", message: confirmPrompt, variant: "danger", confirmText: "Xóa vị trí" });
+    if (!confirmed) return;
 
     setError("");
     try {
@@ -1325,7 +1927,8 @@ export default function WarehouseLocation() {
       showToast(`Không thể xóa ${label} vì còn ${occupied.length} ô đang chứa linh kiện hoặc thùng hàng.`);
       return;
     }
-    if (!window.confirm(`Xóa ${label} và ${uniqueLocations.length} ô vị trí bên trong? Dữ liệu sẽ được xóa mềm.`)) return;
+    const confirmed = await modal.confirm({ title: "Xóa nhóm vị trí", message: `Xóa ${label} và ${uniqueLocations.length} ô vị trí bên trong? Dữ liệu sẽ được xóa mềm.`, variant: "danger", confirmText: "Xóa" });
+    if (!confirmed) return;
 
     setLoading(true);
     setError("");
@@ -1356,25 +1959,37 @@ export default function WarehouseLocation() {
     }
   };
 
-  // A row is represented by all instrument cells sharing the same aisle value.
-  const handleDeleteInstrumentRow = async (rowName, rowLocs) => {
-    const rowCells = rowLocs.filter(loc => !isInstrumentRowPlaceholder(loc));
-    const occupiedCount = rowCells.filter(loc => getInstrumentsAtLocation(loc.locationId).length > 0).length;
+  const getAllLocationsInInstrumentAisle = (zoneName, aisleName) => instrumentLayoutLocations.filter(
+    loc => getInstrumentZoneName(loc).localeCompare(zoneName, 'vi', { sensitivity: 'base' }) === 0 &&
+           (loc.aisle || '').localeCompare(aisleName, 'vi', { sensitivity: 'base' }) === 0
+  );
+
+  const handleDeleteInstrumentAisle = async (zoneName, aisleName, aisleLocs) => {
+    const fullLocs = getAllLocationsInInstrumentAisle(zoneName, aisleName);
+    const occupiedCount = fullLocs.filter(
+      loc => !isInstrumentRowPlaceholder(loc) && (
+        getInstrumentsAtLocation(loc.locationId).length > 0 ||
+        getAccessoriesAtLocation(loc.locationId).length > 0
+      )
+    ).length;
+
     if (occupiedCount > 0) {
-      setError(`Không thể xóa hàng "${rowName}" vì còn ${occupiedCount} ô đang chứa đàn.`);
+      showToast(`Không thể xóa Dãy "${aisleName}" vì còn ${occupiedCount} ô/khu vực đang chứa hàng.`);
       return;
     }
 
-    const warning = rowCells.length > 0
-      ? `Xóa hàng "${rowName}" và toàn bộ ${rowCells.length} ô? Các hàng bên phải sẽ dồn sang trái.`
-      : `Xóa hàng rỗng "${rowName}"? Các hàng bên phải sẽ dồn sang trái.`;
+    const cells = fullLocs.filter(loc => !isInstrumentRowPlaceholder(loc));
+    const warning = cells.length > 0
+      ? `Xóa Dãy "${aisleName}" thuộc Khu vực "${zoneName}" cùng toàn bộ ${cells.length} ô?`
+      : `Xóa Dãy rỗng "${aisleName}" thuộc Khu vực "${zoneName}"?`;
 
-    if (!window.confirm(warning)) return;
+    const confirmed = await modal.confirm({ title: "Xóa dãy kho", message: warning, variant: "danger", confirmText: "Xóa dãy" });
+    if (!confirmed) return;
 
-    setError("");
     setLoading(true);
+    setError("");
     try {
-      await Promise.all(rowLocs.map(loc => warehouseLocationService.update(loc.locationId, {
+      await Promise.all(fullLocs.map(loc => warehouseLocationService.update(loc.locationId, {
         locationName: loc.locationName || null,
         description: loc.description || null,
         locationType: 'INSTRUMENT',
@@ -1384,87 +1999,49 @@ export default function WarehouseLocation() {
         quantityBox: null,
         isActive: false,
       })));
-      const deletedIds = new Set(rowLocs.map(loc => loc.locationId));
+
+      const deletedIds = new Set(fullLocs.map(loc => loc.locationId));
       setLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
       setArchivedInstrumentLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
       if (deletedIds.has(selectedLocationId)) {
         setSelectedLocationId(null);
         setIsModalOpen(false);
       }
-      setSuccessMessage(rowCells.length > 0
-        ? `Đã xóa hàng "${rowName}" và ${rowCells.length} ô.`
-        : `Đã xóa hàng rỗng "${rowName}".`);
+      setSuccessMessage(`Đã xóa Dãy "${aisleName}" thuộc Khu vực "${zoneName}".`);
       await loadData();
     } catch (cause) {
-      setError(apiErrorMessage(cause, `Không thể xóa hàng "${rowName}".`));
+      setError(apiErrorMessage(cause, `Không thể xóa Dãy "${aisleName}".`));
     } finally {
       setLoading(false);
     }
   };
 
-  const getAllLocationsInInstrumentRow = (rowName) => instrumentLayoutLocations.filter(
-    loc => getInstrumentRowName(loc).localeCompare(rowName, 'vi', { sensitivity: 'base' }) === 0
-  );
+  const handleDeleteInstrumentZone = async (zoneName, zoneLocs) => {
+    const allZoneLocs = instrumentLayoutLocations.filter(
+      loc => getInstrumentZoneName(loc).localeCompare(zoneName, 'vi', { sensitivity: 'base' }) === 0
+    );
 
-  const startBulkRowSelection = () => {
-    setIsBulkRowSelecting(true);
-    setSelectedRowNames(new Set());
-    setBulkDeleteRow(null);
-    setSelectedCellIds(new Set());
-    setError("");
-  };
-
-  const cancelBulkRowSelection = () => {
-    setIsBulkRowSelecting(false);
-    setSelectedRowNames(new Set());
-  };
-
-  const toggleRowForBulkDelete = (rowName) => {
-    const fullRowLocs = getAllLocationsInInstrumentRow(rowName);
-    const occupiedCount = fullRowLocs.filter(
-      loc => !isInstrumentRowPlaceholder(loc) && getInstrumentsAtLocation(loc.locationId).length > 0
+    const occupiedCount = allZoneLocs.filter(
+      loc => !isInstrumentRowPlaceholder(loc) && (
+        getInstrumentsAtLocation(loc.locationId).length > 0 ||
+        getAccessoriesAtLocation(loc.locationId).length > 0
+      )
     ).length;
+
     if (occupiedCount > 0) {
-      showToast(`Không thể chọn hàng "${rowName}" vì còn ${occupiedCount} ô đang chứa đàn.`);
+      showToast(`Không thể xóa Khu vực "${zoneName}" vì còn ${occupiedCount} vị trí đang chứa nhạc cụ/phụ kiện. Vui lòng chuyển hàng trước khi xóa.`);
       return;
     }
 
-    setSelectedRowNames(previous => {
-      const next = new Set(previous);
-      if (next.has(rowName)) next.delete(rowName);
-      else next.add(rowName);
-      return next;
-    });
-  };
-
-  const handleBulkDeleteRows = async () => {
-    const rowNames = Array.from(selectedRowNames);
-    if (rowNames.length === 0) {
-      showToast("Hãy chọn ít nhất một hàng cần xóa.");
-      return;
-    }
-
-    const rows = rowNames.map(rowName => ({
-      rowName,
-      locations: getAllLocationsInInstrumentRow(rowName),
-    }));
-    const occupiedRow = rows.find(({ locations: rowLocs }) => rowLocs.some(
-      loc => !isInstrumentRowPlaceholder(loc) && getInstrumentsAtLocation(loc.locationId).length > 0
-    ));
-    if (occupiedRow) {
-      showToast(`Không thể xóa hàng "${occupiedRow.rowName}" vì vẫn còn đàn.`);
-      return;
-    }
-
-    const allLocations = rows.flatMap(row => row.locations);
-    const totalCells = allLocations.filter(loc => !isInstrumentRowPlaceholder(loc)).length;
-    const warning = `Xóa ${rowNames.length} hàng đã chọn${totalCells > 0 ? ` cùng ${totalCells} ô` : ''}? Các hàng bên phải sẽ dồn sang trái.`;
-    if (!window.confirm(warning)) return;
+    const activeCells = allZoneLocs.filter(loc => !isInstrumentRowPlaceholder(loc));
+    const warning = `Xóa toàn bộ Khu vực "${zoneName}" (gồm ${activeCells.length} vị trí)?`;
+    const confirmed = await modal.confirm({ title: "Xóa khu vực", message: warning, variant: "danger", confirmText: "Xóa khu vực" });
+    if (!confirmed) return;
 
     setLoading(true);
     setError("");
     try {
-      await Promise.all(allLocations.map(loc => warehouseLocationService.update(loc.locationId, {
+      await Promise.all(allZoneLocs.map(loc => warehouseLocationService.update(loc.locationId, {
         locationName: loc.locationName || null,
         description: loc.description || null,
         locationType: 'INSTRUMENT',
@@ -1475,26 +2052,30 @@ export default function WarehouseLocation() {
         isActive: false,
       })));
 
-      const deletedIds = new Set(allLocations.map(loc => loc.locationId));
-      setLocations(previous => previous.filter(loc => !deletedIds.has(loc.locationId)));
-      setArchivedInstrumentLocations(previous => previous.filter(loc => !deletedIds.has(loc.locationId)));
+      const deletedIds = new Set(allZoneLocs.map(loc => loc.locationId));
+      setLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
+      setArchivedInstrumentLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
       if (deletedIds.has(selectedLocationId)) {
         setSelectedLocationId(null);
         setIsModalOpen(false);
       }
-      cancelBulkRowSelection();
+      setSuccessMessage(`Đã xóa toàn bộ Khu vực "${zoneName}".`);
       await loadData();
-      setSuccessMessage(`Đã xóa ${rowNames.length} hàng${totalCells > 0 ? ` và ${totalCells} ô` : ''}.`);
     } catch (cause) {
-      await loadData();
-      setError(apiErrorMessage(cause, "Không thể hoàn tất thao tác xóa nhiều hàng."));
+      setError(apiErrorMessage(cause, `Không thể xóa Khu vực "${zoneName}".`));
     } finally {
       setLoading(false);
     }
   };
 
-  const startBulkCellSelection = (rowName) => {
-    setBulkDeleteRow(rowName);
+  const handleDeleteInstrumentRow = (rowName, rowLocs) => {
+    const firstLoc = rowLocs?.[0];
+    const zoneName = firstLoc ? getInstrumentZoneName(firstLoc) : '';
+    return handleDeleteInstrumentAisle(zoneName, rowName, rowLocs);
+  };
+
+  const startBulkCellSelection = (aisleKey) => {
+    setBulkDeleteRow(aisleKey);
     setSelectedCellIds(new Set());
     setError("");
   };
@@ -1518,8 +2099,8 @@ export default function WarehouseLocation() {
     });
   };
 
-  const handleBulkDeleteCells = async (rowName, rowLocs) => {
-    const selectedLocations = rowLocs.filter(
+  const handleBulkDeleteCells = async (zoneName, aisleName, cellLocs) => {
+    const selectedLocations = cellLocs.filter(
       loc => loc.isActive !== false && selectedCellIds.has(loc.locationId)
     );
     if (selectedLocations.length === 0) {
@@ -1535,7 +2116,8 @@ export default function WarehouseLocation() {
       return;
     }
 
-    if (!window.confirm(`Xóa ${selectedLocations.length} ô đã chọn trong hàng "${rowName}"?`)) return;
+    const confirmed = await modal.confirm({ title: "Xóa các ô đã chọn", message: `Xóa ${selectedLocations.length} ô đã chọn trong Dãy "${aisleName}"?`, variant: "danger", confirmText: "Xóa ô đã chọn" });
+    if (!confirmed) return;
 
     setLoading(true);
     setError("");
@@ -1547,7 +2129,7 @@ export default function WarehouseLocation() {
       }
       cancelBulkCellSelection();
       await loadData();
-      setSuccessMessage(`Đã xóa ${deletedCount} ô trong hàng "${rowName}".`);
+      setSuccessMessage(`Đã xóa ${deletedCount} ô trong Dãy "${aisleName}".`);
     } catch (cause) {
       await loadData();
       cancelBulkCellSelection();
@@ -1571,6 +2153,10 @@ export default function WarehouseLocation() {
     else if (error) setError("");
     else setSuccessMessage("");
   };
+
+  if (role && !isOwner) {
+    return null;
+  }
 
   return (
     <div className="personnel-layout warehouse-location-page">
@@ -1612,24 +2198,10 @@ export default function WarehouseLocation() {
               </div>
             </div>
             <div className="wl-actions">
-              <button
-                type="button"
-                className="wl-btn wl-btn-danger"
-                onClick={handleDeleteAllTestInventory}
-                disabled={loading}
-                title="Nút tạm thời: xóa toàn bộ đàn, phụ kiện và linh kiện để test"
-              >
-                <Trash2 size={16} />
-                Xóa Dữ Liệu Test
-              </button>
-              <button className="wl-btn wl-btn-outline" onClick={loadData} disabled={loading} title="Tải lại dữ liệu">
-                <RefreshCw size={16} className={loading ? "wl-spin" : ""} />
-                Làm Mới
-              </button>
               {activeTab === 'INSTRUMENT' && (
-                <button className="wl-btn wl-btn-outline" onClick={() => openCreateModal('INSTRUMENT', { intent: 'ROW' })}>
+                <button className="wl-btn wl-btn-outline" onClick={() => openCreateModal('INSTRUMENT')}>
                   <Plus size={18} />
-                  Thêm Hàng Mới
+                  Thêm Dãy Mới
                 </button>
               )}
               {activeTab === 'SPARE_PART' && (
@@ -1648,7 +2220,7 @@ export default function WarehouseLocation() {
               onClick={() => { setActiveTab('INSTRUMENT'); setSelectedLocationId(null); setSelectedZoneFilter(""); }}
             >
               <Music size={18} />
-              <span>Vị Trí Lưu Trữ Nhạc Cụ (Theo Hàng & Ô)</span>
+              <span>Vị Trí Lưu Trữ Nhạc Cụ - Phụ Kiện</span>
             </button>
             <button 
               className={`wl-tab-item ${activeTab === 'SPARE_PART' ? 'active' : ''}`}
@@ -1668,13 +2240,8 @@ export default function WarehouseLocation() {
                   <div className="wl-map-title-inner">
                     <div className="wl-map-title-dot" />
                     {activeTab === 'INSTRUMENT' 
-                      ? 'Sơ Đồ Vị Trí Nhạc Cụ (Hàng → Ô)'
-                      : 'Sơ Đồ Kệ Lưu Trữ Linh Kiện (Zone → Dãy → Kệ)'}
-                  </div>
-                  <div className="wl-map-desc">
-                    {activeTab === 'INSTRUMENT'
-                      ? 'Kho nhạc cụ được chia thành từng hàng; mỗi hàng gồm nhiều ô lưu trữ.'
-                      : 'Vị trí kho linh kiện được thiết lập đến cấp Kệ. Thùng hàng đi theo từng phiếu nhập kho và được xếp vào các kệ này.'}
+                      ? 'Sơ Đồ Vị Trí Nhạc Cụ - Phụ Kiện'
+                      : 'Sơ Đồ Kệ Lưu Trữ Linh Kiện'}
                   </div>
                 </div>
               </div>
@@ -1691,39 +2258,7 @@ export default function WarehouseLocation() {
                   <span>{isMapFullscreen ? 'Thu nhỏ' : 'Phóng to'}</span>
                 </button>
 
-                {activeTab === 'INSTRUMENT' && (isBulkRowSelecting ? (
-                  <div className="wl-bulk-row-toolbar">
-                    <button
-                      type="button"
-                      className="wl-bulk-row-delete-btn"
-                      onClick={handleBulkDeleteRows}
-                      disabled={selectedRowNames.size === 0 || loading}
-                    >
-                      <Trash2 size={15} />
-                      <span>Xóa hàng đã chọn ({selectedRowNames.size})</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="wl-bulk-row-cancel-btn"
-                      onClick={cancelBulkRowSelection}
-                      disabled={loading}
-                    >
-                      <X size={15} />
-                      <span>Hủy chọn</span>
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="wl-bulk-row-start-btn"
-                    onClick={startBulkRowSelection}
-                    disabled={loading || instrumentGroupedByRow.length === 0}
-                    title="Chọn nhiều hàng để xóa cùng lúc"
-                  >
-                    <Trash2 size={15} />
-                    <span>Chọn xóa hàng</span>
-                  </button>
-                ))}
+
 
                 <div className="wl-search-box">
                   <Search size={16} />
@@ -1830,13 +2365,41 @@ export default function WarehouseLocation() {
                   </div>
                 )}
 
-                {(searchTerm || selectedZoneFilter) && (
+                {activeTab === 'INSTRUMENT' && (
+                  <div className="wl-category-pill-group">
+                    <button
+                      type="button"
+                      className={`wl-cat-pill ${!selectedCategoryFilter ? 'active' : ''}`}
+                      onClick={() => setSelectedCategoryFilter('')}
+                    >
+                      Tất cả
+                    </button>
+                    {Object.values(CATEGORY_CONFIG).map(cat => (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        className={`wl-cat-pill ${selectedCategoryFilter === cat.key ? 'active' : ''}`}
+                        onClick={() => setSelectedCategoryFilter(prev => prev === cat.key ? '' : cat.key)}
+                        style={{
+                          '--cat-accent': cat.color,
+                          '--cat-bg': cat.bgColor,
+                          '--cat-border': cat.borderColor,
+                        }}
+                      >
+                        <span>{cat.icon}</span> {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {(searchTerm || selectedZoneFilter || selectedCategoryFilter) && (
                   <button
                     type="button"
                     className="wl-clear-filters-btn"
                     onClick={() => {
                       setSearchTerm("");
                       setSelectedZoneFilter("");
+                      setSelectedCategoryFilter("");
                       setGroupFilterSearch("");
                       setIsGroupFilterOpen(false);
                     }}
@@ -1875,9 +2438,9 @@ export default function WarehouseLocation() {
                     </button>
                   </div>
                 ) : activeTab === 'INSTRUMENT' ? (
-                  /* ===== INSTRUMENT VIEW: ROW -> CELLS ===== */
+                  /* ===== INSTRUMENT VIEW: ZONE -> AISLE -> CELLS ===== */
                   <div
-                    className={`wl-instrument-zones-list ${isMapPanning ? 'is-panning' : ''}`}
+                    className={`wl-instrument-hierarchy ${isMapPanning ? 'is-panning' : ''}`}
                     onPointerDown={handleMapPointerDown}
                     onPointerMove={handleMapPointerMove}
                     onPointerUp={finishMapPan}
@@ -1885,201 +2448,493 @@ export default function WarehouseLocation() {
                     onClickCapture={handleMapClickCapture}
                     title="Giữ chuột và kéo để di chuyển sơ đồ theo chiều ngang hoặc dọc"
                   >
-                    {instrumentGroupedByRow.map(([rowName, rowLocs]) => {
-                      const fullRowLocs = getAllLocationsInInstrumentRow(rowName);
-                      const cellLocs = rowLocs.filter(loc => !isInstrumentRowPlaceholder(loc));
-                      const activeRowLocs = cellLocs.filter(l => l.isActive !== false);
-                      const rowOccupied = activeRowLocs.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length;
-                      const rowHasOccupiedCells = fullRowLocs.some(
-                        loc => !isInstrumentRowPlaceholder(loc) && getInstrumentsAtLocation(loc.locationId).length > 0
+                    {instrumentHierarchy.map(zoneGroup => {
+                      const { zoneName, category, catConfig, isNoCell, aisles, locations: zoneLocs } = zoneGroup;
+                      const activeZoneLocs = zoneLocs.filter(l => !isInstrumentRowPlaceholder(l) && l.isActive !== false);
+
+                      const totalZoneStored = isNoCell
+                        ? (category === 'ACCESSORY'
+                            ? activeZoneLocs.reduce((sum, l) => sum + getAccessoriesAtLocation(l.locationId).length, 0)
+                            : activeZoneLocs.reduce((sum, l) => sum + getInstrumentsAtLocation(l.locationId).length, 0))
+                        : activeZoneLocs.reduce((sum, l) => sum + getInstrumentsAtLocation(l.locationId).length, 0);
+
+                      const totalZoneOccupied = isNoCell
+                        ? (category === 'ACCESSORY'
+                            ? activeZoneLocs.filter(l => getAccessoriesAtLocation(l.locationId).length > 0).length
+                            : activeZoneLocs.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length)
+                        : activeZoneLocs.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length;
+
+                      const zoneHasItems = zoneLocs.some(
+                        loc => !isInstrumentRowPlaceholder(loc) && (
+                          getInstrumentsAtLocation(loc.locationId).length > 0 ||
+                          getAccessoriesAtLocation(loc.locationId).length > 0
+                        )
                       );
-                      const isRowMarkedForDelete = selectedRowNames.has(rowName);
-                      const isBulkSelecting = bulkDeleteRow === rowName;
-                      const selectedInRowCount = activeRowLocs.filter(
-                        loc => selectedCellIds.has(loc.locationId)
-                      ).length;
-                      // With an odd number of cells, keep the newest cell alone at the
-                      // top-right. The empty top-left position preserves all older pairs.
-                      const rowLayoutItems = cellLocs.length % 2 === 1
-                        ? [null, cellLocs[0], ...cellLocs.slice(1)]
-                        : cellLocs;
+
                       return (
-                        <div
-                          key={rowName}
-                          className={`wl-zone-card wl-instrument-row-card ${isBulkRowSelecting ? 'row-selection-mode' : ''} ${isRowMarkedForDelete ? 'row-marked-for-delete' : ''} ${isBulkRowSelecting && rowHasOccupiedCells ? 'row-not-deletable' : ''}`}
-                        >
-                          <div className="wl-zone-header">
-                            <div className="wl-zone-title-area">
-                              {isBulkRowSelecting && (
+                        <div key={zoneName} className="wl-inst-zone-block">
+                          {/* Zone Header */}
+                          <div className="wl-inst-zone-header">
+                            <div className="wl-inst-zone-title-area">
+                              <div className="wl-inst-zone-title-badge">
+                                <span className="wl-inst-zone-icon">{catConfig.icon}</span>
+                                <div className="wl-inst-zone-info">
+                                  <span className="wl-inst-zone-pretitle">KHU VỰC LƯU TRỮ</span>
+                                  <h3 className="wl-inst-zone-name">{zoneName}</h3>
+                                </div>
+                              </div>
+                              <span
+                                className="wl-zone-category-badge"
+                                style={{
+                                  '--badge-color': catConfig.color,
+                                  '--badge-bg': catConfig.bgColor,
+                                  '--badge-border': catConfig.borderColor,
+                                }}
+                              >
+                                {catConfig.icon} {catConfig.label}
+                              </span>
+                            </div>
+
+                            <div className="wl-inst-zone-meta">
+                              <span className="wl-inst-zone-stat">
+                                Số dãy: <strong>{aisles.length}</strong>
+                              </span>
+                              <span className="wl-inst-zone-stat">
+                                {isNoCell ? (
+                                  category === 'ACCESSORY' ? (
+                                    <>Tồn kho: <strong>{totalZoneStored} mặt hàng</strong></>
+                                  ) : (
+                                    <>Tồn kho: <strong>{totalZoneStored} đàn thanh lý</strong></>
+                                  )
+                                ) : (
+                                  <>Có đàn: <strong>{totalZoneOccupied} / {activeZoneLocs.length} ô</strong></>
+                                )}
+                              </span>
+
+                              <div className="wl-inst-zone-actions">
                                 <button
                                   type="button"
-                                  className={`wl-row-select-checkbox ${isRowMarkedForDelete ? 'checked' : ''} ${rowHasOccupiedCells ? 'disabled' : ''}`}
-                                  onClick={() => toggleRowForBulkDelete(rowName)}
-                                  aria-label={isRowMarkedForDelete ? `Bỏ chọn hàng ${rowName}` : `Chọn hàng ${rowName} để xóa`}
-                                  aria-pressed={isRowMarkedForDelete}
-                                  aria-disabled={rowHasOccupiedCells}
-                                  title={rowHasOccupiedCells ? `Hàng ${rowName} đang có đàn nên không thể xóa` : `Chọn hàng ${rowName}`}
+                                  className="wl-btn wl-btn-sm wl-btn-outline"
+                                  onClick={() => openCreateModal('INSTRUMENT', { zoneName, category })}
+                                  title={`Thêm Dãy mới vào ${zoneName}`}
                                 >
-                                  {isRowMarkedForDelete ? '✓' : ''}
+                                  <Plus size={14} /> Thêm Dãy
                                 </button>
-                              )}
-                              <span className="wl-zone-tag wl-row-tag">HÀNG</span>
-                              <h3 className="wl-zone-heading">{rowName}</h3>
-                            </div>
-                            <div className="wl-zone-meta">
-                              <span className="wl-zone-stat">
-                                Có đàn: <strong>{rowOccupied} / {activeRowLocs.length}</strong>
-                              </span>
-                              <span className="wl-zone-badge-count">
-                                {activeRowLocs.length} ô
-                              </span>
-                              {isBulkRowSelecting ? (
-                                <span className={`wl-row-selection-status ${rowHasOccupiedCells ? 'blocked' : isRowMarkedForDelete ? 'selected' : ''}`}>
-                                  {rowHasOccupiedCells
-                                    ? 'Đang có đàn'
-                                    : isRowMarkedForDelete ? 'Đã chọn hàng' : 'Có thể chọn'}
-                                </span>
-                              ) : isBulkSelecting ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="wl-row-action wl-row-delete-selected"
-                                    onClick={() => handleBulkDeleteCells(rowName, cellLocs)}
-                                    disabled={selectedInRowCount === 0 || loading}
-                                  >
-                                    <Trash2 size={14} /> Xóa đã chọn ({selectedInRowCount})
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="wl-row-action wl-row-cancel-selection"
-                                    onClick={cancelBulkCellSelection}
-                                    disabled={loading}
-                                  >
-                                    <X size={14} /> Hủy
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="wl-row-action wl-row-add-cell"
-                                    onClick={() => openCreateModal('INSTRUMENT', { rowName })}
-                                  >
-                                    <Plus size={14} /> Thêm ô
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="wl-row-action wl-row-quick-add"
-                                    onClick={() => openCreateModal('INSTRUMENT', { rowName, intent: 'BULK' })}
-                                    title={`Thêm nhanh nhiều ô vào hàng ${rowName}`}
-                                  >
-                                    <Grid size={14} /> Thêm nhanh
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="wl-row-action wl-row-select-delete"
-                                    onClick={() => startBulkCellSelection(rowName)}
-                                    disabled={activeRowLocs.length === 0 || loading}
-                                  >
-                                    <Trash2 size={14} /> Chọn xóa
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="wl-row-action wl-row-delete"
-                                    onClick={() => handleDeleteInstrumentRow(rowName, rowLocs)}
-                                    disabled={loading}
-                                    title={`Xóa hàng ${rowName}`}
-                                  >
-                                    <Trash2 size={14} /> Xóa hàng
-                                  </button>
-                                </>
-                              )}
+                                <button
+                                  type="button"
+                                  className="wl-zone-delete-btn"
+                                  onClick={() => handleDeleteInstrumentZone(zoneName, zoneLocs)}
+                                  disabled={loading || zoneHasItems}
+                                  title={zoneHasItems ? `Khu vực "${zoneName}" đang có hàng hóa nên không thể xóa` : `Xóa toàn bộ Khu vực "${zoneName}"`}
+                                >
+                                  <Trash2 size={14} /> Xóa Khu vực
+                                </button>
+                              </div>
                             </div>
                           </div>
 
-                          <div className="wl-piano-grid">
-                            {cellLocs.length === 0 ? (
-                              <button
-                                type="button"
-                                className="wl-add-first-cell-placeholder"
-                                onClick={() => isBulkRowSelecting
-                                  ? toggleRowForBulkDelete(rowName)
-                                  : openCreateModal('INSTRUMENT', { rowName })}
-                                title={isBulkRowSelecting
-                                  ? `Chọn hàng ${rowName} để xóa`
-                                  : `Thêm ô đầu tiên vào hàng ${rowName}`}
-                              >
-                                <Plus size={24} />
-                                <span>Thêm ô đầu tiên</span>
-                              </button>
-                            ) : rowLayoutItems.map((loc, layoutIndex) => {
-                              if (!loc) {
-                                return (
-                                  <div
-                                    key={`${rowName}-top-left-spacer-${layoutIndex}`}
-                                    className="wl-piano-slot-spacer"
-                                    aria-hidden="true"
-                                  />
-                                );
-                              }
-
-                              if (loc.isActive === false) {
-                                return (
-                                  <div
-                                    key={loc.locationId}
-                                    className="wl-piano-slot-spacer wl-deleted-position-spacer"
-                                    aria-hidden="true"
-                                  />
-                                );
-                              }
-
-                              const items = getInstrumentsAtLocation(loc.locationId);
-                              const isOccupied = items.length > 0;
-                              const isSelected = selectedLocationId === loc.locationId;
-                              const isMarkedForDelete = selectedCellIds.has(loc.locationId);
-
-                              return (
-                                <div
-                                  key={loc.locationId}
-                                  className={`wl-piano-slot ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''}`}
-                                  onClick={() => isBulkRowSelecting
-                                    ? toggleRowForBulkDelete(rowName)
-                                    : isBulkSelecting
-                                      ? toggleCellForBulkDelete(loc)
-                                      : handleSelectLocation(loc.locationId)}
-                                  title={isBulkRowSelecting
-                                    ? (rowHasOccupiedCells ? `Hàng ${rowName} đang có đàn nên không thể xóa` : `Chọn hàng ${rowName} để xóa`)
-                                    : isBulkSelecting
-                                      ? (isOccupied ? `${loc.locationCode}: Không thể chọn vì đang có đàn` : `${loc.locationCode}: Chọn để xóa`)
-                                    : `${loc.locationCode}: ${isOccupied ? 'Đang có 1 đàn' : 'Còn trống'}`}
+                          {/* Aisles inside this Zone */}
+                          <div className="wl-instrument-zones-list">
+                            {aisles.length === 0 ? (
+                              <div className="wl-empty-aisles-hint">
+                                <p>Khu vực này chưa có Dãy nào.</p>
+                                <button
+                                  type="button"
+                                  className="wl-btn wl-btn-sm wl-btn-accent"
+                                  onClick={() => openCreateModal('INSTRUMENT', { zoneName, category })}
                                 >
-                                  {isBulkSelecting && (
-                                    <span className={`wl-cell-select-box ${isMarkedForDelete ? 'checked' : ''} ${isOccupied ? 'disabled' : ''}`}>
-                                      {isMarkedForDelete ? '✓' : ''}
-                                    </span>
-                                  )}
-                                  <div className="wl-piano-slot-code">{loc.locationCode}</div>
-                                  <div className="wl-piano-slot-cell">Ô {loc.rack || loc.locationCode}</div>
-                                  <div className="wl-piano-slot-icon">
-                                    <Music size={20} />
-                                  </div>
-                                  <div className="wl-piano-slot-status">
-                                    {isOccupied ? (
-                                      <span className="wl-status-pill occupied">
-                                        {items[0]?.inventoryNumber || '1 đàn'}
-                                      </span>
+                                  <Plus size={14} /> Thêm Dãy vào khu vực này
+                                </button>
+                              </div>
+                            ) : (
+                              aisles.map(({ aisleName, locations: aisleLocs }) => {
+                                const fullAisleLocs = getAllLocationsInInstrumentAisle(zoneName, aisleName);
+                                const cellLocs = aisleLocs.filter(loc => !isInstrumentRowPlaceholder(loc));
+                                const activeAisleLocs = cellLocs.filter(l => l.isActive !== false);
+                                const firstLoc = cellLocs[0] || aisleLocs[0];
+
+                                const aisleOccupied = isNoCell
+                                  ? (category === 'ACCESSORY'
+                                      ? activeAisleLocs.filter(l => getAccessoriesAtLocation(l.locationId).length > 0).length
+                                      : activeAisleLocs.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length)
+                                  : activeAisleLocs.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length;
+
+                                const aisleHasOccupiedCells = fullAisleLocs.some(
+                                  loc => !isInstrumentRowPlaceholder(loc) && (
+                                    getInstrumentsAtLocation(loc.locationId).length > 0 ||
+                                    getAccessoriesAtLocation(loc.locationId).length > 0
+                                  )
+                                );
+
+                                const aisleKey = `${zoneName}__${aisleName}`;
+                                const isBulkSelecting = bulkDeleteRow === aisleKey;
+                                const selectedInAisleCount = activeAisleLocs.filter(
+                                  loc => selectedCellIds.has(loc.locationId)
+                                ).length;
+
+                                const totalInstruments = activeAisleLocs.reduce((sum, l) => sum + getInstrumentsAtLocation(l.locationId).length, 0);
+                                const totalAccessories = activeAisleLocs.reduce((sum, l) => sum + getAccessoriesAtLocation(l.locationId).length, 0);
+
+                                return (
+                                  <div
+                                    key={aisleKey}
+                                    className="wl-zone-card wl-instrument-row-card"
+                                  >
+                                    <div className="wl-zone-header">
+                                      <div className="wl-zone-title-area">
+                                        <h4 className="wl-zone-name">Dãy {aisleName}</h4>
+                                        <span className="wl-aisle-inherited-pill" title="Phân loại kế thừa từ Khu vực">
+                                          {catConfig.label}
+                                        </span>
+                                      </div>
+
+                                      <div className="wl-zone-meta">
+                                        {isNoCell ? (
+                                          <>
+                                            <span className="wl-zone-stat">
+                                              {category === 'ACCESSORY' ? (
+                                                <>Tồn: <strong>{totalAccessories} mặt hàng</strong></>
+                                              ) : (
+                                                <>Đàn: <strong>{totalInstruments} cây</strong></>
+                                              )}
+                                            </span>
+                                            <span className="wl-zone-badge-nocell">
+                                              Không chia ô
+                                            </span>
+                                            <button
+                                              type="button"
+                                              className="wl-row-action wl-row-edit"
+                                              onClick={() => openEditModal(firstLoc)}
+                                              title={`Chỉnh sửa Dãy ${aisleName}`}
+                                            >
+                                              <Edit3 size={14} /> Sửa
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="wl-row-action wl-row-delete"
+                                              onClick={() => handleDeleteInstrumentAisle(zoneName, aisleName, aisleLocs)}
+                                              disabled={loading || aisleHasOccupiedCells}
+                                              title={aisleHasOccupiedCells ? `Dãy "${aisleName}" đang chứa hàng nên không thể xóa` : `Xóa Dãy ${aisleName}`}
+                                            >
+                                              <Trash2 size={14} /> Xóa Dãy
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <span className="wl-zone-stat">
+                                              Có đàn: <strong>{aisleOccupied} / {activeAisleLocs.length}</strong>
+                                            </span>
+                                            <span className="wl-zone-badge-count">
+                                              {activeAisleLocs.length} ô
+                                            </span>
+
+                                            {isBulkSelecting ? (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  className="wl-row-action wl-row-delete-selected"
+                                                  onClick={() => handleBulkDeleteCells(zoneName, aisleName, cellLocs)}
+                                                  disabled={selectedInAisleCount === 0 || loading}
+                                                >
+                                                  <Trash2 size={14} /> Xóa đã chọn ({selectedInAisleCount})
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  className="wl-row-action wl-row-cancel-selection"
+                                                  onClick={cancelBulkCellSelection}
+                                                  disabled={loading}
+                                                >
+                                                  <X size={14} /> Hủy
+                                                </button>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  className="wl-row-action wl-row-select-delete"
+                                                  onClick={() => startBulkCellSelection(aisleKey)}
+                                                  disabled={activeAisleLocs.length === 0 || loading}
+                                                  title="Chọn nhiều ô để xóa cùng lúc"
+                                                >
+                                                  <Trash2 size={14} /> Chọn xóa
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  className="wl-row-action wl-row-delete"
+                                                  onClick={() => handleDeleteInstrumentAisle(zoneName, aisleName, aisleLocs)}
+                                                  disabled={loading || aisleHasOccupiedCells}
+                                                  title={aisleHasOccupiedCells ? `Dãy "${aisleName}" đang có đàn nên không thể xóa` : `Xóa Dãy ${aisleName}`}
+                                                >
+                                                  <Trash2 size={14} /> Xóa Dãy
+                                                </button>
+                                              </>
+                                            )}
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {isNoCell ? (
+                                      <div className="wl-nocell-container">
+                                        {activeAisleLocs.length === 0 ? (
+                                          <button
+                                            type="button"
+                                            className="wl-add-first-cell-placeholder"
+                                            onClick={() => openCreateModal('INSTRUMENT', { zoneName, aisleName, category })}
+                                          >
+                                            <Plus size={24} />
+                                            <span>Thiết lập vị trí lưu trữ</span>
+                                          </button>
+                                        ) : (
+                                          activeAisleLocs.map(loc => {
+                                            const storedItems = category === 'ACCESSORY'
+                                              ? getAccessoriesAtLocation(loc.locationId)
+                                              : getInstrumentsAtLocation(loc.locationId);
+                                            const isOccupied = storedItems.length > 0;
+                                            const isSelected = selectedLocationId === loc.locationId;
+
+                                            return (
+                                              <div
+                                                key={loc.locationId}
+                                                className={`wl-nocell-card ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''}`}
+                                                onClick={() => handleSelectLocation(loc.locationId)}
+                                                title={`${loc.locationCode}: Nhấp để xem chi tiết lưu kho`}
+                                              >
+                                                <div className="wl-nocell-card-header">
+                                                  <div className="wl-nocell-code-wrap">
+                                                    <span className="wl-nocell-code-badge">{loc.locationCode}</span>
+                                                    <span className="wl-nocell-name">{loc.locationName || aisleName}</span>
+                                                  </div>
+                                                  <span className={`wl-status-pill ${isOccupied ? 'occupied' : 'empty'}`}>
+                                                    {isOccupied
+                                                      ? (category === 'ACCESSORY' ? `${storedItems.length} loại PK` : `${storedItems.length} đàn`)
+                                                      : 'Khu vực trống'}
+                                                  </span>
+                                                </div>
+
+                                                <div className="wl-nocell-card-body">
+                                                  {storedItems.length === 0 ? (
+                                                    <div className="wl-nocell-empty-hint">
+                                                      <span className="wl-nocell-empty-icon">{catConfig.icon}</span>
+                                                      <p>Khu vực mở chưa có {category === 'ACCESSORY' ? 'phụ kiện' : 'đàn thanh lý'}.</p>
+                                                      <small>Sẵn sàng tiếp nhận lưu kho</small>
+                                                    </div>
+                                                  ) : (
+                                                    <div className="wl-nocell-items-list">
+                                                      {category === 'ACCESSORY' ? (
+                                                        storedItems.slice(0, 5).map((item, idx) => (
+                                                          <div key={item.accessoryId || idx} className="wl-nocell-item-tag">
+                                                            <span className="wl-nit-code">{item.accessoryCode}</span>
+                                                            <span className="wl-nit-name">{item.accessoryName}</span>
+                                                            <span className="wl-nit-qty">{item.stockQuantity} {item.unit || 'cái'}</span>
+                                                          </div>
+                                                        ))
+                                                      ) : (
+                                                        storedItems.slice(0, 5).map((inst, idx) => (
+                                                          <div key={inst.instrumentId || idx} className="wl-nocell-item-tag">
+                                                            <span className="wl-nit-code">{inst.inventoryNumber}</span>
+                                                            <span className="wl-nit-name">{inst.instrumentName || inst.modelName || 'Piano'}</span>
+                                                            {inst.serialNumber && <span className="wl-nit-serial">SN: {inst.serialNumber}</span>}
+                                                          </div>
+                                                        ))
+                                                      )}
+                                                      {storedItems.length > 5 && (
+                                                        <div className="wl-nocell-more-items">
+                                                          +{storedItems.length - 5} mặt hàng khác (Nhấp xem tất cả)
+                                                        </div>
+                                                      )}
+                                                    </div>
+                                                  )}
+                                                </div>
+
+                                                <div className="wl-nocell-card-footer">
+                                                  <span className="wl-nocell-desc">
+                                                    {displayDescription(loc.description) || `Lưu trữ tập trung không chia ô cho ${catConfig.label}`}
+                                                  </span>
+                                                  <span className="wl-nocell-view-action">Xem chi tiết &rarr;</span>
+                                                </div>
+                                              </div>
+                                            );
+                                          })
+                                        )}
+                                      </div>
                                     ) : (
-                                      <span className="wl-status-pill empty">Còn trống</span>
+                                      <>
+                                        <div className="wl-day-columns-header" style={{
+                                          display: "grid",
+                                          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                                          gap: "8px",
+                                          padding: "4px 6px 8px",
+                                          textAlign: "center",
+                                          fontWeight: 700,
+                                          fontSize: "11px",
+                                          color: "#64748b",
+                                          borderBottom: "1px dashed #e2e8f0",
+                                          marginBottom: "8px",
+                                          letterSpacing: "0.5px",
+                                          textTransform: "uppercase",
+                                        }}>
+                                          <div style={{ background: "#f8fafc", padding: "3px 6px", borderRadius: "5px", border: "1px solid #e2e8f0" }}>
+                                            Hàng 1 (Trái)
+                                          </div>
+                                          <div style={{ background: "#f8fafc", padding: "3px 6px", borderRadius: "5px", border: "1px solid #e2e8f0" }}>
+                                            Hàng 2 (Phải)
+                                          </div>
+                                        </div>
+
+                                        <div className="wl-piano-grid">
+                                          {cellLocs.length === 0 ? (
+                                            <button
+                                              type="button"
+                                              className="wl-add-first-cell-placeholder"
+                                              onClick={() => handleInsertAtEmptySlot(zoneName, aisleName, 0, 0, firstLoc)}
+                                              title={`Thêm ô đầu tiên vào Dãy ${aisleName}`}
+                                            >
+                                              <Plus size={24} />
+                                              <span>Thêm ô đầu tiên</span>
+                                            </button>
+                                          ) : (
+                                            getDãyGridRows(cellLocs).map(r => (
+                                              <React.Fragment key={`${aisleKey}-grid-row-${r.rowIndex}`}>
+                                                {/* Col 0: Hàng 1 (Trái) */}
+                                                {r.left ? (
+                                                  (() => {
+                                                    const loc = r.left;
+                                                    const items = getInstrumentsAtLocation(loc.locationId);
+                                                    const isOccupied = items.length > 0;
+                                                    const isSelected = selectedLocationId === loc.locationId;
+                                                    const isMarkedForDelete = selectedCellIds.has(loc.locationId);
+                                                    return (
+                                                      <div
+                                                        key={loc.locationId}
+                                                        className={`wl-piano-slot ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''}`}
+                                                        onClick={() => isBulkSelecting
+                                                          ? toggleCellForBulkDelete(loc)
+                                                          : handleSelectLocation(loc.locationId)}
+                                                        onContextMenu={(e) => handleCellContextMenu(e, loc, zoneName, aisleName, r.rowIndex, 0)}
+                                                        title={isBulkSelecting
+                                                          ? (isOccupied ? `${loc.locationCode}: Đang có đàn` : `${loc.locationCode}: Chọn để xóa`)
+                                                          : `${loc.locationCode} (Hàng Trái) - Chuột phải để chèn ô bên trên / bên dưới`}
+                                                      >
+                                                        {isBulkSelecting && (
+                                                          <span className={`wl-cell-select-box ${isMarkedForDelete ? 'checked' : ''} ${isOccupied ? 'disabled' : ''}`}>
+                                                            {isMarkedForDelete ? '✓' : ''}
+                                                          </span>
+                                                        )}
+                                                        <div className="wl-piano-slot-code">{loc.locationCode}</div>
+                                                        <div className="wl-piano-slot-cell">Ô {loc.rack || loc.locationCode}</div>
+                                                        <div className="wl-piano-slot-icon">
+                                                          <Music size={20} />
+                                                        </div>
+                                                        <div className="wl-piano-slot-status">
+                                                          {isOccupied ? (
+                                                            <span className="wl-status-pill occupied">
+                                                              {items[0]?.inventoryNumber || '1 đàn'}
+                                                            </span>
+                                                          ) : (
+                                                            <span className="wl-status-pill empty">Còn trống</span>
+                                                          )}
+                                                        </div>
+                                                        {loc.locationName && (
+                                                          <div className="wl-piano-slot-name" title={loc.locationName}>
+                                                            {loc.locationName}
+                                                          </div>
+                                                        )}
+                                                      </div>
+                                                    );
+                                                  })()
+                                                ) : (
+                                                  <div
+                                                    key={`${aisleKey}-empty-${r.rowIndex}-0`}
+                                                    className="wl-piano-slot wl-piano-slot-empty-slot"
+                                                    onClick={() => handleInsertAtEmptySlot(zoneName, aisleName, r.rowIndex, 0, firstLoc)}
+                                                    onContextMenu={(e) => {
+                                                      e.preventDefault();
+                                                      e.stopPropagation();
+                                                      handleInsertAtEmptySlot(zoneName, aisleName, r.rowIndex, 0, firstLoc);
+                                                    }}
+                                                    title="Ô trống bên trái: Nhấp để tạo ô tại vị trí này"
+                                                  >
+                                                    <Plus size={18} />
+                                                    <span className="wl-piano-empty-slot-label">Ô Trống</span>
+                                                    <span className="wl-piano-empty-slot-hint">+ Thêm ô tại đây</span>
+                                                  </div>
+                                                )}
+
+                                                {/* Col 1: Hàng 2 (Phải) */}
+                                                {r.right ? (
+                                                  (() => {
+                                                    const loc = r.right;
+                                                    const items = getInstrumentsAtLocation(loc.locationId);
+                                                    const isOccupied = items.length > 0;
+                                                    const isSelected = selectedLocationId === loc.locationId;
+                                                    const isMarkedForDelete = selectedCellIds.has(loc.locationId);
+                                                    return (
+                                                      <div
+                                                        key={loc.locationId}
+                                                        className={`wl-piano-slot ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''}`}
+                                                        onClick={() => isBulkSelecting
+                                                          ? toggleCellForBulkDelete(loc)
+                                                          : handleSelectLocation(loc.locationId)}
+                                                        onContextMenu={(e) => handleCellContextMenu(e, loc, zoneName, aisleName, r.rowIndex, 1)}
+                                                        title={isBulkSelecting
+                                                          ? (isOccupied ? `${loc.locationCode}: Đang có đàn` : `${loc.locationCode}: Chọn để xóa`)
+                                                          : `${loc.locationCode} (Hàng Phải) - Chuột phải để chèn ô bên trên / bên dưới`}
+                                                      >
+                                                        {isBulkSelecting && (
+                                                          <span className={`wl-cell-select-box ${isMarkedForDelete ? 'checked' : ''} ${isOccupied ? 'disabled' : ''}`}>
+                                                            {isMarkedForDelete ? '✓' : ''}
+                                                          </span>
+                                                        )}
+                                                        <div className="wl-piano-slot-code">{loc.locationCode}</div>
+                                                        <div className="wl-piano-slot-cell">Ô {loc.rack || loc.locationCode}</div>
+                                                        <div className="wl-piano-slot-icon">
+                                                          <Music size={20} />
+                                                        </div>
+                                                        <div className="wl-piano-slot-status">
+                                                          {isOccupied ? (
+                                                            <span className="wl-status-pill occupied">
+                                                              {items[0]?.inventoryNumber || '1 đàn'}
+                                                            </span>
+                                                          ) : (
+                                                            <span className="wl-status-pill empty">Còn trống</span>
+                                                          )}
+                                                        </div>
+                                                        {loc.locationName && (
+                                                          <div className="wl-piano-slot-name" title={loc.locationName}>
+                                                            {loc.locationName}
+                                                          </div>
+                                                        )}
+                                                      </div>
+                                                    );
+                                                  })()
+                                                ) : (
+                                                  <div
+                                                    key={`${aisleKey}-empty-${r.rowIndex}-1`}
+                                                    className="wl-piano-slot wl-piano-slot-empty-slot"
+                                                    onClick={() => handleInsertAtEmptySlot(zoneName, aisleName, r.rowIndex, 1, firstLoc)}
+                                                    onContextMenu={(e) => {
+                                                      e.preventDefault();
+                                                      e.stopPropagation();
+                                                      handleInsertAtEmptySlot(zoneName, aisleName, r.rowIndex, 1, firstLoc);
+                                                    }}
+                                                    title="Ô trống bên phải: Nhấp để tạo ô tại vị trí này"
+                                                  >
+                                                    <Plus size={18} />
+                                                    <span className="wl-piano-empty-slot-label">Ô Trống</span>
+                                                    <span className="wl-piano-empty-slot-hint">+ Thêm ô tại đây</span>
+                                                  </div>
+                                                )}
+                                              </React.Fragment>
+                                            ))
+                                          )}
+                                        </div>
+                                      </>
                                     )}
                                   </div>
-                                  {loc.locationName && (
-                                    <div className="wl-piano-slot-name" title={loc.locationName}>
-                                      {loc.locationName}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
+                                );
+                              })
+                            )}
                           </div>
                         </div>
                       );
@@ -2120,9 +2975,27 @@ export default function WarehouseLocation() {
                                   <button type="button" className="wl-sp-add-btn compact" onClick={() => openCreateModal('SPARE_PART', { intent: 'SP_RACK', zoneName, aisleName })}>
                                     <Plus size={13} /> Thêm Kệ
                                   </button>
-                                  <button type="button" className="wl-sp-add-btn compact danger" onClick={() => handleDeleteSparePartGroup(`Dãy "${aisleName}"`, rackLocs)}>
-                                    <Trash2 size={13} /> Xóa Dãy
-                                  </button>
+                                  {(() => {
+                                    const isAisleOccupied = rackLocs.some(loc => {
+                                      const p = getSparePartsAtLocation(loc.locationId);
+                                      const ac = getRackContainerDetails(loc.locationId, getPartStockContainers(loc)).filter(c => !c.isDepleted);
+                                      return p.length > 0 || ac.length > 0;
+                                    });
+                                    return (
+                                      <button 
+                                        type="button" 
+                                        className={`wl-sp-add-btn compact danger ${isAisleOccupied ? 'disabled' : ''}`}
+                                        disabled={isAisleOccupied}
+                                        title={isAisleOccupied ? "Không thể xóa dãy vì đang chứa thùng linh kiện" : "Xóa toàn bộ dãy này"}
+                                        onClick={() => {
+                                          if (isAisleOccupied) return;
+                                          handleDeleteSparePartGroup(`Dãy "${aisleName}"`, rackLocs);
+                                        }}
+                                      >
+                                        <Trash2 size={13} /> Xóa Dãy
+                                      </button>
+                                    );
+                                  })()}
                                 </div>
                               </div>
 
@@ -2148,32 +3021,32 @@ export default function WarehouseLocation() {
                                       <div className="wl-rack-header">
                                         <div className="wl-rack-title">
                                           <Layers size={16} />
-                                          <span>Kệ: <strong>{rackLoc.rack || rackLoc.locationCode}</strong></span>
+                                          <span>Kệ: <strong>{rackLoc.rack ? (rackLoc.rack.startsWith('Kệ') ? rackLoc.rack.replace(/^Kệ\s*/i, '') : rackLoc.rack) : (rackLoc.locationName || rackLoc.locationCode)}</strong></span>
                                         </div>
                                         <div className="wl-rack-header-actions">
-                                          <button
-                                            type="button"
-                                            className="wl-rack-add-cell-btn"
-                                            title="Thêm ô vào kệ này"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              openCreateModal('SPARE_PART', { intent: 'SP_CELL', zoneName, aisleName, rackName: rackLoc.rack || rackLoc.locationCode });
-                                            }}
-                                          >
-                                            <Plus size={12} /> Thêm Ô
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className="wl-rack-add-cell-btn danger"
-                                            title="Xóa toàn bộ kệ này"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              const sameRackLocations = rackLocs.filter(loc => (loc.rack || loc.locationCode) === (rackLoc.rack || rackLoc.locationCode));
-                                              handleDeleteSparePartGroup(`Kệ "${rackLoc.rack || rackLoc.locationCode}"`, sameRackLocations);
-                                            }}
-                                          >
-                                            <Trash2 size={12} /> Xóa Kệ
-                                          </button>
+                                          {(() => {
+                                            const sameRackLocations = rackLocs.filter(loc => (loc.rack || loc.locationCode) === (rackLoc.rack || rackLoc.locationCode));
+                                            const hasBoxesOrParts = isOccupied || sameRackLocations.some(loc => {
+                                              const p = getSparePartsAtLocation(loc.locationId);
+                                              const ac = getRackContainerDetails(loc.locationId, getPartStockContainers(loc)).filter(c => !c.isDepleted);
+                                              return p.length > 0 || ac.length > 0;
+                                            });
+                                            return (
+                                              <button
+                                                type="button"
+                                                className={`wl-rack-add-cell-btn danger ${hasBoxesOrParts ? 'disabled' : ''}`}
+                                                title={hasBoxesOrParts ? "Không thể xóa kệ vì đang chứa thùng linh kiện" : "Xóa toàn bộ kệ này"}
+                                                disabled={hasBoxesOrParts}
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  if (hasBoxesOrParts) return;
+                                                  handleDeleteSparePartGroup(`Kệ "${rackLoc.rack || rackLoc.locationCode}"`, sameRackLocations);
+                                                }}
+                                              >
+                                                <Trash2 size={12} /> Xóa Kệ
+                                              </button>
+                                            );
+                                          })()}
                                           <button
                                             type="button"
                                             className="wl-rack-history-btn"
@@ -2198,9 +3071,8 @@ export default function WarehouseLocation() {
                                       {/* Rack Body: Shows metadata and containers placed from receiving records */}
                                       <div className="wl-rack-content">
                                         <div className="wl-rack-submeta">
-                                          <span className="wl-rack-code-badge">{rackLoc.locationCode}</span>
-                                          <span className="wl-rack-loc-name" title={rackLoc.locationName}>
-                                            {rackLoc.locationName || 'Kệ lưu trữ'}
+                                          <span className="wl-rack-code-badge" title={rackLoc.locationCode ? `Mã vị trí: ${rackLoc.locationCode}` : ''}>
+                                            {rackLoc.locationName || (rackLoc.rack ? (rackLoc.rack.startsWith('Kệ') ? rackLoc.rack : `Kệ ${rackLoc.rack}`) : rackLoc.locationCode)}
                                           </span>
                                         </div>
 
@@ -2241,16 +3113,6 @@ export default function WarehouseLocation() {
 
                                         {/* Rack Footer Stats */}
                                         <div className="wl-rack-footer">
-                                          <button
-                                            type="button"
-                                            className="wl-delete-cell-btn"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleDeleteLocation(rackLoc);
-                                            }}
-                                          >
-                                            <Trash2 size={12} /> Xóa Ô {rackLoc.locationCode}
-                                          </button>
                                           {isOccupied ? (
                                             <div className="wl-rack-footer-stats">
                                               <span className="wl-rf-badge containers">
@@ -2308,22 +3170,32 @@ export default function WarehouseLocation() {
                           <div className="wl-inspector-title">
                             {selectedLocation.locationType === 'SPARE_PART' ? (
                               <><Layers size={18} /> Chi Tiết Kệ Lưu Trữ Linh Kiện</>
+                            ) : getCategoryKey(selectedLocation) === 'ACCESSORY' ? (
+                              <><Package size={18} /> Chi Tiết Vị Trí Phụ Kiện</>
+                            ) : getCategoryKey(selectedLocation) === 'LIQUIDATION' ? (
+                              <><Music size={18} /> Chi Tiết Vị Trí Đàn Thanh Lý</>
+                            ) : getCategoryKey(selectedLocation) === 'USED' ? (
+                              <><Music size={18} /> Chi Tiết Vị Trí Đàn Cũ</>
                             ) : (
-                              <><Music size={18} /> Chi Tiết Vị Trí Nhạc Cụ</>
+                              <><Music size={18} /> Chi Tiết Vị Trí Đàn Mới</>
                             )}
                           </div>
                           <span className={`wl-inspector-status ${
                             selectedLocation.locationType === 'SPARE_PART'
                               ? ((selectedLocationSpareParts.length > 0 || selectedLocationContainers.length > 0) ? 'occupied' : 'empty')
-                              : (selectedLocationInstruments.length > 0 ? 'occupied' : 'empty')
+                              : getCategoryKey(selectedLocation) === 'ACCESSORY'
+                                ? (selectedLocationAccessories.length > 0 ? 'occupied' : 'empty')
+                                : (selectedLocationInstruments.length > 0 ? 'occupied' : 'empty')
                           }`}>
                             {selectedLocation.locationType === 'SPARE_PART'
                               ? ((selectedLocationSpareParts.length > 0 || selectedLocationContainers.length > 0) ? 'Đang chứa hàng' : 'Kệ trống')
-                              : (selectedLocationInstruments.length > 0 ? 'Có đàn' : 'Còn trống')}
+                              : getCategoryKey(selectedLocation) === 'ACCESSORY'
+                                ? (selectedLocationAccessories.length > 0 ? 'Có phụ kiện' : 'Còn trống')
+                                : (selectedLocationInstruments.length > 0 ? 'Có đàn' : 'Còn trống')}
                           </span>
                         </div>
 
-                        {/* Hierarchical breadcrumb for Spare Parts */}
+                        {/* Hierarchical breadcrumb */}
                         {selectedLocation.locationType === 'SPARE_PART' && (
                           <div className="wl-inspector-breadcrumb">
                             <span className="wl-bc-item">{selectedLocation.zone || 'Zone'}</span>
@@ -2335,9 +3207,15 @@ export default function WarehouseLocation() {
                         )}
                         {selectedLocation.locationType !== 'SPARE_PART' && (
                           <div className="wl-inspector-breadcrumb">
-                            <span className="wl-bc-item">Hàng {getInstrumentRowName(selectedLocation)}</span>
+                            <span className="wl-bc-item">{getInstrumentZoneName(selectedLocation)}</span>
                             <ChevronRight size={12} />
-                            <span className="wl-bc-highlight">Ô {selectedLocation.rack || selectedLocation.locationCode}</span>
+                            <span className="wl-bc-item">Dãy {selectedLocation.aisle || "Chung"}</span>
+                            <ChevronRight size={12} />
+                            <span className="wl-bc-highlight">
+                              {CATEGORY_CONFIG[getCategoryKey(selectedLocation)]?.hasCells
+                                ? `Ô ${selectedLocation.rack || selectedLocation.locationCode}`
+                                : 'Khu mở (Không chia ô)'}
+                            </span>
                           </div>
                         )}
 
@@ -2376,19 +3254,44 @@ export default function WarehouseLocation() {
                           ) : (
                             <>
                               <div className="wl-detail-row">
-                                <span className="wl-detail-label">Hàng:</span>
-                                <span className="wl-detail-value">{getInstrumentRowName(selectedLocation)}</span>
+                                <span className="wl-detail-label">Khu vực (Zone):</span>
+                                <span className="wl-detail-value">{getInstrumentZoneName(selectedLocation)}</span>
                               </div>
                               <div className="wl-detail-row">
-                                <span className="wl-detail-label">Ô:</span>
-                                <span className="wl-detail-value">{selectedLocation.rack || selectedLocation.locationCode}</span>
+                                <span className="wl-detail-label">Phân loại Khu vực:</span>
+                                <span className="wl-detail-value">
+                                  <span
+                                    className={`wl-category-badge wl-category-${getCategoryKey(selectedLocation).toLowerCase()}`}
+                                    style={{
+                                      '--badge-color': CATEGORY_CONFIG[getCategoryKey(selectedLocation)]?.color,
+                                      '--badge-bg': CATEGORY_CONFIG[getCategoryKey(selectedLocation)]?.bgColor,
+                                      '--badge-border': CATEGORY_CONFIG[getCategoryKey(selectedLocation)]?.borderColor,
+                                    }}
+                                  >
+                                    {CATEGORY_CONFIG[getCategoryKey(selectedLocation)]?.icon} {CATEGORY_CONFIG[getCategoryKey(selectedLocation)]?.fullLabel}
+                                  </span>
+                                </span>
+                              </div>
+                              <div className="wl-detail-row">
+                                <span className="wl-detail-label">Dãy (Aisle):</span>
+                                <span className="wl-detail-value">{selectedLocation.aisle || "Chung"}</span>
+                              </div>
+                              <div className="wl-detail-row">
+                                <span className="wl-detail-label">Ô (Rack/Cell):</span>
+                                <span className="wl-detail-value">
+                                  {CATEGORY_CONFIG[getCategoryKey(selectedLocation)]?.hasCells
+                                    ? (selectedLocation.rack || selectedLocation.locationCode)
+                                    : 'Lưu trữ tập trung (Không chia ô)'}
+                                </span>
                               </div>
                             </>
                           )}
 
-                          <div className="wl-detail-row">
+                          <div className="wl-detail-row" style={{ alignItems: 'flex-start' }}>
                             <span className="wl-detail-label">Mô tả:</span>
-                            <span className="wl-detail-value">{selectedLocation.description || "—"}</span>
+                            <span className="wl-detail-value" style={{ fontWeight: 500, textAlign: 'right', maxWidth: '65%', wordBreak: 'break-word' }}>
+                              {displayDescription(selectedLocation.description) || "—"}
+                            </span>
                           </div>
                         </div>
 
@@ -2510,11 +3413,48 @@ export default function WarehouseLocation() {
                               )}
                             </div>
                           </>
+                        ) : getCategoryKey(selectedLocation) === 'ACCESSORY' ? (
+                          /* Accessory stored items */
+                          <div className="wl-inspector-items-section">
+                            <h4 className="wl-items-section-title">
+                              📦 Phụ kiện tại vị trí ({selectedLocationAccessories.length})
+                            </h4>
+                            {selectedLocationAccessories.length === 0 ? (
+                              <p className="wl-empty-items-text">
+                                Vị trí này đang còn trống. Sẵn sàng tiếp nhận phụ kiện lưu kho.
+                              </p>
+                            ) : (
+                              <div className="wl-items-table-wrapper">
+                                <table className="wl-items-mini-table">
+                                  <thead>
+                                    <tr>
+                                      <th>Mã PK</th>
+                                      <th>Tên phụ kiện</th>
+                                      <th>Phân loại</th>
+                                      <th>Tồn kho</th>
+                                      <th>ĐVT</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {selectedLocationAccessories.map(acc => (
+                                      <tr key={acc.accessoryId}>
+                                        <td className="wl-code-col">{acc.accessoryCode}</td>
+                                        <td>{acc.accessoryName}</td>
+                                        <td>{acc.category || '—'}</td>
+                                        <td className="wl-qty-col"><strong style={{ color: '#0284c7' }}>{acc.stockQuantity}</strong></td>
+                                        <td>{acc.unit || 'cái'}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
                         ) : (
                           /* Instrument stored items */
                           <div className="wl-inspector-items-section">
                             <h4 className="wl-items-section-title">
-                              Nhạc cụ tại vị trí ({selectedLocationInstruments.length})
+                              🎹 Nhạc cụ tại vị trí ({selectedLocationInstruments.length})
                             </h4>
                             {selectedLocationInstruments.length === 0 ? (
                               <p className="wl-empty-items-text">
@@ -2528,6 +3468,11 @@ export default function WarehouseLocation() {
                                     <div className="wl-inst-mini-name">{inst.instrumentName || inst.modelName || "Piano"}</div>
                                     {inst.serialNumber && (
                                       <div className="wl-inst-mini-serial">Serial: {inst.serialNumber}</div>
+                                    )}
+                                    {inst.condition && (
+                                      <div className="wl-inst-mini-condition" style={{ fontSize: '11px', color: '#64748b' }}>
+                                        Tình trạng: {inst.condition}
+                                      </div>
                                     )}
                                   </div>
                                 ))}
@@ -2545,13 +3490,62 @@ export default function WarehouseLocation() {
                           >
                             <Edit3 size={16} /> Chỉnh Sửa Thông Tin Vị Trí
                           </button>
-                          <button 
-                            type="button"
-                            className="wl-btn wl-btn-danger wl-btn-full"
-                            onClick={() => handleDeleteLocation(selectedLocation)}
-                          >
-                            <Trash2 size={16} /> Xóa Vị Trí Này
-                          </button>
+                          {(() => {
+                            const isInst = (selectedLocation.locationType || 'INSTRUMENT') === 'INSTRUMENT';
+                            const isAccessory = selectedLocation.locationType === 'ACCESSORY' || getCategoryKey(selectedLocation) === 'ACCESSORY';
+                            const isSparePart = selectedLocation.locationType === 'SPARE_PART';
+
+                            const parts = isSparePart ? (
+                              selectedLocationSpareParts.length > 0 
+                                ? selectedLocationSpareParts 
+                                : getSparePartsAtLocation(selectedLocation.locationId)
+                            ) : [];
+
+                            const activeContainers = isSparePart ? (
+                              selectedLocationActiveContainers.length > 0 
+                                ? selectedLocationActiveContainers 
+                                : getRackContainerDetails(selectedLocation.locationId, getPartStockContainers(selectedLocation)).filter(c => !c.isDepleted)
+                            ) : [];
+
+                            const sameRackLocations = isSparePart ? locations.filter(loc => 
+                              loc.zone === selectedLocation.zone && 
+                              loc.aisle === selectedLocation.aisle && 
+                              (loc.rack || loc.locationCode) === (selectedLocation.rack || selectedLocation.locationCode)
+                            ) : [];
+
+                            const hasSparePartsOrBoxes = parts.length > 0 || activeContainers.length > 0 || sameRackLocations.some(loc => {
+                              const p = getSparePartsAtLocation(loc.locationId);
+                              const ac = getRackContainerDetails(loc.locationId, getPartStockContainers(loc)).filter(c => !c.isDepleted);
+                              return p.length > 0 || ac.length > 0;
+                            });
+
+                            const hasItems = isInst
+                              ? getInstrumentsAtLocation(selectedLocation.locationId).length > 0
+                              : isAccessory
+                                ? getAccessoriesAtLocation(selectedLocation.locationId).length > 0
+                                : hasSparePartsOrBoxes;
+
+                            const reason = isInst
+                              ? "Không thể xóa ô vì đang có đàn lưu trữ"
+                              : isAccessory
+                                ? "Không thể xóa vị trí vì đang có phụ kiện lưu trữ"
+                                : "Không thể xóa vị trí vì đang có thùng hoặc linh kiện lưu trữ trên kệ";
+
+                            return (
+                              <button 
+                                type="button"
+                                className={`wl-btn wl-btn-danger wl-btn-full ${hasItems ? 'disabled' : ''}`}
+                                disabled={hasItems}
+                                title={hasItems ? reason : "Xóa vị trí này"}
+                                onClick={() => {
+                                  if (hasItems) return;
+                                  handleDeleteLocation(selectedLocation);
+                                }}
+                              >
+                                <Trash2 size={16} /> Xóa Vị Trí Này
+                              </button>
+                            );
+                          })()}
                         </div>
                       </>
                     ) : (
@@ -2572,7 +3566,7 @@ export default function WarehouseLocation() {
                   </div>
                   <div className="wl-stat-row">
                     <div className="wl-stat-labels">
-                      <span className="wl-stat-label">Ô Nhạc cụ ({instrumentKpis.rowsCount} hàng)</span>
+                      <span className="wl-stat-label">Ô Nhạc cụ ({instrumentKpis.rowsCount} dãy)</span>
                       <span className="wl-stat-val">
                         {instrumentLocations.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length} / {instrumentLocations.length}
                       </span>
@@ -2631,9 +3625,7 @@ export default function WarehouseLocation() {
             <div className="im-modal-header">
               <h3 className="im-modal-title">
                 {form.locationType === 'INSTRUMENT'
-                  ? (createIntent === 'ROW'
-                    ? 'Thêm Hàng Nhạc Cụ Mới'
-                    : createIntent === 'BULK' ? 'Thêm Nhanh Ô Nhạc Cụ' : 'Thêm Ô Nhạc Cụ')
+                  ? (form.aisle ? `Thêm Ô Vào Dãy "${form.aisle}"` : 'Thiết Lập Dãy Nhạc Cụ Mới')
                   : createIntent === 'SP_AISLE' ? 'Thêm Dãy Linh Kiện'
                     : createIntent === 'SP_RACK' ? 'Thêm Kệ Linh Kiện'
                     : createIntent === 'SP_CELL' ? 'Thêm Ô Linh Kiện'
@@ -2661,8 +3653,7 @@ export default function WarehouseLocation() {
                     <div className="wl-type-option-content">
                       <Music size={18} />
                       <div>
-                        <strong>Vị trí Nhạc cụ</strong>
-                        <span>Sắp xếp theo Hàng → Ô</span>
+                        <strong>Vị trí Nhạc cụ - Phụ kiện</strong>
                       </div>
                     </div>
                   </label>
@@ -2678,8 +3669,7 @@ export default function WarehouseLocation() {
                     <div className="wl-type-option-content">
                       <Layers size={18} />
                       <div>
-                        <strong>Kệ Linh kiện (Rack)</strong>
-                        <span>Sắp xếp theo Zone → Dãy → Kệ</span>
+                        <strong>Kệ Linh kiện</strong>
                       </div>
                     </div>
                   </label>
@@ -2689,131 +3679,141 @@ export default function WarehouseLocation() {
 
               {/* Conditional Fields: Nhạc cụ vs Linh kiện */}
               {form.locationType === 'INSTRUMENT' ? (
-                /* === INSTRUMENT: ROW + CELL === */
-                createIntent === 'ROW' ? (
-                  <>
-                    <div className="wl-notice-box">
-                      Hàng mới sẽ được tạo rỗng, chưa có ô lưu trữ. Sau khi tạo, bấm vào ô dấu <strong>+</strong> để thêm ô đầu tiên.
-                    </div>
-                    <div className="im-form-group">
-                      <label>Tên hàng <span className="wl-required">*</span></label>
-                      <input
-                        required
-                        autoFocus
-                        className="im-input"
-                        value={form.aisle}
-                        onChange={(e) => handleFormChange('aisle', e.target.value)}
-                        placeholder="VD: A, 01, C..."
-                      />
-                    </div>
-                  </>
-                ) : createIntent === 'BULK' ? (
-                  <>
-                    <div className="wl-notice-box">
-                      Nhập số lượng cần tạo. Mã ô sẽ tự động tiếp tục từ số lớn nhất trong hàng và không tạo trùng mã cũ.
-                    </div>
+                <>
+                  <div className="im-form-group">
+                    <label>Khu vực (Zone) <span className="wl-required">*</span></label>
+                    <input
+                      required
+                      className="im-input"
+                      value={form.zone}
+                      onChange={(e) => handleFormChange('zone', e.target.value)}
+                      placeholder="VD: Khu vực Đàn Mới, Khu A..."
+                      list="existing-instrument-zones"
+                    />
+                    <datalist id="existing-instrument-zones">
+                      {availableInstrumentZones.map(z => <option key={z} value={z} />)}
+                    </datalist>
+                  </div>
 
-                    <div className="im-form-row">
+                  <div className="im-form-group">
+                    <label className="wl-form-label">
+                      Phân loại của Khu vực <span className="wl-required">*</span>
+                    </label>
+                    <div className="wl-category-options-grid">
+                      {Object.values(CATEGORY_CONFIG).map(cat => (
+                        <button
+                          key={cat.key}
+                          type="button"
+                          className={`wl-cat-select-card ${(form.category || 'NEW') === cat.key ? 'selected' : ''}`}
+                          onClick={() => handleFormChange('category', cat.key)}
+                          style={{
+                            '--cat-accent': cat.color,
+                            '--cat-bg': cat.bgColor,
+                            '--cat-border': cat.borderColor,
+                          }}
+                        >
+                          <span className="wl-cat-card-icon">{cat.icon}</span>
+                          <div className="wl-cat-card-text">
+                            <strong className="wl-cat-card-title">{cat.label}</strong>
+                            <span className="wl-cat-card-sub">
+                              {cat.hasCells ? 'Chia ô (2 hàng)' : 'Khu mở (Không chia ô)'}
+                            </span>
+                          </div>
+                          {(form.category || 'NEW') === cat.key && (
+                            <span className="wl-cat-card-check">✓</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {!(CATEGORY_CONFIG[form.category || 'NEW']?.hasCells) ? (
+                    <>
                       <div className="im-form-group">
-                        <label>Hàng được thêm</label>
-                        <input
-                          className="im-input"
-                          value={form.aisle}
-                          readOnly
-                        />
-                      </div>
-                      <div className="im-form-group">
-                        <label>Số lượng ô <span className="wl-required">*</span></label>
+                        <label>Tên Dãy <span className="wl-required">*</span></label>
                         <input
                           required
                           autoFocus
-                          type="number"
-                          min="1"
-                          max="100"
-                          step="1"
                           className="im-input"
-                          value={bulkQuantity}
-                          onChange={(e) => setBulkQuantity(e.target.value)}
+                          value={form.aisle}
+                          onChange={(e) => handleFormChange('aisle', e.target.value)}
+                          placeholder={form.category === 'ACCESSORY' ? "VD: Dãy Phụ Kiện A, PK-01..." : "VD: Dãy Thanh Lý 1, Dãy A..."}
+                          list="existing-instrument-aisles"
                         />
-                        <span className="wl-form-hint">Có thể tạo nhanh từ 1 đến 100 ô mỗi lần.</span>
+                        <datalist id="existing-instrument-aisles">
+                          {availableInstrumentAisles.map(aisle => <option key={aisle} value={aisle} />)}
+                        </datalist>
                       </div>
-                    </div>
 
-                    {form.aisle && Number.isInteger(Number(bulkQuantity)) && Number(bulkQuantity) > 0 && (
-                      <div className="wl-quick-preview">
-                        <span>Mã sẽ tạo:</span>
-                        <div className="wl-quick-preview-codes">
-                          {buildQuickCellPayloads(form.aisle, Math.min(Number(bulkQuantity), 100))
-                            .slice(0, 10)
-                            .map(payload => (
-                              <code key={payload.locationCode}>{payload.locationCode}</code>
-                            ))}
-                          {Number(bulkQuantity) > 10 && <small>+{Number(bulkQuantity) - 10} ô khác</small>}
+                      <div className="wl-notice-box wl-notice-nocell">
+                        <div className="wl-notice-icon">💡</div>
+                        <div>
+                          <strong>Khu vực lưu trữ tập trung ({CATEGORY_CONFIG[form.category]?.label}) - Không chia ô</strong>
+                          <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#475569' }}>
+                            Đối với {CATEGORY_CONFIG[form.category]?.fullLabel.toLowerCase()}, vị trí kho được thiết lập thành một khu vực lưu trữ mở theo Dãy mà không cần chia thành từng ô riêng biệt.
+                          </p>
                         </div>
                       </div>
-                    )}
-                  </>
-                ) : (
-                <>
-                  <div className="wl-notice-box">
-                    {form.restoreLocationId
-                      ? <>Ưu tiên ô đã xóa: hệ thống sẽ kích hoạt lại ô <strong>{form.locationCode}</strong> tại đúng vị trí cũ.</>
-                      : <>Chọn hàng hiện có hoặc nhập tên hàng mới, sau đó khai báo ô cần thêm.</>}
-                  </div>
 
-                  <div className="im-form-row">
-                    <div className="im-form-group">
-                      <label>Tên hàng <span className="wl-required">*</span></label>
-                      <input
-                        required
-                        className="im-input"
-                        value={form.aisle}
-                        onChange={(e) => handleFormChange('aisle', e.target.value)}
-                        placeholder="VD: Hàng A, Hàng 1..."
-                        list="existing-instrument-rows"
-                      />
-                      <datalist id="existing-instrument-rows">
-                        {availableGroups.map(row => <option key={row} value={row} />)}
-                      </datalist>
-                    </div>
-                    <div className="im-form-group">
-                      <label>Tên / số ô <span className="wl-required">*</span></label>
-                      <input
-                        required
-                        className="im-input"
-                        value={form.rack}
-                        onChange={(e) => handleFormChange('rack', e.target.value)}
-                        placeholder="VD: 01, A01, Ô 1..."
-                      />
-                      {createIntent === 'CELL' && (
-                        <span className="wl-form-hint">Tự động lấy số tiếp theo của hàng; có thể chỉnh sửa thủ công.</span>
+                      {form.aisle && (
+                        <div className="wl-quick-preview">
+                          <span>Mã vị trí Dãy sẽ tạo:</span>
+                          <div className="wl-quick-preview-codes">
+                            <code>{generateNoCellCode(form.aisle, form.category)}</code>
+                          </div>
+                        </div>
                       )}
-                    </div>
-                  </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="im-form-row">
+                        <div className="im-form-group">
+                          <label>Tên Dãy <span className="wl-required">*</span></label>
+                          <input
+                            required
+                            autoFocus
+                            className="im-input"
+                            value={form.aisle}
+                            onChange={(e) => handleFormChange('aisle', e.target.value)}
+                            placeholder="VD: A, B, Dãy 1..."
+                            list="existing-instrument-aisles"
+                          />
+                          <datalist id="existing-instrument-aisles">
+                            {availableInstrumentAisles.map(aisle => <option key={aisle} value={aisle} />)}
+                          </datalist>
+                        </div>
+                        <div className="im-form-group">
+                          <label>Số lượng Ô trong Dãy <span className="wl-required">*</span></label>
+                          <input
+                            required
+                            type="number"
+                            min="1"
+                            max="200"
+                            className="im-input"
+                            value={form.cellCount}
+                            onChange={(e) => handleFormChange('cellCount', e.target.value)}
+                            placeholder="VD: 10, 20..."
+                          />
+                        </div>
+                      </div>
 
-                  <div className="im-form-row">
-                    <div className="im-form-group">
-                      <label>Mã ô vị trí <span className="wl-required">*</span></label>
-                      <input
-                        required
-                        className="im-input"
-                        value={form.locationCode}
-                        onChange={(e) => handleFormChange('locationCode', e.target.value)}
-                        placeholder="VD: NC-A-01"
-                      />
-                    </div>
-                    <div className="im-form-group">
-                      <label>Tên hiển thị của ô</label>
-                      <input
-                        className="im-input"
-                        value={form.locationName}
-                        onChange={(e) => handleFormChange('locationName', e.target.value)}
-                        placeholder="VD: Ô 01 - Hàng A"
-                      />
-                    </div>
-                  </div>
+                      {form.aisle && Number(form.cellCount) > 0 && (
+                        <div className="wl-quick-preview">
+                          <span>Mã ô sẽ tạo ({Number(form.cellCount)} ô):</span>
+                          <div className="wl-quick-preview-codes">
+                            {buildInstrumentCellPayloads(form.zone, form.aisle, Number(form.cellCount), form.category)
+                              .slice(0, 10)
+                              .map(payload => (
+                                <code key={payload.locationCode}>{payload.locationCode}</code>
+                              ))}
+                            {Number(form.cellCount) > 10 && <small>+{Number(form.cellCount) - 10} ô khác</small>}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </>
-                )
+
               ) : (
                 /* === SPARE PART: ZONE + AISLE + RACK (NO BOXCODE) === */
                 <>
@@ -2915,15 +3915,13 @@ export default function WarehouseLocation() {
                 Hủy
               </button>
               <button type="submit" className="im-btn im-btn-primary" disabled={loading}>
-                {loading && createIntent === 'ROW'
-                  ? 'Đang tạo hàng...'
-                  : loading && createIntent === 'BULK'
-                    ? 'Đang tạo các ô...'
+                {loading
+                  ? 'Đang lưu vị trí...'
                   : form.locationType === 'INSTRUMENT'
-                  ? (createIntent === 'ROW'
-                    ? 'Tạo Hàng Rỗng'
-                    : createIntent === 'BULK' ? `Tạo Nhanh ${bulkQuantity || 0} Ô` : 'Thêm Ô')
-                  : 'Lưu Vị Trí'}
+                    ? (form.category === 'LIQUIDATION' || form.category === 'ACCESSORY')
+                      ? `Tạo Dãy ${CATEGORY_CONFIG[form.category]?.label || ''}`
+                      : (form.cellCount ? `Tạo Dãy (${form.cellCount} Ô)` : 'Tạo Dãy')
+                    : 'Lưu Vị Trí'}
               </button>
             </div>
           </form>
@@ -2980,40 +3978,92 @@ export default function WarehouseLocation() {
               {/* Conditional Fields based on locationType */}
               {editForm.locationType === 'INSTRUMENT' ? (
                 <>
+                  <div className="im-form-group">
+                    <label>Khu vực (Zone) <span className="wl-required">*</span></label>
+                    <input
+                      required
+                      className="im-input"
+                      value={editForm.zone}
+                      onChange={(e) => handleEditChange('zone', e.target.value)}
+                      placeholder="VD: Khu vực Đàn Mới, Khu A..."
+                      list="existing-instrument-zones"
+                    />
+                    <datalist id="existing-instrument-zones">
+                      {availableInstrumentZones.map(z => <option key={z} value={z} />)}
+                    </datalist>
+                  </div>
+
+                  <div className="im-form-group">
+                    <label className="wl-form-label">Phân loại của Khu vực <span className="wl-required">*</span></label>
+                    <div className="wl-category-options-grid compact">
+                      {Object.values(CATEGORY_CONFIG).map(cat => (
+                        <button
+                          key={cat.key}
+                          type="button"
+                          className={`wl-cat-select-card ${(editForm.category || 'NEW') === cat.key ? 'selected' : ''}`}
+                          onClick={() => handleEditChange('category', cat.key)}
+                          style={{
+                            '--cat-accent': cat.color,
+                            '--cat-bg': cat.bgColor,
+                            '--cat-border': cat.borderColor,
+                          }}
+                        >
+                          <span className="wl-cat-card-icon">{cat.icon}</span>
+                          <strong className="wl-cat-card-title">{cat.label}</strong>
+                          {(editForm.category || 'NEW') === cat.key && (
+                            <span className="wl-cat-card-check">✓</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="im-form-row">
                     <div className="im-form-group">
-                      <label>Tên hàng <span className="wl-required">*</span></label>
+                      <label>Tên Dãy <span className="wl-required">*</span></label>
                       <input
                         required
                         className="im-input"
                         value={editForm.aisle}
                         onChange={(e) => handleEditChange('aisle', e.target.value)}
-                        placeholder="VD: Hàng A, Hàng 1..."
-                        list="existing-edit-instrument-rows"
+                        placeholder="VD: Dãy A, Dãy 1..."
+                        list="existing-edit-instrument-aisles"
                       />
-                      <datalist id="existing-edit-instrument-rows">
-                        {availableGroups.map(row => <option key={row} value={row} />)}
+                      <datalist id="existing-edit-instrument-aisles">
+                        {availableInstrumentAisles.map(aisle => <option key={aisle} value={aisle} />)}
                       </datalist>
                     </div>
-                    <div className="im-form-group">
-                      <label>Tên / số ô <span className="wl-required">*</span></label>
-                      <input
-                        required
-                        className="im-input"
-                        value={editForm.rack}
-                        onChange={(e) => handleEditChange('rack', e.target.value)}
-                        placeholder="VD: 01, A01, Ô 1..."
-                      />
-                    </div>
+                    {CATEGORY_CONFIG[editForm.category || 'NEW']?.hasCells ? (
+                      <div className="im-form-group">
+                        <label>Số ô / Ký hiệu ô <span className="wl-required">*</span></label>
+                        <input
+                          required
+                          className="im-input"
+                          value={editForm.rack}
+                          onChange={(e) => handleEditChange('rack', e.target.value)}
+                          placeholder="VD: 1, 2, 01, A1..."
+                        />
+                      </div>
+                    ) : (
+                      <div className="im-form-group">
+                        <label>Chia ô</label>
+                        <input
+                          className="im-input"
+                          value="Không chia ô (Lưu trữ tập trung)"
+                          disabled
+                          style={{ background: '#f8fafc', color: '#64748b' }}
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div className="im-form-group">
-                    <label>Tên ô vị trí</label>
+                    <label>Tên vị trí hiển thị</label>
                     <input
                       className="im-input"
                       value={editForm.locationName}
                       onChange={(e) => handleEditChange('locationName', e.target.value)}
-                      placeholder="VD: Ô 01 - Hàng A"
+                      placeholder="VD: Dãy A (Mới)"
                     />
                   </div>
                 </>
@@ -3387,7 +4437,88 @@ export default function WarehouseLocation() {
           </div>
         </div>
       )}
+      {/* Context Menu khi nhấp chuột phải vào 1 ô */}
+      {contextMenu && (
+        <div
+          className="wl-cell-context-menu"
+          style={{
+            top: `${contextMenu.mouseY}px`,
+            left: `${contextMenu.mouseX}px`,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="wl-cm-header">
+            <Music size={14} style={{ color: '#7c3aed' }} />
+            <span>Ô {contextMenu.targetLoc.locationCode}</span>
+            <span className="wl-cm-tag">
+              {contextMenu.colIndex === 0 ? 'Hàng 1 (Trái)' : 'Hàng 2 (Phải)'}
+            </span>
+            {contextMenu.aisleName && (
+              <span className="wl-cm-tag" style={{ marginLeft: '4px' }}>
+                Dãy {contextMenu.aisleName}
+              </span>
+            )}
+          </div>
+
+          <div className="wl-cm-divider" />
+
+          <button
+            type="button"
+            className="wl-cm-item primary"
+            onClick={() => handleInsertCellAction('ABOVE')}
+          >
+            <span className="wl-cm-icon">⬆️</span>
+            <div className="wl-cm-text">
+              <strong>Chèn 1 ô bên trên</strong>
+              <small>Tạo 1 hàng mới phía trên (hàng bên cạnh để trống)</small>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="wl-cm-item primary"
+            onClick={() => handleInsertCellAction('BELOW')}
+          >
+            <span className="wl-cm-icon">⬇️</span>
+            <div className="wl-cm-text">
+              <strong>Chèn 1 ô bên dưới</strong>
+              <small>Tạo 1 hàng mới phía dưới (hàng bên cạnh để trống)</small>
+            </div>
+          </button>
+
+          <div className="wl-cm-divider" />
+
+          <button
+            type="button"
+            className="wl-cm-item"
+            onClick={() => {
+              const locId = contextMenu.targetLoc.locationId;
+              setContextMenu(null);
+              handleSelectLocation(locId);
+            }}
+          >
+            <span className="wl-cm-icon">🔍</span>
+            <div className="wl-cm-text">
+              <span>Xem chi tiết ô</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="wl-cm-item danger"
+            onClick={() => {
+              const target = contextMenu.targetLoc;
+              setContextMenu(null);
+              handleDeleteLocation(target);
+            }}
+          >
+            <span className="wl-cm-icon">🗑️</span>
+            <div className="wl-cm-text">
+              <span>Xóa ô này</span>
+            </div>
+          </button>
+        </div>
+      )}
     </div>
   );
 }
-
