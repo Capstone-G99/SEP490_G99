@@ -9,6 +9,13 @@ public class RepairOrderDto
     public long InstrumentId { get; set; }
     public string InventoryNumber { get; set; } = string.Empty;
     public string? SerialNumber { get; set; }
+    public string? ModelName { get; set; }
+    public string? MakerName { get; set; }
+    public string? LocationCode { get; set; }
+    public string? LocationName { get; set; }
+    public string? LocationZone { get; set; }
+    public string? LocationAisle { get; set; }
+    public string? LocationRack { get; set; }
     public long TechnicianId { get; set; }
     public string TechnicianUsername { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
@@ -123,15 +130,48 @@ public static class RepairMappings
         RepairOrder order,
         IEnumerable<RepairDetail>? details = null)
     {
+        var orderedDetails = (details ?? [])
+            .OrderBy(detail => detail.RepairDetailId)
+            .Select(ToDetailDto)
+            .ToList();
+        var latestDetail = orderedDetails.LastOrDefault();
+        if (latestDetail != null)
+        {
+            if (order.Status == "PENDING_REVIEW" && latestDetail.Status == "PENDING")
+            {
+                latestDetail.Status = "PENDING_REVIEW";
+            }
+            else if (
+                (order.Status == "UNREPAIRABLE"
+                    || (order.Status == "CANCELLED"
+                        && order.Notes?.Contains("Owner đã duyệt", StringComparison.OrdinalIgnoreCase) == true
+                        && order.Notes?.Contains("không thể sửa chữa", StringComparison.OrdinalIgnoreCase) == true))
+                && latestDetail.Status is "PENDING" or "PENDING_REVIEW")
+            {
+                latestDetail.Status = "COMPLETED";
+            }
+        }
+
         return new RepairOrderDto
         {
             RepairOrderId = order.RepairOrderId,
             InstrumentId = order.InstrumentId,
             InventoryNumber = order.Instrument?.InventoryNumber ?? string.Empty,
             SerialNumber = order.Instrument?.SerialNumber,
+            ModelName = order.Instrument?.Model?.ModelName,
+            MakerName = order.Instrument?.Model?.Brand?.BrandName,
+            LocationCode = order.Instrument?.Location?.LocationCode,
+            LocationName = order.Instrument?.Location?.LocationName,
+            LocationZone = order.Instrument?.Location?.Zone,
+            LocationAisle = order.Instrument?.Location?.Aisle,
+            LocationRack = order.Instrument?.Location?.Rack,
             TechnicianId = order.TechnicianId,
             TechnicianUsername = order.Technician?.Username ?? string.Empty,
-            Status = order.Status,
+            Status = order.Status == "CANCELLED"
+                && (order.Notes?.Contains("Owner đã duyệt", StringComparison.OrdinalIgnoreCase) == true)
+                && (order.Notes?.Contains("không thể sửa chữa", StringComparison.OrdinalIgnoreCase) == true)
+                    ? "UNREPAIRABLE"
+                    : order.Status,
             IsMaterialsIssued = order.IsMaterialsIssued,
             MaterialsIssuedAt = order.MaterialsIssuedAt,
             StartDate = order.StartDate,
@@ -139,10 +179,7 @@ public static class RepairMappings
             Notes = order.Notes,
             CreatedAt = order.CreatedAt,
             UpdatedAt = order.UpdatedAt,
-            Details = (details ?? [])
-                .OrderBy(detail => detail.RepairDetailId)
-                .Select(ToDetailDto)
-                .ToList()
+            Details = orderedDetails
         };
     }
 
@@ -207,6 +244,7 @@ public static class RepairRules
         "IN_PROGRESS",
         "PENDING_QA",
         "COMPLETED",
+        "UNREPAIRABLE",
         "CANCELLED"
     ];
 

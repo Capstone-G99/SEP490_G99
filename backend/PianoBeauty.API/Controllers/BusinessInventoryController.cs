@@ -330,16 +330,24 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
                             a => a.RepairPart.RepairDetail.RepairOrderId == order.RepairOrderId && a.UsedQuantity == null, ct))
                         { failure = Conflict("Cần chốt thực dùng/hoàn dư trước khi duyệt không thể sửa."); return; }
                         foreach (var part in parts) await InventoryValuation.RestoreAsync(db, part, ct);
-                        order.Status = "CANCELLED";
+                        order.Status = "UNREPAIRABLE";
                         order.Notes = (string.IsNullOrWhiteSpace(order.Notes) ? "" : order.Notes + "\n\n") +
                             $"[Owner đã duyệt: Đàn không thể sửa chữa - Chuyển sang Chờ thanh lý] Lý do: {assessment.Reason}";
                         order.UpdatedAt = DateTime.UtcNow;
+                        var inspectedDetail = await db.RepairDetails
+                            .Where(d => d.RepairOrderId == order.RepairOrderId)
+                            .OrderByDescending(d => d.RepairDetailId)
+                            .FirstOrDefaultAsync(ct);
+                        if (inspectedDetail != null)
+                        {
+                            inspectedDetail.Status = "COMPLETED";
+                            inspectedDetail.UpdatedAt = DateTime.UtcNow;
+                        }
                     }
                 }
                 assessment.Instrument.Condition = "Unrepairable"; assessment.Instrument.Status = "PendingDisposal";
                 assessment.Instrument.IsUnrepairableReported = false; assessment.Instrument.UpdatedAt = DateTime.UtcNow;
                 await InventoryValuation.AssignVersionAsync(db, assessment.Instrument, ct);
-                AddMovement(assessment.Instrument, "Assessment", "InstrumentAssessment", id, assessment.Reason);
             }
             else if (!input.Approve && assessment.RepairOrderId.HasValue)
             {
@@ -350,6 +358,23 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
                     order.Notes = (string.IsNullOrWhiteSpace(order.Notes) ? "" : order.Notes + "\n\n") +
                         $"[Owner từ chối báo cáo không thể sửa]: {input.Notes ?? "Yêu cầu kỹ thuật viên kiểm định lại."}";
                     order.UpdatedAt = DateTime.UtcNow;
+                    var rejectedDetail = await db.RepairDetails
+                        .Where(d => d.RepairOrderId == order.RepairOrderId && d.Status == "PENDING_REVIEW")
+                        .OrderByDescending(d => d.RepairDetailId)
+                        .FirstOrDefaultAsync(ct);
+                    if (rejectedDetail != null)
+                    {
+                        rejectedDetail.Status = "REJECTED";
+                        var rejectionNote = input.Notes?.Trim();
+                        if (!string.IsNullOrWhiteSpace(rejectionNote))
+                        {
+                            rejectedDetail.Notes = (string.IsNullOrWhiteSpace(rejectedDetail.Notes)
+                                ? ""
+                                : rejectedDetail.Notes.Trim() + "\n\n")
+                                + $"[Owner từ chối - Yêu cầu kiểm định lại]: {rejectionNote}";
+                        }
+                        rejectedDetail.UpdatedAt = DateTime.UtcNow;
+                    }
                 }
             }
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);

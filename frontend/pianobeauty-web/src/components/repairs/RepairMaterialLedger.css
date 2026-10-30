@@ -9,6 +9,23 @@
   font-family: inherit;
 }
 
+.repair-material-ledger-card.is-embedded {
+  margin: 14px 0 18px;
+  padding: 16px;
+  border-color: #a7f3d0;
+  background: linear-gradient(180deg, #f0fdf4 0, #ffffff 88px);
+  box-shadow: none;
+}
+
+.repair-material-ledger-card.is-embedded .rml-icon-badge {
+  background: #d1fae5;
+  color: #047857;
+}
+
+.repair-material-ledger-card.is-embedded .rml-table-container {
+  background: #ffffff;
+}
+
 .rml-header {
   display: flex;
   align-items: flex-start;

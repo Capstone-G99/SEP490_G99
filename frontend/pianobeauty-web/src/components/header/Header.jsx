@@ -6,6 +6,7 @@ import { notificationService } from "../../services/notificationService";
 import { invoiceService } from "../../services/invoiceService";
 import warehouseTransferService from "../../services/warehouseTransferService";
 import inventoryAuditService from "../../api/inventoryAuditService";
+import repairService from "../../api/repairService";
 import { Ship, X, ArrowRight, ClipboardList, PackageCheck, Wrench, Send, Truck } from "lucide-react";
 import "./Header.css";
 
@@ -21,9 +22,179 @@ export function Header() {
   useEffect(() => {
     if (!user) return;
     const refreshTasks = async () => {
+      const role = String(user?.role || user?.roleCode || user?.roleName || "").trim().toUpperCase();
+      const userId = user?.userId ?? user?.id;
+      const isRepairTechnicianAccount = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(role);
+      const isOwnerAccount = ["BUSINESS_OWNER", "OWNER"].includes(role);
+
+      const syncRepairOrders = async () => {
+        if (!isRepairTechnicianAccount && !isOwnerAccount) return;
+        if (isRepairTechnicianAccount && userId == null) return;
+
+        const orders = await repairService.getOrders(
+          isRepairTechnicianAccount ? { technicianId: userId } : {}
+        );
+        for (const order of Array.isArray(orders) ? orders : []) {
+          const orderId = order.repairOrderId ?? order.id;
+          if (orderId == null) continue;
+
+          if (isOwnerAccount) {
+            if (String(order.status || "").toUpperCase() !== "PENDING_REVIEW") continue;
+            const isUnrepairable = String(order.notes || "").toUpperCase().includes("KHÔNG THỂ SỬA CHỮA");
+            const technicianName = order.technicianUsername || "Kỹ thuật viên";
+            const serial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
+            notificationService.add({
+              dedupKey: `repair_order_submitted_${orderId}_${order.updatedAt || "latest"}`,
+              type: "REPAIR_ORDER_SUBMITTED",
+              role: "OWNER",
+              title: "Báo cáo kiểm định mới cần duyệt",
+              desc: `${technicianName} đã gửi báo cáo kiểm định cho phiếu #${orderId} (Serial: ${serial})${isUnrepairable ? " - Kết luận không thể sửa chữa" : ""}. Vui lòng xem xét duyệt.`,
+              time: "Vừa xong",
+              createdAt: order.updatedAt || new Date().toISOString(),
+              data: {
+                repairOrderId: orderId,
+                instrumentId: order.instrumentId,
+                technicianId: order.technicianId,
+                serialNumber: serial,
+              },
+            });
+            continue;
+          }
+
+          if (String(order.status || "").toUpperCase() === "CANCELLED") {
+            const reasonMatch = String(order.notes || "").match(/\[Lý do hủy đơn\]:\s*([^\r\n]+)/i);
+            const reasonText = reasonMatch?.[1]?.trim();
+            notificationService.add({
+              dedupKey: `repair_order_cancelled_${orderId}`,
+              type: "REPAIR_ORDER_CANCELLED",
+              role: "REPAIR_TECHNICIAN",
+              targetUserId: userId,
+              targetUsername: user?.username || null,
+              title: "Phiếu kiểm định đã bị hủy",
+              desc: `Phiếu kiểm định #${orderId} đã bị Owner hủy${reasonText ? `. Lý do: ${reasonText}` : "."}`,
+              time: "Vừa xong",
+              createdAt: order.updatedAt || order.createdAt || new Date().toISOString(),
+              data: {
+                repairOrderId: orderId,
+                instrumentId: order.instrumentId,
+                technicianId: userId,
+              },
+            });
+            continue;
+          }
+
+          const reinspectionMarker = "[Owner từ chối báo cáo không thể sửa]";
+          if (
+            String(order.status || "").toUpperCase() === "INSPECTING"
+            && String(order.notes || "").includes(reinspectionMarker)
+          ) {
+            const rejectionVersion = order.updatedAt || order.createdAt || "latest";
+            const reason = String(order.notes || "")
+              .split(reinspectionMarker)
+              .pop()
+              ?.replace(/^:\s*/, "")
+              .split(/\r?\n/)[0]
+              .trim();
+            notificationService.add({
+              dedupKey: `repair_order_reinspection_${orderId}_${rejectionVersion}`,
+              type: "REPAIR_ORDER_REINSPECTION_REQUIRED",
+              role: "REPAIR_TECHNICIAN",
+              targetUserId: userId,
+              targetUsername: user?.username || null,
+              title: "Yêu cầu kiểm định lại",
+              desc: `Owner đã từ chối báo cáo của phiếu #${orderId}${reason ? `. Lý do: ${reason}` : "."}`,
+              time: "Vừa xong",
+              createdAt: rejectionVersion,
+              data: {
+                repairOrderId: orderId,
+                instrumentId: order.instrumentId,
+                technicianId: userId,
+                reason: reason || null,
+              },
+            });
+            continue;
+          }
+
+          if (String(order.status || "").toUpperCase() === "COMPLETED") {
+            const serial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
+            const completedAt = order.completionDate || order.updatedAt || order.createdAt || "latest";
+            const alreadyNotified = notificationService.getAll().some((notification) =>
+              notification.type === "REPAIR_ORDER_COMPLETED"
+              && String(notification.data?.repairOrderId) === String(orderId)
+              && String(notification.targetUserId ?? userId) === String(userId)
+            );
+            if (alreadyNotified) continue;
+            notificationService.add({
+              dedupKey: `repair_order_completed_${orderId}_${completedAt}`,
+              type: "REPAIR_ORDER_COMPLETED",
+              role: "REPAIR_TECHNICIAN",
+              targetUserId: userId,
+              targetUsername: user?.username || null,
+              title: "Đơn sửa chữa đã được duyệt hoàn thành",
+              desc: `Owner đã duyệt báo cáo chất lượng và xác nhận hoàn thành đơn sửa chữa #${orderId} cho đàn Serial: ${serial}.`,
+              time: "Vừa xong",
+              createdAt: completedAt === "latest" ? new Date().toISOString() : completedAt,
+              data: {
+                repairOrderId: orderId,
+                instrumentId: order.instrumentId,
+                technicianId: userId,
+                serialNumber: serial,
+              },
+            });
+            continue;
+          }
+
+          const orderNotes = String(order.notes || "");
+          // The slip marker is persisted by the backend in Notes, so the assigned
+          // technician still receives this notification when logging in after the
+          // order has already moved from APPROVED to IN_PROGRESS.
+          const approvedWithParts = orderNotes.includes("PICKING_SLIP_JSON");
+          if (approvedWithParts) {
+            const slipCode = orderNotes.match(/"slipCode"\s*:\s*"([^"]+)"/)?.[1] || null;
+            const serial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
+            notificationService.add({
+              dedupKey: `repair_order_approved_${orderId}_${slipCode || order.updatedAt || "latest"}`,
+              type: "REPAIR_ORDER_APPROVED",
+              role: "REPAIR_TECHNICIAN",
+              targetUserId: userId,
+              targetUsername: user?.username || null,
+              title: "Báo cáo kiểm định đã được duyệt",
+              desc: `Owner đã duyệt phiếu #${orderId} và tạo phiếu xuất kho linh kiện${slipCode ? ` ${slipCode}` : ""} cho đàn Serial: ${serial}. Vui lòng kiểm tra và tiến hành sửa chữa.`,
+              time: "Vừa xong",
+              createdAt: order.updatedAt || new Date().toISOString(),
+              data: {
+                repairOrderId: orderId,
+                instrumentId: order.instrumentId,
+                technicianId: userId,
+                slipCode,
+              },
+            });
+            continue;
+          }
+
+          notificationService.add({
+            dedupKey: `repair_order_assigned_${orderId}`,
+            type: "REPAIR_ORDER_ASSIGNED",
+            role: "REPAIR_TECHNICIAN",
+            targetUserId: userId,
+            targetUsername: user?.username || null,
+            title: "Phân công kiểm định đàn mới",
+            desc: `Bạn được giao phiếu kiểm định${order.instrumentSerialNumber || order.serialNumber ? ` cho đàn Serial: ${order.instrumentSerialNumber || order.serialNumber}` : ""} (Mã đơn: #${orderId}).`,
+            time: "Vừa xong",
+            createdAt: order.createdAt || new Date().toISOString(),
+            data: {
+              repairOrderId: orderId,
+              instrumentId: order.instrumentId,
+              technicianId: userId,
+            },
+          });
+        }
+      };
+
       const results = await Promise.allSettled([
         warehouseTransferService.syncWithBackend(),
         inventoryAuditService.syncWithBackend(),
+        syncRepairOrders(),
       ]);
       results.forEach(result => { if (result.status === "rejected") console.warn("Không thể đồng bộ nhiệm vụ kho:", result.reason); });
     };
@@ -34,7 +205,7 @@ export function Header() {
       clearInterval(interval);
       window.removeEventListener("focus", refreshTasks);
     };
-  }, [user?.userId, user?.id]);
+  }, [user?.userId, user?.id, user?.role, user?.roleCode, user?.roleName, user?.username]);
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 4);

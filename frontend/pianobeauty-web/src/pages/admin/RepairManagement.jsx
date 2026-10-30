@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { getCurrentUser } from '../../api/authStorage';
 import repairService from '../../api/repairService';
+import instrumentService from '../../api/instrumentService';
+import { brandService, instrumentModelService } from '../../api/masterDataService';
 import { apiErrorMessage } from '../../api/apiError';
 import './RepairManagement.css';
 
@@ -37,6 +39,7 @@ const STATUS_CONFIG = {
   IN_PROGRESS: { label: 'Đang sửa chữa', class: 'in_progress', icon: Wrench },
   PENDING_QA: { label: 'Chờ QC', class: 'pending_qa', icon: AlertTriangle },
   COMPLETED: { label: 'Hoàn thành', class: 'completed', icon: CheckCircle2 },
+  UNREPAIRABLE: { label: 'Không thể sửa chữa', class: 'rejected', icon: X },
   CANCELLED: { label: 'Đã hủy', class: 'cancelled', icon: X },
 };
 
@@ -49,6 +52,7 @@ const STATUS_PILLS = [
   { value: 'IN_PROGRESS', label: 'Đang sửa chữa' },
   { value: 'PENDING_QA', label: 'Chờ QC' },
   { value: 'COMPLETED', label: 'Hoàn thành' },
+  { value: 'UNREPAIRABLE', label: 'Không thể sửa chữa' },
   { value: 'CANCELLED', label: 'Đã hủy' },
 ];
 
@@ -98,8 +102,30 @@ export default function RepairManagement() {
     setRepairsLoading(true);
     setRepairsError('');
     try {
-      const data = await repairService.getOrders();
-      setRepairs(Array.isArray(data) ? data : []);
+      const [data, instruments, modelsResponse, brandsResponse] = await Promise.all([
+        repairService.getOrders(),
+        instrumentService.getEveryItem().catch(() => []),
+        instrumentModelService.getAll({ page: 1, pageSize: 1000 }).catch(() => ({ items: [] })),
+        brandService.getAll({ page: 1, pageSize: 1000 }).catch(() => ({ items: [] })),
+      ]);
+      const instrumentList = Array.isArray(instruments) ? instruments : (instruments?.items || []);
+      const modelList = Array.isArray(modelsResponse) ? modelsResponse : (modelsResponse?.items || []);
+      const brandList = Array.isArray(brandsResponse) ? brandsResponse : (brandsResponse?.items || []);
+      const instrumentById = new Map(instrumentList.map((item) => [String(item.instrumentId), item]));
+      const modelById = new Map(modelList.map((item) => [String(item.modelId), item]));
+      const brandById = new Map(brandList.map((item) => [String(item.brandId), item]));
+
+      const enrichedRepairs = (Array.isArray(data) ? data : []).map((repair) => {
+        const instrument = instrumentById.get(String(repair.instrumentId));
+        const model = modelById.get(String(instrument?.modelId));
+        const maker = model?.brand || brandById.get(String(model?.brandId));
+        return {
+          ...repair,
+          modelName: repair.modelName || instrument?.modelName || model?.modelName || null,
+          makerName: repair.makerName || instrument?.makerName || instrument?.brandName || maker?.brandName || null,
+        };
+      });
+      setRepairs(enrichedRepairs);
     } catch (cause) {
       setRepairsError(apiErrorMessage(cause, 'Không thể tải danh sách đơn sửa chữa.'));
     } finally {
@@ -156,6 +182,8 @@ export default function RepairManagement() {
         !keyword ||
         String(r.repairOrderId).includes(keyword) ||
         String(r.serialNumber || '').toLowerCase().includes(keyword) ||
+        String(r.modelName || '').toLowerCase().includes(keyword) ||
+        String(r.makerName || '').toLowerCase().includes(keyword) ||
         String(r.inventoryNumber || '').toLowerCase().includes(keyword) ||
         String(r.instrumentId || '').includes(keyword) ||
         String(r.technicianUsername || '').toLowerCase().includes(keyword) ||
@@ -224,7 +252,6 @@ export default function RepairManagement() {
                 <Wrench size={15} /> Quản lý sửa chữa
               </span>
               <h1>Quản Lý Đơn Kiểm Định & Sửa Chữa</h1>
-              <p>Theo dõi quá trình kiểm định, duyệt vật tư và tiến độ sửa chữa nhạc cụ.</p>
             </div>
             <div className="repair-heading-actions">
               <button
@@ -236,59 +263,6 @@ export default function RepairManagement() {
               </button>
             </div>
           </header>
-
-          {/* Stats Grid */}
-          <div className="repair-stats-grid">
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon purple">
-                <Wrench size={22} />
-              </div>
-              <div className="repair-stat-info">
-                <span className="repair-stat-label">Tổng đơn sửa chữa</span>
-                <strong className="repair-stat-value">{stats.total}</strong>
-              </div>
-            </div>
-
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon amber">
-                <Clock size={22} />
-              </div>
-              <div className="repair-stat-info">
-                <span className="repair-stat-label">Chờ kiểm định</span>
-                <strong className="repair-stat-value">{stats.pending}</strong>
-              </div>
-            </div>
-
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon blue">
-                <AlertTriangle size={22} />
-              </div>
-              <div className="repair-stat-info">
-                <span className="repair-stat-label">Đang xem xét / Duyệt</span>
-                <strong className="repair-stat-value">{stats.reviewing}</strong>
-              </div>
-            </div>
-
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon indigo">
-                <PackageCheck size={22} />
-              </div>
-              <div className="repair-stat-info">
-                <span className="repair-stat-label">Đang sửa / Chờ QC</span>
-                <strong className="repair-stat-value">{stats.inProgress}</strong>
-              </div>
-            </div>
-
-            <div className="repair-stat-card">
-              <div className="repair-stat-icon green">
-                <CheckCircle2 size={22} />
-              </div>
-              <div className="repair-stat-info">
-                <span className="repair-stat-label">Đã hoàn thành</span>
-                <strong className="repair-stat-value">{stats.completed}</strong>
-              </div>
-            </div>
-          </div>
 
           {/* Filter Pills */}
           <div className="repair-filter-pills">
@@ -517,19 +491,9 @@ export default function RepairManagement() {
                           <td>
                             <div className="repair-instrument-cell">
                               <strong>{r.serialNumber || r.inventoryNumber || `Đàn #${r.instrumentId}`}</strong>
-                              {r.serialNumber ? (
-                                r.inventoryNumber && (
-                                  <span style={{ fontSize: '11px', color: '#64748b' }}>
-                                    Mã định danh: {r.inventoryNumber}
-                                  </span>
-                                )
-                              ) : (
-                                r.instrumentId && (
-                                  <span style={{ fontSize: '11px', color: '#64748b' }}>
-                                    Mã ID: #{r.instrumentId}
-                                  </span>
-                                )
-                              )}
+                              <span style={{ fontSize: '11px', color: '#64748b' }}>
+                                {[r.modelName, r.makerName].filter(Boolean).join(' - ') || 'Chưa có Model - Maker'}
+                              </span>
                             </div>
                           </td>
                           <td>

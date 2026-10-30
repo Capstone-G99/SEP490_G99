@@ -6,13 +6,12 @@ Boxes,
   AlertCircle, 
   MapPin,
 Clock, 
-  Sparkles
 } from 'lucide-react';
 import { businessGet, businessPost, businessError, money } from '../../api/businessService';
 import { getCurrentUser } from '../../api/authService';
 import './RepairMaterialLedger.css';
 
-export default function RepairMaterialLedger({ order, onSaved }) {
+export default function RepairMaterialLedger({ order, onSaved, embedded = false, selectedRepairDetailId = 'ALL' }) {
   const [rows, setRows] = useState([]);
   const [quantities, setQuantities] = useState({});
   const [busy, setBusy] = useState(false);
@@ -44,7 +43,9 @@ export default function RepairMaterialLedger({ order, onSaved }) {
 
   const user = getCurrentUser();
   const role = String(user?.role || user?.roleCode || '').toUpperCase();
-  const canReport = (role === 'ADMIN' || (role === 'REPAIR_TECHNICIAN' && Number(user?.userId) === Number(order.technicianId)))
+  const currentUserId = user?.userId ?? user?.id;
+  const isTechnicianRole = ['REPAIR_TECHNICIAN', 'REPAIR TECHNICIAN', 'TECHNICIAN', 'KY_THUAT_VIEN'].includes(role);
+  const canReport = (role === 'ADMIN' || (isTechnicianRole && Number(currentUserId) === Number(order.technicianId)))
     && ['IN_PROGRESS', 'PENDING_QA'].includes(order.status);
 
   const save = async (event, row) => {
@@ -66,22 +67,20 @@ export default function RepairMaterialLedger({ order, onSaved }) {
 
   if (!rows.length && !error) return null;
 
-  const totalAllocated = rows.reduce((s, r) => s + (Number(r.quantity) || 0), 0);
-  const totalUsed = rows.reduce((s, r) => s + (r.usedQuantity != null ? Number(r.usedQuantity) : 0), 0);
-  const totalReturned = rows.reduce((s, r) => s + (Number(r.returnedQuantity) || 0), 0);
-  const pendingCount = rows.filter(r => r.usedQuantity == null).length;
-  const isFullyReconciled = rows.length > 0 && pendingCount === 0;
+  const visibleRows = selectedRepairDetailId === 'ALL'
+    ? rows
+    : rows.filter(row => Number(row.repairDetailId) === Number(selectedRepairDetailId));
 
   return (
-    <section className="repair-material-ledger-card">
+    <section className={`repair-material-ledger-card ${embedded ? 'is-embedded' : ''}`}>
       <div className="rml-header">
         <div className="rml-header-left">
           <div className="rml-icon-badge">
             <Boxes size={22} />
           </div>
           <div>
-            <h3>Đối chiếu linh kiện và vị trí lấy hàng</h3>
-            <p>Kiểm tra số lượng thực nhận, ghi nhận thực dùng và tự động hoàn trả số dư về đúng thùng và vị trí kho.</p>
+            <h3>{embedded ? 'Đối chiếu & chốt linh kiện thực dùng' : 'Đối chiếu linh kiện và vị trí lấy hàng'}</h3>
+            {!embedded && <p>Kiểm tra số lượng thực nhận, ghi nhận thực dùng và tự động hoàn trả số dư về đúng thùng và vị trí kho.</p>}
           </div>
         </div>
         
@@ -91,47 +90,6 @@ export default function RepairMaterialLedger({ order, onSaved }) {
         <div className="rml-alert-error" role="alert">
           <AlertCircle size={16} />
           <span>{error}</span>
-        </div>
-      )}
-
-      {/* KPI Stats Bar */}
-      <div className="rml-stats-grid">
-        <div className="rml-stat-item">
-          <span className="rml-stat-label">Tổng linh kiện đã nhận</span>
-          <strong className="rml-stat-val primary">{totalAllocated} <small>cái</small></strong>
-        </div>
-        <div className="rml-stat-item">
-          <span className="rml-stat-label">Đã thực dùng</span>
-          <strong className="rml-stat-val info">{totalUsed} <small>cái</small></strong>
-        </div>
-        <div className="rml-stat-item">
-          <span className="rml-stat-label">Hoàn trả kho</span>
-          <strong className="rml-stat-val success">
-            {totalReturned > 0 ? `↩ ${totalReturned}` : '0'} <small>cái</small>
-          </strong>
-        </div>
-        <div className="rml-stat-item">
-          <span className="rml-stat-label">Tiến độ đối chiếu</span>
-          <div className="rml-stat-badge-wrap">
-            {isFullyReconciled ? (
-              <span className="rml-status-pill success">
-                <CheckCircle2 size={13} /> Đã đối chiếu 100%
-              </span>
-            ) : (
-              <span className="rml-status-pill warning">
-                <Clock size={13} /> Còn {pendingCount} thùng chờ chốt
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {pendingCount > 0 && (
-        <div className="rml-instruction-banner">
-          <Sparkles size={16} color="#4f46e5" />
-          <span>
-            <strong>Hướng dẫn:</strong> Nhập số lượng thực tế sử dụng cho từng thùng. Phần dư còn lại (<code>Đã nhận - Thực dùng</code>) sẽ được hệ thống hoàn trả trực tiếp về thùng và vị trí kho ban đầu ngay khi bấm chốt.
-          </span>
         </div>
       )}
 
@@ -152,7 +110,7 @@ export default function RepairMaterialLedger({ order, onSaved }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, idx) => {
+            {visibleRows.map((row, idx) => {
               const isReported = row.usedQuantity != null;
               const isOutsidePo = Number(row.unitCost) === 0;
               const currentInput = quantities[row.repairMaterialAllocationId] ?? '';

@@ -421,6 +421,9 @@ export default function InstrumentManagement() {
 
     if (historyState?.apiTransactions && Array.isArray(historyState.apiTransactions)) {
       historyState.apiTransactions.forEach((t) => {
+        // Assessment only changes condition/status. It is not a warehouse
+        // location movement and must not appear in the location timeline.
+        if (String(t.transactionType || '').toUpperCase() === 'ASSESSMENT') return;
         const pairedTransfer = historyState.apiTransactions.find((entry) =>
           entry.transactionDate === t.transactionDate &&
           entry.transactionType === (t.transactionType === "TransferIn" ? "TransferOut" : "TransferIn")
@@ -525,6 +528,41 @@ export default function InstrumentManagement() {
   const [deletingItem, setDeletingItem] = useState(null);
 
   const [formData, setFormData] = useState({});
+  const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
+  const [locationPickerPurpose, setLocationPickerPurpose] = useState("form");
+  const [selectedLocationZone, setSelectedLocationZone] = useState("");
+  const [selectedLocationAisle, setSelectedLocationAisle] = useState("");
+
+  const normalizeLocationText = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const getLocationZone = (location) => location.zone
+    || (normalizeLocationText(location.description).includes("dan cu") ? "Khu vực Đàn Cũ"
+      : normalizeLocationText(location.description).includes("dan moi") ? "Khu vực Đàn Mới"
+        : normalizeLocationText(location.description).includes("thanh ly") ? "Khu vực Thanh Lý" : "Khu vực Kho");
+  const getLocationAisle = (location) => location.aisle || "Dãy chung";
+  const isLiquidationLocation = (location) => {
+    const searchable = normalizeLocationText([getLocationZone(location), location.locationCode, location.locationName, location.description].join(" "));
+    return searchable.includes("thanh ly") || searchable.includes("liquidation") || /^tl(?:-|$)/i.test(String(location.locationCode || ""));
+  };
+  const selectableLocations = useMemo(() => catalogs.locations.filter((location) => location.isActive !== false), [catalogs.locations]);
+  const locationZones = useMemo(() => [...new Set(selectableLocations.map(getLocationZone))], [selectableLocations]);
+  const locationsInSelectedZone = selectableLocations.filter((location) => getLocationZone(location) === selectedLocationZone);
+  const locationAisles = [...new Set(locationsInSelectedZone.map(getLocationAisle))];
+  const locationsInSelectedAisle = locationsInSelectedZone.filter((location) => getLocationAisle(location) === selectedLocationAisle);
+  const selectedZoneIsLiquidation = locationsInSelectedZone.some(isLiquidationLocation);
+  const selectedFormLocation = catalogs.locations.find((location) => Number(location.locationId) === Number(formData.locationId));
+  const openLocationPicker = (purpose = "form") => {
+    const selectedId = purpose === "liquidation" ? selectedLiquidationLocationId : formData.locationId;
+    const current = catalogs.locations.find((location) => Number(location.locationId) === Number(selectedId));
+    setLocationPickerPurpose(purpose);
+    setSelectedLocationZone(current ? getLocationZone(current) : "");
+    setSelectedLocationAisle(current ? getLocationAisle(current) : "");
+    setIsLocationPickerOpen(true);
+  };
+  const chooseLocation = (location) => {
+    if (locationPickerPurpose === "liquidation") setSelectedLiquidationLocationId(String(location.locationId));
+    else setFormData((current) => ({ ...current, locationId: String(location.locationId) }));
+    setIsLocationPickerOpen(false);
+  };
 
   const loadData = async (targetPage = page, query = search, overrides = {}) => {
     setLoading(true);
@@ -949,6 +987,18 @@ export default function InstrumentManagement() {
   }
 
   const formatCurrency = (value) => `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
+  const getRepairCostForPriceColumn = (item) => {
+    const purchasePrice = Number(item?.raw?.purchasePrice) || 0;
+    const currentCostPrice = Number(item?.raw?.currentCostPrice) || 0;
+    const condition = normalizeLocationText(item?.raw?.condition || item?.condition);
+    const status = normalizeLocationText(item?.raw?.status || item?.status);
+    const wasRepaired = condition.includes("repaired")
+      || condition.includes("da sua chua")
+      || status.includes("repaired")
+      || status.includes("da sua chua");
+    if (!wasRepaired || currentCostPrice <= purchasePrice) return 0;
+    return currentCostPrice - purchasePrice;
+  };
   const viewingIsUsed = ['used', 'cũ', 'đã qua sử dụng', 'đàn cũ', 'repaired'].includes(viewingItem?.raw?.condition?.toLowerCase());
   const viewingPurchasePrice = Number(viewingItem?.raw?.purchasePrice) || 0;
   const activeRepairPartsCost = Number(repairContext.cost?.repairOrderPartsCost) || 0;
@@ -1233,7 +1283,12 @@ export default function InstrumentManagement() {
                                               </button>
                                             </td>
                                             <td className="text-center im-price-text">
-                                              {formatCurrency(item.raw?.purchasePrice)}
+                                              <span className="im-purchase-price-base">{formatCurrency(item.raw?.purchasePrice)}</span>
+                                              {getRepairCostForPriceColumn(item) > 0 && (
+                                                <span className="im-purchase-price-repair">
+                                                  + {formatCurrency(getRepairCostForPriceColumn(item))} sửa chữa
+                                                </span>
+                                              )}
                                             </td>
                                             <td className="text-center im-price-text">
                                               {item.sellingPrice == null ? "Chưa cấu hình" : formatCurrency(item.sellingPrice)}
@@ -1470,6 +1525,7 @@ export default function InstrumentManagement() {
                 <select
                   className="im-select"
                   value={selectedLiquidationLocationId}
+                  style={{ display: "none" }}
                   onChange={(e) => setSelectedLiquidationLocationId(e.target.value)}
                 >
                   <option value="">-- Chọn vị trí lưu kho thanh lý đích mới --</option>
@@ -1499,6 +1555,18 @@ export default function InstrumentManagement() {
                       );
                     })}
                 </select>
+                <button type="button" className="im-location-picker-trigger" onClick={() => openLocationPicker("liquidation")}>
+                  <MapPin size={17} />
+                  <span>{(() => {
+                    const location = catalogs.locations.find((item) => Number(item.locationId) === Number(selectedLiquidationLocationId));
+                    if (!location) return "Chọn vị trí lưu kho thanh lý đích mới";
+                    const rackLabel = location.rack
+                      ? (String(location.rack).startsWith("Ô") ? location.rack : `Ô ${location.rack}`)
+                      : (location.locationName || location.locationCode);
+                    return `${getLocationZone(location)} › ${getLocationAisle(location)}${isLiquidationLocation(location) ? "" : ` › ${rackLabel}`}`;
+                  })()}</span>
+                  <ChevronDown size={15} />
+                </button>
                 {inventoryActionModal?.item &&
                   selectedLiquidationLocationId &&
                   Number(selectedLiquidationLocationId) === Number(inventoryActionModal.item.locationId || inventoryActionModal.item.raw?.locationId) && (
@@ -1652,10 +1720,11 @@ export default function InstrumentManagement() {
                 {!editingItem && (
                   <div className="im-form-group">
                     <label>Vị trí</label>
-                    <select className="im-select" value={formData.locationId || ""} onChange={(event) => setFormData({ ...formData, locationId: event.target.value })}>
-                      <option value="">Chọn vị trí</option>
-                      {catalogs.locations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}</option>)}
-                    </select>
+                    <button type="button" className="im-location-picker-trigger" onClick={() => openLocationPicker("form")}>
+                      <MapPin size={17} />
+                      <span>{selectedFormLocation ? `${getLocationZone(selectedFormLocation)} › ${getLocationAisle(selectedFormLocation)}${isLiquidationLocation(selectedFormLocation) ? "" : ` › ${selectedFormLocation.rack ? `Ô ${selectedFormLocation.rack}` : (selectedFormLocation.locationName || selectedFormLocation.locationCode)}`}` : "Chọn vị trí trong kho"}</span>
+                      <ChevronDown size={15} />
+                    </button>
                   </div>
                 )}
                 <div className="im-form-group">
@@ -1680,6 +1749,32 @@ export default function InstrumentManagement() {
             <div className="im-modal-footer">
               <button onClick={() => setIsFormModalOpen(false)} className="im-btn im-btn-outline">Hủy</button>
               <button onClick={handleSave} className="im-btn im-btn-primary">{editingItem ? "Lưu Thay Đổi" : "Tạo Mới"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isLocationPickerOpen && (
+        <div className="im-modal-overlay im-location-picker-overlay">
+          <div className="im-modal im-location-picker-modal">
+            <div className="im-modal-header">
+              <h3 className="im-modal-title"><MapPin size={20} /> {locationPickerPurpose === "liquidation" ? "Chọn vị trí lưu kho đích mới" : "Chọn vị trí trong kho"}</h3>
+              <button type="button" onClick={() => setIsLocationPickerOpen(false)} className="im-close-btn"><X size={20} /></button>
+            </div>
+            <div className="im-modal-body">
+              <div className="im-location-picker-breadcrumb">
+                <span className={selectedLocationZone ? "is-complete" : "is-current"}>Khu vực</span><ChevronDown size={14} />
+                <span className={selectedLocationAisle ? "is-complete" : selectedLocationZone ? "is-current" : ""}>Dãy</span>
+                {!selectedZoneIsLiquidation && <><ChevronDown size={14} /><span className={selectedLocationAisle ? "is-current" : ""}>Ô</span></>}
+              </div>
+              <p className="im-location-picker-label">{!selectedLocationZone ? "Chọn khu vực" : !selectedLocationAisle ? "Chọn dãy" : selectedZoneIsLiquidation ? "Xác nhận dãy thanh lý" : "Chọn ô"}</p>
+              <div className="im-location-picker-options">
+                {!selectedLocationZone && locationZones.map((zone) => <button key={zone} type="button" onClick={() => { setSelectedLocationZone(zone); setSelectedLocationAisle(""); }}><Layers size={18} /><span>{zone}</span><ArrowRight size={16} /></button>)}
+                {selectedLocationZone && !selectedLocationAisle && locationAisles.map((aisle) => <button key={aisle} type="button" onClick={() => setSelectedLocationAisle(aisle)}><ArchiveX size={18} /><span>{aisle}</span><ArrowRight size={16} /></button>)}
+                {selectedLocationAisle && selectedZoneIsLiquidation && locationsInSelectedAisle.slice(0, 1).map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><CheckCircle2 size={18} /><span>{selectedLocationZone} › {selectedLocationAisle}</span><ArrowRight size={16} /></button>)}
+                {selectedLocationAisle && !selectedZoneIsLiquidation && locationsInSelectedAisle.map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><MapPin size={18} /><span>{location.rack ? `Ô ${location.rack}` : (location.locationName || location.locationCode)}</span><small>{location.locationCode}</small></button>)}
+              </div>
+              {(selectedLocationZone || selectedLocationAisle) && <button type="button" className="im-location-picker-back" onClick={() => { if (selectedLocationAisle) setSelectedLocationAisle(""); else setSelectedLocationZone(""); }}><Undo2 size={15} /> Quay lại</button>}
             </div>
           </div>
         </div>

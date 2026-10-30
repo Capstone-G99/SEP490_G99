@@ -248,6 +248,7 @@ export default function RepairOrderCreate() {
         const orderCodeText = orderId ? ` (Mã đơn: #${orderId})` : "";
 
         notificationService.add({
+          dedupKey: orderId ? `repair_order_assigned_${orderId}` : undefined,
           type: "REPAIR_ORDER_ASSIGNED",
           role: "REPAIR_TECHNICIAN",
           targetUserId: selectedTechnician?.userId || selectedTechnician?.id || formData.technicianId,
@@ -293,7 +294,6 @@ export default function RepairOrderCreate() {
                 <Wrench size={15} /> QUẢN LÝ SỬA CHỮA · TẠO ĐƠN MỚI
               </span>
               <h1>Tạo Đơn Kiểm Định / Sửa Chữa</h1>
-              <p>Chọn đàn có trạng thái Chờ sửa chữa để giao kỹ thuật viên kiểm định tình trạng và lập kế hoạch sửa chữa.</p>
             </div>
             <div className="repair-create-actions">
               <button 
@@ -342,7 +342,6 @@ export default function RepairOrderCreate() {
                       </div>
                       <div>
                         <h3>Nhạc cụ cần kiểm định / sửa chữa <span style={{ color: '#ef4444' }}>*</span></h3>
-                        <p>Danh sách chỉ gồm các nhạc cụ có trạng thái Chờ sửa chữa</p>
                       </div>
                     </div>
                     <span className="repair-card-badge">
@@ -507,9 +506,6 @@ export default function RepairOrderCreate() {
                           </option>
                         ))}
                       </select>
-                      <span className="repair-form-hint">
-                        Kỹ thuật viên sẽ nhận thông báo và tiến hành lập biên bản kiểm định.
-                      </span>
                     </div>
 
                     {/* Ghi chú / Yêu cầu kiểm định */}
@@ -528,80 +524,6 @@ export default function RepairOrderCreate() {
                         value={formData.notes}
                         onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                       />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Card tóm tắt & Quy trình */}
-                <div className="repair-form-card">
-                  <div className="repair-card-header">
-                    <div className="repair-card-header-left">
-                      <div className="repair-card-icon-wrap" style={{ background: '#ede9fe', color: '#6d28d9' }}>
-                        <FileText size={20} />
-                      </div>
-                      <div>
-                        <h3>Quy trình sửa chữa</h3>
-                        <p>Luồng làm việc chuẩn hóa</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="repair-card-body">
-                    <div className="repair-summary-box">
-                      <div className="repair-summary-row">
-                        <span>Serial:</span>
-                        <strong>{selectedInstrument?.serialNumber || "Chưa chọn"}</strong>
-                      </div>
-                      <div className="repair-summary-row">
-                        <span>Giá nhập:</span>
-                        <strong style={{ color: '#047857' }}>
-                          {selectedInstrument ? formatCurrency(selectedInstrument.purchasePrice) : "—"}
-                        </strong>
-                      </div>
-                      <div className="repair-summary-row">
-                        <span>Kỹ thuật viên:</span>
-                        <strong>
-                          {selectedTechnician ? (selectedTechnician.fullName || selectedTechnician.username) : "Chưa chỉ định"}
-                        </strong>
-                      </div>
-                      <div className="repair-summary-row">
-                        <span>Trạng thái đơn:</span>
-                        <strong style={{ color: '#d97706' }}>PENDING (Chờ kiểm định)</strong>
-                      </div>
-                    </div>
-
-                    <div className="repair-workflow-steps">
-                      <div className="repair-step-item active">
-                        <div className="repair-step-number">1</div>
-                        <div className="repair-step-content">
-                          <strong>Tạo đơn kiểm định</strong>
-                          <span>Chọn nhạc cụ và bàn giao cho kỹ thuật viên.</span>
-                        </div>
-                      </div>
-
-                      <div className="repair-step-item">
-                        <div className="repair-step-number">2</div>
-                        <div className="repair-step-content">
-                          <strong>Kiểm định & Báo cáo</strong>
-                          <span>Kỹ thuật viên đánh giá và đề xuất danh mục sửa chữa/linh kiện.</span>
-                        </div>
-                      </div>
-
-                      <div className="repair-step-item">
-                        <div className="repair-step-number">3</div>
-                        <div className="repair-step-content">
-                          <strong>Duyệt & Tiến hành sửa chữa</strong>
-                          <span>Quản lý duyệt dự toán linh kiện, kỹ thuật viên thay thế và cân chỉnh.</span>
-                        </div>
-                      </div>
-
-                      <div className="repair-step-item">
-                        <div className="repair-step-number">4</div>
-                        <div className="repair-step-content">
-                          <strong>Nghiệm thu & Sẵn sàng bán</strong>
-                          <span>Kiểm tra chất lượng (QC) và đưa đàn vào trạng thái Có sẵn.</span>
-                        </div>
-                      </div>
                     </div>
                   </div>
                 </div>

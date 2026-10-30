@@ -183,6 +183,7 @@ export default function OutboundOrderManagement() {
           const [orderIdStr, detailIdStr] = key.split('_');
           const orderId = Number(orderIdStr);
           const detailId = Number(detailIdStr);
+          const firstAlloc = allocs[0];
 
           const exists = localList.some(o => 
             Number(o.repairOrderId) === orderId && 
@@ -190,7 +191,6 @@ export default function OutboundOrderManagement() {
           );
 
           if (!exists) {
-            const firstAlloc = allocs[0];
             const roundNum = detailId;
             const restoredRecord = {
               outboundOrderId: `XK-LK-${orderId}-D${detailId}`,
@@ -224,6 +224,23 @@ export default function OutboundOrderManagement() {
               remarks: `Lịch sử xuất linh kiện đợt ${roundNum} cho đơn #${orderId}`
             };
             localList.push(restoredRecord);
+          } else {
+            // RepairMaterialAllocation chỉ được tạo sau khi KTV thực sự nhận
+            // linh kiện qua API issue-materials. Đồng bộ trạng thái phiếu xuất
+            // từ backend thay vì yêu cầu Owner xác nhận thủ công.
+            localList = localList.map((record) => {
+              const matchesOrder = Number(record.repairOrderId) === orderId;
+              const matchesDetail = Number(record.repairDetailId) === detailId
+                || (typeof record.outboundOrderId === 'string' && record.outboundOrderId.endsWith(`-D${detailId}`));
+              const isCancelled = String(record.status || '').startsWith('CANCELLED_');
+              if (!matchesOrder || !matchesDetail || isCancelled) return record;
+              return {
+                ...record,
+                status: 'TECHNICIAN_PICKED',
+                statusLabel: 'Repair technician đã lấy hàng',
+                pickedAt: record.pickedAt || firstAlloc.createdAt || new Date().toISOString(),
+              };
+            });
           }
         }
 
@@ -236,6 +253,13 @@ export default function OutboundOrderManagement() {
       repairOutboundService.saveAll(localList);
     }
     setPartOrders(localList);
+    setPartDetail((current) => {
+      if (!current) return current;
+      return localList.find((record) =>
+        Number(record.repairOrderId) === Number(current.repairOrderId)
+        && Number(record.repairDetailId || 0) === Number(current.repairDetailId || 0)
+      ) || current;
+    });
   }, []);
 
   const loadHandovers = useCallback(async () => {
@@ -273,6 +297,17 @@ export default function OutboundOrderManagement() {
     loadPartOrders();
     loadHandovers();
   }, [loadOrders, loadPartOrders, loadHandovers]);
+
+  useEffect(() => {
+    if (activeTab !== 'parts') return undefined;
+    const refresh = () => loadPartOrders();
+    const intervalId = window.setInterval(refresh, 10000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [activeTab, loadPartOrders]);
 
   const setTab = (tab) => {
     if (tab === 'tasks') setSearchParams({ tab: 'tasks' });
@@ -911,26 +946,6 @@ export default function OutboundOrderManagement() {
                           >
                             <Wrench size={16} />
                           </button>
-                          {item.status === 'WAITING_TECHNICIAN_PICKUP' && (
-                            <button
-                              type="button"
-                              className="action-btn success"
-                              title="Xác nhận KTV đã lấy hàng"
-                              onClick={async () => {
-                                const confirmed = await modal.confirm({
-                                  title: 'Xác nhận KTV lấy linh kiện',
-                                  message: `Xác nhận kỹ thuật viên đã lấy linh kiện cho phiếu ${item.orderCode}?`,
-                                  confirmText: 'Xác nhận đã lấy',
-                                });
-                                if (confirmed) {
-                                  repairOutboundService.markTechnicianPicked(item.repairOrderId, item.repairDetailId);
-                                  loadPartOrders();
-                                }
-                              }}
-                            >
-                              <CheckCircle2 size={15} />
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -1491,19 +1506,6 @@ export default function OutboundOrderManagement() {
                 </div>
 
                 <div style={{ padding: '0 24px 24px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                  {partDetail.status === 'WAITING_TECHNICIAN_PICKUP' && (
-                    <button
-                      type="button"
-                      className="outbound-button primary"
-                      onClick={() => {
-                        repairOutboundService.markTechnicianPicked(partDetail.repairOrderId);
-                        setPartDetail((prev) => (prev ? { ...prev, status: 'TECHNICIAN_PICKED' } : null));
-                        loadPartOrders();
-                      }}
-                    >
-                      <CheckCircle2 size={16} /> Xác nhận KTV đã lấy linh kiện
-                    </button>
-                  )}
                   <button
                     type="button"
                     className="outbound-button secondary"

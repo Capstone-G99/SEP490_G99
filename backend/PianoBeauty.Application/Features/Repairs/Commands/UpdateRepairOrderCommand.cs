@@ -83,9 +83,9 @@ public sealed class UpdateRepairOrderCommandHandler
         {
             var details = (await _repairDetailRepository.GetAllAsync(repairOrderId: request.Id, cancellationToken: cancellationToken)).ToList();
             var activeDetail = details.OrderByDescending(d => d.RepairDetailId).FirstOrDefault();
-            if (activeDetail != null && activeDetail.Status == "APPROVED")
+            if (activeDetail != null && activeDetail.Status != "PENDING_REVIEW")
             {
-                activeDetail.Status = "PENDING";
+                activeDetail.Status = "PENDING_REVIEW";
                 await _repairDetailRepository.UpdateAsync(activeDetail, cancellationToken);
             }
         }

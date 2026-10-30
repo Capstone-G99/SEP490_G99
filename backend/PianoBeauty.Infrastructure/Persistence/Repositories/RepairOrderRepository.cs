@@ -21,6 +21,10 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
     {
         var query = _context.RepairOrders
             .Include(order => order.Instrument)
+                .ThenInclude(instrument => instrument.Model)
+                    .ThenInclude(model => model.Brand)
+            .Include(order => order.Instrument)
+                .ThenInclude(instrument => instrument.Location)
             .Include(order => order.Technician)
             .AsNoTracking()
             .AsQueryable();
@@ -55,6 +59,10 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
 
         return await _context.RepairOrders
             .Include(order => order.Instrument)
+                .ThenInclude(instrument => instrument.Model)
+                    .ThenInclude(model => model.Brand)
+            .Include(order => order.Instrument)
+                .ThenInclude(instrument => instrument.Location)
             .Include(order => order.Technician)
             .Where(order => ids.Contains(order.InstrumentId))
             .OrderByDescending(order => order.CreatedAt)
@@ -68,6 +76,10 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
     {
         return _context.RepairOrders
             .Include(order => order.Instrument)
+                .ThenInclude(instrument => instrument.Model)
+                    .ThenInclude(model => model.Brand)
+            .Include(order => order.Instrument)
+                .ThenInclude(instrument => instrument.Location)
             .Include(order => order.Technician)
             .SingleOrDefaultAsync(order => order.RepairOrderId == repairOrderId, cancellationToken);
     }
@@ -92,7 +104,7 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
             var instrument = await _context.Instruments.SingleAsync(i => i.InstrumentId == repairOrder.InstrumentId, cancellationToken);
             if (instrument.Status is "Sold" or "Scrapped" or "Lost" or "Reserved" or "PendingDisposal" or "PendingInspection")
                 throw new PianoBeauty.Domain.BusinessRuleException("Nhạc cụ không còn đủ điều kiện tạo đơn sửa chữa.");
-            if (await _context.RepairOrders.AnyAsync(o => o.InstrumentId == repairOrder.InstrumentId && o.Status != "COMPLETED" && o.Status != "CANCELLED" && o.Status != "REJECTED", cancellationToken))
+            if (await _context.RepairOrders.AnyAsync(o => o.InstrumentId == repairOrder.InstrumentId && o.Status != "COMPLETED" && o.Status != "UNREPAIRABLE" && o.Status != "CANCELLED" && o.Status != "REJECTED", cancellationToken))
                 throw new PianoBeauty.Domain.BusinessRuleException("Nhạc cụ đã có đơn sửa chữa đang xử lý.");
             var now = DateTime.UtcNow;
             repairOrder.CreatedAt = now; repairOrder.UpdatedAt = now;

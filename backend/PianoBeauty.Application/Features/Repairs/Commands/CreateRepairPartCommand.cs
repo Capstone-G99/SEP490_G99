@@ -47,7 +47,7 @@ public sealed class CreateRepairPartCommandHandler
             return Result<RepairPartDto>.Failure("Không tìm thấy repair order", 404);
         }
 
-        if (repairOrder.Status is "COMPLETED" or "CANCELLED" or "IN_PROGRESS" or "PENDING_QA")
+        if (repairOrder.Status is "COMPLETED" or "UNREPAIRABLE" or "CANCELLED" or "IN_PROGRESS" or "PENDING_QA")
         {
             return Result<RepairPartDto>.Failure(
                 "Không thể thêm repair part khi đơn đang sửa chữa hoặc đã kết thúc",

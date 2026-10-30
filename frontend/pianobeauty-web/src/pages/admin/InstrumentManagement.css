@@ -687,6 +687,22 @@
   padding: 24px;
   overflow-y: auto;
 }
+.im-location-picker-trigger { width: 100%; min-height: 42px; display: flex; align-items: center; gap: 9px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; cursor: pointer; text-align: left; }
+.im-location-picker-trigger:hover { border-color: #2563eb; }
+.im-location-picker-trigger span { flex: 1; }
+.im-location-picker-overlay { z-index: 1200; }
+.im-location-picker-modal { width: min(540px, calc(100vw - 32px)); }
+.im-location-picker-breadcrumb { display: flex; align-items: center; gap: 8px; margin-bottom: 22px; color: #94a3b8; font-size: 13px; }
+.im-location-picker-breadcrumb span { padding: 5px 9px; border-radius: 999px; background: #f1f5f9; }
+.im-location-picker-breadcrumb .is-current { background: #dbeafe; color: #1d4ed8; font-weight: 700; }
+.im-location-picker-breadcrumb .is-complete { background: #dcfce7; color: #15803d; }
+.im-location-picker-label { margin: 0 0 10px; font-weight: 700; color: #0f172a; }
+.im-location-picker-options { display: grid; gap: 9px; }
+.im-location-picker-options button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; color: #334155; cursor: pointer; text-align: left; }
+.im-location-picker-options button:hover { border-color: #2563eb; background: #eff6ff; }
+.im-location-picker-options button span { flex: 1; font-weight: 600; }
+.im-location-picker-options button small { color: #64748b; }
+.im-location-picker-back { display: inline-flex; align-items: center; gap: 6px; margin-top: 18px; border: 0; background: transparent; color: #2563eb; cursor: pointer; font-weight: 600; }
 .im-modal-footer {
   padding: 16px 24px;
   border-top: 1px solid #f1f5f9;
@@ -1488,6 +1504,19 @@
 .im-price-text {
   font-weight: 600;
   color: #0f172a;
+}
+
+.im-purchase-price-base,
+.im-purchase-price-repair {
+  display: block;
+  white-space: nowrap;
+}
+
+.im-purchase-price-repair {
+  margin-top: 3px;
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .im-final-price-text {

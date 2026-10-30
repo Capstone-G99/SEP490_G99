@@ -32,6 +32,15 @@ public sealed class RepairOrdersController : ControllerBase
         [FromQuery] string? status = null,
         CancellationToken cancellationToken = default)
     {
+        // A technician may only query repair orders assigned to their own account.
+        // Do not rely on a client-provided technicianId because an omitted or
+        // modified query parameter would otherwise expose every technician's work.
+        if (User.IsInRole("REPAIR_TECHNICIAN"))
+        {
+            if (!_actor.UserId.HasValue) return Forbid();
+            technicianId = _actor.UserId.Value;
+        }
+
         var result = await _mediator.Send(
             new GetAllRepairOrdersQuery(instrumentId, technicianId, status),
             cancellationToken);
@@ -47,6 +56,12 @@ public sealed class RepairOrdersController : ControllerBase
         long id,
         CancellationToken cancellationToken)
     {
+        if (User.IsInRole("REPAIR_TECHNICIAN"))
+        {
+            var order = await _orders.GetByIdAsync(id, cancellationToken);
+            if (!_actor.UserId.HasValue || order?.TechnicianId != _actor.UserId.Value) return Forbid();
+        }
+
         var result = await _mediator.Send(
             new GetRepairOrderByIdQuery(id),
             cancellationToken);

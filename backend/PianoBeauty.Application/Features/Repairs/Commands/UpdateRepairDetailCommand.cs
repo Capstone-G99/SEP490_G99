@@ -43,7 +43,7 @@ public sealed class UpdateRepairDetailCommandHandler
             return Result<RepairDetailDto>.Failure("Không tìm thấy repair order", 404);
         }
 
-        if (repairOrder.Status is "COMPLETED" or "CANCELLED")
+        if (repairOrder.Status is "COMPLETED" or "UNREPAIRABLE" or "CANCELLED")
         {
             return Result<RepairDetailDto>.Failure(
                 "Không thể cập nhật repair detail của repair order đã kết thúc",
