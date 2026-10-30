@@ -21,6 +21,7 @@ import { businessGet } from '../../api/businessService';
 import { warehouseLocationService } from '../../api/masterDataService';
 import { isOwner } from '../business/businessHooks';
 import outboundOrderService from '../../api/outboundOrderService';
+import instrumentService from '../../api/instrumentService';
 import orderHandoverService from '../../api/orderHandoverService';
 import userService from '../../api/userService';
 import modal from '../../services/modalService';
@@ -203,12 +204,36 @@ export default function OutboundOrderDetail() {
         outboundOrderService.getById(orderId),
         warehouseLocationService.getAll({ isActive: '' }),
       ]);
-      setDetail(data);
+      const itemsMissingProductInfo = (data.items || []).filter((item) => !item.modelName || !item.makerName);
+      let enrichedData = data;
+      if (itemsMissingProductInfo.length > 0) {
+        const instrumentIds = [...new Set(itemsMissingProductInfo.map((item) => item.instrumentId).filter(Boolean))];
+        const instrumentResults = await Promise.allSettled(instrumentIds.map((id) => instrumentService.getById(id)));
+        const instrumentInfo = new Map();
+        instrumentResults.forEach((result, index) => {
+          if (result.status === 'fulfilled') instrumentInfo.set(String(instrumentIds[index]), result.value);
+        });
+        const enrichItem = (item) => {
+          const instrument = instrumentInfo.get(String(item.instrumentId));
+          return {
+            ...item,
+            modelName: item.modelName || instrument?.modelName || instrument?.model?.modelName,
+            makerName: item.makerName || instrument?.brandName || instrument?.model?.brand?.brandName,
+            replacementHistory: (item.replacementHistory || []).map(enrichItem),
+          };
+        };
+        enrichedData = {
+          ...data,
+          items: (data.items || []).map(enrichItem),
+          allItems: (data.allItems || []).map(enrichItem),
+        };
+      }
+      setDetail(enrichedData);
       setLocations(Array.isArray(locationData) ? locationData : (locationData?.items || []));
 
       // Initialize item inspection status map from DB values
       const initialMap = {};
-      (data.items || []).forEach((item) => {
+      (enrichedData.items || []).forEach((item) => {
         let st = item.status || '';
         if (item.repairStatus) {
           if (item.repairStatus === 'COMPLETED') {
@@ -430,10 +455,11 @@ export default function OutboundOrderDetail() {
       try {
         const saleInfo = await findSaleStaffForDetail();
 
-        notificationService.add({
+        if (saleInfo.saleStaffId) notificationService.add({
+          dedupKey: `order_handover_approved_${detail.outboundOrderId}`,
           type: "OUTBOUND_ORDER_APPROVED",
           role: "SALE_STAFF",
-          targetUserId: saleInfo.saleStaffId || null,
+          targetUserId: saleInfo.saleStaffId,
           targetUsername: saleInfo.saleStaffUsername || null,
           title: "Đơn xuất kho đã được duyệt",
           desc: `Đơn xuất kho #${detail.orderCode} (${detail.items?.length || 0} sản phẩm) đã được Owner phê duyệt và phân công cho ${staff?.fullName || 'kỹ thuật viên phụ trách'}.`,
@@ -1066,17 +1092,6 @@ export default function OutboundOrderDetail() {
                 >
                   <X size={16} /> Từ chối / Hủy đơn
                 </button>
-
-                <button
-                  type="button"
-                  className="outbound-button secondary"
-                  style={{ padding: '8px 14px', fontSize: '13px', marginLeft: 'auto' }}
-                  onClick={() => navigate('/outbound-orders/create', { state: { editOrder: detail } })}
-                  disabled={updating}
-                  title="Chỉnh sửa danh sách đàn nếu cần thay đổi"
-                >
-                  <Pencil size={15} /> Sửa phiếu xuất
-                </button>
               </div>
             </div>
           )}
@@ -1193,11 +1208,9 @@ export default function OutboundOrderDetail() {
                                 <td><strong>{index + 1}</strong></td>
                                 <td className="outbound-serial-cell">
                                   <strong className="outbound-serial">{item.serialNumber || 'Chưa có serial'}</strong>
-                                  {item.inventoryNumber && (
-                                    <div style={{ fontSize: '11px', color: '#667085', marginTop: '2px' }}>
-                                      Mã: {item.inventoryNumber}
-                                    </div>
-                                  )}
+                                  <div style={{ fontSize: '11px', color: '#667085', marginTop: '2px' }}>
+                                    {item.modelName || 'Chưa có Model'} - {item.makerName || 'Chưa có Maker'}
+                                  </div>
                                   {item.replacementHistory && item.replacementHistory.length > 0 && (
                                     <div style={{ marginTop: '4px' }}>
                                       <span className="sbm-badge sbm-badge-purple" style={{ fontSize: '10px', padding: '1px 6px' }}>

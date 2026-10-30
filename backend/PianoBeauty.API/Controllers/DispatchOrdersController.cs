@@ -61,6 +61,7 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
     {
         d.DispatchOrderId, DispatchCode = $"DSP-{d.OutboundOrderId:D6}", d.OutboundOrderId,
         d.OutboundOrder.OrderCode, OutboundStatus = d.OutboundOrder.Status, d.Status, d.PaymentStatus,
+        PaymentConfirmed = d.PaymentStatus != "Unpaid" || ExtractSection(d.OutboundOrder.Remarks, "PAYMENT_CONFIRMED") == "true",
         d.DepositAmount, d.Revision, d.CreatedAt, d.UpdatedAt, d.DispatchedAt, d.DeliveredAt, d.ReturnedAt,
         d.ReturnReceivingRecordId, ReturnReceivingCode = d.ReturnReceivingRecord?.ReceivingCode,
         Remarks = d.OutboundOrder.Remarks,
@@ -127,7 +128,7 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             if (dispatch.Revision != input.Revision) { failure = Conflict("Đơn đã thay đổi. Vui lòng tải lại trước khi cập nhật."); return; }
             var nextStatus = input.Status ?? dispatch.Status;
             var nextPayment = input.PaymentStatus ?? dispatch.PaymentStatus;
-            if (nextPayment != dispatch.PaymentStatus || input.DepositAmount.HasValue)
+            if (input.PaymentStatus != null || input.DepositAmount.HasValue)
             {
                 if (!new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT", "SALE_STAFF", "SALE" }.Any(User.IsInRole))
                 { failure = Forbid(); return; }
@@ -135,9 +136,9 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             if (nextPayment is not ("Unpaid" or "Deposit" or "Paid" or "Refunded"))
             { failure = BadRequest("Trạng thái thanh toán không hợp lệ."); return; }
             if (nextStatus != dispatch.Status && !((dispatch.Status == "PendingDispatch" && nextStatus == "Delivering")
-                || (dispatch.Status == "Delivering" && nextStatus is "Delivered" or "Returned" or "Returning")
+                || (dispatch.Status == "Delivering" && nextStatus is "Delivered" or "Returning" or "Returned")
                 || (dispatch.Status == "Returning" && nextStatus is "Returned")))
-            { failure = Conflict("Chỉ được chuyển Chờ xuất sang Đang giao, sau đó Đang hoàn hàng, Đã giao hoặc Hoàn hàng."); return; }
+            { failure = Conflict("Trạng thái đơn giao hàng không được chuyển theo thứ tự yêu cầu."); return; }
 
             var existingDirectReturn = ExtractSection(dispatch.OutboundOrder.Remarks, "DIRECT_RETURN");
             var isReturnActive = existingDirectReturn != null &&
@@ -188,6 +189,13 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             var before = $"{dispatch.Status}; {dispatch.PaymentStatus}; deposit={dispatch.DepositAmount}";
             if (nextStatus == "Delivering" && dispatch.Status == "PendingDispatch")
             {
+                var paymentConfirmed = dispatch.PaymentStatus != "Unpaid"
+                    || ExtractSection(order.Remarks, "PAYMENT_CONFIRMED") == "true";
+                if (!paymentConfirmed)
+                {
+                    failure = Conflict("Phải cập nhật trạng thái thanh toán trước khi tạo đơn xuất hàng.");
+                    return;
+                }
                 var effDelivery = input.DeliveryInfo ?? ExtractSection(order.Remarks, "DELIVERY_INFO");
                 if (string.IsNullOrWhiteSpace(effDelivery))
                 {
@@ -205,7 +213,7 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
                     item.Instrument.UpdatedAt = now;
                 }
             }
-            if (nextStatus == "Returned" && dispatch.Status == "Delivering")
+            if (nextStatus == "Returned" && dispatch.Status is ("Delivering" or "Returning"))
             {
                 var directReturnJson = input.DirectReturn ?? ExtractSection(order.Remarks, "DIRECT_RETURN");
                 var isDirectReturnMismatch = directReturnJson?.Contains("\"isProductMatched\":false") == true
@@ -301,6 +309,10 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             if (input.DeliveryInfo != null)
             {
                 order.Remarks = UpsertSection(order.Remarks, "DELIVERY_INFO", input.DeliveryInfo);
+            }
+            if (input.PaymentStatus != null)
+            {
+                order.Remarks = UpsertSection(order.Remarks, "PAYMENT_CONFIRMED", "true");
             }
             if (input.OnSiteRepair != null)
             {

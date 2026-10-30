@@ -27,6 +27,8 @@ import {
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import repairService from "../../api/repairService";
+import outboundOrderService from "../../api/outboundOrderService";
+import orderHandoverService from "../../api/orderHandoverService";
 import instrumentService from "../../api/instrumentService";
 import sparePartService from "../../api/sparePartService";
 import repairOutboundService from "../../api/repairOutboundService";
@@ -144,10 +146,43 @@ export default function RepairTaskStaff() {
         params.technicianId = currentUser?.userId ?? currentUser?.id;
       }
       const data = await repairService.getOrders(params);
-      setTasks(data);
+      let enrichedTasks = Array.isArray(data) ? data : [];
+
+      if (enrichedTasks.some((task) => !task.sourceHandoverCode)) {
+        try {
+          const handovers = await orderHandoverService.getAll();
+          const linkedHandovers = (Array.isArray(handovers) ? handovers : [])
+            .filter((handover) => handover.outboundOrderId);
+          const outboundResults = await Promise.allSettled(
+            linkedHandovers.map((handover) => outboundOrderService.getById(handover.outboundOrderId))
+          );
+          const sourceByRepairOrderId = new Map();
+          outboundResults.forEach((result, index) => {
+            if (result.status !== 'fulfilled') return;
+            const handover = linkedHandovers[index];
+            const outbound = result.value;
+            (outbound.allItems || outbound.items || []).forEach((item) => {
+              if (!item.repairOrderId) return;
+              sourceByRepairOrderId.set(String(item.repairOrderId), {
+                sourceOutboundOrderId: handover.outboundOrderId,
+                sourceOutboundOrderCode: handover.outboundOrderCode || outbound.orderCode,
+                sourceHandoverCode: handover.handoverCode,
+              });
+            });
+          });
+          enrichedTasks = enrichedTasks.map((task) => ({
+            ...task,
+            ...(task.sourceHandoverCode ? {} : sourceByRepairOrderId.get(String(task.repairOrderId))),
+          }));
+        } catch (sourceError) {
+          console.warn('Không thể đối chiếu nhóm đơn bàn giao:', sourceError);
+        }
+      }
+
+      setTasks(enrichedTasks);
       window.dispatchEvent(new CustomEvent('repair-task-updated'));
-      if (data.length > 0 && !selectedTaskId) {
-        setSelectedTaskId(data[0].repairOrderId);
+      if (enrichedTasks.length > 0 && !selectedTaskId) {
+        setSelectedTaskId(enrichedTasks[0].repairOrderId);
       }
     } catch (err) {
       setError(apiErrorMessage(err, "Không thể tải danh sách nhiệm vụ."));
@@ -1076,6 +1111,25 @@ export default function RepairTaskStaff() {
     return matchSearch && matchStatus;
   });
 
+  const groupedWorkshopTasks = useMemo(() => {
+    const groups = new Map();
+    filteredTasks.forEach((task) => {
+      const sourceId = task.sourceOutboundOrderId;
+      const key = sourceId ? `outbound-${sourceId}` : `repair-${task.repairOrderId}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          sourceOutboundOrderId: sourceId || null,
+          sourceOutboundOrderCode: task.sourceOutboundOrderCode || null,
+          sourceHandoverCode: task.sourceHandoverCode || null,
+          tasks: [],
+        });
+      }
+      groups.get(key).tasks.push(task);
+    });
+    return [...groups.values()];
+  }, [filteredTasks]);
+
   const getStatusBadge = (status) => {
     switch (status) {
       case "PENDING":
@@ -1495,41 +1549,48 @@ export default function RepairTaskStaff() {
                     })}
 
                     {/* Danh sách nhiệm vụ sửa chữa xưởng thông thường */}
-                    {statusFilter !== 'RETURN_INSPECTION' && filteredTasks.map((task) => {
-                      const isSelected = selectedTaskId === task.repairOrderId && !selectedReturnTaskId;
-                      const hasSlip = ['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(task.status);
+                    {statusFilter !== 'RETURN_INSPECTION' && groupedWorkshopTasks.map((group) => {
+                      const isHandoverGroup = Boolean(group.sourceOutboundOrderId);
                       return (
-                        <div
-                          key={task.repairOrderId}
-                          className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
-                          onClick={() => {
-                            setSelectedTaskId(task.repairOrderId);
-                            setSelectedReturnTaskId(null);
-                          }}
-                        >
-                          <div className="repair-task-item-header">
-                            <span className="repair-task-item-code">#{task.repairOrderId}</span>
-                            {getStatusBadge(task.status)}
-                          </div>
-
-                          <div className="repair-task-item-sub">
-                            <strong style={{ color: '#0f172a' }}>{task.serialNumber || task.inventoryNumber || `Đàn #${task.instrumentId}`}</strong>
-                            {hasSlip && (
-                              <span style={{ fontSize: '10px', background: '#ecfdf5', color: '#047857', padding: '1px 6px', borderRadius: '4px', fontWeight: 'bold' }}>
-                                📦 Có phiếu LK
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="repair-task-item-meta">
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                              <Clock3 size={13} /> {new Date(task.createdAt).toLocaleDateString('vi-VN')}
-                            </span>
-                            {isAdmin && (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                <User size={13} /> {task.technicianUsername || 'Chưa phân công'}
-                              </span>
-                            )}
+                        <div key={group.key} className={`repair-task-group ${isHandoverGroup ? 'handover' : 'single'}`}>
+                          {isHandoverGroup && (
+                            <div className="repair-task-group-header">
+                              <div>
+                                <span>Đơn bàn giao</span>
+                                <strong>{group.sourceHandoverCode || group.sourceOutboundOrderCode || `#${group.sourceOutboundOrderId}`}</strong>
+                              </div>
+                              <span className="repair-task-group-count">{group.tasks.length} đàn</span>
+                            </div>
+                          )}
+                          <div className="repair-task-group-items">
+                            {group.tasks.map((task) => {
+                              const isSelected = selectedTaskId === task.repairOrderId && !selectedReturnTaskId;
+                              const hasSlip = ['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(task.status);
+                              return (
+                                <button
+                                  type="button"
+                                  key={task.repairOrderId}
+                                  className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
+                                  onClick={() => {
+                                    setSelectedTaskId(task.repairOrderId);
+                                    setSelectedReturnTaskId(null);
+                                  }}
+                                >
+                                  <div className="repair-task-item-header">
+                                    <span className="repair-task-item-code">#{task.repairOrderId}</span>
+                                    {getStatusBadge(task.status)}
+                                  </div>
+                                  <div className="repair-task-item-sub">
+                                    <strong style={{ color: '#0f172a' }}>{task.serialNumber || task.inventoryNumber || `Đàn #${task.instrumentId}`}</strong>
+                                    {hasSlip && <span className="repair-task-parts-tag">📦 Có phiếu LK</span>}
+                                  </div>
+                                  <div className="repair-task-item-meta">
+                                    <span><Clock3 size={13} /> {new Date(task.createdAt).toLocaleDateString('vi-VN')}</span>
+                                    {isAdmin && <span><User size={13} /> {task.technicianUsername || 'Chưa phân công'}</span>}
+                                  </div>
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
                       );

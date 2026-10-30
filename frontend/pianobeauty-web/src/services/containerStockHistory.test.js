@@ -69,6 +69,20 @@ test('returning unused parts restores stock without attributing consumption', ()
   assert.equal(history.unexplainedDelta, 0);
 });
 
+test('separate repair rounds remain distinct in one order history', () => {
+  const history = containerStockHistory({ receivedQuantity: 20, quantity: 7, unit: 'Cái', withdrawals: [
+    { quantity: 8, usedQuantity: 5, returnedQuantity: 3, repairOrderId: 2, repairRound: 1,
+      totalRepairRounds: 2, isCurrentRepairRound: false, technicianName: 'KTV', issuedAt: '2026-10-30T10:00:00Z' },
+    { quantity: 8, usedQuantity: null, returnedQuantity: 0, repairOrderId: 2, repairRound: 2,
+      totalRepairRounds: 2, isCurrentRepairRound: true, technicianName: 'KTV', issuedAt: '2026-10-30T11:00:00Z' },
+  ] });
+  assert.match(history.events[0].title, /Đợt 1\/2 — đã chốt/);
+  assert.match(history.events.at(-1).title, /Đợt 2\/2 — hiện tại/);
+  assert.match(history.events[0].description, /Đơn sửa chữa #2 · Đợt 1\/2/);
+  assert.equal(history.consumedQty, 5);
+  assert.equal(history.pendingQty, 8);
+});
+
 test('an explicit approved zero count explains final depletion even with older missing movements', () => {
   const history = containerStockHistory({ ...base, stockAdjustments: [{ ...audit, before: 60 }] });
   assert.equal(history.unexplainedDelta, -17);

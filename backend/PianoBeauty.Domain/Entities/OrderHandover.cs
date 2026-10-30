@@ -28,11 +28,14 @@ public class OrderHandoverItem
 {
     public long OrderHandoverItemId { get; set; }
     public long OrderHandoverId { get; set; }
-    public long InstrumentId { get; set; }
+    public long? InstrumentId { get; set; }
+    public long? AccessoryId { get; set; }
+    public int Quantity { get; set; } = 1;
     public decimal? SalePrice { get; set; }
     public string? Notes { get; set; }
 
     public OrderHandover OrderHandover { get; set; } = null!;
-    public Instrument Instrument { get; set; } = null!;
+    public Instrument? Instrument { get; set; }
+    public Accessory? Accessory { get; set; }
 }
 

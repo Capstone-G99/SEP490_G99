@@ -188,6 +188,15 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Schema compatibility upgrades must run in every environment. Localhost is
+// commonly launched as Production, while these additive columns are required
+// by all order-handover queries.
+using (var schemaScope = app.Services.CreateScope())
+{
+    var schemaDb = schemaScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+    await OrderHandoverAccessorySchema.EnsureAsync(schemaDb);
+}
+
 // Seed only local development data. Production/staging data must be managed separately.
 if (app.Environment.IsDevelopment())
 {

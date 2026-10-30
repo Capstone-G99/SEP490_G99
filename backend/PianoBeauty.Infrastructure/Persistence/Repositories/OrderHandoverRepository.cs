@@ -28,6 +28,7 @@ public sealed class OrderHandoverRepository : IOrderHandoverRepository
             .Include(x => x.OutboundOrder).ThenInclude(o => o.DispatchOrder)
             .Include(x => x.Items).ThenInclude(i => i.Instrument).ThenInclude(inst => inst.Model).ThenInclude(m => m.Brand)
             .Include(x => x.Items).ThenInclude(i => i.Instrument).ThenInclude(inst => inst.Location)
+            .Include(x => x.Items).ThenInclude(i => i.Accessory)
             .AsNoTracking()
             .AsQueryable();
 
@@ -67,6 +68,7 @@ public sealed class OrderHandoverRepository : IOrderHandoverRepository
             .Include(x => x.OutboundOrder).ThenInclude(o => o.DispatchOrder)
             .Include(x => x.Items).ThenInclude(i => i.Instrument).ThenInclude(inst => inst.Model).ThenInclude(m => m.Brand)
             .Include(x => x.Items).ThenInclude(i => i.Instrument).ThenInclude(inst => inst.Location)
+            .Include(x => x.Items).ThenInclude(i => i.Accessory)
             .FirstOrDefaultAsync(x => x.OrderHandoverId == id, cancellationToken);
     }
 
@@ -76,6 +78,7 @@ public sealed class OrderHandoverRepository : IOrderHandoverRepository
             .Include(x => x.SaleStaff)
             .Include(x => x.OutboundOrder).ThenInclude(o => o.DispatchOrder)
             .Include(x => x.Items)
+            .ThenInclude(i => i.Accessory)
             .FirstOrDefaultAsync(x => x.OutboundOrderId == outboundOrderId, cancellationToken);
     }
 

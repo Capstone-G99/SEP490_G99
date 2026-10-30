@@ -21,13 +21,18 @@ export function containerStockHistory(container) {
   const unexplainedDelta = remainingQty - (initialQty - totalPicked + totalReturned + auditIncrease - auditDecrease);
   const events = withdrawals.flatMap(w => {
     const technician = w.technicianName || 'Chưa ghi nhận tên KTV';
-    const order = `Đơn sửa chữa #${w.repairOrderId}`;
+    const roundNumber = qty(w.repairRound);
+    const totalRounds = qty(w.totalRepairRounds);
+    const roundLabel = roundNumber
+      ? `Đợt ${roundNumber}${totalRounds > 1 ? `/${totalRounds}` : ''}${w.isCurrentRepairRound ? ' — hiện tại' : ' — đã chốt'}`
+      : 'Chưa xác định đợt';
+    const order = `Đơn sửa chữa #${w.repairOrderId} · ${roundLabel}`;
     const result = [{ kind: 'out', date: w.issuedAt, delta: -qty(w.quantity),
-      title: 'Xuất cho KTV sửa chữa',
-      description: `${technician} nhận ${qty(w.quantity)} ${unit}. ${order}.`,
+      title: `Xuất cho KTV sửa chữa — ${roundLabel}`,
+      description: `${technician} nhận ${qty(w.quantity)} ${unit}. ${order}.${w.isIssuedAtEstimated ? ' Mốc giờ hiển thị là lúc tạo đợt vì dữ liệu cũ chưa lưu thời điểm xuất riêng.' : ''}`,
       cause: `Hết do xuất cho KTV ${technician} sửa chữa (${order}).` }];
     if (w.usedQuantity != null || qty(w.returnedQuantity) > 0) result.push({ kind: 'return', date: w.returnedAt,
-      delta: qty(w.returnedQuantity), title: qty(w.returnedQuantity) > 0 ? 'Hoàn linh kiện về thùng' : 'Chốt sử dụng sửa chữa',
+      delta: qty(w.returnedQuantity), title: `${qty(w.returnedQuantity) > 0 ? 'Hoàn linh kiện về thùng' : 'Chốt sử dụng sửa chữa'} — ${roundLabel}`,
       description: `${technician} — ${order}. ${w.usedQuantity != null ? `Đã xác nhận dùng ${qty(w.usedQuantity)} ${unit}.` : 'Chưa chốt số thực dùng.'} Hoàn lại ${qty(w.returnedQuantity)} ${unit}.` });
     return result;
   });

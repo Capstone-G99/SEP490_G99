@@ -36,7 +36,10 @@ public class OrderHandoverItemConfiguration : IEntityTypeConfiguration<OrderHand
         builder.Property(x => x.Notes).HasMaxLength(500);
 
         builder.HasOne(x => x.OrderHandover).WithMany(x => x.Items).HasForeignKey(x => x.OrderHandoverId).OnDelete(DeleteBehavior.Cascade);
-        builder.HasOne(x => x.Instrument).WithMany().HasForeignKey(x => x.InstrumentId).OnDelete(DeleteBehavior.Restrict);
+        builder.Property(x => x.Quantity).HasDefaultValue(1);
+        builder.HasOne(x => x.Instrument).WithMany().HasForeignKey(x => x.InstrumentId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(x => x.Accessory).WithMany().HasForeignKey(x => x.AccessoryId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => x.AccessoryId);
     }
 }
 

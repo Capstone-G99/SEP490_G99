@@ -23,6 +23,7 @@ public interface IUnitOfWork : IDisposable
     IOutboundOrderRepository OutboundOrders { get; }
     IRepairOrderRepository RepairOrders { get; }
     IOrderHandoverRepository OrderHandovers { get; }
+    IAccessoryRepository Accessories { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task RecordSparePartLotsAsync(PianoBeauty.Domain.Entities.ReceivingRecord record, CancellationToken cancellationToken = default);

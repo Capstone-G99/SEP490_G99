@@ -319,6 +319,19 @@
   font-size: 12.5px;
 }
 
+.handover-input-wrapper input[aria-invalid="true"] {
+  border-color: #f04438;
+  box-shadow: 0 0 0 3px rgba(240, 68, 56, .1);
+}
+
+.handover-field-error {
+  display: block;
+  margin-top: 5px;
+  color: #d92d20;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 /* Live Order Summary Box */
 .handover-summary-box {
   background: linear-gradient(135deg, #f5f3ff 0%, #faf5ff 100%);
@@ -510,6 +523,36 @@
   min-height: 0;
   overflow-y: auto;
   padding: 16px 24px;
+}
+
+.handover-picker-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 4px;
+  color: #667085;
+  font-size: 12px;
+}
+
+.handover-picker-pagination > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.handover-picker-pagination button {
+  padding: 6px 10px;
+  border: 1px solid #d0d5dd;
+  border-radius: 7px;
+  background: #fff;
+  color: #344054;
+  cursor: pointer;
+}
+
+.handover-picker-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
 }
 
 .handover-grid {

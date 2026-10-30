@@ -147,5 +147,44 @@ public sealed class SparePartPurchaseTests : IDisposable
         (await db.SparePartPurchaseReceipts.SingleAsync(r => r.RequestId == input.RequestId)).DetailsJson.Should().Be(original);
     }
 
+    [Fact]
+    public async Task AccessoryLineUpdatesAccessoryStockAndWeightedPurchaseCost()
+    {
+        await Seed();
+        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 2, LocationCode = "PK-A1", LocationType = "INSTRUMENT", Zone = "Khu vực Phụ Kiện", IsActive = true });
+        db.Accessories.Add(new Accessory { AccessoryId = 7, AccessoryCode = "BENCH", AccessoryName = "Ghế đàn",
+            Unit = "Cái", StockQuantity = 10, PurchasePrice = 1000, LocationId = 2, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var line = new SparePartPurchasesController.LineInput(null, null, null, null, [new(10, 30000, 2)])
+            { ItemType = "ACCESSORY", AccessoryId = 7 };
+
+        var result = Result(await Controller.Receive(Input(0, line), default));
+
+        var accessory = await db.Accessories.AsNoTracking().SingleAsync(item => item.AccessoryId == 7);
+        accessory.StockQuantity.Should().Be(20);
+        accessory.PurchasePrice.Should().Be(2000);
+        var snapshot = result.GetProperty("details").GetProperty("lines")[0];
+        snapshot.GetProperty("itemType").GetString().Should().Be("ACCESSORY");
+        snapshot.GetProperty("accessoryId").GetInt64().Should().Be(7);
+    }
+
+    [Fact]
+    public async Task NewAccessoryLineCreatesCatalogItemAndReceivesItsStock()
+    {
+        await Seed();
+        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 2, LocationCode = "PK-A1", LocationType = "INSTRUMENT", Zone = "Phụ kiện", IsActive = true });
+        await db.SaveChangesAsync();
+        var line = new SparePartPurchasesController.LineInput(null, "Khăn phủ đàn", "Bảo vệ", "Cái", [new(5, 50000, 2)])
+            { ItemType = "ACCESSORY" };
+
+        var result = Result(await Controller.Receive(Input(0, line), default));
+
+        var accessory = await db.Accessories.AsNoTracking().SingleAsync();
+        accessory.AccessoryName.Should().Be("Khăn phủ đàn");
+        accessory.StockQuantity.Should().Be(5);
+        accessory.PurchasePrice.Should().Be(10000);
+        result.GetProperty("details").GetProperty("lines")[0].GetProperty("accessoryId").GetInt64().Should().Be(accessory.AccessoryId);
+    }
+
     public void Dispose() => db.Dispose();
 }

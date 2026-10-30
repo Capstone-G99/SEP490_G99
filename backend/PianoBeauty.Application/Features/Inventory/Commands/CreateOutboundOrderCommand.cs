@@ -124,7 +124,7 @@ public sealed class CreateOutboundOrderCommandHandler
                         InstrumentId = instrument.InstrumentId,
                         TechnicianId = technician!.UserId,
                         Status = "PENDING",
-                        Notes = $"Nhiệm vụ sửa chữa tự động theo phiếu xuất {order.OrderCode}",
+                        Notes = null,
                         CreatedAt = now,
                         UpdatedAt = now
                     };

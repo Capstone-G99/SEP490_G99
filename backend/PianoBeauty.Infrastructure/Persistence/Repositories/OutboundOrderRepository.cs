@@ -14,7 +14,8 @@ public sealed class OutboundOrderRepository : IOutboundOrderRepository
             .OrderByDescending(x => x.CreatedAt).ToListAsync(cancellationToken);
 
     public Task<OutboundOrder?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
-        _context.OutboundOrders.Include(x => x.DispatchOrder).Include(x => x.AssignedStaff).Include(x => x.Items).ThenInclude(x => x.Instrument)
+        _context.OutboundOrders.Include(x => x.DispatchOrder).Include(x => x.AssignedStaff)
+            .Include(x => x.Items).ThenInclude(x => x.Instrument).ThenInclude(x => x.Model).ThenInclude(x => x.Brand)
             .FirstOrDefaultAsync(x => x.OutboundOrderId == id && x.Status != "Deleted", cancellationToken);
 
     public Task<bool> CodeExistsAsync(string code, long? excludeId = null, CancellationToken cancellationToken = default) =>

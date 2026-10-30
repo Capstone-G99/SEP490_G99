@@ -286,6 +286,73 @@
   gap: 8px;
 }
 
+.repair-task-group {
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.repair-task-group.handover {
+  border: 1px solid #c4b5fd;
+  background: #faf5ff;
+}
+
+.repair-task-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #ddd6fe;
+  color: #6d28d9;
+}
+
+.repair-task-group-header div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.repair-task-group-header span {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.repair-task-group-header strong {
+  font-size: 13px;
+}
+
+.repair-task-group-count {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ede9fe;
+  white-space: nowrap;
+}
+
+.repair-task-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px;
+}
+
+.repair-task-group.single .repair-task-group-items {
+  padding: 0;
+}
+
+.repair-task-group .repair-task-item-card {
+  width: 100%;
+}
+
+.repair-task-parts-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .repair-task-item-card {
   padding: 14px;
   background: #ffffff;

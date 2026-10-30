@@ -20,16 +20,34 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public sealed record BoxInput(int Quantity, decimal PurchasePrice, long LocationId);
-    public sealed record LineInput(long? SparePartId, string? PartName, string? Category, string? Unit, List<BoxInput> Boxes);
+    public sealed record LineInput(long? SparePartId, string? PartName, string? Category, string? Unit, List<BoxInput> Boxes)
+    {
+        public string ItemType { get; init; } = "SPARE_PART";
+        public long? AccessoryId { get; init; }
+    }
     public sealed record PurchaseInput(string RequestId, string SourceName, string? OrderReference,
         DateTime ReceivedAt, decimal ShippingCost, string? Notes, List<LineInput> Lines);
     public sealed record BoxSnapshot(string BoxCode, int Quantity, decimal PurchasePrice, long LocationId, string LocationLabel);
     public sealed record LineSnapshot(long SparePartId, string PartCode, string PartName, string Unit,
         int PreviousQuantity, decimal PreviousValue, int ReceivedQuantity, decimal GoodsAmount, decimal ShippingAllocation,
-        decimal ReceivedUnitCost, decimal AverageUnitCost, int StockAfter, List<BoxSnapshot> Boxes);
+        decimal ReceivedUnitCost, decimal AverageUnitCost, int StockAfter, List<BoxSnapshot> Boxes,
+        string ItemType = "SPARE_PART", long? AccessoryId = null);
     public sealed record ReceiptDetails(string? Notes, List<LineSnapshot> Lines);
 
     private static string Key(string? value) => Regex.Replace(value?.Trim().ToUpperInvariant() ?? "", @"\s+", " ");
+    private static bool IsAccessoryStorage(WarehouseLocation location)
+    {
+        var text = Key(string.Join(' ', location.Zone, location.LocationName, location.Description, location.LocationCode));
+        return Key(location.LocationType) == "ACCESSORY" || text.Contains("PHỤ KIỆN") || text.Contains("ACCESSORY")
+            || Regex.IsMatch(Key(location.LocationCode), @"^PK(?:-|\b)");
+    }
+    private static bool IsSparePartStorage(WarehouseLocation location)
+    {
+        var text = Key(string.Join(' ', location.Zone, location.LocationName, location.Description));
+        var code = Key(location.LocationCode);
+        return Key(location.LocationType) == "SPARE_PART" || text.Contains("LINH KIỆN") || text.Contains("SPARE")
+            || Regex.IsMatch(code, @"^(?:LK|SP)-");
+    }
     private static string BaseCode(SparePart part)
     {
         var match = Regex.Match(part.Description ?? "", @"Mã linh kiện gốc:\s*([^|\n\r]+)", RegexOptions.IgnoreCase);
@@ -96,11 +114,17 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
                     return;
                 }
                 var locationIds = input.Lines.SelectMany(l => l.Boxes).Select(b => b.LocationId).Distinct().ToList();
-                var locations = await db.WarehouseLocations.Where(l => locationIds.Contains(l.LocationId) && l.IsActive && l.LocationType == "SPARE_PART").ToDictionaryAsync(l => l.LocationId, ct);
-                if (locations.Count != locationIds.Count) throw new BusinessRuleException("Kệ linh kiện không tồn tại, đã ngừng hoạt động hoặc không đúng loại.");
+                var locations = await db.WarehouseLocations.Where(l => locationIds.Contains(l.LocationId) && l.IsActive).ToDictionaryAsync(l => l.LocationId, ct);
+                if (locations.Count != locationIds.Count) throw new BusinessRuleException("Vị trí lưu kho không tồn tại hoặc đã ngừng hoạt động.");
+                foreach (var line in input.Lines)
+                {
+                    var accessoryLine = Key(line.ItemType) == "ACCESSORY";
+                    if (line.Boxes.Any(box => accessoryLine ? !IsAccessoryStorage(locations[box.LocationId]) : !IsSparePartStorage(locations[box.LocationId])))
+                        throw new BusinessRuleException(accessoryLine ? "Phụ kiện phải được nhập vào vị trí phụ kiện." : "Linh kiện phải được nhập vào kệ linh kiện.");
+                }
                 var parts = await db.SpareParts.ToListAsync(ct);
                 var resolved = new List<(SparePart Part, List<BoxInput> Boxes)>();
-                foreach (var line in input.Lines)
+                foreach (var line in input.Lines.Where(line => Key(line.ItemType) != "ACCESSORY"))
                 {
                     SparePart? part;
                     if (line.SparePartId.HasValue)
@@ -126,7 +150,37 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
                     if (group >= 0) resolved[group].Boxes.AddRange(line.Boxes);
                     else resolved.Add((part, [.. line.Boxes]));
                 }
-                var shipping = SparePartPurchaseCosting.AllocateShipping(input.ShippingCost, resolved.Count);
+                var accessoryLines = input.Lines.Where(line => Key(line.ItemType) == "ACCESSORY").ToList();
+                var accessories = await db.Accessories.ToListAsync(ct);
+                var resolvedAccessories = new List<(Accessory Accessory, List<BoxInput> Boxes)>();
+                foreach (var line in accessoryLines)
+                {
+                    Accessory? accessory;
+                    if (line.AccessoryId.HasValue)
+                    {
+                        accessory = accessories.FirstOrDefault(item => item.AccessoryId == line.AccessoryId.Value);
+                        if (accessory is null) throw new BusinessRuleException("Phụ kiện được chọn không còn tồn tại. Vui lòng tải lại danh mục.");
+                    }
+                    else
+                    {
+                        if (string.IsNullOrWhiteSpace(line.PartName) || line.PartName.Length > 200 || string.IsNullOrWhiteSpace(line.Unit)
+                            || line.Unit.Length > 30 || line.Category?.Length > 100)
+                            throw new BusinessRuleException("Phụ kiện mới cần tên, đơn vị tính và phân loại hợp lệ.");
+                        accessory = accessories.FirstOrDefault(item => Key(item.AccessoryName) == Key(line.PartName)
+                            && Key(item.Unit) == Key(line.Unit) && Key(item.Category) == Key(line.Category));
+                        if (accessory is null)
+                        {
+                            accessory = new Accessory { AccessoryCode = "PK" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant(),
+                                AccessoryName = line.PartName.Trim(), Category = line.Category?.Trim(), Unit = line.Unit.Trim(),
+                                StockQuantity = 0, PurchasePrice = 0, UnitPrice = 0, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+                            db.Accessories.Add(accessory); await db.SaveChangesAsync(ct); accessories.Add(accessory);
+                        }
+                    }
+                    var group = resolvedAccessories.FindIndex(item => item.Accessory.AccessoryId == accessory.AccessoryId);
+                    if (group >= 0) resolvedAccessories[group].Boxes.AddRange(line.Boxes);
+                    else resolvedAccessories.Add((accessory, [.. line.Boxes]));
+                }
+                var shipping = SparePartPurchaseCosting.AllocateShipping(input.ShippingCost, resolved.Count + resolvedAccessories.Count);
                 var code = "PN-LK-" + DateTime.UtcNow.ToString("yyyyMMdd") + "-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
                 var snapshots = new List<LineSnapshot>();
                 for (var index = 0; index < resolved.Count; index++)
@@ -172,6 +226,30 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
                     }
                     snapshots.Add(new(part.SparePartId, part.PartCode, part.PartName, part.Unit, stock, stockValue, quantity, goods,
                         shipping[index], Math.Round((goods + shipping[index]) / quantity, 2, MidpointRounding.AwayFromZero), average, stock + quantity, boxSnapshots));
+                }
+                for (var index = 0; index < resolvedAccessories.Count; index++)
+                {
+                    var (accessory, entries) = resolvedAccessories[index];
+                    var shippingIndex = resolved.Count + index;
+                    var quantity = entries.Sum(entry => entry.Quantity);
+                    var goods = entries.Sum(entry => entry.PurchasePrice);
+                    var previousQuantity = accessory.StockQuantity;
+                    var previousValue = previousQuantity * accessory.PurchasePrice;
+                    var average = SparePartPurchaseCosting.Average(previousQuantity, previousValue, quantity, goods, shipping[shippingIndex]);
+                    accessory.StockQuantity = checked(previousQuantity + quantity);
+                    accessory.PurchasePrice = average;
+                    accessory.LocationId = entries[0].LocationId;
+                    accessory.UpdatedAt = DateTime.UtcNow;
+                    var entrySnapshots = entries.Select((entry, entryIndex) =>
+                    {
+                        var location = locations[entry.LocationId];
+                        return new BoxSnapshot(code + "-PK" + (index + 1) + "-L" + (entryIndex + 1), entry.Quantity,
+                            entry.PurchasePrice, entry.LocationId, location.Zone + " › " + location.Aisle + " › " + location.Rack + " (" + location.LocationCode + ")");
+                    }).ToList();
+                    snapshots.Add(new(0, accessory.AccessoryCode, accessory.AccessoryName, accessory.Unit, previousQuantity,
+                        previousValue, quantity, goods, shipping[shippingIndex],
+                        Math.Round((goods + shipping[shippingIndex]) / quantity, 2, MidpointRounding.AwayFromZero), average,
+                        previousQuantity + quantity, entrySnapshots, "ACCESSORY", accessory.AccessoryId));
                 }
                 var receipt = new SparePartPurchaseReceipt { RequestId = input.RequestId, RequestHash = hash, ReceiptCode = code,
                     SourceName = input.SourceName.Trim(), OrderReference = input.OrderReference?.Trim(), ReceivedAt = input.ReceivedAt,

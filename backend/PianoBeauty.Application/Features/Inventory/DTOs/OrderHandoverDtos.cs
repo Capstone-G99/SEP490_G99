@@ -19,6 +19,8 @@ public class OrderHandoverSummaryDto
     public long? OutboundOrderId { get; set; }
     public string? OutboundOrderCode { get; set; }
     public int ItemCount { get; set; }
+    public int InstrumentCount { get; set; }
+    public int AccessoryCount { get; set; }
     public decimal TotalAmount { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -33,7 +35,13 @@ public class OrderHandoverItemDto
 {
     public long OrderHandoverItemId { get; set; }
     public long OrderHandoverId { get; set; }
-    public long InstrumentId { get; set; }
+    public long? InstrumentId { get; set; }
+    public long? AccessoryId { get; set; }
+    public string ItemType { get; set; } = "INSTRUMENT";
+    public string? AccessoryCode { get; set; }
+    public string? AccessoryName { get; set; }
+    public string? Unit { get; set; }
+    public int Quantity { get; set; } = 1;
     public string InventoryNumber { get; set; } = null!;
     public string? SerialNumber { get; set; }
     public string? BrandName { get; set; }
@@ -59,7 +67,9 @@ public class CreateOrderHandoverDto
 
 public class CreateOrderHandoverItemDto
 {
-    public long InstrumentId { get; set; }
+    public long? InstrumentId { get; set; }
+    public long? AccessoryId { get; set; }
+    public int Quantity { get; set; } = 1;
     public decimal? SalePrice { get; set; }
     public string? Notes { get; set; }
 }

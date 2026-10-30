@@ -26,6 +26,7 @@ import repairService from '../../api/repairService';
 import instrumentService from '../../api/instrumentService';
 import { brandService, instrumentModelService } from '../../api/masterDataService';
 import { apiErrorMessage } from '../../api/apiError';
+import { getRepairRequestNotes } from '../../services/repairOrderNotes';
 import './RepairManagement.css';
 
 const PAGE_SIZE = 12;
@@ -353,9 +354,9 @@ export default function RepairManagement() {
                       <strong>{linkedOrder.details?.length || 0} mục</strong>
                     </div>
                   </div>
-                  {linkedOrder.notes && (
+                  {getRepairRequestNotes(linkedOrder.notes) && (
                     <div className="repair-linked-notes">
-                      <strong>Ghi chú:</strong> {linkedOrder.notes}
+                      <strong>Ghi chú yêu cầu:</strong> {getRepairRequestNotes(linkedOrder.notes)}
                     </div>
                   )}
                 </>
@@ -482,6 +483,7 @@ export default function RepairManagement() {
                   {!repairsLoading &&
                     pagedRepairs.map((r, index) => {
                       const itemIndex = (page - 1) * PAGE_SIZE + index + 1;
+                      const requestNotes = getRepairRequestNotes(r.notes);
                       return (
                         <tr key={r.repairOrderId}>
                           <td style={{ color: '#64748b', fontWeight: '600' }}>{itemIndex}</td>
@@ -510,17 +512,17 @@ export default function RepairManagement() {
                           </td>
                           <td>
                             <span
-                              title={r.notes || ''}
+                              title={requestNotes}
                               style={{
                                 display: 'block',
                                 maxWidth: '280px',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
-                                color: r.notes ? '#334155' : '#94a3b8',
+                                color: requestNotes ? '#334155' : '#94a3b8',
                               }}
                             >
-                              {r.notes || '—'}
+                              {requestNotes || '—'}
                             </span>
                           </td>
                           <td>{formatStatusPill(r.status)}</td>

@@ -41,15 +41,20 @@ public static class OrderHandoverStatusResolver
             if (string.Equals(dispStatus, "Delivering", System.StringComparison.OrdinalIgnoreCase))
                 return "DELIVERING";
 
+            if (string.Equals(outStatus, "PendingDispatch", System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(dispStatus, "PendingDispatch", System.StringComparison.OrdinalIgnoreCase))
+                return "PENDING_DISPATCH";
+
             if (string.Equals(outStatus, "Dispatched", System.StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(outStatus, "PendingDispatch", System.StringComparison.OrdinalIgnoreCase) ||
                 h.OutboundOrder.DispatchOrder != null)
                 return "DISPATCHED";
 
+            if (string.Equals(outStatus, "Inspected", System.StringComparison.OrdinalIgnoreCase))
+                return "INSPECTED";
+
             if (string.Equals(outStatus, "WaitingPicking", System.StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(outStatus, "Assigned", System.StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(outStatus, "Picking", System.StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(outStatus, "Inspected", System.StringComparison.OrdinalIgnoreCase))
+                string.Equals(outStatus, "Picking", System.StringComparison.OrdinalIgnoreCase))
                 return "WAITING_PICKING";
 
             if (string.Equals(outStatus, "PendingReview", System.StringComparison.OrdinalIgnoreCase))
@@ -91,8 +96,10 @@ public sealed class GetOrderHandoversQueryHandler
             Notes = h.Notes,
             OutboundOrderId = h.OutboundOrderId,
             OutboundOrderCode = h.OutboundOrder?.OrderCode,
-            ItemCount = h.Items.Count,
-            TotalAmount = h.Items.Sum(i => i.SalePrice ?? 0),
+            ItemCount = h.Items.Sum(i => i.Quantity),
+            InstrumentCount = h.Items.Where(i => i.InstrumentId.HasValue).Sum(i => i.Quantity),
+            AccessoryCount = h.Items.Where(i => i.AccessoryId.HasValue).Sum(i => i.Quantity),
+            TotalAmount = h.Items.Sum(i => (i.SalePrice ?? 0) * i.Quantity),
             CreatedAt = h.CreatedAt,
             UpdatedAt = h.UpdatedAt
         }).ToList();
@@ -124,6 +131,12 @@ public sealed class GetOrderHandoverByIdQueryHandler
             OrderHandoverItemId = i.OrderHandoverItemId,
             OrderHandoverId = i.OrderHandoverId,
             InstrumentId = i.InstrumentId,
+            AccessoryId = i.AccessoryId,
+            ItemType = i.AccessoryId.HasValue ? "ACCESSORY" : "INSTRUMENT",
+            AccessoryCode = i.Accessory?.AccessoryCode,
+            AccessoryName = i.Accessory?.AccessoryName,
+            Unit = i.Accessory?.Unit,
+            Quantity = i.Quantity,
             InventoryNumber = i.Instrument?.InventoryNumber ?? "",
             SerialNumber = i.Instrument?.SerialNumber,
             BrandName = i.Instrument?.Model?.Brand?.BrandName,
@@ -150,8 +163,10 @@ public sealed class GetOrderHandoverByIdQueryHandler
             Notes = h.Notes,
             OutboundOrderId = h.OutboundOrderId,
             OutboundOrderCode = h.OutboundOrder?.OrderCode,
-            ItemCount = items.Count,
-            TotalAmount = items.Sum(i => i.SalePrice ?? 0),
+            ItemCount = items.Sum(i => i.Quantity),
+            InstrumentCount = items.Where(i => i.InstrumentId.HasValue).Sum(i => i.Quantity),
+            AccessoryCount = items.Where(i => i.AccessoryId.HasValue).Sum(i => i.Quantity),
+            TotalAmount = items.Sum(i => (i.SalePrice ?? 0) * i.Quantity),
             CreatedAt = h.CreatedAt,
             UpdatedAt = h.UpdatedAt,
             Items = items

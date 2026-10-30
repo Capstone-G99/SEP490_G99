@@ -9,6 +9,7 @@ import instrumentService from "../../api/instrumentService";
 import sparePartService from "../../api/sparePartService";
 import accessoryService from "../../api/accessoryService";
 import { apiErrorMessage } from "../../api/apiError";
+import modal from "../../services/modalService";
 import { getCurrentUser } from "../../api/authService";
 import { brandService, instrumentTypeService, instrumentModelService, warehouseService, warehouseLocationService } from "../../api/masterDataService";
 import { Header } from "../../components/header/Header";
@@ -16,6 +17,8 @@ import SalesContractManagement from "../../components/admin/SalesContractManagem
 import { salesContractService } from "../../services/salesContractService";
 import InvoiceManagement from "../../components/admin/InvoiceManagement";
 import SparePartPurchaseReceiving from "../../components/admin/SparePartPurchaseReceiving";
+import sparePartPurchaseService from "../../api/sparePartPurchaseService";
+import { sparePartReceiptToReceivingRecord } from "../../services/sparePartReceiptAdapter";
 import { groupSpareParts } from "../../services/sparePartGrouping";
 import { invoiceService, isBenchItem } from "../../services/invoiceService";
 import { resolveReceivingMasterData } from "../../services/receivingMasterData";
@@ -203,6 +206,7 @@ export const deduplicateReceivingRecords = (records) => {
 
 export const formatReceivingQuantity = (record) => {
   if (!record) return "0";
+  if (record.receivedQuantityLabel) return record.receivedQuantityLabel;
 
   let pianoCount = 0;
   let accessoryCount = 0;
@@ -1564,7 +1568,9 @@ export default function SupplierBatchManagement() {
   const [brands, setBrands] = useState([]);
   const [models, setModels] = useState([]);
   const [spareParts, setSpareParts] = useState([]);
+  const [purchaseAccessories, setPurchaseAccessories] = useState([]);
   const [isPurchaseReceivingOpen, setIsPurchaseReceivingOpen] = useState(false);
+  const [selectedPurchaseReceipt, setSelectedPurchaseReceipt] = useState(null);
   const [warehouses, setWarehouses] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [locations, setLocations] = useState([]);
@@ -2389,6 +2395,7 @@ export default function SupplierBatchManagement() {
         nextInstrumentsRes,
         nextAccessoriesRes,
         nextLocationsRes,
+        nextSparePartReceipts,
       ] = await Promise.all([
         supplierService.getAll().catch(() => []),
         batchService.getAll().catch(() => []),
@@ -2404,6 +2411,7 @@ export default function SupplierBatchManagement() {
         instrumentService.getAll({ pageSize: 500 }).catch(() => ({ items: [] })),
         accessoryService.getAll().catch(() => []),
         warehouseLocationService.getOptions().catch(() => []),
+        sparePartPurchaseService.getAll().catch(() => []),
       ]);
 
       const warehouseInstruments = Array.isArray(nextInstrumentsRes)
@@ -2638,6 +2646,7 @@ export default function SupplierBatchManagement() {
         ...draftReceivingRecords,
         ...invoiceReceivingRecords,
         ...receivingItems,
+        ...(Array.isArray(nextSparePartReceipts) ? nextSparePartReceipts.map(sparePartReceiptToReceivingRecord) : []),
       ]);
       setReceivingRecords(combinedReceivingRecords);
       setReceivingDetails(
@@ -2650,6 +2659,7 @@ export default function SupplierBatchManagement() {
       setDiscrepancyReports(safeDiscrepancies);
       setPurchaseProposals(safeProposals);
       setSpareParts(safeSpareParts);
+      setPurchaseAccessories(warehouseAccessories);
       setBatches(safeBatches);
       setBatchDetails(Object.fromEntries(details.filter(Boolean).map((detail) => [detail.batchId, detail])));
 
@@ -4138,6 +4148,11 @@ export default function SupplierBatchManagement() {
               type="button"
               className={`sbm-btn sbm-table-btn ${record.status === "Inspecting" ? "sbm-btn-primary" : "sbm-btn-outline"}`}
               onClick={() => {
+                if (record.isSparePartPurchase) {
+                  setSelectedPurchaseReceipt(record.purchaseReceipt);
+                  setIsPurchaseReceivingOpen(true);
+                  return;
+                }
                 if (record.status === "Inspecting" && record.invoiceNo) {
                   const invoice = invoiceService.getAll().find((item) =>
                     String(item.invoiceNo || "") === String(record.invoiceNo)
@@ -4480,8 +4495,8 @@ export default function SupplierBatchManagement() {
                     <span>Phiếu nhập kho</span>
                   </div>
                   {["BUSINESS_OWNER", "OWNER"].includes(currentRole) && (
-                    <button type="button" className="sbm-btn sbm-btn-primary" onClick={() => setIsPurchaseReceivingOpen(true)}>
-                      <Package size={16} /> Tạo phiếu nhập linh kiện
+                    <button type="button" className="sbm-btn sbm-btn-primary" onClick={() => { setSelectedPurchaseReceipt(null); setIsPurchaseReceivingOpen(true); }}>
+                      <Package size={16} /> Tạo phiếu nhập linh kiện & phụ kiện
                     </button>
                   )}
                 </div>
@@ -4543,10 +4558,11 @@ export default function SupplierBatchManagement() {
 
       {/* Purchase Order Detail Modal */}
       {isPurchaseReceivingOpen && (
-        <SparePartPurchaseReceiving parts={groupSpareParts(spareParts)} locations={availableLocationsList}
-          onClose={() => setIsPurchaseReceivingOpen(false)}
+        <SparePartPurchaseReceiving key={selectedPurchaseReceipt?.id || "create"} parts={groupSpareParts(spareParts)} accessories={purchaseAccessories} locations={availableLocationsList}
+          initialReceipt={selectedPurchaseReceipt}
+          onClose={() => { setIsPurchaseReceivingOpen(false); setSelectedPurchaseReceipt(null); }}
           onCompleted={async (receipt) => {
-            setSuccessMessage(`Đã hoàn tất phiếu nhập linh kiện ${receipt.receiptCode}.`);
+            setSuccessMessage(`Đã hoàn tất phiếu nhập linh kiện/phụ kiện ${receipt.receiptCode}.`);
             await loadData();
           }} />
       )}

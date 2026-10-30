@@ -29,6 +29,7 @@ public class UnitOfWork : IUnitOfWork
     private IOutboundOrderRepository? _outboundOrders;
     private IRepairOrderRepository? _repairOrders;
     private IOrderHandoverRepository? _orderHandovers;
+    private IAccessoryRepository? _accessories;
 
     public UnitOfWork(PianoBeautyDbContext context)
     {
@@ -52,6 +53,7 @@ public class UnitOfWork : IUnitOfWork
     public IOutboundOrderRepository OutboundOrders => _outboundOrders ??= new OutboundOrderRepository(_context);
     public IRepairOrderRepository RepairOrders => _repairOrders ??= new RepairOrderRepository(_context);
     public IOrderHandoverRepository OrderHandovers => _orderHandovers ??= new OrderHandoverRepository(_context);
+    public IAccessoryRepository Accessories => _accessories ??= new AccessoryRepository(_context);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

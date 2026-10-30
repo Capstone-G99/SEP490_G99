@@ -23,14 +23,21 @@ import { businessGet } from '../../api/businessService';
 import { brandService, instrumentModelService, warehouseLocationService } from '../../api/masterDataService';
 import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
+import accessoryService from '../../api/accessoryService';
 import { apiErrorMessage } from '../../api/apiError';
 import { getCurrentUser } from '../../api/authService';
 import { notificationService } from '../../services/notificationService';
+import { normalizeVietnamPhone } from '../../services/phoneValidation';
 import './CreateHandoverModal.css';
 
 const formatCurrency = (val) => {
   if (val == null || val === '' || isNaN(val)) return '—';
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
+};
+const PICKER_PAGE_SIZE = 10;
+const localToday = () => {
+  const value = new Date();
+  return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 
 export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
@@ -45,11 +52,14 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
   const [models, setModels] = useState([]);
   const [brands, setBrands] = useState([]);
   const [locations, setLocations] = useState([]);
+  const [accessories, setAccessories] = useState([]);
+  const [pickerType, setPickerType] = useState('INSTRUMENT');
 
   // Search & Filter state
   const [search, setSearch] = useState('');
   const [conditionFilter, setConditionFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
+  const [pickerPage, setPickerPage] = useState(1);
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -57,6 +67,10 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
 
   // Map of instrumentId -> { instrument, salePrice, notes }
   const [selectedItems, setSelectedItems] = useState(new Map());
+  const [selectedAccessories, setSelectedAccessories] = useState(new Map());
+  const phoneValidationError = customerPhone.length > 0 && !normalizeVietnamPhone(customerPhone)
+    ? 'Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0.'
+    : '';
 
   useEffect(() => {
     if (!isOpen) return;
@@ -64,6 +78,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     setLoading(true);
     setError('');
     setSelectedItems(new Map());
+    setSelectedAccessories(new Map());
+    setPickerType('INSTRUMENT');
     setCustomerName('');
     setCustomerPhone('');
     setDeliveryAddress('');
@@ -73,6 +89,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     setSearch('');
     setConditionFilter('all');
     setBrandFilter('all');
+    setPickerPage(1);
 
     Promise.all([
       businessGet('business-inventory/instrument-groups')
@@ -91,8 +108,9 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
       instrumentModelService.getAll().catch(() => []),
       brandService.getAll().catch(() => []),
       warehouseLocationService.getAll().catch(() => []),
+      accessoryService.getAll().catch(() => []),
     ])
-      .then(([insts, modelList, brandList, locList]) => {
+      .then(([insts, modelList, brandList, locList, accessoryList]) => {
         if (!active) return;
         const modelsArr = Array.isArray(modelList) ? modelList : modelList?.items || [];
         const brandsArr = Array.isArray(brandList) ? brandList : brandList?.items || [];
@@ -101,6 +119,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
         setModels(modelsArr);
         setBrands(brandsArr);
         setLocations(locsArr);
+        setAccessories((Array.isArray(accessoryList) ? accessoryList : accessoryList?.items || []).filter(item => Number(item.stockQuantity) > 0));
 
         // Filter available stock instruments
         const available = (insts || []).filter((item) => {
@@ -238,9 +257,35 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
   };
 
   const selectedList = useMemo(() => Array.from(selectedItems.values()), [selectedItems]);
+  const selectedAccessoryList = useMemo(() => Array.from(selectedAccessories.values()), [selectedAccessories]);
+  const filteredAccessories = useMemo(() => {
+    const keyword = search.trim().toLocaleLowerCase('vi');
+    if (!keyword) return accessories;
+    return accessories.filter(item => [item.accessoryName, item.accessoryCode, item.category, item.brand]
+      .some(value => String(value || '').toLocaleLowerCase('vi').includes(keyword)));
+  }, [accessories, search]);
+  const pickerTotalItems = pickerType === 'ACCESSORY' ? filteredAccessories.length : filteredInstruments.length;
+  const pickerTotalPages = Math.max(1, Math.ceil(pickerTotalItems / PICKER_PAGE_SIZE));
+  const pagedInstruments = useMemo(() => filteredInstruments.slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE), [filteredInstruments, pickerPage]);
+  const pagedAccessories = useMemo(() => filteredAccessories.slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE), [filteredAccessories, pickerPage]);
+  useEffect(() => { setPickerPage(1); }, [pickerType, search, conditionFilter, brandFilter]);
+  useEffect(() => { if (pickerPage > pickerTotalPages) setPickerPage(pickerTotalPages); }, [pickerPage, pickerTotalPages]);
+  const toggleAccessory = (accessory) => setSelectedAccessories(previous => {
+    const next = new Map(previous);
+    if (next.has(accessory.accessoryId)) next.delete(accessory.accessoryId);
+    else next.set(accessory.accessoryId, { accessory, quantity: 1, salePrice: Number(accessory.unitPrice || accessory.purchasePrice || 0), notes: '' });
+    return next;
+  });
+  const updateAccessorySelection = (accessoryId, patch) => setSelectedAccessories(previous => {
+    const next = new Map(previous);
+    const current = next.get(accessoryId);
+    if (current) next.set(accessoryId, { ...current, ...patch });
+    return next;
+  });
   const totalAmount = useMemo(() => {
-    return selectedList.reduce((sum, item) => sum + (Number(item.salePrice) || 0), 0);
-  }, [selectedList]);
+    return selectedList.reduce((sum, item) => sum + (Number(item.salePrice) || 0), 0)
+      + selectedAccessoryList.reduce((sum, item) => sum + (Number(item.salePrice) || 0) * Number(item.quantity || 0), 0);
+  }, [selectedList, selectedAccessoryList]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -252,12 +297,21 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     if (!customerPhone.trim()) {
       return setError('Vui lòng nhập số điện thoại khách hàng.');
     }
+    const normalizedCustomerPhone = normalizeVietnamPhone(customerPhone);
+    if (!normalizedCustomerPhone) {
+      return setError('Số điện thoại không hợp lệ. Vui lòng nhập 10 chữ số, bắt đầu bằng 0 (ví dụ: 0912345678).');
+    }
     if (!deliveryAddress.trim()) {
       return setError('Vui lòng nhập địa chỉ giao hàng.');
     }
-    if (selectedList.length === 0) {
-      return setError('Vui lòng chọn ít nhất 1 cây đàn trong kho để bàn giao.');
+    if (expectedDeliveryDate && expectedDeliveryDate < localToday()) {
+      return setError('Ngày hẹn giao dự kiến không được là ngày trong quá khứ.');
     }
+    if (selectedList.length === 0 && selectedAccessoryList.length === 0) {
+      return setError('Vui lòng chọn ít nhất 1 cây đàn hoặc phụ kiện để bàn giao.');
+    }
+    if (selectedAccessoryList.some(item => item.quantity < 1 || item.quantity > item.accessory.stockQuantity))
+      return setError('Số lượng phụ kiện phải lớn hơn 0 và không vượt quá tồn kho.');
 
     setSubmitting(true);
     setError('');
@@ -265,16 +319,18 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     try {
       const payload = {
         customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
+        customerPhone: normalizedCustomerPhone,
         deliveryAddress: deliveryAddress.trim() || null,
-        salesChannel: salesChannel || 'Retail',
+        salesChannel: salesChannel.trim() || 'Retail',
         expectedDeliveryDate: expectedDeliveryDate ? new Date(expectedDeliveryDate).toISOString() : null,
         notes: notes.trim() || null,
-        items: selectedList.map((item) => ({
+        items: [...selectedList.map((item) => ({
           instrumentId: item.instrument.instrumentId,
+          quantity: 1,
           salePrice: item.salePrice ? Number(item.salePrice) : null,
           notes: item.notes || null,
-        })),
+        })), ...selectedAccessoryList.map(item => ({ accessoryId: item.accessory.accessoryId,
+          quantity: Number(item.quantity), salePrice: Number(item.salePrice) || 0, notes: item.notes || null }))],
       };
 
       const result = await orderHandoverService.create(payload);
@@ -283,22 +339,23 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
       try {
         const staffUser = getCurrentUser();
         const staffDisplayName = staffUser?.fullName || staffUser?.username || "Sale Staff";
-        const itemCount = selectedList.length;
+        const itemCount = selectedList.length + selectedAccessoryList.reduce((sum, item) => sum + Number(item.quantity), 0);
         const codeText = result?.handoverCode ? ` #${result.handoverCode}` : "";
         const pxkText = result?.outboundOrderCode ? ` (Phiếu xuất: #${result.outboundOrderCode})` : "";
-        const customerInfo = `${customerName.trim()}${customerPhone.trim() ? ` - ${customerPhone.trim()}` : ""}`;
+        const customerInfo = `${customerName.trim()} - ${normalizedCustomerPhone}`;
 
         notificationService.add({
+          dedupKey: result?.orderHandoverId ? `order_handover_submitted_${result.orderHandoverId}` : undefined,
           type: "ORDER_HANDOVER_SUBMITTED",
           role: "OWNER",
           title: "Đơn bàn giao đàn mới từ Sale",
-          desc: `Nhân viên ${staffDisplayName} vừa gửi đơn bàn giao${codeText} gồm ${itemCount} cây đàn cho khách hàng ${customerInfo}${pxkText}. Vui lòng xem xét và duyệt xuất kho.`,
+          desc: `Nhân viên ${staffDisplayName} vừa gửi đơn bàn giao${codeText} gồm ${itemCount} sản phẩm cho khách hàng ${customerInfo}${pxkText}. Vui lòng xem xét và duyệt xuất kho.`,
           time: "Vừa xong",
           data: {
             orderHandoverId: result?.orderHandoverId,
             handoverCode: result?.handoverCode,
             customerName: customerName.trim(),
-            customerPhone: customerPhone.trim(),
+            customerPhone: normalizedCustomerPhone,
             itemCount,
             outboundOrderId: result?.outboundOrderId,
             outboundOrderCode: result?.outboundOrderCode,
@@ -400,24 +457,32 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                     <div className="handover-input-wrapper">
                       <Phone size={15} className="handover-input-icon" />
                       <input
+                        type="tel"
+                        inputMode="tel"
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         placeholder="Ví dụ: 0912 345 678"
+                        maxLength={20}
+                        autoComplete="tel"
+                        aria-invalid={phoneValidationError ? 'true' : undefined}
+                        aria-describedby={phoneValidationError ? 'handover-phone-error' : undefined}
                         required
                       />
                     </div>
+                    {phoneValidationError && <small id="handover-phone-error" className="handover-field-error" role="alert">{phoneValidationError}</small>}
                   </label>
 
                   <label className="handover-field-label">
                     <span>Kênh bán hàng</span>
                     <div className="handover-input-wrapper">
                       <Store size={15} className="handover-input-icon" />
-                      <select value={salesChannel} onChange={(e) => setSalesChannel(e.target.value)}>
-                        <option value="Retail">Bán lẻ trực tiếp Showroom</option>
-                        <option value="Online">Bán qua Website / Fanpage</option>
-                        <option value="Showroom">Khách xem tại Showroom</option>
-                        <option value="Wholesale">Bán buôn / Đại lý</option>
-                      </select>
+                      <input
+                        type="text"
+                        value={salesChannel}
+                        onChange={(e) => setSalesChannel(e.target.value)}
+                        maxLength={100}
+                        placeholder="Ví dụ: Showroom, Website, Fanpage, Đại lý..."
+                      />
                     </div>
                   </label>
 
@@ -427,6 +492,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                       <Calendar size={15} className="handover-input-icon" />
                       <input
                         type="date"
+                        min={localToday()}
                         value={expectedDeliveryDate}
                         onChange={(e) => setExpectedDeliveryDate(e.target.value)}
                       />
@@ -468,7 +534,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                   <span className="handover-summary-badge">
                     <CheckCircle2 size={13} /> Tóm tắt đơn bàn giao
                   </span>
-                  <span className="handover-summary-total-label">Tổng giá trị đàn:</span>
+                  <span className="handover-summary-total-label">Tổng giá trị sản phẩm:</span>
                 </div>
                 <div className="handover-summary-total-value">
                   {formatCurrency(totalAmount)}
@@ -478,7 +544,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                   <div className="handover-stat-item">
                     <span className="handover-stat-label">Số lượng đàn:</span>
                     <span className="handover-stat-value" style={{ color: '#7c3aed' }}>
-                      {selectedList.length} cây đàn
+                      {selectedList.length} đàn · {selectedAccessoryList.reduce((sum, item) => sum + Number(item.quantity), 0)} phụ kiện
                     </span>
                   </div>
                   <div className="handover-stat-item">
@@ -506,13 +572,17 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
             <div className="handover-col-right">
               {/* Filter Toolbar */}
               <div className="handover-filter-toolbar">
+                <div className="handover-pills-row">
+                  <button type="button" className={`handover-pill-btn ${pickerType === 'INSTRUMENT' ? 'active' : ''}`} onClick={() => setPickerType('INSTRUMENT')}>Đàn piano ({stockInstruments.length})</button>
+                  <button type="button" className={`handover-pill-btn ${pickerType === 'ACCESSORY' ? 'active' : ''}`} onClick={() => setPickerType('ACCESSORY')}>Phụ kiện ({accessories.length})</button>
+                </div>
                 <div className="handover-search-row">
                   <div className="handover-search-input-wrap">
                     <Search size={16} className="search-icon" />
                     <input
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Tìm theo số serial, model đàn, thương hiệu, vị trí kho..."
+                      placeholder={pickerType === 'ACCESSORY' ? 'Tìm tên, mã hoặc phân loại phụ kiện...' : 'Tìm theo số serial, model đàn, thương hiệu, vị trí kho...'}
                     />
                     {search && (
                       <button
@@ -528,7 +598,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                 </div>
 
                 {/* Condition Pills */}
-                <div className="handover-pills-row">
+                {pickerType === 'INSTRUMENT' && <div className="handover-pills-row">
                   <button
                     type="button"
                     className={`handover-pill-btn ${conditionFilter === 'all' ? 'active' : ''}`}
@@ -557,7 +627,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                   >
                     Đàn cũ ({counts.used})
                   </button>
-                </div>
+                </div>}
               </div>
 
               {/* Scrollable Stock Grid */}
@@ -570,6 +640,17 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                     <p>Đang tải danh sách đàn trong kho...</p>
                     <span>Vui lòng chờ trong giây lát</span>
                   </div>
+                ) : pickerType === 'ACCESSORY' ? (filteredAccessories.length === 0 ? <div className="handover-empty-state"><PackageOpen size={26} /><p>Không có phụ kiện còn tồn phù hợp</p></div> :
+                  <div className="handover-grid">{pagedAccessories.map(item => {
+                    const selected = selectedAccessories.has(item.accessoryId);
+                    return <div key={`accessory-${item.accessoryId}`} className={`handover-inst-card ${selected ? 'selected' : ''}`} onClick={() => toggleAccessory(item)}>
+                      <span className="handover-checkbox">{selected && <Check size={14} />}</span>
+                      <div className="handover-inst-content"><div className="handover-inst-top"><span className="handover-inst-model">{item.accessoryName}</span><span className="handover-condition-badge new">Phụ kiện</span></div>
+                        <span className="handover-serial-pill">Mã: {item.accessoryCode}</span>
+                        <div className="handover-location-tag"><PackageOpen size={11} /><span>Tồn {item.stockQuantity} {item.unit}</span></div>
+                        <div className="handover-price-tag">Giá: {formatCurrency(item.unitPrice || item.purchasePrice)}</div></div>
+                    </div>;
+                  })}</div>
                 ) : filteredInstruments.length === 0 ? (
                   <div className="handover-empty-state">
                     <div className="handover-empty-icon">
@@ -580,7 +661,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                   </div>
                 ) : (
                   <div className="handover-grid">
-                    {filteredInstruments.map((item) => {
+                    {pagedInstruments.map((item) => {
                       const isSelected = selectedItems.has(item.instrumentId);
                       const model = models.find((m) => Number(m.modelId) === Number(item.modelId));
                       const brand = getBrandName(item.modelId);
@@ -628,13 +709,22 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                 )}
               </div>
 
+              {pickerTotalItems > PICKER_PAGE_SIZE && <div className="handover-picker-pagination">
+                <span>Hiển thị {(pickerPage - 1) * PICKER_PAGE_SIZE + 1}–{Math.min(pickerPage * PICKER_PAGE_SIZE, pickerTotalItems)} / {pickerTotalItems}</span>
+                <div>
+                  <button type="button" disabled={pickerPage === 1} onClick={() => setPickerPage(page => page - 1)}>Trang trước</button>
+                  <strong>{pickerPage} / {pickerTotalPages}</strong>
+                  <button type="button" disabled={pickerPage === pickerTotalPages} onClick={() => setPickerPage(page => page + 1)}>Trang sau</button>
+                </div>
+              </div>}
+
               {/* Selected Pianos Bottom Drawer */}
-              {selectedList.length > 0 && (
+              {(selectedList.length > 0 || selectedAccessoryList.length > 0) && (
                 <div className="handover-selected-drawer">
                   <div className="handover-selected-drawer-head">
                     <div className="handover-selected-title">
                       <CheckCircle2 size={16} />
-                      <span>Danh sách bàn giao ({selectedList.length} cây đàn)</span>
+                      <span>Danh sách bàn giao ({selectedList.length} đàn, {selectedAccessoryList.length} loại phụ kiện)</span>
                     </div>
                     <span style={{ fontSize: '11px', color: '#6b21a8' }}>
                       (Giá bán áp dụng tự động theo thiết lập của Owner)
@@ -666,6 +756,13 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                         </div>
                       );
                     })}
+                    {selectedAccessoryList.map((entry, idx) => <div key={`selected-accessory-${entry.accessory.accessoryId}`} className="handover-selected-pill-item">
+                      <span>PK{idx + 1}</span><strong>{entry.accessory.accessoryName}</strong>
+                      <input type="number" min="1" max={entry.accessory.stockQuantity} value={entry.quantity} aria-label={`Số lượng ${entry.accessory.accessoryName}`}
+                        onChange={event => updateAccessorySelection(entry.accessory.accessoryId, { quantity: Number(event.target.value) })} style={{ width: 64 }} />
+                      <span>{entry.accessory.unit} · {formatCurrency(entry.salePrice)} / {entry.accessory.unit}</span>
+                      <button type="button" className="handover-pill-delete-btn" onClick={() => toggleAccessory(entry.accessory)} title="Bỏ phụ kiện"><Trash2 size={13} /></button>
+                    </div>)}
                   </div>
                 </div>
               )}
@@ -675,7 +772,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
           {/* Modal Footer */}
           <footer className="handover-modal-footer">
             <div className="handover-footer-summary">
-              <span>Đã chọn: <strong>{selectedList.length} cây đàn</strong></span>
+              <span>Đã chọn: <strong>{selectedList.length} đàn · {selectedAccessoryList.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} phụ kiện</strong></span>
               <span>•</span>
               <span>Tổng giá trị: <strong>{formatCurrency(totalAmount)}</strong></span>
             </div>
@@ -692,10 +789,10 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
               <button
                 type="submit"
                 className="handover-btn-primary"
-                disabled={submitting || selectedList.length === 0}
+                disabled={submitting || !deliveryAddress.trim() || Boolean(phoneValidationError) || (selectedList.length === 0 && selectedAccessoryList.length === 0)}
               >
                 <Send size={15} />
-                <span>{submitting ? 'Đang gửi bàn giao...' : 'Gửi danh sách đàn cho Owner'}</span>
+                <span>{submitting ? 'Đang gửi bàn giao...' : 'Gửi danh sách sản phẩm cho Owner'}</span>
               </button>
             </div>
           </footer>

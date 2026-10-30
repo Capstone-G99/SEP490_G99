@@ -15,10 +15,17 @@ public sealed class GetAllRepairOrdersQueryHandler
     : IRequestHandler<GetAllRepairOrdersQuery, Result<IReadOnlyList<RepairOrderDto>>>
 {
     private readonly IRepairOrderRepository _repairOrderRepository;
+    private readonly IOutboundOrderRepository _outboundOrderRepository;
+    private readonly IOrderHandoverRepository _orderHandoverRepository;
 
-    public GetAllRepairOrdersQueryHandler(IRepairOrderRepository repairOrderRepository)
+    public GetAllRepairOrdersQueryHandler(
+        IRepairOrderRepository repairOrderRepository,
+        IOutboundOrderRepository outboundOrderRepository,
+        IOrderHandoverRepository orderHandoverRepository)
     {
         _repairOrderRepository = repairOrderRepository;
+        _outboundOrderRepository = outboundOrderRepository;
+        _orderHandoverRepository = orderHandoverRepository;
     }
 
     public async Task<Result<IReadOnlyList<RepairOrderDto>>> Handle(
@@ -33,8 +40,29 @@ public sealed class GetAllRepairOrdersQueryHandler
                 : request.Status.Trim().ToUpperInvariant(),
             cancellationToken);
 
-        return Result<IReadOnlyList<RepairOrderDto>>.Success(
-            orders.Select(order => RepairMappings.ToOrderDto(order)).ToList());
+        var outboundOrders = await _outboundOrderRepository.GetAllAsync(cancellationToken);
+        var handovers = await _orderHandoverRepository.GetAllAsync(cancellationToken: cancellationToken);
+        var handoversByOutboundId = handovers
+            .Where(handover => handover.OutboundOrderId.HasValue)
+            .ToDictionary(handover => handover.OutboundOrderId!.Value);
+        var sources = outboundOrders
+            .SelectMany(outbound => outbound.Items
+                .Where(item => item.RepairOrderId.HasValue)
+                .Select(item => new { RepairOrderId = item.RepairOrderId!.Value, Outbound = outbound }))
+            .GroupBy(item => item.RepairOrderId)
+            .ToDictionary(group => group.Key, group => group.First().Outbound);
+
+        return Result<IReadOnlyList<RepairOrderDto>>.Success(orders.Select(order =>
+        {
+            sources.TryGetValue(order.RepairOrderId, out var source);
+            PianoBeauty.Domain.Entities.OrderHandover? handover = null;
+            var isHandoverOrder = source != null
+                && handoversByOutboundId.TryGetValue(source.OutboundOrderId, out handover);
+            return RepairMappings.ToOrderDto(order,
+                sourceOutboundOrderId: isHandoverOrder ? source!.OutboundOrderId : null,
+                sourceOutboundOrderCode: isHandoverOrder ? source!.OrderCode : null,
+                sourceHandoverCode: isHandoverOrder ? handover!.HandoverCode : null);
+        }).ToList());
     }
 }
 

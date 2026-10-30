@@ -199,7 +199,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                             InstrumentId = instrument.InstrumentId,
                             TechnicianId = targetTechnician?.UserId ?? (order.AssignedStaff?.Role?.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN") ? (order.AssignedTo ?? actor) : actor),
                             Status = "PENDING",
-                            Notes = $"Nhiệm vụ sửa chữa tự động theo phiếu xuất {order.OrderCode}",
+                            Notes = null,
                             CreatedAt = now,
                             UpdatedAt = now
                         };
@@ -242,7 +242,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                                     InstrumentId = inst.InstrumentId,
                                     TechnicianId = techId,
                                     Status = "PENDING",
-                                    Notes = $"Nhiệm vụ sửa chữa tự động theo phiếu xuất {order.OrderCode}",
+                                    Notes = null,
                                     CreatedAt = now,
                                     UpdatedAt = now
                                 };
@@ -434,6 +434,8 @@ public sealed class DeleteOutboundOrderCommandHandler : IRequestHandler<DeleteOu
     {
         var order = await _uow.OutboundOrders.GetByIdAsync(request.Id, cancellationToken);
         if (order is null) return Result<bool>.Failure("Không tìm thấy đơn xuất kho", 404);
+        if (_uow.OrderHandovers != null && await _uow.OrderHandovers.GetByOutboundOrderIdAsync(request.Id, cancellationToken) != null)
+            return Result<bool>.Failure("Đơn bàn giao phải được hủy để giữ lịch sử và thông báo cho Sale Staff", 409);
         if (order.Status == "Completed" || order.Items.Any(i => i.WasIssued))
             return Result<bool>.Failure("Không thể xóa đơn đã xuất; giữ lịch sử giao dịch và dùng luồng hoàn hàng", 409);
 
@@ -603,7 +605,7 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
                     InstrumentId = replacementInstrument.InstrumentId,
                     TechnicianId = techId,
                     Status = "PENDING",
-                    Notes = $"Nhiệm vụ sửa chữa tự động đổi cho đàn hỏng trong phiếu xuất {order.OrderCode}",
+                    Notes = null,
                     CreatedAt = now,
                     UpdatedAt = now
                 };
@@ -654,6 +656,8 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
             WasIssued = item.WasIssued,
             InventoryNumber = item.Instrument?.InventoryNumber ?? "",
             SerialNumber = item.Instrument?.SerialNumber,
+            ModelName = item.Instrument?.Model?.ModelName,
+            MakerName = item.Instrument?.Model?.Brand?.BrandName,
             Condition = item.Instrument?.Condition,
             InstrumentStatus = item.Instrument?.Status,
             FromLocationId = item.FromLocationId,

@@ -117,7 +117,7 @@ function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCod
       <div className="dispatch-modal" onClick={(e) => e.stopPropagation()}>
         <div className="dispatch-modal-header">
           <h3>
-            <Truck size={20} /> Thông tin vận chuyển & Người nhận
+            <Truck size={20} /> Tạo đơn xuất hàng
           </h3>
           <button type="button" className="dispatch-modal-close" onClick={onClose}><X size={18} /></button>
         </div>
@@ -132,7 +132,7 @@ function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCod
               </div>
             )}
             <p className="dispatch-modal-hint">
-              Vui lòng kiểm tra thông tin người giao và người mua trước khi chuyển trạng thái đơn sang <strong>Đang giao</strong>.
+              Trạng thái thanh toán đã được xác nhận. Vui lòng kiểm tra thông tin khách hàng và giao hàng trước khi cập nhật đơn sang <strong>Đang giao</strong>.
             </p>
             {error && (
               <div className="dispatch-form-error">
@@ -229,7 +229,50 @@ function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCod
           <div className="dispatch-modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>Hủy</button>
             <button type="submit" className="btn-primary">
-              <CheckCircle2 size={16} /> Xác nhận & Chuyển Đang giao
+              <CheckCircle2 size={16} /> Tạo đơn & Chuyển Đang giao
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function CustomerReceivedModal({ isOpen, onClose, onSubmit, initialPaymentStatus }) {
+  const [confirmedPaymentStatus, setConfirmedPaymentStatus] = useState('Unpaid');
+
+  useEffect(() => {
+    if (isOpen) {
+      setConfirmedPaymentStatus(initialPaymentStatus === 'Paid' ? 'Paid' : 'Unpaid');
+    }
+  }, [isOpen, initialPaymentStatus]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="dispatch-modal-backdrop" onClick={onClose}>
+      <div className="dispatch-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="dispatch-modal-header">
+          <h3><CreditCard size={20} /> Xác nhận khách đã nhận hàng</h3>
+          <button type="button" className="dispatch-modal-close" onClick={onClose}><X size={18} /></button>
+        </div>
+        <form onSubmit={(e) => { e.preventDefault(); onSubmit(confirmedPaymentStatus); }}>
+          <div className="dispatch-modal-body">
+            <p className="dispatch-modal-hint">
+              Vui lòng cập nhật lại trạng thái thanh toán trước khi xác nhận khách đã nhận hàng.
+            </p>
+            <div className="dispatch-form-group">
+              <label>Trạng thái thanh toán <span className="req">*</span></label>
+              <select value={confirmedPaymentStatus} onChange={(e) => setConfirmedPaymentStatus(e.target.value)}>
+                <option value="Unpaid">Chưa thanh toán</option>
+                <option value="Paid">Đã thanh toán</option>
+              </select>
+            </div>
+          </div>
+          <div className="dispatch-modal-footer">
+            <button type="button" className="btn-secondary" onClick={onClose}>Hủy</button>
+            <button type="submit" className="btn-primary">
+              <CheckCircle2 size={16} /> Lưu & Xác nhận khách đã nhận
             </button>
           </div>
         </form>
@@ -1930,9 +1973,11 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   const effectiveTechnicians = technicianUsers || warehouseStaffUsers || [];
   const [payment, setPayment] = useState(order.paymentStatus);
   const [deposit, setDeposit] = useState(String(order.depositAmount || ''));
+  const [paymentConfirmedLocally, setPaymentConfirmedLocally] = useState(Boolean(order.paymentConfirmed));
 
   // Modals state
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
+  const [showCustomerReceivedModal, setShowCustomerReceivedModal] = useState(false);
   const [showAssignRepairModal, setShowAssignRepairModal] = useState(false);
   const [showDirectReturnModal, setShowDirectReturnModal] = useState(false);
   const [showAssignInspectionModal, setShowAssignInspectionModal] = useState(false);
@@ -1942,7 +1987,8 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   useEffect(() => {
     setPayment(order.paymentStatus);
     setDeposit(String(order.depositAmount || ''));
-  }, [order.paymentStatus, order.depositAmount]);
+    if (order.paymentConfirmed) setPaymentConfirmedLocally(true);
+  }, [order.paymentStatus, order.depositAmount, order.paymentConfirmed]);
 
   const refundable = ['Deposit', 'Paid'].includes(order.paymentStatus);
   const canReturn = order.items.some((i) => i.canReturn);
@@ -1983,6 +2029,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
     }
     return savedDeliveryInfo;
   }, [savedDeliveryInfo, handover, order.handoverInfo]);
+  const customerHasReceived = Boolean(deliveryInfo?.customerReceivedAt);
 
   // Parse Direct Return
   const directReturn = useMemo(() => {
@@ -2065,10 +2112,10 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   const canAssignReturnInspection = ['BUSINESS_OWNER', 'OWNER', 'ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(userRole);
 
   // Handlers
-  const handleDeliverySubmit = (deliveryData) => {
+  const handleDeliverySubmit = (confirmedDeliveryInfo) => {
     onUpdate(order, {
       status: 'Delivering',
-      deliveryInfo: JSON.stringify(deliveryData)
+      deliveryInfo: JSON.stringify(confirmedDeliveryInfo)
     });
     setShowDeliveryModal(false);
   };
@@ -2306,15 +2353,15 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                   <Sparkles size={12} /> Bàn giao #{deliveryInfo.handoverCode}
                 </span>
               )}
-              {order.status !== 'Delivered' && order.status !== 'Returned' && (
-                <button
-                  type="button"
-                  className="delivery-edit-btn"
-                  onClick={() => setShowDeliveryModal(true)}
-                >
-                  <Edit3 size={14} /> Sửa thông tin giao hàng
-                </button>
-              )}
+              <button
+                type="button"
+                className="delivery-edit-btn"
+                disabled={order.status !== 'PendingDispatch'}
+                title={order.status !== 'PendingDispatch' ? 'Thông tin giao hàng đã được chốt khi tạo đơn xuất' : 'Sửa thông tin giao hàng'}
+                onClick={() => setShowDeliveryModal(true)}
+              >
+                <Edit3 size={14} /> Sửa thông tin giao hàng
+              </button>
             </div>
           </div>
           <div className="delivery-recipient-grid">
@@ -2668,12 +2715,13 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
       {canManagePayment && !(order.status === 'Delivered' && order.paymentStatus === 'Paid') && order.paymentStatus !== 'Refunded' && (
         <form
           className="dispatch-payment-form"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            onUpdate(order, {
+            const saved = await onUpdate(order, {
               paymentStatus: payment,
               ...(payment === 'Deposit' ? { depositAmount: Number(deposit) } : {})
             });
+            if (saved) setPaymentConfirmedLocally(true);
           }}
         >
           <div className="payment-form-header">
@@ -2683,7 +2731,11 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
           <div className="payment-form-controls">
             <div className="payment-field">
               <label>Trạng thái thanh toán:</label>
-              <select value={payment} onChange={(e) => setPayment(e.target.value)}>
+              <select
+                value={payment}
+                disabled={order.status !== 'PendingDispatch'}
+                onChange={(e) => setPayment(e.target.value)}
+              >
                 {(order.status === 'Returned'
                   ? [order.paymentStatus, ...(refundable ? ['Refunded'] : [])]
                   : ['Unpaid', 'Deposit', 'Paid']
@@ -2697,6 +2749,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                 <label>Số tiền cọc (VNĐ):</label>
                 <input
                   type="number"
+                  disabled={order.status !== 'PendingDispatch'}
                   required
                   min="0.01"
                   step="0.01"
@@ -2706,7 +2759,12 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                 />
               </div>
             )}
-            <button type="submit" className="payment-save-btn">
+            <button
+              type="submit"
+              className="payment-save-btn"
+              disabled={order.status !== 'PendingDispatch'}
+              title={order.status !== 'PendingDispatch' ? 'Thanh toán đã được chốt khi tạo đơn xuất' : 'Lưu trạng thái thanh toán'}
+            >
               <Check size={15} /> Lưu thanh toán
             </button>
           </div>
@@ -2716,12 +2774,28 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
       {/* Thao tác trạng thái đơn hàng */}
       <div className="dispatch-order-actions">
         {order.status === 'PendingDispatch' && (
-          <button className="dispatch-btn primary" onClick={() => setShowDeliveryModal(true)}>
-            <Truck size={16} /> Chuyển sang Đang giao
+          <button
+            className="dispatch-btn primary"
+            disabled={!(order.paymentConfirmed || paymentConfirmedLocally)}
+            title={!(order.paymentConfirmed || paymentConfirmedLocally) ? 'Vui lòng cập nhật và lưu trạng thái thanh toán trước' : 'Tạo đơn xuất hàng'}
+            onClick={() => setShowDeliveryModal(true)}
+          >
+            <Truck size={16} /> Tạo đơn xuất hàng
           </button>
         )}
 
-        {(order.status === 'Delivering' || order.status === 'Returning') && (
+        {order.status === 'Delivering' && !customerHasReceived && (
+          <button
+            type="button"
+            className="dispatch-btn success"
+            onClick={() => setShowCustomerReceivedModal(true)}
+            title="Xác nhận khách hàng đã nhận được hàng"
+          >
+            <CheckCircle2 size={16} /> Khách đã nhận hàng
+          </button>
+        )}
+
+        {order.status === 'Delivering' && customerHasReceived && (
           <>
             <button
               type="button"
@@ -2735,10 +2809,10 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                   ? "Đang trong quá trình sửa chữa tận nơi — Không thể xác nhận giao hàng"
                   : onSiteRepair?.repairResult === 'Unrepairable'
                   ? "Nhạc cụ không thể sửa chữa tận nơi — Không thể xác nhận giao hàng"
-                  : "Xác nhận đơn hàng đã giao thành công tới khách hàng"
+                  : "Hoàn thành đơn hàng"
               }
             >
-              <CheckCircle2 size={16} /> Xác nhận Đã giao
+              <CheckCircle2 size={16} /> Hoàn thành Đơn hàng
             </button>
 
             {/* Bước giao việc Repair Technician sửa cho khách khi hoàn hàng */}
@@ -2754,7 +2828,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                     : "Giao việc cho Repair Technician đi sửa cho khách"
                 }
               >
-                <Wrench size={16} /> Giao việc cho Repair Technician đi sửa cho khách
+                <Wrench size={16} /> Giao việc đi sửa chữa
               </button>
             )}
 
@@ -2773,7 +2847,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                     : "Khách hàng không muốn tiếp nhận sửa chữa — Hoàn hàng trực tiếp"
                 }
               >
-                <RotateCcw size={16} /> Hoàn hàng trực tiếp
+                <RotateCcw size={16} /> Hoàn trực tiếp
               </button>
             )}
           </>
@@ -2789,9 +2863,9 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         )}
       </div>
 
-      {(order.status === 'Delivering' || order.status === 'Returning') && isRepairInProgress && (
+      {order.status === 'Delivering' && customerHasReceived && isRepairInProgress && (
         <div className="dispatch-alert-note warning">
-          <AlertTriangle size={15} /> Đang trong quá trình sửa chữa tận nơi. Nút <strong>Xác nhận Đã giao</strong> và <strong>Hoàn hàng trực tiếp</strong> tạm thời bị vô hiệu hóa cho đến khi kỹ thuật viên hoàn tất nhiệm vụ.
+          <AlertTriangle size={15} /> Đang trong quá trình sửa chữa tận nơi. Nút <strong>Hoàn thành Đơn hàng</strong> và <strong>Hoàn hàng trực tiếp</strong> tạm thời bị vô hiệu hóa cho đến khi kỹ thuật viên hoàn tất nhiệm vụ.
         </div>
       )}
 
@@ -2805,7 +2879,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         </div>
       )}
 
-      {(order.status === 'Delivering' || order.status === 'Returning') && !canReturn && (
+      {order.status === 'Delivering' && customerHasReceived && !canReturn && (
         <div className="dispatch-alert-note info">
           <AlertTriangle size={15} /> Đơn chỉ có hàng thanh lý nên không nhận hoàn.
         </div>
@@ -2834,6 +2908,22 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         onSubmit={handleDeliverySubmit}
         initialData={deliveryInfo}
         handoverCode={deliveryInfo?.handoverCode || handover?.handoverCode || order.handoverInfo?.handoverCode}
+      />
+
+      <CustomerReceivedModal
+        isOpen={showCustomerReceivedModal}
+        onClose={() => setShowCustomerReceivedModal(false)}
+        initialPaymentStatus={order.paymentStatus}
+        onSubmit={async (paymentStatus) => {
+          const saved = await onUpdate(order, {
+            paymentStatus,
+            deliveryInfo: JSON.stringify({
+              ...deliveryInfo,
+              customerReceivedAt: new Date().toISOString()
+            })
+          });
+          if (saved) setShowCustomerReceivedModal(false);
+        }}
       />
 
       <DirectReturnModal
@@ -3345,7 +3435,7 @@ export default function DispatchOrders({ embedded = false }) {
                 console.warn('Lỗi gửi thông báo giao vận:', e);
               }
 
-              state.run(() =>
+              return state.run(() =>
                 businessPut(`dispatch-orders/${item.dispatchOrderId}`, {
                   revision: item.revision,
                   ...changes

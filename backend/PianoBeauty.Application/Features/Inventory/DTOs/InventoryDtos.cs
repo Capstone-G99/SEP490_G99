@@ -129,6 +129,8 @@ public class OutboundOrderItemDto
     public long InstrumentId { get; set; }
     public string InventoryNumber { get; set; } = null!;
     public string? SerialNumber { get; set; }
+    public string? ModelName { get; set; }
+    public string? MakerName { get; set; }
     public string? Condition { get; set; }
     public string? InstrumentStatus { get; set; }
     public long FromLocationId { get; set; }

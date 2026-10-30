@@ -7,6 +7,9 @@ import { invoiceService } from "../../services/invoiceService";
 import warehouseTransferService from "../../services/warehouseTransferService";
 import inventoryAuditService from "../../api/inventoryAuditService";
 import repairService from "../../api/repairService";
+import orderHandoverService from "../../api/orderHandoverService";
+import { buildHandoverApprovedNotification, buildHandoverCancelledNotification } from "../../services/handoverNotificationRules";
+import { buildRepairReworkNotification } from "../../services/repairNotificationRules";
 import { Ship, X, ArrowRight, ClipboardList, PackageCheck, Wrench, Send, Truck } from "lucide-react";
 import "./Header.css";
 
@@ -80,6 +83,12 @@ export function Header() {
                 technicianId: userId,
               },
             });
+            continue;
+          }
+
+          const reworkNotification = buildRepairReworkNotification(order, user);
+          if (reworkNotification) {
+            notificationService.add(reworkNotification);
             continue;
           }
 
@@ -191,10 +200,49 @@ export function Header() {
         }
       };
 
+      const syncOrderHandovers = async () => {
+        const isSaleAccount = ["SALE_STAFF", "SALE"].includes(role);
+        if (!isOwnerAccount && !isSaleAccount) return;
+        const handovers = await orderHandoverService.getAll(isSaleAccount ? {} : { status: "PENDING" });
+        for (const handover of Array.isArray(handovers) ? handovers : []) {
+          if (isSaleAccount) {
+            if (String(handover.saleStaffId) !== String(userId)) continue;
+            const notifications = [
+              buildHandoverApprovedNotification(handover),
+              buildHandoverCancelledNotification(handover),
+            ];
+            notifications.forEach((notification) => {
+              if (notification) notificationService.add(notification);
+            });
+            continue;
+          }
+          if (String(handover.status || "").toUpperCase() !== "PENDING") continue;
+          const handoverId = handover.orderHandoverId;
+          if (handoverId == null) continue;
+          notificationService.add({
+            dedupKey: `order_handover_submitted_${handoverId}`,
+            type: "ORDER_HANDOVER_SUBMITTED",
+            role: "OWNER",
+            title: "Đơn bàn giao mới từ Sale Staff",
+            desc: `${handover.saleStaffName || "Sale Staff"} đã gửi đơn ${handover.handoverCode || `#${handoverId}`} gồm ${handover.itemCount || 0} dòng sản phẩm cho khách hàng ${handover.customerName || "—"}. Vui lòng xem xét duyệt xuất kho.`,
+            time: "Vừa xong",
+            createdAt: handover.createdAt || new Date().toISOString(),
+            data: {
+              orderHandoverId: handoverId,
+              handoverCode: handover.handoverCode,
+              outboundOrderId: handover.outboundOrderId,
+              outboundOrderCode: handover.outboundOrderCode,
+              customerName: handover.customerName,
+            },
+          });
+        }
+      };
+
       const results = await Promise.allSettled([
         warehouseTransferService.syncWithBackend(),
         inventoryAuditService.syncWithBackend(),
         syncRepairOrders(),
+        syncOrderHandovers(),
       ]);
       results.forEach(result => { if (result.status === "rejected") console.warn("Không thể đồng bộ nhiệm vụ kho:", result.reason); });
     };
@@ -327,7 +375,7 @@ export function Header() {
       }
       return;
     }
-    if (n.type === "ORDER_HANDOVER_SUBMITTED" || n.type === "HANDOVER_ORDER_CREATED") {
+    if (n.type === "ORDER_HANDOVER_SUBMITTED" || n.type === "ORDER_HANDOVER_CANCELLED" || n.type === "HANDOVER_ORDER_CREATED") {
       setShowNotifications(false);
       const handoverId = n.data?.orderHandoverId || n.orderHandoverId;
       const outboundOrderId = n.data?.outboundOrderId || n.outboundOrderId;

@@ -938,7 +938,7 @@ export default function RepairDetail() {
       const slipNote = `<!--PICKING_SLIP_JSON:${JSON.stringify(newSlip)}-->`;
       const finalNotes = baseNotes ? `${baseNotes}\n\n${slipNote}` : slipNote;
 
-      await repairService.updateOrder(order.repairOrderId, {
+      const updatedOrder = await repairService.updateOrder(order.repairOrderId, {
         technicianId: order.technicianId,
         status: "APPROVED",
         notes: finalNotes
@@ -1156,14 +1156,25 @@ export default function RepairDetail() {
   };
 
   const handleRejectQA = async () => {
-    const reason = window.prompt("Nhập yêu cầu sửa chữa lại:");
-    if (!reason) return;
+    if (submitting) return;
+    const reason = await modal.prompt({
+      title: "Yêu cầu sửa chữa lại",
+      message: "Mô tả rõ nội dung chưa đạt và hạng mục Kỹ thuật viên cần sửa lại:",
+      placeholder: "Ví dụ: Phím La vẫn bị kẹt, cần kiểm tra và căn chỉnh lại...",
+      required: true,
+      variant: "warning",
+      confirmText: "Gửi yêu cầu sửa lại",
+      cancelText: "Hủy",
+      inputType: "textarea",
+    });
+    if (reason === null) return;
+    setSubmitting(true);
     try {
       localStorage.removeItem(`repair_picking_slip_${order.repairOrderId}`);
-      await repairService.updateOrder(order.repairOrderId, {
+      const updatedOrder = await repairService.updateOrder(order.repairOrderId, {
         technicianId: order.technicianId,
         status: "INSPECTING",
-        notes: (order.notes ? order.notes + "\n" : "") + "[Yêu cầu sửa lại]: " + reason
+        notes: (order.notes ? order.notes + "\n" : "") + "[Yêu cầu sửa lại]: " + reason.trim()
       });
 
       // Gửi thông báo yêu cầu sửa lại đến Kỹ thuật viên phụ trách
@@ -1171,12 +1182,13 @@ export default function RepairDetail() {
         const instSerial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
         const instName = [order.brandName, order.modelName].filter(Boolean).join(" ") || "Đàn piano";
         notificationService.add({
+          dedupKey: `repair_order_rework_${order.repairOrderId}_${updatedOrder.updatedAt || "latest"}`,
           type: "REPAIR_ORDER_REWORK",
           role: "REPAIR_TECHNICIAN",
           targetUserId: order.technicianId,
           targetUsername: order.technicianUsername || null,
           title: "Yêu cầu sửa chữa lại đàn",
-          desc: `Đơn sửa chữa #${order.repairOrderId} (${instName} - Serial: ${instSerial}) có yêu cầu sửa lại từ Owner: "${reason}".`,
+          desc: `Đơn sửa chữa #${order.repairOrderId} (${instName} - Serial: ${instSerial}) có yêu cầu sửa lại từ Owner: “${reason.trim()}”.`,
           time: "Vừa xong",
           data: { repairOrderId: order.repairOrderId, instrumentId: order.instrumentId, technicianId: order.technicianId, serialNumber: instSerial },
         });
@@ -1184,9 +1196,20 @@ export default function RepairDetail() {
         console.warn("Lỗi gửi thông báo yêu cầu sửa lại:", notifErr);
       }
 
+      await modal.alert(
+        "Đã gửi yêu cầu sửa chữa lại đến Kỹ thuật viên. Đơn sửa chữa đã chuyển về trạng thái Đang kiểm định.",
+        "Gửi yêu cầu thành công",
+        { variant: "success" }
+      );
       window.location.reload();
     } catch (err) {
-      alert(apiErrorMessage(err, "Không thể tạo yêu cầu sửa lại."));
+      await modal.alert(
+        apiErrorMessage(err, "Không thể gửi yêu cầu sửa chữa lại."),
+        "Gửi yêu cầu thất bại",
+        { variant: "danger" }
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1325,13 +1348,15 @@ export default function RepairDetail() {
                       </button>
                       <button 
                         onClick={handleRejectQA} 
+                        disabled={submitting}
                         style={{ 
                           padding: '8px 16px', 
                           background: '#f97316', 
                           color: '#fff', 
                           border: 'none', 
                           borderRadius: '6px', 
-                          cursor: 'pointer', 
+                          cursor: submitting ? 'not-allowed' : 'pointer',
+                          opacity: submitting ? 0.65 : 1,
                           display: 'flex', 
                           alignItems: 'center', 
                           gap: '6px', 
@@ -1339,7 +1364,7 @@ export default function RepairDetail() {
                           fontSize: '13px'
                         }}
                       >
-                        <XCircle size={16} /> Yêu cầu sửa lại
+                        <XCircle size={16} /> {submitting ? "Đang gửi..." : "Yêu cầu sửa lại"}
                       </button>
                     </div>
                   )}

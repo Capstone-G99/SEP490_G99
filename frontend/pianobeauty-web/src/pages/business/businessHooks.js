@@ -11,7 +11,20 @@ export function useBusinessLoad(loader, deps = []) {
   // The caller supplies stable primitives in deps, like a selected tab or period.
   const load = useCallback(async () => { setBusy(true); setError(''); try { setData(await loader()); } catch (e) { setError(businessError(e)); } finally { setBusy(false); } }, deps);
   useEffect(() => { load(); }, [load]);
-  const run = async (action) => { setBusy(true); setError(''); try { await action(); await load(); } catch (e) { setError(businessError(e)); } finally { setBusy(false); } };
+  const run = async (action) => {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      await load();
+      return true;
+    } catch (e) {
+      setError(businessError(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
   return { data, error, busy, load, run };
 }
 

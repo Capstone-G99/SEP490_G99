@@ -612,6 +612,20 @@
   border-color: #c4b5fd;
 }
 
+.delivery-edit-btn:disabled,
+.payment-save-btn:disabled,
+.payment-field select:disabled,
+.payment-field input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+}
+
+.payment-save-btn:disabled:hover {
+  background: #0f172a;
+  transform: none;
+}
+
 .delivery-autofill-pill {
   display: inline-flex;
   align-items: center;

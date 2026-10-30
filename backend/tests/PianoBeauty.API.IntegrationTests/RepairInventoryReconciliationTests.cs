@@ -111,6 +111,15 @@ public partial class BusinessOperationsTests
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(4);
         (await db.RepairMaterialAllocations.CountAsync(a => a.RepairPartId == 1)).Should().Be(1);
         (await db.RepairMaterialAllocations.CountAsync()).Should().Be(2);
+        var history = (await new WarehouseLocationRepository(db).GetPartStockAsync([1]))
+            .SelectMany(stock => stock.Withdrawals).OrderBy(w => w.RepairRound).ToList();
+        history.Should().HaveCount(2);
+        history.Select(w => w.RepairRound).Should().Equal(1, 2);
+        history.Select(w => w.TotalRepairRounds).Should().OnlyContain(total => total == 2);
+        history[0].IsCurrentRepairRound.Should().BeFalse();
+        history[0].IsIssuedAtEstimated.Should().BeTrue();
+        history[1].IsCurrentRepairRound.Should().BeTrue();
+        history[1].IsIssuedAtEstimated.Should().BeFalse();
     }
 
     [Theory]

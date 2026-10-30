@@ -108,6 +108,8 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 WasIssued = item.WasIssued,
                 InventoryNumber = item.Instrument?.InventoryNumber ?? "",
                 SerialNumber = item.Instrument?.SerialNumber,
+                ModelName = item.Instrument?.Model?.ModelName,
+                MakerName = item.Instrument?.Model?.Brand?.BrandName,
                 Condition = item.Instrument?.Condition,
                 InstrumentStatus = item.Instrument?.Status,
                 FromLocationId = item.FromLocationId,

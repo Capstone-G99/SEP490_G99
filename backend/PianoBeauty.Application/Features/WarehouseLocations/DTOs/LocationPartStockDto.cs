@@ -41,6 +41,10 @@ public class PartWithdrawalDto
     public long RepairMaterialAllocationId { get; set; }
     public long RepairPartId { get; set; }
     public long RepairDetailId { get; set; }
+    public int RepairRound { get; set; }
+    public int TotalRepairRounds { get; set; }
+    public bool IsCurrentRepairRound { get; set; }
+    public string RepairRoundStatus { get; set; } = "";
     public string PartCode { get; set; } = "";
     public string PartName { get; set; } = "";
     public long RepairOrderId { get; set; }
@@ -51,5 +55,6 @@ public class PartWithdrawalDto
     public int? UsedQuantity { get; set; }
     public int ReturnedQuantity { get; set; }
     public DateTime IssuedAt { get; set; }
+    public bool IsIssuedAtEstimated { get; set; }
     public DateTime? ReturnedAt { get; set; }
 }

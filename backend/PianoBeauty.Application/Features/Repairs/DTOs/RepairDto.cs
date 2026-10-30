@@ -6,6 +6,9 @@ namespace PianoBeauty.Application.Features.Repairs.DTOs;
 public class RepairOrderDto
 {
     public long RepairOrderId { get; set; }
+    public long? SourceOutboundOrderId { get; set; }
+    public string? SourceOutboundOrderCode { get; set; }
+    public string? SourceHandoverCode { get; set; }
     public long InstrumentId { get; set; }
     public string InventoryNumber { get; set; } = string.Empty;
     public string? SerialNumber { get; set; }
@@ -128,7 +131,10 @@ public static class RepairMappings
 {
     public static RepairOrderDto ToOrderDto(
         RepairOrder order,
-        IEnumerable<RepairDetail>? details = null)
+        IEnumerable<RepairDetail>? details = null,
+        long? sourceOutboundOrderId = null,
+        string? sourceOutboundOrderCode = null,
+        string? sourceHandoverCode = null)
     {
         var orderedDetails = (details ?? [])
             .OrderBy(detail => detail.RepairDetailId)
@@ -155,6 +161,9 @@ public static class RepairMappings
         return new RepairOrderDto
         {
             RepairOrderId = order.RepairOrderId,
+            SourceOutboundOrderId = sourceOutboundOrderId,
+            SourceOutboundOrderCode = sourceOutboundOrderCode,
+            SourceHandoverCode = sourceHandoverCode,
             InstrumentId = order.InstrumentId,
             InventoryNumber = order.Instrument?.InventoryNumber ?? string.Empty,
             SerialNumber = order.Instrument?.SerialNumber,

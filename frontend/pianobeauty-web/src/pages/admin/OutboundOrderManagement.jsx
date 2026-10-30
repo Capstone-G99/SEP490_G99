@@ -12,7 +12,6 @@ import {
   PackageOpen,
   Package,
   FileText,
-  Pencil,
   Plus,
   Search,
   Trash2,
@@ -27,6 +26,8 @@ import {
 import outboundOrderService from '../../api/outboundOrderService';
 import repairOutboundService from '../../api/repairOutboundService';
 import orderHandoverService from '../../api/orderHandoverService';
+import { buildHandoverCancelledNotification } from '../../services/handoverNotificationRules';
+import { notificationService } from '../../services/notificationService';
 import modal from '../../services/modalService';
 import { getCurrentUser } from '../../api/authService';
 import { findMatchingMaterial } from '../../utils/repairPickingHelper';
@@ -67,6 +68,8 @@ const PART_STATUS_LIST = [
 const HANDOVER_STATUS_LIST = [
   { value: 'PENDING', label: 'Chờ xem xét' },
   { value: 'WAITING_PICKING', label: 'Chờ soạn hàng' },
+  { value: 'INSPECTED', label: 'Đã kiểm hàng' },
+  { value: 'PENDING_DISPATCH', label: 'Chờ xuất' },
   { value: 'DISPATCHED', label: 'Đã xuất hàng' },
   { value: 'DELIVERING', label: 'Đang giao hàng' },
   { value: 'COMPLETED', label: 'Đã hoàn thành' },
@@ -96,7 +99,6 @@ export default function OutboundOrderManagement() {
     if (isOwner) {
       if (rawTab === 'dispatch') return 'dispatch';
       if (rawTab === 'parts') return 'parts';
-      if (rawTab === 'handovers') return 'handovers';
       return 'orders';
     }
     if (isTaskStaff) {
@@ -265,8 +267,33 @@ export default function OutboundOrderManagement() {
   const loadHandovers = useCallback(async () => {
     setHandoverLoading(true);
     try {
-      const data = await orderHandoverService.getAll();
-      setHandovers(Array.isArray(data) ? data : []);
+      const [data, outboundOrders] = await Promise.all([
+        orderHandoverService.getAll(),
+        outboundOrderService.getOrders(),
+      ]);
+      const outboundStatusById = new Map((Array.isArray(outboundOrders) ? outboundOrders : [])
+        .map((order) => [String(order.outboundOrderId), order.status]));
+      const handoverList = Array.isArray(data) ? data : [];
+      const details = await Promise.all(handoverList.map((handover) =>
+        handover.instrumentCount != null && handover.accessoryCount != null
+          ? Promise.resolve(null)
+          : orderHandoverService.getById(handover.orderHandoverId).catch(() => null)
+      ));
+      const normalized = handoverList.map((handover, index) => {
+        const outboundStatus = outboundStatusById.get(String(handover.outboundOrderId));
+        const effectiveStatus = outboundStatus === 'Inspected'
+          ? 'INSPECTED'
+          : (outboundStatus === 'PendingDispatch' ? 'PENDING_DISPATCH' : handover.status);
+        const detailItems = details[index]?.items || [];
+        const instrumentCount = handover.instrumentCount ?? detailItems
+          .filter((item) => item.itemType !== 'ACCESSORY' && !item.accessoryId)
+          .reduce((sum, item) => sum + Number(item.quantity || 1), 0);
+        const accessoryCount = handover.accessoryCount ?? detailItems
+          .filter((item) => item.itemType === 'ACCESSORY' || item.accessoryId)
+          .reduce((sum, item) => sum + Number(item.quantity || 1), 0);
+        return { ...handover, status: effectiveStatus, instrumentCount, accessoryCount };
+      });
+      setHandovers(normalized);
     } catch (cause) {
       console.error('Error loading handovers:', cause);
     } finally {
@@ -294,9 +321,8 @@ export default function OutboundOrderManagement() {
 
   useEffect(() => {
     loadOrders();
-    loadPartOrders();
-    loadHandovers();
-  }, [loadOrders, loadPartOrders, loadHandovers]);
+    if (activeTab !== 'handovers') loadHandovers();
+  }, [activeTab, loadOrders, loadHandovers]);
 
   useEffect(() => {
     if (activeTab !== 'parts') return undefined;
@@ -353,7 +379,10 @@ export default function OutboundOrderManagement() {
   const handleCancelHandover = async (handoverId, reason = '') => {
     try {
       await orderHandoverService.cancel(handoverId, reason);
-      await loadHandovers();
+      const cancelled = await orderHandoverService.getById(handoverId);
+      const notification = buildHandoverCancelledNotification(cancelled);
+      if (notification) notificationService.add(notification);
+      await Promise.all([loadHandovers(), loadOrders()]);
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể hủy đơn bàn giao.'));
     }
@@ -413,6 +442,19 @@ export default function OutboundOrderManagement() {
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
   const items = filteredItems.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
+  const outboundQuantityLabel = (order) => {
+    const handover = handovers.find((item) =>
+      String(item.outboundOrderId) === String(order.outboundOrderId)
+    );
+    if (!handover) return `${order.itemCount || 0} đàn`;
+
+    const instrumentCount = Number(handover.instrumentCount || 0);
+    const accessoryCount = Number(handover.accessoryCount || 0);
+    const parts = [`${instrumentCount} đàn`];
+    if (accessoryCount > 0) parts.push(`${accessoryCount} phụ kiện`);
+    return parts.join(' · ');
+  };
+
   useEffect(() => { setPage(1); }, [search, statusFilter, dateFrom, dateTo, activeTab]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
@@ -425,19 +467,19 @@ export default function OutboundOrderManagement() {
     setDateTo('');
   };
 
-  const editOrder = async (order) => {
-    try {
-      setLoading(true);
-      const detail = await outboundOrderService.getById(order.outboundOrderId);
-      navigate('/outbound-orders/create', { state: { editOrder: detail } });
-    } catch (cause) {
-      setError(apiErrorMessage(cause, 'Không thể tải chi tiết đơn xuất kho để chỉnh sửa.'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const deleteOrder = async (order) => {
+    const handover = handovers.find((item) => String(item.outboundOrderId) === String(order.outboundOrderId));
+    if (handover) {
+      const reason = await modal.prompt({
+        title: 'Hủy đơn',
+        message: `Hủy đơn bàn giao ${handover.handoverCode}? Sale Staff phụ trách sẽ nhận được thông báo.`,
+        placeholder: 'Lý do hủy đơn (tùy chọn)',
+        confirmText: 'Hủy đơn',
+        variant: 'danger',
+      });
+      if (reason !== null) await handleCancelHandover(handover.orderHandoverId, reason);
+      return;
+    }
     const confirmed = await modal.confirm({
       title: 'Xóa đơn xuất kho',
       message: `Xóa đơn xuất kho ${order.orderCode}?`,
@@ -486,6 +528,8 @@ export default function OutboundOrderManagement() {
 
   const pendingHandoverCount = handovers.filter((h) => h.status === 'PENDING').length;
   const createdHandoverCount = handovers.filter((h) => h.status === 'WAITING_PICKING' || h.status === 'OUTBOUND_CREATED').length;
+  const inspectedHandoverCount = handovers.filter((h) => h.status === 'INSPECTED').length;
+  const pendingDispatchHandoverCount = handovers.filter((h) => h.status === 'PENDING_DISPATCH').length;
   const dispatchedHandoverCount = handovers.filter((h) => ['DISPATCHED', 'DELIVERING'].includes(h.status)).length;
   const completedHandoverCount = handovers.filter((h) => h.status === 'COMPLETED').length;
   const cancelledHandoverCount = handovers.filter((h) => h.status === 'CANCELLED' || h.status === 'RETURNED').length;
@@ -522,7 +566,7 @@ export default function OutboundOrderManagement() {
                         : 'Theo dõi các nhạc cụ đã xuất khỏi kho.')))}
               </p>
             </div>
-            {activeTab === 'handovers' && (
+            {activeTab === 'handovers' && isSaleStaff && (
               <div className="outbound-heading-actions">
                 <button
                   type="button"
@@ -547,7 +591,7 @@ export default function OutboundOrderManagement() {
           </header>
 
           <div className="outbound-tab-nav">
-            {(isSaleStaff || isOwner) && (
+            {isSaleStaff && (
               <button
                 type="button"
                 className={`outbound-tab-btn ${activeTab === 'handovers' ? 'active' : ''}`}
@@ -665,6 +709,20 @@ export default function OutboundOrderManagement() {
                 <div>
                   <span className="outbound-stat-label">Chờ soạn hàng</span>
                   <strong className="outbound-stat-value">{createdHandoverCount}</strong>
+                </div>
+              </div>
+              <div className="outbound-stat-card">
+                <div className="outbound-stat-icon green"><CheckCircle2 size={22} /></div>
+                <div>
+                  <span className="outbound-stat-label">Đã kiểm hàng</span>
+                  <strong className="outbound-stat-value">{inspectedHandoverCount}</strong>
+                </div>
+              </div>
+              <div className="outbound-stat-card">
+                <div className="outbound-stat-icon orange"><Truck size={22} /></div>
+                <div>
+                  <span className="outbound-stat-label">Chờ xuất</span>
+                  <strong className="outbound-stat-value">{pendingDispatchHandoverCount}</strong>
                 </div>
               </div>
               <div className="outbound-stat-card">
@@ -839,7 +897,7 @@ export default function OutboundOrderManagement() {
                       <th>Khách hàng</th>
                       <th>Sale phụ trách</th>
                       <th>Kênh bán</th>
-                      <th>Số lượng đàn</th>
+                      <th>Số lượng</th>
                       <th>Ngày gửi</th>
                       <th>Trạng thái</th>
                       <th>Thao tác</th>
@@ -848,7 +906,7 @@ export default function OutboundOrderManagement() {
                     <tr>
                       <th style={{ width: '50px', textAlign: 'center' }}>STT</th>
                       <th>Mã phiếu</th>
-                      <th>Số lượng đàn</th>
+                      <th>Số lượng</th>
                       <th>Nhân viên phụ trách</th>
                       <th>Ngày xuất</th>
                       <th>Trạng thái</th>
@@ -985,9 +1043,12 @@ export default function OutboundOrderManagement() {
                           {item.salesChannel || 'Retail'}
                         </span>
                       </td>
-                      <td data-label="Số lượng đàn">
+                      <td data-label="Số lượng">
                         <div>
-                          <strong>{item.itemCount || 0} cây đàn</strong>
+                          <strong>
+                            {item.instrumentCount || 0} đàn
+                            {(item.accessoryCount || 0) > 0 && ` · ${item.accessoryCount} phụ kiện`}
+                          </strong>
                           {item.totalAmount > 0 && (
                             <div style={{ fontSize: '11px', color: '#059669', fontWeight: 700, marginTop: '2px' }}>
                               {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(item.totalAmount)}
@@ -1003,6 +1064,16 @@ export default function OutboundOrderManagement() {
                         {(item.status === 'WAITING_PICKING' || item.status === 'OUTBOUND_CREATED') && (
                           <span className="outbound-status assigned">
                             Chờ soạn hàng {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
+                          </span>
+                        )}
+                        {item.status === 'INSPECTED' && (
+                          <span className="outbound-status inspected">
+                            Đã kiểm hàng {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
+                          </span>
+                        )}
+                        {item.status === 'PENDING_DISPATCH' && (
+                          <span className="outbound-status assigned">
+                            Chờ xuất {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
                           </span>
                         )}
                         {item.status === 'DISPATCHED' && (
@@ -1041,7 +1112,7 @@ export default function OutboundOrderManagement() {
                           {item.status === 'PENDING' && (
                             <button
                               type="button"
-                              title="Hủy đơn bàn giao"
+                              title="Hủy đơn"
                               className="danger"
                               onClick={async () => {
                                 const reason = await modal.prompt({
@@ -1056,7 +1127,7 @@ export default function OutboundOrderManagement() {
                                 }
                               }}
                             >
-                              <Trash2 size={16} />
+                              <X size={16} />
                             </button>
                           )}
 
@@ -1080,10 +1151,10 @@ export default function OutboundOrderManagement() {
                           <span>{item.orderCode}</span>
                         </button>
                       </td>
-                      <td data-label="Số lượng đàn">
+                      <td data-label="Số lượng">
                         <span className="outbound-count-pill">
                           <Package size={13} />
-                          <strong>{item.itemCount || 0}</strong> cây đàn
+                          <strong>{outboundQuantityLabel(item)}</strong>
                         </span>
                       </td>
                       <td data-label="Nhân viên phụ trách">
@@ -1127,23 +1198,14 @@ export default function OutboundOrderManagement() {
                               >
                                 <Eye size={16} />
                               </button>
-                              {!isStaff && (
+                              {!isStaff && ['Draft', 'PendingReview', 'Assigned', 'Picking', 'Inspected'].includes(item.status) && (
                                 <button
                                   type="button"
-                                  title="Sửa đơn"
-                                  onClick={() => editOrder(item)}
-                                >
-                                  <Pencil size={16} />
-                                </button>
-                              )}
-                              {!isStaff && item.status !== 'Completed' && (
-                                <button
-                                  type="button"
-                                  title="Xóa đơn"
+                                  title={handovers.some((h) => String(h.outboundOrderId) === String(item.outboundOrderId)) ? 'Hủy đơn' : 'Xóa đơn'}
                                   className="danger"
                                   onClick={() => deleteOrder(item)}
                                 >
-                                  <Trash2 size={16} />
+                                  {handovers.some((h) => String(h.outboundOrderId) === String(item.outboundOrderId)) ? <X size={16} /> : <Trash2 size={16} />}
                                 </button>
                               )}
                             </>
@@ -1185,7 +1247,7 @@ export default function OutboundOrderManagement() {
           )}
 
           {/* Create Handover Modal */}
-          {showCreateHandoverModal && (
+          {showCreateHandoverModal && isSaleStaff && (
             <CreateHandoverModal
               isOpen={showCreateHandoverModal}
               onClose={() => setShowCreateHandoverModal(false)}
@@ -1202,6 +1264,7 @@ export default function OutboundOrderManagement() {
               handoverSummary={selectedHandover}
               onClose={() => setSelectedHandover(null)}
               isOwnerOrAdmin={isOwnerOrAdmin}
+              isSaleStaff={isSaleStaff}
               onCreateOutbound={(ho) => {
                 setSelectedHandover(null);
                 navigate(`/outbound-orders/create?handoverId=${ho.orderHandoverId}`);

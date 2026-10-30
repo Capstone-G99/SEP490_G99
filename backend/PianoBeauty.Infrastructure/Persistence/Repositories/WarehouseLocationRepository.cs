@@ -61,8 +61,41 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 IssuedAt = a.RepairPart.RepairDetail.RepairOrder.MaterialsIssuedAt ?? a.RepairPart.RepairDetail.RepairOrder.CreatedAt,
                 ReturnedAt = a.UsedQuantity != null ? (DateTime?)a.RepairPart.UpdatedAt : null
             } }).ToListAsync(cancellationToken);
+        var repairOrderIds = withdrawals.Select(w => w.Value.RepairOrderId).Distinct().ToList();
+        var roundRows = await _context.RepairDetails.AsNoTracking()
+            .Where(d => repairOrderIds.Contains(d.RepairOrderId))
+            .Select(d => new { d.RepairDetailId, d.RepairOrderId, d.Status, d.CreatedAt })
+            .ToListAsync(cancellationToken);
+        var roundMetadata = roundRows.GroupBy(d => d.RepairOrderId).SelectMany(group =>
+        {
+            var ordered = group.OrderBy(d => d.CreatedAt).ThenBy(d => d.RepairDetailId).ToList();
+            var currentId = group.Max(d => d.RepairDetailId);
+            return ordered.Select((detail, index) => new
+            {
+                detail.RepairDetailId,
+                Number = index + 1,
+                Total = ordered.Count,
+                IsCurrent = detail.RepairDetailId == currentId,
+                detail.Status,
+                detail.CreatedAt
+            });
+        }).ToDictionary(d => d.RepairDetailId);
         foreach (var withdrawal in withdrawals)
         {
+            if (roundMetadata.TryGetValue(withdrawal.Value.RepairDetailId, out var round))
+            {
+                withdrawal.Value.RepairRound = round.Number;
+                withdrawal.Value.TotalRepairRounds = round.Total;
+                withdrawal.Value.IsCurrentRepairRound = round.IsCurrent;
+                withdrawal.Value.RepairRoundStatus = round.Status;
+                // Older allocations did not persist their own issue timestamp. Do not
+                // relabel them with the latest round's MaterialsIssuedAt.
+                if (!round.IsCurrent)
+                {
+                    withdrawal.Value.IssuedAt = round.CreatedAt;
+                    withdrawal.Value.IsIssuedAtEstimated = true;
+                }
+            }
             withdrawal.Value.IssuedAt = DateTime.SpecifyKind(withdrawal.Value.IssuedAt, DateTimeKind.Utc);
             if (withdrawal.Value.ReturnedAt is DateTime returnedAt)
                 withdrawal.Value.ReturnedAt = DateTime.SpecifyKind(returnedAt, DateTimeKind.Utc);
