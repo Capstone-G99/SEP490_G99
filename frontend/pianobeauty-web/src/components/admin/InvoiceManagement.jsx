@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { createPortal } from "react-dom";
 import {
   FileText,
@@ -42,9 +42,10 @@ import {
   FilePlus,
   ExternalLink,
 } from "lucide-react";
-import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice } from "../../services/invoiceService";
+import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice, validateInvoiceFileName } from "../../services/invoiceService";
 import { salesContractService, cleanContainerName } from "../../services/salesContractService";
 import { notificationService } from "../../services/notificationService";
+import modal from "../../services/modalService";
 import "./SalesContractManagement.css";
 import "./InvoiceManagement.css";
 
@@ -105,7 +106,11 @@ export function InvoiceManagement({
   onNavigateToContract = null,
 }) {
   const navigate = useNavigate();
-  const [invoices, setInvoices] = useState([]);
+  const location = useLocation();
+
+  const lastLocationKeyRef = useRef(location.key);
+
+  const [invoices, setInvoices] = useState(() => invoiceService.getAll());
   const [selectedSupplierModal, setSelectedSupplierModal] = useState(null);
   const [contracts, setContracts] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -117,18 +122,31 @@ export function InvoiceManagement({
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 10;
 
-  // Modals state
-  const [viewingInvoice, setViewingInvoice] = useState(null);
+  // Modals state - Mặc định khi chuyển tab Hóa đơn thương mại sẽ xem danh sách (list) thay vì xem chi tiết
+  const [viewingInvoice, setViewingInvoice] = useState(initialInvoiceToView || null);
   const [viewingDocPage, setViewingDocPage] = useState(1);
-  const [viewDocAll, setViewDocAll] = useState(false);
   const [isExportingOriginal, setIsExportingOriginal] = useState(false);
   const DOC_PAGE_SIZE = 10;
+
+  const handleBackToList = () => {
+    setViewingInvoice(null);
+  };
 
   useEffect(() => {
     if (initialInvoiceToView) {
       setViewingInvoice(initialInvoiceToView);
     }
   }, [initialInvoiceToView]);
+
+  // Khi chuyển qua tab Hóa đơn thương mại (hoặc bấm submenu Sidebar): mặc định xem danh sách thay vì xem chi tiết
+  useEffect(() => {
+    if (lastLocationKeyRef.current !== location.key) {
+      lastLocationKeyRef.current = location.key;
+      if (!initialInvoiceToView) {
+        setViewingInvoice(null);
+      }
+    }
+  }, [location.key, initialInvoiceToView]);
 
   // Payment Note Modal state
   const [exchangeRate, setExchangeRate] = useState(163.32);
@@ -181,6 +199,23 @@ export function InvoiceManagement({
   }, []);
 
   const handleOpenPaymentNote = (invoice) => {
+    if (!invoice) return;
+    const contract = contracts.find(
+      (c) =>
+        (invoice.contractId && String(c.contractId) === String(invoice.contractId)) ||
+        (invoice.contractNo && c.contractNo && c.contractNo.toLowerCase() === invoice.contractNo.toLowerCase())
+    );
+    const effStatus = getEffectiveInvoiceStatus(invoice, contract);
+    const isConfirmed = Boolean(
+      effStatus &&
+      effStatus !== "PendingConfirmation" &&
+      effStatus !== "Draft" &&
+      effStatus !== "Cancelled"
+    );
+    if (!isConfirmed) {
+      notify("warning", "Chỉ được lập hoặc xem Ghi chú thanh toán sau khi Commercial Invoice đã được xác nhận!", "Chưa xác nhận Invoice");
+      return;
+    }
     fetchLiveRate();
     setPaymentNoteModalInvoice(invoice);
     if (invoice.paymentNote) {
@@ -288,10 +323,13 @@ export function InvoiceManagement({
     const invoiceNo = String(inv?.invoiceNo || "");
     const invoiceId = inv?.invoiceId || inv?.id;
 
-    return receivingRecords.find((record) =>
+    const matches = receivingRecords.filter((record) =>
       (invoiceNo && String(record.invoiceNo || "") === invoiceNo)
       || (invoiceId != null && String(record.sourceInvoiceId || "") === String(invoiceId))
     );
+    if (matches.length === 0) return null;
+    const completed = matches.find((r) => r.status === "Completed" || r.status === "PartiallyReceived");
+    return completed || matches[0];
   };
 
   const hasReceivingRecord = (inv) => Boolean(getReceivingRecord(inv));
@@ -597,6 +635,18 @@ export function InvoiceManagement({
       if (Array.isArray(remoteContracts)) {
         setContracts(remoteContracts);
       }
+
+      setViewingInvoice((current) => {
+        if (!current) {
+          return null;
+        }
+        const updated = finalInvoices.find(
+          (i) =>
+            (i.invoiceId && i.invoiceId === current.invoiceId) ||
+            (i.invoiceNo && i.invoiceNo === current.invoiceNo)
+        );
+        return updated || current;
+      });
       notificationService.checkPortArrivalSchedules(finalInvoices);
     } catch (err) {
       console.warn("Could not fetch remote invoices from DB:", err);
@@ -696,6 +746,21 @@ export function InvoiceManagement({
   // Cancel invoice transaction & linked Sales Contract
   const handleConfirmCancel = async () => {
     if (!cancellingInvoice) return;
+    const targetContract = contracts.find(
+      (c) =>
+        (cancellingInvoice.contractId && String(c.contractId) === String(cancellingInvoice.contractId)) ||
+        (cancellingInvoice.contractNo && c.contractNo && c.contractNo.toLowerCase() === cancellingInvoice.contractNo.toLowerCase())
+    );
+    const effStatus = getEffectiveInvoiceStatus(cancellingInvoice, targetContract);
+    if (
+      ["ContainerAtWarehouse", "AwaitingReceiving", "WaitingReceiving", "Completed", "Paid"].includes(effStatus) ||
+      hasReceivingRecord(cancellingInvoice) ||
+      cancellingInvoice.status === "ContainerAtWarehouse"
+    ) {
+      notify("error", "Không thể hủy giao dịch: Đơn hàng đã ở trạng thái Container đã đến kho hoặc đang/đã nhập kho.");
+      setCancellingInvoice(null);
+      return;
+    }
     setIsSubmittingCancel(true);
     try {
       const invNo = cancellingInvoice.invoiceNo;
@@ -894,6 +959,20 @@ export function InvoiceManagement({
   // Handle File Selected for Import
   const handleFileSelected = async (file) => {
     if (!file) return;
+
+    // Validate filename format: Commercial Invoice  <Số HĐ> (trong đó <Số HĐ> phải trùng với Sales Contract)
+    const validation = validateInvoiceFileName(file.name, targetContract?.contractNo);
+    if (!validation.isValid) {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      notify("error", validation.error, "Lỗi định dạng file Invoice");
+      await modal.alert(
+        `❌ TỪ CHỐI IMPORT COMMERCIAL INVOICE:\n\n${validation.error}\n\nQuy định: File phải có định dạng "Commercial Invoice  <Số HĐ>" (Ví dụ: "Commercial Invoice  ${targetContract?.contractNo || 'EP-260925'}.pdf") và số hợp đồng phải trùng khớp với Sales Contract!`,
+        "Từ chối import Commercial Invoice",
+        { variant: "error" }
+      );
+      return;
+    }
+
     setImportLoading(true);
     try {
       let parsed;
@@ -993,6 +1072,7 @@ export function InvoiceManagement({
       setImportPreview(null);
       setImportReconciliation(null);
       originalImportFileRef.current = null;
+      setViewingInvoice(saved);
       notify("success", `Đã lưu Commercial Invoice số ${saved.invoiceNo} thành công! Hợp đồng tự động chuyển sang trạng thái "${isMatched ? "Trùng khớp" : "Sai lệch"}".`);
 
       if (onImportComplete) {
@@ -1048,9 +1128,8 @@ export function InvoiceManagement({
   const docItems = viewingInvoice?.items || [];
   const totalDocPages = Math.ceil(docItems.length / DOC_PAGE_SIZE) || 1;
   const paginatedDocItems = useMemo(() => {
-    if (viewDocAll) return docItems;
     return docItems.slice((viewingDocPage - 1) * DOC_PAGE_SIZE, viewingDocPage * DOC_PAGE_SIZE);
-  }, [docItems, viewingDocPage, viewDocAll]);
+  }, [docItems, viewingDocPage]);
 
   return (
     <div className={`inv-container ${viewingInvoice ? "inv-commercial-document-view" : ""}`}>
@@ -1352,7 +1431,6 @@ export function InvoiceManagement({
                                   onClick={() => {
                                     setViewingInvoice(inv);
                                     setViewingDocPage(1);
-                                    setViewDocAll(false);
                                   }}
                                   title="Xem chi tiết hóa đơn thương mại"
                                 >
@@ -1586,24 +1664,48 @@ export function InvoiceManagement({
                               >
                                 <Ban size={13} /> Đã hủy
                               </span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                                style={{
-                                  padding: "4px 9px",
-                                  fontSize: "12px",
-                                  color: "#dc2626",
-                                  borderColor: "#fca5a5",
-                                  background: "#fff5f5",
-                                  fontWeight: 600,
-                                }}
-                                onClick={() => setCancellingInvoice(inv)}
-                                title="Hủy giao dịch (hủy Invoice và Sales Contract liên kết)"
-                              >
-                                <Ban size={13} /> Hủy
-                              </button>
-                            )}
+                            ) : (() => {
+                              const isCancelDisabled = [
+                                "ContainerAtWarehouse",
+                                "AwaitingReceiving",
+                                "WaitingReceiving",
+                                "Completed",
+                                "Paid",
+                              ].includes(effectiveStatus) ||
+                              hasReceivingRecord(inv) ||
+                              inv.status === "ContainerAtWarehouse" ||
+                              inv.status === "AwaitingReceiving" ||
+                              inv.status === "Completed";
+
+                              return (
+                                <button
+                                  type="button"
+                                  className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                                  disabled={isCancelDisabled}
+                                  style={{
+                                    padding: "4px 9px",
+                                    fontSize: "12px",
+                                    color: isCancelDisabled ? "#94a3b8" : "#dc2626",
+                                    borderColor: isCancelDisabled ? "#cbd5e1" : "#fca5a5",
+                                    background: isCancelDisabled ? "#f1f5f9" : "#fff5f5",
+                                    fontWeight: 600,
+                                    cursor: isCancelDisabled ? "not-allowed" : "pointer",
+                                    opacity: isCancelDisabled ? 0.55 : 1,
+                                  }}
+                                  onClick={() => {
+                                    if (isCancelDisabled) return;
+                                    setCancellingInvoice(inv);
+                                  }}
+                                  title={
+                                    isCancelDisabled
+                                      ? "Không thể hủy: Đơn hàng đã ở trạng thái Container đã đến kho hoặc đang/đã nhập kho."
+                                      : "Hủy giao dịch (hủy Invoice và Sales Contract liên kết)"
+                                  }
+                                >
+                                  <Ban size={13} /> Hủy
+                                </button>
+                              );
+                            })()}
                           </div>
                         );
                       })()}
@@ -2562,26 +2664,96 @@ export function InvoiceManagement({
       {viewingInvoice && (
         <div className="inv-document-page-view">
           <nav className="workflow-breadcrumb" aria-label="Breadcrumb">
-            <button type="button" onClick={() => setViewingInvoice(null)}>Hóa đơn thương mại</button>
+            <button type="button" onClick={handleBackToList}>Commercial Invoice</button>
             <ChevronRight size={14} />
             <span>{viewingInvoice.invoiceNo}</span>
           </nav>
           <div className="inv-document-page-shell">
             <div className="inv-document-detail-header">
-              <h2>
-                <Receipt size={20} color="#7c3aed" />
-                Văn Bản Hóa Đơn Thương Mại (Commercial Invoice): {viewingInvoice.invoiceNo}
-              </h2>
+              <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                <h2 style={{ margin: 0 }}>
+                  <Receipt size={20} color="#7c3aed" />
+                  Văn Bản Hóa Đơn Thương Mại (Commercial Invoice): {viewingInvoice.invoiceNo}
+                </h2>
+                {invoices.length > 1 && (
+                  <select
+                    value={viewingInvoice.invoiceId || viewingInvoice.invoiceNo}
+                    onChange={(e) => {
+                      const selected = invoices.find(
+                        (i) => String(i.invoiceId) === e.target.value || i.invoiceNo === e.target.value
+                      );
+                      if (selected) {
+                        setViewingInvoice(selected);
+                        setViewingDocPage(1);
+                      }
+                    }}
+                    style={{
+                      fontSize: "12.5px",
+                      padding: "4px 10px",
+                      borderRadius: "6px",
+                      border: "1px solid #c4b5fd",
+                      background: "#faf5ff",
+                      color: "#6d28d9",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                    title="Chuyển nhanh sang xem hóa đơn khác"
+                  >
+                    {invoices.map((inv) => (
+                      <option key={inv.invoiceId || inv.invoiceNo} value={inv.invoiceId || inv.invoiceNo}>
+                        Invoice: {inv.invoiceNo} {inv.contractNo ? `(HĐ: ${inv.contractNo})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
               <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                <button
-                  type="button"
-                  className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                  style={{ color: "#7c3aed", borderColor: "#c4b5fd", background: "#faf5ff" }}
-                  onClick={() => handleOpenPaymentNote(viewingInvoice)}
-                  title="Ghi chú thanh toán"
-                >
-                  <Receipt size={14} /> Ghi chú thanh toán
-                </button>
+                {(() => {
+                  const linkedContract = contracts.find(
+                    (c) =>
+                      (viewingInvoice.contractId && String(c.contractId) === String(viewingInvoice.contractId)) ||
+                      (viewingInvoice.contractNo && c.contractNo && c.contractNo.toLowerCase() === viewingInvoice.contractNo.toLowerCase())
+                  );
+                  const effStatus = getEffectiveInvoiceStatus(viewingInvoice, linkedContract);
+                  const isConfirmed = Boolean(
+                    effStatus &&
+                    effStatus !== "PendingConfirmation" &&
+                    effStatus !== "Draft" &&
+                    effStatus !== "Cancelled"
+                  );
+
+                  return (
+                    <button
+                      type="button"
+                      className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                      disabled={!isConfirmed}
+                      style={
+                        !isConfirmed
+                          ? {
+                              color: "#94a3b8",
+                              borderColor: "#cbd5e1",
+                              background: "#f1f5f9",
+                              cursor: "not-allowed",
+                              opacity: 0.6,
+                            }
+                          : {
+                              color: "#7c3aed",
+                              borderColor: "#c4b5fd",
+                              background: "#faf5ff",
+                              cursor: "pointer",
+                            }
+                      }
+                      onClick={() => handleOpenPaymentNote(viewingInvoice)}
+                      title={
+                        !isConfirmed
+                          ? "Chưa xác nhận Invoice: Vui lòng Xác Nhận Commercial Invoice trước khi lập/xem Ghi chú thanh toán."
+                          : "Ghi chú thanh toán"
+                      }
+                    >
+                      <Receipt size={14} /> Ghi chú thanh toán
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   className="sbm-btn sbm-btn-outline sbm-btn-sm"
@@ -2594,7 +2766,7 @@ export function InvoiceManagement({
                 <button
                   type="button"
                   className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                  onClick={() => setViewingInvoice(null)}
+                  onClick={handleBackToList}
                 >
                   <ArrowLeft size={16} /> Quay lại
                 </button>
@@ -2703,7 +2875,7 @@ export function InvoiceManagement({
                   </thead>
                   <tbody>
                     {paginatedDocItems.map((item, i) => {
-                      const itemIdx = viewDocAll ? i + 1 : (viewingDocPage - 1) * DOC_PAGE_SIZE + i + 1;
+                      const itemIdx = (viewingDocPage - 1) * DOC_PAGE_SIZE + i + 1;
                       return (
                         <tr key={i}>
                           <td style={{ textAlign: "center" }}>{item.no || itemIdx}</td>
@@ -2757,16 +2929,8 @@ export function InvoiceManagement({
                 </table>
 
                 {/* Doc Pagination Controls */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-                  <button
-                    type="button"
-                    className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                    onClick={() => setViewDocAll(!viewDocAll)}
-                  >
-                    {viewDocAll ? "Xem phân trang (10 mục/trang)" : `Xem toàn bộ tất cả ${docItems.length} sản phẩm`}
-                  </button>
-
-                  {!viewDocAll && totalDocPages > 1 && (
+                {totalDocPages > 1 && (
+                  <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", marginBottom: "20px" }}>
                     <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
                       <button
                         type="button"
@@ -2788,8 +2952,8 @@ export function InvoiceManagement({
                         <ChevronRight size={13} />
                       </button>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 <section className="inv-invoice-detail-card inv-invoice-bank-card">
                   <h3>Thông tin ngân hàng</h3>
@@ -2868,7 +3032,7 @@ export function InvoiceManagement({
               <button
                 type="button"
                 className="sbm-btn sbm-btn-outline"
-                onClick={() => setViewingInvoice(null)}
+                onClick={handleBackToList}
               >
                 <ArrowLeft size={16} /> Quay lại danh sách
               </button>

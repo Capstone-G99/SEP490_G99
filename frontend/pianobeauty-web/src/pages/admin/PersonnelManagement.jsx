@@ -4,6 +4,7 @@ import { getCurrentUser } from "../../api/authStorage.js";
 import userService from "../../api/userService.js";
 import { apiErrorMessage } from "../../api/apiError.js";
 import { businessGet, businessPost } from "../../api/businessService.js";
+import modal from "../../services/modalService.js";
 
 import {
   Users,

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Application.Features.WarehouseLocations.DTOs;
@@ -27,6 +28,23 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             .Where(e => entryIds.Contains(e.ReceivingQuantityEntryId)).ToDictionaryAsync(e => e.ReceivingQuantityEntryId, cancellationToken);
         
         var allLotIds = lots.Select(l => l.SparePartLotId).ToList();
+        var applications = await _context.InventoryAuditStockApplications.AsNoTracking()
+            .OrderBy(a => a.AppliedAt).ToListAsync(cancellationToken);
+        var reviewerIds = applications.Select(a => a.AppliedBy).Distinct().ToList();
+        var reviewers = await _context.Users.AsNoTracking().Where(u => reviewerIds.Contains(u.UserId))
+            .ToDictionaryAsync(u => u.UserId, u => u.FullName, cancellationToken);
+        var adjustments = applications.SelectMany(application =>
+            (JsonSerializer.Deserialize<List<PartStockAdjustmentDto>>(application.ChangesJson, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [])
+                .Where(change => change.SparePartId.HasValue && (change.SparePartLotId.HasValue
+                    ? allLotIds.Contains(change.SparePartLotId.Value) : change.LocationId.HasValue && ids.Contains(change.LocationId.Value)))
+                .Select(change =>
+                {
+                    change.ReportId = application.ReportId;
+                    change.TaskId = application.TaskId;
+                    change.AppliedAt = DateTime.SpecifyKind(application.AppliedAt, DateTimeKind.Utc);
+                    change.ApprovedBy = reviewers.GetValueOrDefault(application.AppliedBy) ?? $"Người dùng #{application.AppliedBy}";
+                    return change;
+                })).ToList();
         var withdrawals = await _context.RepairMaterialAllocations.AsNoTracking().Where(a => allLotIds.Contains(a.SparePartLotId))
             .Select(a => new { a.SparePartLotId, Value = new PartWithdrawalDto
             {
@@ -43,6 +61,12 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 IssuedAt = a.RepairPart.RepairDetail.RepairOrder.MaterialsIssuedAt ?? a.RepairPart.RepairDetail.RepairOrder.CreatedAt,
                 ReturnedAt = a.UsedQuantity != null ? (DateTime?)a.RepairPart.UpdatedAt : null
             } }).ToListAsync(cancellationToken);
+        foreach (var withdrawal in withdrawals)
+        {
+            withdrawal.Value.IssuedAt = DateTime.SpecifyKind(withdrawal.Value.IssuedAt, DateTimeKind.Utc);
+            if (withdrawal.Value.ReturnedAt is DateTime returnedAt)
+                withdrawal.Value.ReturnedAt = DateTime.SpecifyKind(returnedAt, DateTimeKind.Utc);
+        }
 
         var result = lots.Select(l =>
         {
@@ -65,6 +89,8 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 PartName = l.SparePart.PartName,
                 PartCode = l.SparePart.PartCode,
                 ContainerName = l.ContainerName,
+                Unit = l.SparePart.Unit,
+                StockAdjustments = adjustments.Where(a => a.SparePartLotId == l.SparePartLotId).ToList(),
                 BoxCode = boxCode,
                 Notes = entry?.Notes,
                 ReceivingQuantityEntryId = l.ReceivingQuantityEntryId,
@@ -73,7 +99,7 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 ReceivedQuantity = l.ReceivedQuantity,
                 RemainingQuantity = l.RemainingQuantity,
                 UnitCost = l.UnitCost,
-                ReceivedAt = l.ReceivedAt,
+                ReceivedAt = DateTime.SpecifyKind(l.ReceivedAt, DateTimeKind.Utc),
                 Withdrawals = withdrawals.Where(w => w.SparePartLotId == l.SparePartLotId).Select(w => w.Value).ToList()
             };
         }).ToList();
@@ -124,12 +150,14 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 SparePartId = part.SparePartId,
                 PartName = part.PartName,
                 PartCode = part.PartCode ?? "",
+                Unit = part.Unit,
+                StockAdjustments = adjustments.Where(a => a.SparePartLotId == null && a.SparePartId == part.SparePartId && a.LocationId == part.LocationId).ToList(),
                 ContainerName = containerName,
                 BoxCode = boxCode ?? containerName,
                 ReceivedQuantity = receivedQty,
                 RemainingQuantity = quantity,
                 UnitCost = part.UnitPrice,
-                ReceivedAt = part.CreatedAt
+                ReceivedAt = DateTime.SpecifyKind(part.CreatedAt, DateTimeKind.Utc)
             });
         }
         return result;

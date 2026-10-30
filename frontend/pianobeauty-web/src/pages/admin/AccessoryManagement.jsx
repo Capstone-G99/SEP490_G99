@@ -212,7 +212,7 @@ export default function AccessoryManagement() {
     setFormData({
       ...EMPTY_FORM,
       accessoryCode: `ACC-${dateCode}-${randSeq}`,
-      locationId: accLoc ? accLoc.locationId : (locations[0]?.locationId || ""),
+      locationId: accLoc?.locationId || "",
     });
     setFormError("");
     setIsFormOpen(true);
@@ -237,6 +237,9 @@ export default function AccessoryManagement() {
   };
 
   // Submit Form
+  const formLocationId = editingItem ? editingItem.locationId : formData.locationId;
+  const formLocation = locations.find((location) => Number(location.locationId) === Number(formLocationId)) || editingItem?.location;
+
   const handleSubmitForm = async (e) => {
     e.preventDefault();
     setFormError("");
@@ -262,7 +265,8 @@ export default function AccessoryManagement() {
         stockQuantity: Number(formData.stockQuantity) || 0,
         purchasePrice: Math.max(0, Number(formData.purchasePrice) || 0),
         unitPrice: Math.max(0, Number(formData.unitPrice) || 0),
-        locationId: formData.locationId ? Number(formData.locationId) : null,
+        // Updates omit location entirely so an information edit cannot move stock.
+        ...(!editingItem ? { locationId: formData.locationId ? Number(formData.locationId) : null } : {}),
         notes: formData.notes?.trim() || null,
       };
 
@@ -614,35 +618,58 @@ export default function AccessoryManagement() {
       {/* MODAL: Thêm / Sửa Phụ Kiện */}
       {isFormOpen && (
         <div className="am-modal-overlay" onClick={() => !isSubmitting && setIsFormOpen(false)}>
-          <div className="am-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="am-modal am-accessory-form-modal" role="dialog" aria-modal="true" aria-labelledby="am-form-title" onClick={(e) => e.stopPropagation()}>
             <div className="am-modal-header">
-              <h3 className="am-modal-title">
-                {editingItem ? "Chỉnh sửa phụ kiện" : "Thêm mới phụ kiện vào kho"}
-              </h3>
+              <div className="am-form-heading">
+                <span className="am-form-heading-icon"><Package size={23} /></span>
+                <div>
+                  <h3 id="am-form-title" className="am-modal-title">
+                    {editingItem ? "Chỉnh sửa phụ kiện" : "Thêm phụ kiện vào kho"}
+                  </h3>
+                  <p>Cập nhật thông tin, số lượng và giá phụ kiện.</p>
+                </div>
+              </div>
               <button
                 type="button"
                 className="am-btn am-btn-ghost"
                 onClick={() => setIsFormOpen(false)}
                 disabled={isSubmitting}
+                aria-label="Đóng"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmitForm}>
+            <form className="am-accessory-form" onSubmit={handleSubmitForm}>
               <div className="am-modal-body">
                 {formError && (
-                  <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", padding: "10px 14px", borderRadius: "8px", marginBottom: "16px", fontSize: "12px", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <div className="am-form-error" role="alert">
                     <AlertTriangle size={15} />
                     <span>{formError}</span>
                   </div>
                 )}
 
-                <div className="am-form-grid">
-                  {/* Mã phụ kiện */}
+<section className="am-form-section">
+<h4 className="am-form-section-title"><Tag size={16} /> Thông tin phụ kiện</h4>
+<div className="am-form-grid ">
+{/* Tên phụ kiện */}
+                  <div className="am-form-group am-form-col-full">
+                    <label className="am-label" htmlFor="am-name">
+                      Tên phụ kiện <span className="req">*</span>
+                    </label>
+                    <input id="am-name"
+                      type="text"
+                      required
+                      className="am-input"
+                      placeholder="Ví dụ: Ghế đàn Piano tăng đơ, Khăn phủ phím đàn..."
+                      value={formData.accessoryName}
+                      onChange={(e) => setFormData({ ...formData, accessoryName: e.target.value })}
+                    />
+                  </div>
+{/* Mã phụ kiện */}
                   <div className="am-form-group">
-                    <label className="am-label">Mã định danh phụ kiện</label>
-                    <input
+                    <label className="am-label" htmlFor="am-code">Mã định danh phụ kiện</label>
+                    <input id="am-code"
                       type="text"
                       className="am-input"
                       placeholder="ACC-20261022-001 (hoặc để trống tự sinh)"
@@ -650,11 +677,21 @@ export default function AccessoryManagement() {
                       onChange={(e) => setFormData({ ...formData, accessoryCode: e.target.value })}
                     />
                   </div>
-
-                  {/* Phân loại danh mục */}
+{/* Thương hiệu */}
                   <div className="am-form-group">
-                    <label className="am-label">Phân loại phụ kiện</label>
-                    <select
+                    <label className="am-label" htmlFor="am-brand">Thương hiệu</label>
+                    <input id="am-brand"
+                      type="text"
+                      className="am-input"
+                      placeholder="VD: YAMAHA, KAWAI, hoặc để trống..."
+                      value={formData.brand}
+                      onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
+                    />
+                  </div>
+{/* Phân loại danh mục */}
+                  <div className="am-form-group">
+                    <label className="am-label" htmlFor="am-category">Phân loại phụ kiện</label>
+                    <select id="am-category"
                       className="am-input"
                       value={formData.category}
                       onChange={(e) => setFormData({ ...formData, category: e.target.value })}
@@ -666,38 +703,10 @@ export default function AccessoryManagement() {
                       ))}
                     </select>
                   </div>
-
-                  {/* Thương hiệu */}
+{/* Đơn vị tính */}
                   <div className="am-form-group">
-                    <label className="am-label">Thương hiệu</label>
-                    <input
-                      type="text"
-                      className="am-input"
-                      placeholder="VD: YAMAHA, KAWAI, hoặc để trống..."
-                      value={formData.brand}
-                      onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Tên phụ kiện */}
-                  <div className="am-form-group am-form-col-full">
-                    <label className="am-label">
-                      Tên phụ kiện <span className="req">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      className="am-input"
-                      placeholder="Ví dụ: Ghế đàn Piano tăng đơ, Khăn phủ phím đàn..."
-                      value={formData.accessoryName}
-                      onChange={(e) => setFormData({ ...formData, accessoryName: e.target.value })}
-                    />
-                  </div>
-
-                  {/* Đơn vị tính */}
-                  <div className="am-form-group">
-                    <label className="am-label">Đơn vị tính</label>
-                    <select
+                    <label className="am-label" htmlFor="am-unit">Đơn vị tính</label>
+                    <select id="am-unit"
                       className="am-input"
                       value={formData.unit}
                       onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
@@ -709,13 +718,17 @@ export default function AccessoryManagement() {
                       ))}
                     </select>
                   </div>
-
-                  {/* Số lượng tồn kho */}
+</div>
+</section>
+<section className="am-form-section">
+<h4 className="am-form-section-title"><Boxes size={16} /> Tồn kho & giá</h4>
+<div className="am-form-grid am-form-grid-prices">
+{/* Số lượng tồn kho */}
                   <div className="am-form-group">
-                    <label className="am-label">
+                    <label className="am-label" htmlFor="am-stock">
                       Số lượng tồn kho <span className="req">*</span>
                     </label>
-                    <input
+                    <input id="am-stock"
                       type="number"
                       min="0"
                       required
@@ -724,28 +737,10 @@ export default function AccessoryManagement() {
                       onChange={(e) => setFormData({ ...formData, stockQuantity: e.target.value })}
                     />
                   </div>
-
-                  {/* Vị trí kệ lưu kho */}
+{/* Giá nhập */}
                   <div className="am-form-group">
-                    <label className="am-label">Vị trí kệ lưu trữ</label>
-                    <select
-                      className="am-input"
-                      value={formData.locationId}
-                      onChange={(e) => setFormData({ ...formData, locationId: e.target.value })}
-                    >
-                      <option value="">— Chưa xếp vị trí kho —</option>
-                      {locations.map((l) => (
-                        <option key={l.locationId} value={l.locationId}>
-                          {l.locationCode} - {l.locationName} ({l.zone || l.locationType})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Giá nhập */}
-                  <div className="am-form-group">
-                    <label className="am-label">Đơn giá nhập (VNĐ)</label>
-                    <input
+                    <label className="am-label" htmlFor="am-purchase-price">Đơn giá nhập (VNĐ)</label>
+                    <input id="am-purchase-price"
                       type="number"
                       min="0"
                       step="1000"
@@ -754,11 +749,10 @@ export default function AccessoryManagement() {
                       onChange={(e) => setFormData({ ...formData, purchasePrice: e.target.value })}
                     />
                   </div>
-
-                  {/* Giá bán niêm yết */}
+{/* Giá bán niêm yết */}
                   <div className="am-form-group">
-                    <label className="am-label">Đơn giá bán niêm yết (VNĐ)</label>
-                    <input
+                    <label className="am-label" htmlFor="am-sale-price">Đơn giá bán niêm yết (VNĐ)</label>
+                    <input id="am-sale-price"
                       type="number"
                       min="0"
                       step="1000"
@@ -767,11 +761,27 @@ export default function AccessoryManagement() {
                       onChange={(e) => setFormData({ ...formData, unitPrice: e.target.value })}
                     />
                   </div>
-
-                  {/* Ghi chú */}
+</div>
+</section>
+<section className="am-form-section">
+  <div className="am-form-section-heading">
+    <h4 className="am-form-section-title" id="am-storage-label"><MapPin size={16} /> Vị trí kệ lưu trữ</h4>
+    <span className="am-readonly-badge">Chỉ xem</span>
+  </div>
+  <div className="am-storage-value" role="group" aria-labelledby="am-storage-label">
+    <MapPin size={20} aria-hidden="true" />
+    <div>
+      <strong>{formLocation?.locationCode || (formLocationId ? 'Vị trí #' + formLocationId : 'Chưa xếp vị trí kho')}</strong>
+      {formLocation && <p>{[formLocation.zone, formLocation.aisle, formLocation.rack ? 'Ô ' + formLocation.rack : formLocation.locationName].filter(Boolean).join(' › ') || formLocation.locationName}</p>}
+    </div>
+  </div>
+  <p className="am-field-hint">Vị trí được ghi nhận từ hoạt động nhập kho hoặc điều chuyển.</p>
+</section>
+<section className="am-form-section">
+{/* Ghi chú */}
                   <div className="am-form-group am-form-col-full">
-                    <label className="am-label">Ghi chú & Nguồn gốc nhập</label>
-                    <textarea
+                    <label className="am-label" htmlFor="am-notes">Ghi chú & Nguồn gốc nhập</label>
+                    <textarea id="am-notes"
                       rows={2}
                       className="am-textarea"
                       placeholder="Ghi chú về xuất xứ, tình trạng, quy cách đóng gói..."
@@ -779,7 +789,7 @@ export default function AccessoryManagement() {
                       onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                     />
                   </div>
-                </div>
+</section>
               </div>
 
               <div className="am-modal-footer">
@@ -801,9 +811,9 @@ export default function AccessoryManagement() {
                       <RefreshCw size={14} className="spm-spin" /> Đang lưu...
                     </>
                   ) : editingItem ? (
-                    "✓ Cập nhật thay đổi"
+                    "Lưu thay đổi"
                   ) : (
-                    "✓ Lưu phụ kiện vào kho"
+                    "Thêm phụ kiện"
                   )}
                 </button>
               </div>

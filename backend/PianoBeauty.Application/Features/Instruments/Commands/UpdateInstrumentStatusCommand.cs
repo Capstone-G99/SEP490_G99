@@ -73,7 +73,7 @@ public class UpdateInstrumentStatusCommandValidator : AbstractValidator<UpdateIn
             .Must(s => new[] { 
                 "Available", "Reserved", "Dispatching", "Out-for-repair", "Sold", "Scrapped",
                 "Lost", "Bị mất", "Chưa sửa chữa", "CHƯA SỬA CHỮA", "Chờ sửa chữa", "CHỜ SỬA CHỮA", "Repaired", "Đã sửa chữa", "Under-repair", "Đang sửa chữa",
-                "PendingDisposal", "Chờ thanh lý"
+                "PendingDisposal", "Chờ thanh lý", "PendingDisposalTransfer"
             }.Contains(s))
             .WithMessage("Trạng thái không hợp lệ");
     }

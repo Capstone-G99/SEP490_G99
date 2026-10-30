@@ -1,5 +1,9 @@
+import warehouseTransferService from '../services/warehouseTransferService';
 const statusLabels = {
   PendingDisposal: 'CHỜ THANH LÝ',
+  PendingDisposalTransfer: 'CHỜ ĐIỀU CHUYỂN THANH LÝ',
+  'Chờ điều chuyển thanh lý': 'CHỜ ĐIỀU CHUYỂN THANH LÝ',
+  'CHỜ ĐIỀU CHUYỂN THANH LÝ': 'CHỜ ĐIỀU CHUYỂN THANH LÝ',
   PendingInspection: 'CHỜ KIỂM ĐỊNH',
   Available: 'CÓ SẴN',
   'Có sẵn': 'CÓ SẴN',
@@ -52,8 +56,29 @@ export function toInstrumentView(item, catalogs) {
     displayStatus = 'CHỜ SỬA CHỮA';
   }
 
+  const isAlreadyAtLiquidation =
+    Number(item.locationId) === 21 ||
+    String(location?.locationCode || '').startsWith('TL') ||
+    String(location?.locationName || '').toLowerCase().includes('thanh lý') ||
+    String(location?.zone || '').toLowerCase().includes('thanh lý');
+
+  const pendingTransfer = !isAlreadyAtLiquidation && (
+    warehouseTransferService.getPendingTaskForInstrument?.(item.instrumentId) ||
+    warehouseTransferService.getPendingTaskForInstrument?.(item.id) ||
+    warehouseTransferService.getPendingTaskForInstrument?.(item.inventoryNumber) ||
+    warehouseTransferService.getPendingTaskForInstrument?.(item.serialNumber)
+  );
+
+  if (pendingTransfer) {
+    displayStatus = 'CHỜ ĐIỀU CHUYỂN THANH LÝ';
+  } else if (isUnrepairable) {
+    if (isAvailable || !statusStr || statusStr === 'pendingdisposal' || statusStr === 'chờ thanh lý' || isAlreadyAtLiquidation) {
+      displayStatus = 'CHỜ THANH LÝ';
+    }
+  }
+
   let displayCondition = item.condition;
-  if (isUnrepairable) {
+  if (isUnrepairable || pendingTransfer) {
     displayCondition = 'Không thể sửa chữa';
   } else if (item.condition === 'New' || condStr === 'mới') {
     displayCondition = 'Tốt';
@@ -61,8 +86,15 @@ export function toInstrumentView(item, catalogs) {
     displayCondition = 'Trung bình';
   }
 
+  const notes = String(item.notes || '');
+  const contractMatch = notes.match(/(?:contract|hợp đồng|hd)[\s:#_-]+([A-Za-z0-9_-]+)/i)
+    || notes.match(/Invoice:\s*([A-Za-z0-9_-]+)/i)
+    || notes.match(/REC-([A-Za-z0-9_-]+)/i);
+  const contractNo = contractMatch ? contractMatch[1] : (item.contractNo || item.contract_no || '');
+
   return {
     id: item.inventoryNumber,
+    contractNo: contractNo || '',
     instrumentId: item.instrumentId,
     name: [brand?.brandName, model?.modelName].filter(Boolean).join(' ') || item.inventoryNumber,
     brand: brand?.brandName || '',
@@ -74,10 +106,16 @@ export function toInstrumentView(item, catalogs) {
     condition: displayCondition,
     status: displayStatus,
     sellingPrice: item.sellingPrice,
-    location: location?.locationCode || '',
+    location: (location?.rack ? (String(location.rack).startsWith('Ô') ? location.rack : ('Ô ' + location.rack)) : (location?.locationName || location?.locationCode || '')),
+    locationCode: location?.locationCode || '',
+    locationName: location?.locationName || '',
+    locationObj: location || null,
     locationId: item.locationId,
     warehouseId: item.warehouseId,
     updatedAt: new Date(item.updatedAt).toLocaleDateString('vi-VN'),
-    raw: item,
+    raw: {
+      ...item,
+      status: pendingTransfer ? 'PendingDisposalTransfer' : item.status,
+    },
   };
 }

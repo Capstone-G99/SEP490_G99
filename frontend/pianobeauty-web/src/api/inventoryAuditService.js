@@ -1,11 +1,46 @@
 import instrumentService from './instrumentService';
-import { warehouseLocationService } from './masterDataService';
-import sparePartService from './sparePartService';
-import userService from './userService';
+import axiosClient from './axiosClient';
+import { notificationService } from '../services/notificationService';
 import { getCurrentUser } from './authStorage';
 
 export const AUDIT_TASKS_KEY = 'pb_inventory_audit_tasks_v2';
 export const AUDIT_REPORTS_KEY = 'pb_inventory_audit_reports_v2';
+const URL = '/api/v1/inventory-audit-tasks';
+const LEGACY_QUEUE_KEY = 'pb_inventory_audit_pending_migration';
+let syncing = null;
+let cacheRevision = 0;
+const accountKey = () => String(getCurrentUser()?.userId ?? getCurrentUser()?.id ?? '');
+const cacheKey = key => key + ':' + accountKey();
+const isOwner = () => ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(String(getCurrentUser()?.roleCode || getCurrentUser()?.role || '').toUpperCase());
+export const isAuditTaskAssignedToUser = (task, user) => {
+  const id = user?.userId ?? user?.id;
+  return id != null && task.staffId != null && String(task.staffId) === String(id);
+};
+
+function saveServerData(tasks, reports) {
+  // Keep local-only tasks until their assigning Owner can publish them, even
+  // when a Staff account signs in first on the same browser.
+  const legacy = readStorage(AUDIT_TASKS_KEY).filter(t => !t.serverBacked && t.createdById != null);
+  if (legacy.length) {
+    const queue = readStorage(LEGACY_QUEUE_KEY);
+    for (const task of legacy) if (!queue.some(t => t.id === task.id)) queue.push(task);
+    localStorage.setItem(LEGACY_QUEUE_KEY, JSON.stringify(queue));
+    const oldReports = readStorage(AUDIT_REPORTS_KEY);
+    const queuedReports = readStorage(LEGACY_QUEUE_KEY + '_reports');
+    for (const report of oldReports) if (!queuedReports.some(r => r.id === report.id)) queuedReports.push(report);
+    localStorage.setItem(LEGACY_QUEUE_KEY + '_reports', JSON.stringify(queuedReports));
+  }
+  const taskJson = JSON.stringify(tasks);
+  const reportJson = JSON.stringify(reports);
+  if (localStorage.getItem(cacheKey(AUDIT_TASKS_KEY)) === taskJson && localStorage.getItem(cacheKey(AUDIT_REPORTS_KEY)) === reportJson) return;
+  localStorage.setItem(cacheKey(AUDIT_TASKS_KEY), taskJson);
+  localStorage.setItem(cacheKey(AUDIT_REPORTS_KEY), reportJson);
+  localStorage.setItem(AUDIT_TASKS_KEY, taskJson);
+  localStorage.setItem(AUDIT_REPORTS_KEY, reportJson);
+  window.dispatchEvent(new Event('stocktake-updated'));
+  window.dispatchEvent(new CustomEvent('inventory-audit-changed'));
+  window.dispatchEvent(new CustomEvent('pb_notification_updated', { detail: notificationService.getAll() }));
+}
 
 // Helper: read storage safely
 function readStorage(key, fallback = []) {
@@ -19,48 +54,40 @@ function readStorage(key, fallback = []) {
   }
 }
 
-// Helper: write storage safely and notify listeners
-function writeStorage(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-    window.dispatchEvent(new Event('stocktake-updated'));
-    window.dispatchEvent(new CustomEvent('inventory-audit-changed', { detail: { key } }));
-  } catch (e) {
-    console.error('Lỗi khi ghi dữ liệu kiểm kho vào storage:', e);
-  }
-}
-
-// Migrate legacy tasks from older keys if any
-function migrateLegacyTasksIfNeeded() {
-  const current = readStorage(AUDIT_TASKS_KEY, []);
-  if (current.length > 0) return current;
-
-  // Try reading older stocktakeTasks
-  const legacy = readStorage('stocktakeTasks', []);
-  if (legacy.length > 0) {
-    const migrated = legacy.map((t) => ({
-      ...t,
-      status: t.status === 'completed' ? 'approved' : t.status,
-      locations: t.locations || [
-        {
-          locationId: t.shelf || t.location || 'LOC-01',
-          locationCode: t.shelf || t.location || 'Kệ A-01',
-          locationName: `${t.location || 'Kho A'} - ${t.shelf || 'Kệ A-01'}`,
-          locationType: 'INSTRUMENT',
-        },
-      ],
-    }));
-    writeStorage(AUDIT_TASKS_KEY, migrated);
-    return migrated;
-  }
-
-  return [];
-}
-
 export const inventoryAuditService = {
   // Get all stocktake tasks
   getTasks() {
-    return migrateLegacyTasksIfNeeded();
+    return readStorage(cacheKey(AUDIT_TASKS_KEY), readStorage(AUDIT_TASKS_KEY))
+      .filter(t => isOwner() || isAuditTaskAssignedToUser(t, getCurrentUser()));
+  },
+
+  async syncWithBackend() {
+    const account = accountKey();
+    if (!account) return { tasks: [], reports: [] };
+    if (syncing?.account === account) return syncing.promise;
+    const promise = (async () => {
+      const revision = cacheRevision;
+      const legacyTasks = [...new Map([...readStorage(LEGACY_QUEUE_KEY), ...readStorage(AUDIT_TASKS_KEY)]
+        .filter(t => !t.serverBacked && String(t.createdById) === account).map(t => [t.id, t])).values()];
+      if (isOwner() && legacyTasks.length) {
+        const backupKey = 'pb_inventory_audit_legacy_backup_' + account;
+        const reports = [...new Map([...readStorage(LEGACY_QUEUE_KEY + '_reports'), ...readStorage(AUDIT_REPORTS_KEY)].map(r => [r.id, r])).values()];
+        if (!localStorage.getItem(backupKey)) localStorage.setItem(backupKey, JSON.stringify({ tasks: legacyTasks, reports }));
+        await axiosClient.post(URL + '/import', { tasks: legacyTasks, reports });
+      }
+      const { data } = await axiosClient.get(URL);
+      if (accountKey() !== account) return { tasks: [], reports: [] };
+      if (cacheRevision !== revision) return { tasks: this.getTasks(), reports: this.getReports() };
+      saveServerData(data.tasks, data.reports);
+      if (isOwner()) {
+        const ids = new Set(data.tasks.map(t => t.id));
+        localStorage.setItem(LEGACY_QUEUE_KEY, JSON.stringify(readStorage(LEGACY_QUEUE_KEY).filter(t => !ids.has(t.id))));
+      }
+      return data;
+    })();
+    syncing = { account, promise };
+    try { return await promise; }
+    finally { if (syncing?.promise === promise) syncing = null; }
   },
 
   // Get task by ID
@@ -71,7 +98,8 @@ export const inventoryAuditService = {
 
   // Get all submitted reports
   getReports() {
-    return readStorage(AUDIT_REPORTS_KEY, []);
+    const ids = new Set(this.getTasks().map(t => t.id));
+    return readStorage(cacheKey(AUDIT_REPORTS_KEY), readStorage(AUDIT_REPORTS_KEY)).filter(r => ids.has(r.taskId));
   },
 
   // Get report by Task ID
@@ -80,77 +108,54 @@ export const inventoryAuditService = {
     return reports.find((r) => r.taskId === taskId) || null;
   },
 
+  async getItemHistory(taskId, itemKey) {
+    const { data } = await axiosClient.get(`${URL}/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemKey)}/history`);
+    return data;
+  },
+
   // Create new task (Manager assigns to staff with multiple locations)
-  createTask({ title, staffId, staffName, deadline, note, selectedLocations, items }) {
-    const currentUser = getCurrentUser();
-    const tasks = this.getTasks();
-
-    const timestamp = Date.now();
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
-    const taskId = `KK-${dateStr}-${rand}`;
-
-    const newTask = {
-      id: taskId,
-      title: title?.trim() || `Kiểm kê kho hàng ${new Date().toLocaleDateString('vi-VN')}`,
-      staffId,
-      staffName,
-      createdById: currentUser?.userId || null,
-      createdByName: currentUser?.fullName || currentUser?.username || 'Quản lý kho',
-      deadline: deadline || new Date().toISOString().slice(0, 10),
-      note: (note || '').trim(),
-      status: 'pending', // 'pending' | 'in_progress' | 'submitted' | 'approved' | 'rejected'
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      locations: selectedLocations || [],
-      locationCount: (selectedLocations || []).length,
-      items: items || [],
-      itemCount: (items || []).length,
-    };
-
-    const nextTasks = [newTask, ...tasks];
-    writeStorage(AUDIT_TASKS_KEY, nextTasks);
-    return newTask;
+  async createTask(input) {
+    const account = accountKey();
+    const { data } = await axiosClient.post(URL, input);
+    if (accountKey() === account) {
+      cacheRevision++;
+      saveServerData([data, ...this.getTasks().filter(t => t.id !== data.id)], this.getReports());
+    }
+    return data;
   },
 
   // Update existing task
-  updateTask(taskId, updates) {
-    const tasks = this.getTasks();
-    const nextTasks = tasks.map((t) => {
-      if (t.id === taskId) {
-        return {
-          ...t,
-          ...updates,
-          updatedAt: new Date().toISOString(),
-        };
-      }
-      return t;
-    });
-    writeStorage(AUDIT_TASKS_KEY, nextTasks);
+  async updateTask(taskId, updates) {
+    const account = accountKey();
+    const { data } = await axiosClient.patch(URL + '/' + encodeURIComponent(taskId), updates);
+    if (accountKey() === account) {
+      cacheRevision++;
+      saveServerData(this.getTasks().map(t => t.id === taskId ? data : t), this.getReports());
+    }
+    return data;
   },
 
   // Start task by staff
-  startTask(taskId) {
+  async startTask(taskId) {
     const task = this.getTaskById(taskId);
     if (!task) return;
     if (task.status === 'pending') {
-      this.updateTask(taskId, { status: 'in_progress' });
+      await this.updateTask(taskId, { status: 'in_progress' });
     }
   },
 
   // Delete task (if pending or rejected)
-  deleteTask(taskId) {
-    const tasks = this.getTasks();
-    const nextTasks = tasks.filter((t) => t.id !== taskId);
-    writeStorage(AUDIT_TASKS_KEY, nextTasks);
-
-    const reports = this.getReports();
-    const nextReports = reports.filter((r) => r.taskId !== taskId);
-    writeStorage(AUDIT_REPORTS_KEY, nextReports);
+  async deleteTask(taskId) {
+    const account = accountKey();
+    await axiosClient.delete(URL + '/' + encodeURIComponent(taskId));
+    if (accountKey() === account) {
+      cacheRevision++;
+      saveServerData(this.getTasks().filter(t => t.id !== taskId), this.getReports().filter(r => r.taskId !== taskId));
+    }
   },
 
   // Staff submits audit report to Manager
-  submitReport({ taskId, staffName, generalNote, instrumentResults, containerResults, locationSummaries }) {
+  async submitReport({ taskId, staffName, generalNote, instrumentResults, containerResults, locationSummaries }) {
     const task = this.getTaskById(taskId);
     if (!task) throw new Error('Không tìm thấy nhiệm vụ kiểm kê');
 
@@ -215,24 +220,11 @@ export const inventoryAuditService = {
       },
     };
 
-    // Save report
-    const reports = this.getReports();
-    const nextReports = [report, ...reports.filter((r) => r.taskId !== taskId)];
-    writeStorage(AUDIT_REPORTS_KEY, nextReports);
-
-    // Update task status to 'submitted'
-    this.updateTask(taskId, {
-      status: 'submitted',
-      submittedAt: new Date().toISOString(),
-      reportId,
-      findingsSummary: {
-        damagedCount: damagedInstruments.length,
-        newDamagedCount: damagedInstruments.filter((d) => d.isNewDamaged).length,
-        lostCount: lostInstruments.length,
-      },
-    });
-
-    return report;
+    const { data } = await axiosClient.post(URL + '/' + encodeURIComponent(taskId) + '/report', report);
+    cacheRevision++;
+    if (syncing) await syncing.promise;
+    await this.syncWithBackend();
+    return data;
   },
 
   // Manager approves report -> Automatically updates DB for damaged new pianos & lost pianos
@@ -352,7 +344,7 @@ export const inventoryAuditService = {
     }
 
     // Mark task as approved & completed
-    this.updateTask(taskId, {
+    const approvedTask = await this.updateTask(taskId, {
       status: 'approved',
       completedAt: new Date().toISOString(),
       approvedBy: managerName,
@@ -361,19 +353,24 @@ export const inventoryAuditService = {
       appliedUpdates: updatedPianos,
     });
 
+    // Reload stock views only after the server has committed the approved counts.
+    localStorage.setItem('pb_inventory_stock_revision', `${taskId}:${Date.now()}`);
+    window.dispatchEvent(new Event('inventory-stock-updated'));
+
     return {
       success: true,
       updatedPianos,
       updateErrors,
+      stockChanges: approvedTask.stockChanges || [],
     };
   },
 
   // Manager requests recheck / rejects report
-  rejectReport(taskId, reason = '') {
+  async rejectReport(taskId, reason = '') {
     const currentUser = getCurrentUser();
     const managerName = currentUser?.fullName || currentUser?.username || 'Quản lý kho';
 
-    this.updateTask(taskId, {
+    await this.updateTask(taskId, {
       status: 'rejected',
       rejectedAt: new Date().toISOString(),
       rejectedBy: managerName,

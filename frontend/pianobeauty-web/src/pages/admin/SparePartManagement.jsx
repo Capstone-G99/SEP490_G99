@@ -1,9 +1,7 @@
 import React, { Fragment, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   PackageOpen,
   Search,
-  Plus,
   RefreshCw,
   Pencil,
   Trash2,
@@ -25,6 +23,8 @@ import {
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
 import sparePartService from "../../api/sparePartService";
+import sparePartPurchaseService from "../../api/sparePartPurchaseService";
+import { groupSpareParts } from "../../services/sparePartGrouping";
 import modal from "../../services/modalService";
 import { warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
@@ -33,6 +33,10 @@ import "./InstrumentManagement.css";
 import "./SparePartManagement.css";
 
 const PAGE_SIZE = 20;
+const getRequiredPurchaseQuantity = (item) => Math.max(
+  0,
+  Math.ceil((Number(item.minStockThreshold) || 0) - (Number(item.stockQuantity) || 0)),
+);
 
 const CATEGORY_OPTIONS = [
   "Dây đàn",
@@ -59,87 +63,7 @@ const EMPTY_FORM = {
 };
 
 
-export const groupSpareParts = (rawItems, customThresholds = {}) => {
-  if (!Array.isArray(rawItems)) return [];
-  const groupsMap = new Map();
-
-  for (const item of rawItems) {
-    // 1. Identify base code
-    const descMatch = (item.description || item.Description)?.match(/Mã linh kiện gốc:\s*([^|\n\r]+)/i);
-    let baseCode = descMatch ? descMatch[1].trim() : "";
-    if (!baseCode) {
-      baseCode = (item.partCode || item.PartCode || "").replace(/-\d+$/, '').trim();
-    }
-    if (!baseCode) baseCode = item.partCode || item.PartCode || "SP";
-
-    // 2. Identify base name (remove trailing box suffix like " (DB-01)")
-    const rawName = item.partName || item.PartName || "";
-    const baseName = rawName.replace(/\s*\([^)]*-\d+\)$/, '').trim() || rawName;
-
-    // 3. Category
-    const category = item.category || item.Category || "Khác";
-
-    // Group key
-    const groupKey = `${category}:::${baseCode}:::${baseName}`;
-
-    if (!groupsMap.has(groupKey)) {
-      groupsMap.set(groupKey, {
-        groupId: `group-${baseCode}-${category}`,
-        partCode: baseCode,
-        partName: baseName,
-        category: category,
-        unit: item.unit || item.Unit || "Cái",
-        items: [],
-      });
-    }
-
-    groupsMap.get(groupKey).items.push(item);
-  }
-
-  return Array.from(groupsMap.values()).map((g) => {
-    const totalBoxes = g.items.length;
-    const totalStock = g.items.reduce((s, it) => s + (Number(it.stockQuantity ?? it.StockQuantity) || 0), 0);
-    const firstItem = g.items[0];
-
-    // Group threshold: Check customThresholds (localStorage) first, then firstItem's threshold, default to 5
-    const storedThreshold = customThresholds[g.groupId];
-    const threshold = storedThreshold != null
-      ? Number(storedThreshold)
-      : Number(firstItem.minStockThreshold ?? firstItem.MinStockThreshold ?? 5);
-
-    const isBelow = totalStock < threshold;
-    const isOut = totalStock === 0;
-
-    return {
-      groupId: g.groupId,
-      sparePartId: firstItem.sparePartId || firstItem.SparePartId,
-      partCode: g.partCode,
-      partName: g.partName,
-      category: g.category,
-      unit: g.unit,
-      totalBoxes,
-      stockQuantity: totalStock,
-      minStockThreshold: threshold,
-      isBelowThreshold: isBelow,
-      isOutOfStock: isOut,
-      unitPrice: Number(firstItem.unitPrice ?? firstItem.UnitPrice ?? 0),
-      rawItems: g.items,
-      boxes: g.items.map((it, idx) => ({
-        boxIndex: idx + 1,
-        boxCode: it.partCode || it.PartCode,
-        boxName: it.partName || it.PartName,
-        stockQuantity: Number(it.stockQuantity ?? it.StockQuantity) || 0,
-        locationId: it.locationId || it.LocationId,
-        locationCode: it.locationCode || it.LocationCode,
-        locationName: it.locationName || it.LocationName,
-        description: it.description || it.Description,
-        sparePartId: it.sparePartId || it.SparePartId,
-        unitPrice: Number(it.unitPrice ?? it.UnitPrice ?? 0),
-      })),
-      priceBranches: firstItem.priceBranches || [],
-    };
-  });
-};
+export { groupSpareParts };
 
 export default function SparePartManagement() {
   const [items, setItems] = useState([]);
@@ -196,8 +120,6 @@ export default function SparePartManagement() {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [deletingItem, setDeletingItem] = useState(null);
 
-  const navigate = useNavigate();
-
   // Note cần mua (persisted in localStorage: 'spare_parts_purchase_note')
   const [isRestockOpen, setIsRestockOpen] = useState(false);
   const [noteItems, setNoteItems] = useState(() => {
@@ -218,7 +140,7 @@ export default function SparePartManagement() {
     }
   }, [noteItems]);
 
-  // Sync on window storage/focus (e.g. after returning from PO creation)
+  // Sync notes saved in another window.
   useEffect(() => {
     const syncNote = () => {
       try {
@@ -239,11 +161,19 @@ export default function SparePartManagement() {
     setError("");
     try {
       const params = {};
-      const [data, locs] = await Promise.all([
+      const [data, locs, lots] = await Promise.all([
         sparePartService.getAll(params),
         warehouseLocationService.getAll().catch(() => []),
+        sparePartPurchaseService.getLots(),
       ]);
-      setItems(Array.isArray(data) ? data : []);
+      setItems((Array.isArray(data) ? data : []).map(part => {
+        const stockBoxes = (lots || []).filter(lot => Number(lot.sparePartId) === Number(part.sparePartId)).map(lot => ({
+          ...lot, partName: part.partName, stockQuantity: lot.remainingQuantity, unitPrice: lot.unitCost,
+        }));
+        const legacy = Number(part.stockQuantity) - stockBoxes.reduce((sum, box) => sum + box.stockQuantity, 0);
+        if (legacy > 0) stockBoxes.unshift({ ...part, boxCode: part.partCode, stockQuantity: legacy });
+        return { ...part, stockBoxes };
+      }));
       setLocations(Array.isArray(locs) ? locs : []);
       setPage(1);
     } catch (cause) {
@@ -257,17 +187,23 @@ export default function SparePartManagement() {
     loadData();
   }, [filterCategory]);
 
+  useEffect(() => {
+    const refresh = () => { loadData(); };
+    const onStorage = event => { if (event.key === 'pb_inventory_stock_revision') refresh(); };
+    window.addEventListener('inventory-stock-updated', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('inventory-stock-updated', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [filterCategory]);
+
   const handleSearchSubmit = (event) => {
     if (event.key === "Enter") {
       loadData();
     }
-  };
-
-  const handleAddClick = () => {
-    setEditingItem(null);
-    setFormData(EMPTY_FORM);
-    setFormError("");
-    setIsFormOpen(true);
   };
 
   const handleEditClick = (group) => {
@@ -383,6 +319,29 @@ export default function SparePartManagement() {
     return groupSpareParts(items, customThresholds);
   }, [items, customThresholds]);
 
+  useEffect(() => {
+    setViewingItem(previous => previous ? groupedItems.find(group => group.groupId === previous.groupId) || null : null);
+  }, [groupedItems]);
+
+  // Refresh saved notes when stock or the group threshold changes.
+  useEffect(() => {
+    setNoteItems(previous => previous.map(note => {
+      const group = groupedItems.find(item => item.groupId === note.groupId || item.sparePartId === note.sparePartId);
+      if (!group) return note;
+      const suggestedQty = getRequiredPurchaseQuantity(group);
+      const customQty = note.customQty == null || Number(note.customQty) === Number(note.suggestedQty)
+        ? suggestedQty
+        : Math.max(suggestedQty, Math.ceil(Number(note.customQty) || 0));
+      return {
+        ...note,
+        stockQuantity: group.stockQuantity,
+        minStockThreshold: group.minStockThreshold,
+        suggestedQty,
+        customQty,
+      };
+    }));
+  }, [groupedItems]);
+
   // Client-side filtering on grouped items
   const filteredItems = useMemo(() => {
     let list = groupedItems;
@@ -445,7 +404,7 @@ export default function SparePartManagement() {
       if (prev.some((n) => n.groupId === groupItem.groupId || n.sparePartId === groupItem.sparePartId)) return prev;
       const threshold = groupItem.minStockThreshold ?? 0;
       const stock = groupItem.stockQuantity ?? 0;
-      const suggested = Math.max(1, threshold * 2 - stock);
+      const suggested = getRequiredPurchaseQuantity(groupItem);
       return [
         ...prev,
         {
@@ -471,9 +430,10 @@ export default function SparePartManagement() {
   };
 
   const handleUpdateNoteQty = (idOrGroupId, qty) => {
-    const val = Math.max(1, Number(qty) || 1);
     setNoteItems((prev) =>
-      prev.map((it) => (it.sparePartId === idOrGroupId || it.groupId === idOrGroupId ? { ...it, customQty: val } : it))
+      prev.map((it) => (it.sparePartId === idOrGroupId || it.groupId === idOrGroupId
+        ? { ...it, customQty: Math.max(getRequiredPurchaseQuantity(it), Math.ceil(Number(qty) || 0)) }
+        : it))
     );
   };
 
@@ -487,14 +447,6 @@ export default function SparePartManagement() {
     if (confirmed) {
       setNoteItems([]);
     }
-  };
-
-  const handleCreatePurchaseOrderFromNote = () => {
-    if (noteItems.length === 0) return;
-    setIsRestockOpen(false);
-    navigate("/supplier-batch-management/create", {
-      state: { noteSpareParts: noteItems },
-    });
   };
 
   const formatCurrency = (value) =>
@@ -526,9 +478,6 @@ export default function SparePartManagement() {
                   <ShoppingCart size={15} />
                   <span>Note cần mua</span>
                   <span className="spm-note-count-pill">{noteItems.length}</span>
-                </button>
-                <button className="spm-btn spm-btn-primary" onClick={handleAddClick}>
-                  <Plus size={16} /> Thêm Linh Kiện
                 </button>
               </div>
             </div>
@@ -1392,7 +1341,7 @@ export default function SparePartManagement() {
           className="spm-modal-overlay"
           onClick={(e) => e.target === e.currentTarget && setIsRestockOpen(false)}
         >
-          <div className="spm-modal" style={{ maxWidth: 960 }}>
+          <div className="spm-modal spm-restock-modal">
             <div className="spm-modal-header">
               <h3 className="spm-modal-title">
                 <ShoppingCart size={18} />
@@ -1413,7 +1362,7 @@ export default function SparePartManagement() {
                   fontSize: 13,
                 }}
               >
-                Danh sách các linh kiện cần mua bổ sung. Bạn có thể điều chỉnh số lượng cần mua hoặc xóa bớt linh kiện trước khi chuyển sang tạo đơn đặt hàng (PO).
+                Số lượng cần mua bằng ngưỡng tồn kho trừ số lượng hiện có (tối thiểu 0). Bạn có thể tăng số lượng cần mua hoặc xóa linh kiện khỏi Note.
               </p>
 
               {noteItems.length === 0 ? (
@@ -1436,133 +1385,81 @@ export default function SparePartManagement() {
                   </p>
                 </div>
               ) : (
-                <div
-                  style={{
-                    maxHeight: 440,
-                    overflowY: "auto",
-                    border: "1px solid var(--spm-border, #e5e7eb)",
-                    borderRadius: 8,
-                  }}
-                >
-                  <table className="spm-table" style={{ marginBottom: 0 }}>
-                    <thead>
-                      <tr>
-                        <th style={{ width: 40, textAlign: "center" }}>#</th>
-                        <th>MÃ LK</th>
-                        <th>TÊN LINH KIỆN</th>
-                        <th>DANH MỤC</th>
-                        <th style={{ textAlign: "center" }}>ĐV</th>
-                        <th style={{ textAlign: "center" }}>TỒN / NGƯỠNG</th>
-                        <th style={{ textAlign: "center", width: 120 }}>SL CẦN MUA</th>
-                        <th style={{ textAlign: "right" }}>ĐƠN GIÁ (VND)</th>
-                        <th style={{ textAlign: "right" }}>THÀNH TIỀN (VND)</th>
-                        <th style={{ width: 44, textAlign: "center" }}></th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                <>
+                  <ol className="spm-restock-list">
                       {noteItems.map((it, idx) => {
                         const lineTotal =
                           (Number(it.customQty) || 0) * (Number(it.purchasePrice) || 0);
                         return (
-                          <tr key={it.sparePartId}>
-                            <td style={{ textAlign: "center", color: "#94a3b8" }}>
-                              {idx + 1}
-                            </td>
-                            <td>
-                              <span className="spm-id-badge">{it.partCode}</span>
-                            </td>
-                            <td style={{ fontWeight: 500 }}>{it.partName}</td>
-                            <td>
-                              {it.category ? (
-                                <span className="spm-category-tag">{it.category}</span>
-                              ) : (
-                                "—"
-                              )}
-                            </td>
-                            <td style={{ textAlign: "center" }}>{it.unit}</td>
-                            <td style={{ textAlign: "center", fontSize: 12 }}>
-                              <strong
-                                style={{
-                                  color:
-                                    it.stockQuantity === 0
-                                      ? "var(--spm-danger, #dc3545)"
-                                      : "var(--spm-warning, #f59e0b)",
-                                }}
-                              >
-                                {it.stockQuantity}
-                              </strong>
-                              <span style={{ color: "var(--spm-text-muted, #64748b)" }}>
-                                {" "}
-                                / {it.minStockThreshold}
-                              </span>
-                            </td>
-                            <td style={{ textAlign: "center" }}>
-                              <input
-                                type="number"
-                                min="1"
-                                className="spm-input"
-                                value={it.customQty}
-                                onChange={(e) =>
-                                  handleUpdateNoteQty(it.sparePartId, e.target.value)
-                                }
-                                style={{
-                                  width: 80,
-                                  textAlign: "center",
-                                  padding: "4px 8px",
-                                  fontWeight: 600,
-                                }}
-                              />
-                            </td>
-                            <td style={{ textAlign: "right" }}>
-                              {formatCurrency(it.purchasePrice)}
-                            </td>
-                            <td style={{ textAlign: "right", fontWeight: 600 }}>
-                              {formatCurrency(lineTotal)}
-                            </td>
-                            <td style={{ textAlign: "center" }}>
+                          <li className="spm-restock-item" key={it.groupId || it.sparePartId}>
+                            <div className="spm-restock-item-header">
+                              <span className="spm-restock-index">{idx + 1}</span>
+                              <div className="spm-restock-identity">
+                                <strong>{it.partName}</strong>
+                                <div className="spm-restock-meta">
+                                  <span>{it.partCode}</span>
+                                  {it.category && <span>{it.category}</span>}
+                                </div>
+                              </div>
                               <button
                                 type="button"
                                 className="spm-icon-btn danger"
                                 onClick={() => handleRemoveFromNote(it.sparePartId)}
                                 title="Xóa khỏi Note"
+                                aria-label={`Xóa ${it.partName} khỏi Note`}
                               >
-                                <Trash2 size={14} />
+                                <Trash2 size={16} />
                               </button>
-                            </td>
-                          </tr>
+                            </div>
+                            <div className="spm-restock-metrics">
+                              <div className="spm-restock-field">
+                                <span>Tồn / Ngưỡng</span>
+                                <strong className={it.stockQuantity < it.minStockThreshold ? "spm-restock-shortage" : ""}>
+                                  {it.stockQuantity} / {it.minStockThreshold} {it.unit}
+                                </strong>
+                              </div>
+                              <label className="spm-restock-field">
+                                <span>Số lượng cần mua</span>
+                                <div className="spm-restock-quantity">
+                                  <input
+                                    type="number"
+                                    min={getRequiredPurchaseQuantity(it)}
+                                    step="1"
+                                    className="spm-input"
+                                    value={it.customQty}
+                                    aria-label={`Số lượng cần mua ${it.partName}`}
+                                    onChange={(e) =>
+                                      handleUpdateNoteQty(it.sparePartId, e.target.value)
+                                    }
+                                  />
+                                  <span>{it.unit}</span>
+                                </div>
+                              </label>
+                              <div className="spm-restock-field">
+                                <span>Đơn giá dự kiến</span>
+                                <strong>{formatCurrency(it.purchasePrice)}</strong>
+                              </div>
+                              <div className="spm-restock-field spm-restock-line-total">
+                                <span>Thành tiền</span>
+                                <strong>{formatCurrency(lineTotal)}</strong>
+                              </div>
+                            </div>
+                          </li>
                         );
                       })}
-                                        </tbody>
-                    <tfoot>
-                      <tr style={{ background: "var(--spm-bg-soft, #f9fafb)" }}>
-                        <td
-                          colSpan="8"
-                          style={{ textAlign: "right", fontWeight: 600 }}
-                        >
-                          Tổng tiền dự kiến ({noteItems.length} linh kiện):
-                        </td>
-                        <td
-                          style={{
-                            textAlign: "right",
-                            fontWeight: 700,
-                            color: "var(--spm-primary, #2563eb)",
-                          }}
-                        >
-                          {formatCurrency(
-                            noteItems.reduce(
-                              (sum, it) =>
-                                sum +
-                                (Number(it.customQty) || 0) *
-                                  (Number(it.purchasePrice) || 0),
-                              0
-                            )
-                          )}
-                        </td>
-                        <td></td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
+                  </ol>
+                  <div className="spm-restock-summary">
+                    <span>Tổng tiền dự kiến ({noteItems.length} linh kiện)</span>
+                    <strong>
+                      {formatCurrency(
+                        noteItems.reduce(
+                          (sum, it) => sum + (Number(it.customQty) || 0) * (Number(it.purchasePrice) || 0),
+                          0
+                        )
+                      )}
+                    </strong>
+                  </div>
+                </>
               )}
             </div>
             <div
@@ -1588,15 +1485,6 @@ export default function SparePartManagement() {
                   onClick={() => setIsRestockOpen(false)}
                 >
                   Đóng
-                </button>
-                <button
-                  type="button"
-                  className="spm-btn spm-btn-primary"
-                  disabled={noteItems.length === 0}
-                  onClick={handleCreatePurchaseOrderFromNote}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                >
-                  <ShoppingCart size={15} /> Tạo đơn đặt hàng ({noteItems.length})
                 </button>
               </div>
             </div>

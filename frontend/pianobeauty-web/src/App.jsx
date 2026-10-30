@@ -32,6 +32,7 @@ import { hasSession } from "./api/authService";
 
 import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
 import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
+import WarehouseTransferTasks from "./pages/staff/WarehouseTransferTasks";
 import InventoryGroups from "./pages/business/InventoryGroups";
 import Accounting from "./pages/business/Accounting";
 import CustomerReturns from "./pages/business/CustomerReturns";
@@ -113,6 +114,7 @@ export default function App() {
           <Route path="/manager/inventory-task-assignment" element={<InventoryTaskAssignment />} />
           <Route path="/staff/inventory-stocktake" element={<InventoryTaskStaff />} />
           <Route path="/staff/repair-tasks" element={<RepairTaskStaff />} />
+          <Route path="/staff/transfer-tasks" element={<WarehouseTransferTasks />} />
           <Route path="/dashboard" element={<InventoryTaskStaff />} />
           <Route path="/profile-management" element={<ProfileManagement />} />
         </Route>

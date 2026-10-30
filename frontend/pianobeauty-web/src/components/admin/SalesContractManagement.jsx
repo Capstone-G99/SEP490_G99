@@ -40,11 +40,11 @@ import {
   Info,
   Piano,
   Boxes,
-  Wrench,
 } from "lucide-react";
 import { salesContractService, validateContractFileName, cleanContainerName } from "../../services/salesContractService";
-import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice } from "../../services/invoiceService";
+import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice, validateInvoiceFileName } from "../../services/invoiceService";
 import { batchService, supplierService } from "../../api/supplyService";
+import modal from "../../services/modalService";
 import "./SalesContractManagement.css";
 
 // One-time development reset requested on 2026-10-26 so the complete
@@ -78,8 +78,19 @@ export const getContractContainerName = (contract) => {
 export const detectItemCategory = (item) => {
   if (!item) return "PIANO";
   const explicitCategory = String(item.category || item.itemCategory || item.itemType || "").trim().toUpperCase();
-  if (item.isSparePart === true || item.sparePartId != null || explicitCategory === "SPARE_PART" || explicitCategory === "LINH_KIEN" || explicitCategory === "COMPONENT") return "SPARE_PART";
-  if (item.isAccessory === true || item.accessoryId != null || explicitCategory === "ACCESSORY" || explicitCategory === "PHU_KIEN") return "ACCESSORY";
+  if (
+    item.isSparePart === true ||
+    item.sparePartId != null ||
+    explicitCategory === "SPARE_PART" ||
+    explicitCategory === "LINH_KIEN" ||
+    explicitCategory === "COMPONENT" ||
+    item.isAccessory === true ||
+    item.accessoryId != null ||
+    explicitCategory === "ACCESSORY" ||
+    explicitCategory === "PHU_KIEN"
+  ) {
+    return "ACCESSORY";
+  }
   if (explicitCategory === "PIANO" || explicitCategory === "INSTRUMENT") return "PIANO";
 
   const name = [item.usedInstrument, item.name, item.itemDescription, item.partName, item.partCategory, item.category]
@@ -105,9 +116,158 @@ export const detectItemCategory = (item) => {
   const hasNoSerial = !serial || serial === "—" || serial === "-";
   const isGenericBulk = hasNoMaker && hasNoModel && hasNoSerial && qty > 1;
 
-  if (isSparePartKeyword) return "SPARE_PART";
-  if (isAccessoryKeyword || isGenericBulk) return "ACCESSORY";
+  if (isSparePartKeyword || isAccessoryKeyword || isGenericBulk) return "ACCESSORY";
   return "PIANO";
+};
+
+export const cleanVal = (val) => {
+  if (val == null) return "";
+  const s = String(val).trim();
+  if (s === "—" || s === "-" || s === "undefined" || s === "null" || s === "None" || s === "不明") return "";
+  return s;
+};
+
+/**
+ * Chuẩn hóa loại nhạc cụ / đàn:
+ * Grand, Upright, Digital, Organ, v.v.
+ */
+export const getInstrumentSubtype = (item) => {
+  if (!item) return "";
+  const text = [item.usedInstrument, item.name, item.itemDescription, item.category]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  if (text.includes("grand")) return "grand";
+  if (text.includes("upright")) return "upright";
+  if (text.includes("organ")) return "organ";
+  if (text.includes("digital")) return "digital";
+  return "";
+};
+
+/**
+ * Kiểm tra xem sản phẩm nhập mới có phải là sản phẩm giao bù cho sản phẩm thiếu đợt trước hay không.
+ * Điều kiện so khớp:
+ * 1. Loại Đàn / Danh mục: Phải cùng Loại Đàn / Danh mục (Đàn Piano vs Phụ kiện; Upright vs Upright, Grand vs Grand, v.v.).
+ * 2. Maker (Hãng): Bắt buộc phải có và phải trùng khớp hoàn toàn (không được để trống).
+ * 3. Model: Bắt buộc phải có và phải trùng khớp hoàn toàn (không được để trống).
+ * 4. Serial: Chỉ có 1 trường DUY NHẤT có thể trống là Serial.
+ *    - Nếu cả hai bên đều có Serial: bắt buộc phải trùng khớp hoàn toàn.
+ *    - Nếu một hoặc cả hai bên không có Serial: cho phép trường này trống (miễn là Loại Đàn, Maker, Model đều có và trùng khớp 100%).
+ */
+export const isMatchingShortageItem = (shortageItem, newItem) => {
+  if (!shortageItem || !newItem) return false;
+
+  const cat1 = detectItemCategory(shortageItem);
+  const cat2 = detectItemCategory(newItem);
+
+  // 1. Phải cùng Danh mục (PIANO vs ACCESSORY)
+  if (cat1 !== cat2) {
+    return false;
+  }
+
+  // 2. Kiểm tra Loại Đàn chi tiết (nếu là Đàn Piano)
+  if (cat1 === "PIANO") {
+    const subType1 = getInstrumentSubtype(shortageItem);
+    const subType2 = getInstrumentSubtype(newItem);
+    if (subType1 && subType2 && subType1 !== subType2) {
+      return false; // Không thể lấy Upright bù cho Grand hoặc Digital bù cho Acoustic
+    }
+  }
+
+  // 3. Maker (Hãng sản xuất): Bắt buộc phải có và phải trùng nhau
+  const maker1 = cleanVal(shortageItem.maker).toLowerCase();
+  const maker2 = cleanVal(newItem.maker).toLowerCase();
+
+  if (cat1 === "PIANO") {
+    // Với Đàn: Maker bắt buộc không được trống và phải trùng khớp
+    if (!maker1 || !maker2 || maker1 !== maker2) {
+      return false;
+    }
+  } else {
+    // Với Phụ kiện: Nếu có Maker thì phải trùng khớp
+    if (maker1 && maker2 && maker1 !== maker2) {
+      return false;
+    }
+    if ((maker1 && !maker2) || (!maker1 && maker2)) {
+      return false;
+    }
+  }
+
+  // 4. Model: Bắt buộc phải có và phải trùng nhau ("Chỉ có 1 trường có thể trống là Serial" => Model KHÔNG ĐƯỢC TRỐNG)
+  const model1 = cleanVal(shortageItem.modelNo || shortageItem.model || shortageItem.partCode).toLowerCase();
+  const model2 = cleanVal(newItem.modelNo || newItem.model || newItem.partCode).toLowerCase();
+
+  if (cat1 === "PIANO") {
+    // Với Đàn: Model bắt buộc không được trống và phải trùng khớp
+    if (!model1 || !model2 || model1 !== model2) {
+      return false;
+    }
+  } else {
+    // Với Phụ kiện: Model phải khớp, hoặc nếu cả 2 không có model thì Tên phụ kiện bắt buộc phải có và khớp nhau
+    if (model1 || model2) {
+      if (!model1 || !model2 || model1 !== model2) return false;
+    } else {
+      const name1 = cleanVal(shortageItem.usedInstrument || shortageItem.name || shortageItem.partName).toLowerCase();
+      const name2 = cleanVal(newItem.usedInstrument || newItem.name || newItem.partName).toLowerCase();
+      if (!name1 || !name2 || name1 !== name2) return false;
+    }
+  }
+
+  // 5. Serial: Chỉ có 1 trường có thể trống là Serial
+  const serial1 = cleanVal(shortageItem.serialNo || shortageItem.serial).toLowerCase();
+  const serial2 = cleanVal(newItem.serialNo || newItem.serial).toLowerCase();
+
+  if (serial1 && serial2) {
+    // Cả 2 đều có Serial -> Bắt buộc phải trùng khớp hoàn toàn
+    if (serial1 !== serial2) {
+      return false;
+    }
+  }
+  // Nếu 1 bên hoặc cả 2 bên không có Serial -> Được phép trống (vì Maker, Model, Loại Đàn đã khớp 100%)
+
+  return true;
+};
+
+/**
+ * Kiểm tra xem một hợp đồng có thực sự đã được import Commercial Invoice trong hệ thống hay chưa.
+ * Quy tắc:
+ * - Chỉ coi là đã có Invoice khi thực sự tồn tại một bản ghi Commercial Invoice liên kết
+ *   (có contractNo hoặc contractId trùng khớp và hóa đơn đó chưa bị xóa/hủy).
+ * - Tuyệt đối không suy đoán qua trạng thái hợp đồng (như Cancelled hay Confirmed).
+ */
+export const checkContractHasInvoice = (contract, invoicesList = []) => {
+  if (!contract) return false;
+  let cleanNo = "";
+  let contractId = "";
+
+  if (typeof contract === "string") {
+    cleanNo = contract.trim().toLowerCase();
+  } else {
+    cleanNo = String(contract.contractNo || "").trim().toLowerCase();
+    contractId = contract.contractId ? String(contract.contractId) : "";
+  }
+
+  if (!cleanNo && !contractId) return false;
+
+  // Lấy toàn bộ danh sách invoices từ cả state và localStorage
+  const localInvoices = typeof invoiceService !== "undefined" && invoiceService?.getAll ? invoiceService.getAll() : [];
+  const allInvoices = [...(Array.isArray(invoicesList) ? invoicesList : [])];
+  localInvoices.forEach((inv) => {
+    if (!allInvoices.some((i) => (i.invoiceId && i.invoiceId === inv.invoiceId) || (i.invoiceNo && i.invoiceNo === inv.invoiceNo))) {
+      allInvoices.push(inv);
+    }
+  });
+
+  const matchingInvoice = allInvoices.find((inv) => {
+    if (!inv || inv.status === "Cancelled" || inv.status === "Deleted") return false;
+
+    const invContractNo = String(inv.contractNo || inv.salesContractNo || "").trim().toLowerCase();
+    const isMatchNo = cleanNo && invContractNo && invContractNo === cleanNo;
+    const isMatchId = contractId && inv.contractId && String(inv.contractId) === contractId;
+    return isMatchNo || isMatchId;
+  });
+
+  return Boolean(matchingInvoice);
 };
 
 export const SALES_CONTRACT_STATUSES = [
@@ -545,6 +705,23 @@ export default function SalesContractManagement({
 
   const handleProcessInvoiceImport = async (contract, file) => {
     if (!contract || !file) return;
+
+    // Validate format tên file Commercial Invoice bắt buộc: Commercial Invoice  <Số HĐ> (ví dụ: Commercial Invoice  EP-260925.pdf)
+    // trong đó <Số HĐ> phải trùng với số hợp đồng của Sales Contract (contract.contractNo)
+    const validation = validateInvoiceFileName(file.name, contract.contractNo);
+    if (!validation.isValid) {
+      if (invoiceFileInputRef.current) {
+        invoiceFileInputRef.current.value = "";
+      }
+      notify("error", validation.error, "Lỗi định dạng file Invoice");
+      await modal.alert(
+        `❌ TỪ CHỐI IMPORT COMMERCIAL INVOICE:\n\n${validation.error}\n\nQuy định:\n• Tên file phải đúng định dạng: Commercial Invoice  <Số HĐ> (Ví dụ: "Commercial Invoice  ${contract.contractNo}.pdf").\n• Số hợp đồng trong file Invoice phải trùng khớp hoàn toàn với Sales Contract ("${contract.contractNo}").`,
+        "Từ chối import Commercial Invoice",
+        { variant: "error" }
+      );
+      return;
+    }
+
     setImportingContractId(contract.contractId);
     try {
       let parsed;
@@ -823,7 +1000,7 @@ export default function SalesContractManagement({
   const [originalContractPdf, setOriginalContractPdf] = useState(null);
   const fileInputRef = useRef(null);
 
-  // Category tab in Import Preview Modal: "PIANO" | "ACCESSORY" | "SPARE_PART" | "ALL"
+  // Category tab in Import Preview Modal: "PIANO" | "ACCESSORY"
   const [importCategoryTab, setImportCategoryTab] = useState("PIANO");
 
   // Group items by category in Import Preview Modal
@@ -831,23 +1008,21 @@ export default function SalesContractManagement({
     const items = importPreview?.items || [];
     const pianos = [];
     const accessories = [];
-    const spareParts = [];
 
     items.forEach((it) => {
       const cat = detectItemCategory(it);
-      if (cat === "ACCESSORY") accessories.push(it);
-      else if (cat === "SPARE_PART") spareParts.push(it);
+      if (cat === "ACCESSORY" || cat === "SPARE_PART") accessories.push(it);
       else pianos.push(it);
     });
 
     return {
       pianos,
       accessories,
-      spareParts,
+      spareParts: [],
       totalCount: items.length,
       pianoUnits: pianos.reduce((s, it) => s + Number(it.quantity || 1), 0),
       accessoryUnits: accessories.reduce((s, it) => s + Number(it.quantity || 1), 0),
-      sparePartUnits: spareParts.reduce((s, it) => s + Number(it.quantity || 1), 0),
+      sparePartUnits: 0,
     };
   }, [importPreview]);
 
@@ -858,10 +1033,8 @@ export default function SalesContractManagement({
         setImportCategoryTab("PIANO");
       } else if (previewItemsByCategory.accessories.length > 0) {
         setImportCategoryTab("ACCESSORY");
-      } else if (previewItemsByCategory.spareParts.length > 0) {
-        setImportCategoryTab("SPARE_PART");
       } else {
-        setImportCategoryTab("ALL");
+        setImportCategoryTab("PIANO");
       }
     }
   }, [importPreview, previewItemsByCategory]);
@@ -873,10 +1046,8 @@ export default function SalesContractManagement({
       list = previewItemsByCategory.pianos;
     } else if (importCategoryTab === "ACCESSORY") {
       list = previewItemsByCategory.accessories;
-    } else if (importCategoryTab === "SPARE_PART") {
-      list = previewItemsByCategory.spareParts;
     } else {
-      list = importPreview?.items || [];
+      list = previewItemsByCategory.pianos;
     }
 
     if (!previewSearch.trim()) return list;
@@ -906,11 +1077,19 @@ export default function SalesContractManagement({
   }, [previewSearch, importCategoryTab, importPreview]);
 
   // Check if contractNo in importPreview already exists in system
-  const isDuplicateContractNo = useMemo(() => {
-    if (!importPreview?.contractNo) return false;
+  const existingContractForImport = useMemo(() => {
+    if (!importPreview?.contractNo) return null;
     const currentNo = importPreview.contractNo.trim().toLowerCase();
-    return contracts.some((c) => (c.contractNo || "").trim().toLowerCase() === currentNo);
+    return contracts.find((c) => (c.contractNo || "").trim().toLowerCase() === currentNo) || null;
   }, [importPreview?.contractNo, contracts]);
+
+  const isDuplicateContractNo = Boolean(existingContractForImport);
+
+  // Kiểm tra xem hợp đồng cũ này đã từng được Import Commercial Invoice hay chưa
+  const existingContractHasInvoice = useMemo(() => {
+    if (!existingContractForImport) return false;
+    return checkContractHasInvoice(existingContractForImport, invoicesList);
+  }, [existingContractForImport, invoicesList]);
 
   const handleAutoSuggestNewContractNo = () => {
     if (!importPreview?.contractNo) return;
@@ -967,26 +1146,23 @@ export default function SalesContractManagement({
   const detailCategorizedItems = useMemo(() => {
     const pianos = [];
     const accessories = [];
-    const spareParts = [];
 
     filteredDocItems.forEach((item) => {
       const cat = detectItemCategory(item);
-      if (cat === "ACCESSORY") accessories.push(item);
-      else if (cat === "SPARE_PART") spareParts.push(item);
+      if (cat === "ACCESSORY" || cat === "SPARE_PART") accessories.push(item);
       else pianos.push(item);
     });
 
     return {
       pianos,
       accessories,
-      spareParts,
+      spareParts: [],
       totalCount: filteredDocItems.length,
     };
   }, [filteredDocItems]);
 
   const detailVisibleItems = useMemo(() => {
     if (detailProductTab === "accessory") return detailCategorizedItems.accessories;
-    if (detailProductTab === "sparePart") return detailCategorizedItems.spareParts;
     return detailCategorizedItems.pianos;
   }, [detailProductTab, detailCategorizedItems]);
 
@@ -1381,12 +1557,27 @@ export default function SalesContractManagement({
     // Thu thập danh sách sản phẩm giao thiếu và nguồn phát sinh
     let missingItems = [];
     let sourceLabels = [];
+    let relatedContractNos = [];
     let resolution = "compensation";
     let notes = [];
 
+    const addContractNo = (cNo) => {
+      if (!cNo) return;
+      const clean = String(cNo).trim();
+      if (clean && !relatedContractNos.includes(clean)) {
+        relatedContractNos.push(clean);
+      }
+    };
+
     matchingReceivings.forEach((r) => {
-      const label = r.receivingCode || r.receivingRecordId || r.invoiceNo || "Đợt trước";
-      if (!sourceLabels.includes(`Phiếu nhập ${label}`)) sourceLabels.push(`Phiếu nhập ${label}`);
+      const cNo = r.contractNo || r.salesContractNo || r.invoice?.contractNo || r.invoice?.salesContractNo || (r.batchCode && !r.batchCode.startsWith("REC-") ? r.batchCode : null);
+      if (cNo) addContractNo(cNo);
+      else {
+        const foundC = allContracts.find((c) => c.contractId === r.contractId || (c.sellerName && matchesSupplier(c.sellerName)));
+        if (foundC?.contractNo) addContractNo(foundC.contractNo);
+      }
+      const label = cNo ? `HĐ ${cNo}` : (r.receivingCode || r.receivingRecordId || r.invoiceNo || "Đợt trước");
+      if (!sourceLabels.includes(label)) sourceLabels.push(label);
       if (Array.isArray(r.pendingCompensationItems) && r.pendingCompensationItems.length > 0) {
         missingItems = [...missingItems, ...r.pendingCompensationItems];
       } else if (Array.isArray(r.missingItems) && r.missingItems.length > 0) {
@@ -1398,8 +1589,10 @@ export default function SalesContractManagement({
     });
 
     matchingInvoices.forEach((inv) => {
-      const label = inv.invoiceNo || "Hóa đơn trước";
-      if (!sourceLabels.includes(`Hóa đơn ${label}`)) sourceLabels.push(`Hóa đơn ${label}`);
+      const cNo = inv.contractNo || inv.salesContractNo || (inv.contractId ? allContracts.find((c) => c.contractId === inv.contractId)?.contractNo : null);
+      if (cNo) addContractNo(cNo);
+      const label = cNo ? `HĐ ${cNo}` : (inv.invoiceNo || "Hóa đơn trước");
+      if (!sourceLabels.includes(label)) sourceLabels.push(label);
       if (Array.isArray(inv.pendingCompensationItems) && inv.pendingCompensationItems.length > 0) {
         inv.pendingCompensationItems.forEach((it) => {
           if (!missingItems.some((m) => m.serialNo && m.serialNo === it.serialNo)) {
@@ -1411,8 +1604,10 @@ export default function SalesContractManagement({
     });
 
     matchingContracts.forEach((c) => {
-      const label = c.contractNo || "HĐ trước";
-      if (!sourceLabels.includes(`HĐ ${label}`)) sourceLabels.push(`HĐ ${label}`);
+      const cNo = c.contractNo;
+      if (cNo) addContractNo(cNo);
+      const label = cNo ? `HĐ ${cNo}` : "HĐ trước";
+      if (!sourceLabels.includes(label)) sourceLabels.push(label);
       if (Array.isArray(c.pendingCompensationItems) && c.pendingCompensationItems.length > 0) {
         c.pendingCompensationItems.forEach((it) => {
           if (!missingItems.some((m) => m.serialNo && m.serialNo === it.serialNo)) {
@@ -1422,6 +1617,16 @@ export default function SalesContractManagement({
       }
       if (c.shortageNotes && !notes.includes(c.shortageNotes)) notes.push(c.shortageNotes);
     });
+
+    // Nếu chưa lấy được số hợp đồng cụ thể, lấy từ hợp đồng gần nhất của nhà cung cấp này
+    if (relatedContractNos.length === 0) {
+      const supContract = allContracts.find((c) => matchesSupplier(c.sellerName) && c.contractNo);
+      if (supContract?.contractNo) {
+        addContractNo(supContract.contractNo);
+      }
+    }
+
+    const contractNoStr = relatedContractNos.length > 0 ? relatedContractNos.join(", ") : "";
 
     const totalMissingCount =
       missingItems.length ||
@@ -1433,7 +1638,9 @@ export default function SalesContractManagement({
       supplierName: sellerName,
       totalMissingCount,
       missingItems,
-      sourceLabel: sourceLabels.join(", ") || "Đợt nhập trước",
+      sourceLabel: contractNoStr ? `HĐ ${contractNoStr}` : (sourceLabels.join(", ") || "Đợt nhập trước"),
+      contractNo: contractNoStr,
+      relatedContractNos,
       resolution,
       notes: notes.filter(Boolean).join("; "),
     };
@@ -1443,6 +1650,91 @@ export default function SalesContractManagement({
   const previousShortageInfo = useMemo(() => {
     return importPreview ? getPreviousShortageForSupplier(importPreview.sellerName) : null;
   }, [importPreview, receivingRecords, invoicesList, contracts]);
+
+  // Shortage items pagination & search in Import Preview Modal (Page size = 6: 2 cột x 3 dòng)
+  const [shortagePage, setShortagePage] = useState(1);
+  const [shortageSearch, setShortageSearch] = useState("");
+  const SHORTAGE_PAGE_SIZE = 6;
+
+  useEffect(() => {
+    setShortagePage(1);
+  }, [shortageSearch, importPreview]);
+
+  const filteredShortageItems = useMemo(() => {
+    const items = previousShortageInfo?.missingItems || [];
+    if (!shortageSearch.trim()) return items;
+    const q = shortageSearch.trim().toLowerCase();
+    return items.filter((it) => {
+      const matchMaker = (it.maker || "").toLowerCase().includes(q);
+      const matchModel = (it.modelNo || it.model || "").toLowerCase().includes(q);
+      const matchSerial = (it.serialNo || "").toLowerCase().includes(q);
+      const matchName = (it.usedInstrument || it.name || it.partName || "").toLowerCase().includes(q);
+      return matchMaker || matchModel || matchSerial || matchName;
+    });
+  }, [previousShortageInfo?.missingItems, shortageSearch]);
+
+  const totalShortagePages = Math.max(1, Math.ceil(filteredShortageItems.length / SHORTAGE_PAGE_SIZE));
+  const paginatedShortageItems = useMemo(() => {
+    return filteredShortageItems.slice(
+      (shortagePage - 1) * SHORTAGE_PAGE_SIZE,
+      shortagePage * SHORTAGE_PAGE_SIZE
+    );
+  }, [filteredShortageItems, shortagePage]);
+
+  // Phân tích đối chiếu 1:1 hàng nhập bù và phát hiện hàng bù nhưng vẫn bị tính tiền
+  const shortageMatchInfo = useMemo(() => {
+    const missing = previousShortageInfo?.missingItems || [];
+    const newItems = importPreview?.items || [];
+    if (!missing.length || !newItems.length) {
+      return {
+        missingToNewMap: new Map(),
+        newToMissingMap: new Map(),
+        chargedCount: 0,
+        freeCount: 0,
+      };
+    }
+
+    const missingToNewMap = new Map();
+    const newToMissingMap = new Map();
+    const matchedNewSet = new Set();
+    let charged = 0;
+    let free = 0;
+
+    missing.forEach((mItem) => {
+      // Tìm các ứng viên trong newItems khớp với mItem
+      const candidates = [];
+      newItems.forEach((it) => {
+        if (!matchedNewSet.has(it) && isMatchingShortageItem(mItem, it)) {
+          candidates.push(it);
+        }
+      });
+
+      if (candidates.length > 0) {
+        // Ưu tiên sản phẩm có đơn giá = 0 (hàng bù thực sự theo thỏa thuận ngoại thương)
+        const freeCandidate = candidates.find((it) => Number(it.price || 0) === 0);
+        const chosen = freeCandidate || candidates[0];
+
+        matchedNewSet.add(chosen);
+        missingToNewMap.set(mItem, chosen);
+        newToMissingMap.set(chosen, mItem);
+
+        if (Number(chosen.price || 0) > 0) {
+          charged++;
+        } else {
+          free++;
+        }
+      }
+    });
+
+    return {
+      missingToNewMap,
+      newToMissingMap,
+      chargedCount: charged,
+      freeCount: free,
+    };
+  }, [previousShortageInfo?.missingItems, importPreview?.items]);
+
+  const shortageCompensationStats = shortageMatchInfo;
 
   // ================= IMPORT HANDLING =================
   const handleFileSelected = async (file) => {
@@ -1486,13 +1778,41 @@ export default function SalesContractManagement({
         parsed.contractNo = validation.contractNo;
       }
 
+      // KIỂM TRA ĐIỀU KIỆN IMPORT:
+      // Chỉ được Import file Sales Contract có số hợp đồng cũ khi chưa Import file Invoice,
+      // nếu đã Import file Invoice thì không được import file Sales Contract có số hợp đồng cũ nữa.
+      const contractNoToCheck = (parsed.contractNo || validation.contractNo || "").trim();
+      const existing = contracts.find(
+        (c) => (c.contractNo || "").trim().toLowerCase() === contractNoToCheck.toLowerCase()
+      );
+
+      if (existing) {
+        const hasLinkedInvoice = checkContractHasInvoice(existing, invoicesList);
+
+        if (hasLinkedInvoice) {
+          const errMsg = `Hợp đồng số "${contractNoToCheck}" đã có Commercial Invoice trong hệ thống. Theo quy định, không được phép import file Sales Contract có số hợp đồng cũ khi đã có Invoice!`;
+          setImportError(errMsg);
+          if (fileInputRef.current) fileInputRef.current.value = "";
+          await modal.alert(
+            `❌ KHÔNG THỂ IMPORT HỢP ĐỒNG:\n\nHợp đồng số "${contractNoToCheck}" đã được import Commercial Invoice trong hệ thống.\n\nTheo quy định nghiệp vụ, chỉ được phép import file Sales Contract có số hợp đồng cũ khi CHƯA import Invoice. Khi đã có Invoice, không được phép import lại Sales Contract cũ này nữa!`,
+            "Từ chối import hợp đồng",
+            { variant: "error" }
+          );
+          return;
+        }
+      }
+
       setImportPreview(parsed);
 
       const shortageAlert = getPreviousShortageForSupplier(parsed.sellerName);
       if (shortageAlert) {
+        const contractPart = shortageAlert.contractNo
+          ? `số HĐ ${shortageAlert.contractNo} `
+          : "";
         notify(
-          "error",
-          `⚠️ LƯU Ý: Đợt trước NCC "${parsed.sellerName}" đã giao thiếu ${shortageAlert.totalMissingCount} sản phẩm (đang chờ giao bù)! Vui lòng kiểm tra chi tiết trên màn hình xem trước.`
+          "warning",
+          `⚠️ LƯU Ý: Đợt trước, ${contractPart}NCC "${parsed.sellerName}" đã giao thiếu ${shortageAlert.totalMissingCount} sản phẩm (đang chờ giao bù)! Vui lòng kiểm tra chi tiết trên màn hình xem trước.`,
+          "Thông báo nhắc nhở"
         );
       } else {
         notify("success", `Đã đọc thành công file: ${file.name} với ${parsed.items?.length || 0} sản phẩm.`);
@@ -1605,9 +1925,18 @@ export default function SalesContractManagement({
     }
 
     if (isDuplicateContractNo) {
+      if (existingContractHasInvoice) {
+        await modal.alert(
+          `❌ KHÔNG THỂ LƯU HỢP ĐỒNG:\n\nHợp đồng số "${cleanNo}" đã được import Commercial Invoice trong hệ thống.\n\nTheo quy định nghiệp vụ, chỉ được phép import file Sales Contract có số hợp đồng cũ khi CHƯA import Invoice. Khi đã có Invoice, không được phép import lại Sales Contract cũ này nữa!`,
+          "Từ chối lưu hợp đồng",
+          { variant: "error" }
+        );
+        return;
+      }
+
       const ok = await modal.confirm({
         title: "Cảnh báo trùng số hợp đồng",
-        message: `⚠️ CẢNH BÁO TRÙNG SỐ HỢP ĐỒNG:\n\nHợp đồng số "${cleanNo}" đã tồn tại trong danh sách.\n\n• Xác nhận: Để GHI ĐÈ / CẬP NHẬT hợp đồng cũ.\n• Hủy: Để hủy bỏ thao tác lưu.`,
+        message: `⚠️ CẢNH BÁO TRÙNG SỐ HỢP ĐỒNG:\n\nHợp đồng số "${cleanNo}" đã tồn tại trong danh sách (và chưa có Invoice).\n\n• Xác nhận: Để GHI ĐÈ / CẬP NHẬT hợp đồng cũ.\n• Hủy: Để hủy bỏ thao tác lưu.`,
         variant: "warning",
         confirmText: "Ghi đè",
         cancelText: "Hủy bỏ"
@@ -1699,6 +2028,23 @@ export default function SalesContractManagement({
     }
     if (!editingContract.items || editingContract.items.length === 0) {
       return notify("error", "Hợp đồng phải có ít nhất 1 dòng sản phẩm.");
+    }
+
+    const cleanNo = editingContract.contractNo.trim();
+    const existing = contracts.find(
+      (c) => (c.contractNo || "").trim().toLowerCase() === cleanNo.toLowerCase() && c.contractId !== editingContract.contractId
+    );
+    if (existing) {
+      const hasInvoice = checkContractHasInvoice(existing, invoicesList);
+
+      if (hasInvoice) {
+        await modal.alert(
+          `❌ KHÔNG THỂ LƯU HỢP ĐỒNG:\n\nHợp đồng số "${cleanNo}" đã có Commercial Invoice trong hệ thống.\n\nTheo quy định, không được phép sửa đổi hoặc ghi đè Sales Contract khi đã phát sinh Invoice!`,
+          "Từ chối lưu hợp đồng",
+          { variant: "error" }
+        );
+        return;
+      }
     }
 
     try {
@@ -2178,21 +2524,21 @@ export default function SalesContractManagement({
                     message.type === "error"
                       ? "Đã xảy ra lỗi"
                       : message.type === "warning"
-                      ? "Cảnh báo / Lưu ý"
+                      ? "Thông báo nhắc nhở"
                       : message.type === "success"
                       ? "Thao tác thành công"
                       : "Thông báo hệ thống"
                   )}
                 </span>
-                <span className="sc-alert-badge">
-                  {message.type === "error"
-                    ? "Lỗi"
-                    : message.type === "warning"
-                    ? "Lưu ý"
-                    : message.type === "success"
-                    ? "Hoàn tất"
-                    : "Hệ thống"}
-                </span>
+                {message.type !== "warning" && (
+                  <span className="sc-alert-badge">
+                    {message.type === "error"
+                      ? "Lỗi"
+                      : message.type === "success"
+                      ? "Hoàn tất"
+                      : "Hệ thống"}
+                  </span>
+                )}
               </div>
               <div className="sc-alert-body">{message.text}</div>
             </div>
@@ -2219,7 +2565,7 @@ export default function SalesContractManagement({
         <div className="sc-header-info">
           <h3>
             <FileText size={22} color="#4f46e5" />
-            Quản Lý Hợp Đồng Ngoại Thương (Sales Contract)
+            Quản Lý Sales Contract
           </h3>
         </div>
 
@@ -2235,7 +2581,7 @@ export default function SalesContractManagement({
             }}
             title="Tải lên file Excel, CSV hoặc JSON hợp đồng ngoại thương"
           >
-            <Upload size={16} /> Import File Hợp Đồng
+            <Upload size={16} /> Import File Sales Contract
           </button>
         </div>
       </div>
@@ -2491,7 +2837,7 @@ export default function SalesContractManagement({
                               type="button"
                               className="sc-btn-import-inv"
                               disabled={importingContractId === contract.contractId}
-                              title="Hợp đồng đã xác nhận: Tải lên file Commercial Invoice để tự động đối chiếu"
+                              title={`Hợp đồng đã xác nhận: Tải lên file Commercial Invoice để tự động đối chiếu (Yêu cầu tên file: Commercial Invoice  ${contract.contractNo}.pdf)`}
                               onClick={() => triggerImportInvoice(contract)}
                             >
                               {importingContractId === contract.contractId ? (
@@ -2803,9 +3149,21 @@ export default function SalesContractManagement({
                               borderRadius: "6px",
                               fontWeight: 700,
                               lineHeight: "18px",
-                              color: isDuplicateContractNo ? "#b45309" : "#4f46e5",
-                              background: isDuplicateContractNo ? "#fffbeb" : "#f1f5f9",
-                              border: isDuplicateContractNo ? "1px solid #fde68a" : "1px solid #e2e8f0",
+                              color: isDuplicateContractNo
+                                ? existingContractHasInvoice
+                                  ? "#b91c1c"
+                                  : "#b45309"
+                                : "#4f46e5",
+                              background: isDuplicateContractNo
+                                ? existingContractHasInvoice
+                                  ? "#fef2f2"
+                                  : "#fffbeb"
+                                : "#f1f5f9",
+                              border: isDuplicateContractNo
+                                ? existingContractHasInvoice
+                                  ? "1px solid #fecaca"
+                                  : "1px solid #fde68a"
+                                : "1px solid #e2e8f0",
                               fontSize: "13px",
                             }}
                             title="Số hợp đồng cố định trích xuất từ file hợp đồng"
@@ -2826,7 +3184,6 @@ export default function SalesContractManagement({
                             {[
                               previewItemsByCategory.pianoUnits > 0 ? `${previewItemsByCategory.pianoUnits} cây đàn` : null,
                               previewItemsByCategory.accessoryUnits > 0 ? `${previewItemsByCategory.accessoryUnits} phụ kiện` : null,
-                              previewItemsByCategory.sparePartUnits > 0 ? `${previewItemsByCategory.sparePartUnits} linh kiện` : null,
                             ].filter(Boolean).join(", ") || `${importPreview.items?.length || 0} sản phẩm`}
                           </span>
                         </div>
@@ -2860,7 +3217,27 @@ export default function SalesContractManagement({
                     </div>
 
                     {/* Cảnh báo trùng mã hợp đồng */}
-                    {isDuplicateContractNo && (
+                    {isDuplicateContractNo && existingContractHasInvoice && (
+                      <div
+                        style={{
+                          marginTop: "12px",
+                          padding: "12px 16px",
+                          borderRadius: "8px",
+                          backgroundColor: "#fef2f2",
+                          border: "1px solid #fecaca",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "12px",
+                        }}
+                      >
+                        <AlertTriangle size={20} color="#dc2626" style={{ minWidth: "20px" }} />
+                        <div style={{ fontSize: "13px", color: "#991b1b", lineHeight: "1.5" }}>
+                          <strong>KHÔNG THỂ IMPORT:</strong> Hợp đồng số <b>"{importPreview.contractNo}"</b> đã có Commercial Invoice trong hệ thống. Theo quy định ngoại thương, bạn không thể import lại hoặc ghi đè Sales Contract khi đã phát sinh Invoice!
+                        </div>
+                      </div>
+                    )}
+
+                    {isDuplicateContractNo && !existingContractHasInvoice && (
                       <div
                         style={{
                           marginTop: "12px",
@@ -2878,7 +3255,7 @@ export default function SalesContractManagement({
                         <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#92400e", fontSize: "13px" }}>
                           <AlertTriangle size={18} color="#d97706" style={{ minWidth: "18px" }} />
                           <span>
-                            Số hợp đồng <b>"{importPreview.contractNo}"</b> đã có trong hệ thống! Nếu lưu, hợp đồng cũ sẽ bị ghi đè.
+                            Số hợp đồng <b>"{importPreview.contractNo}"</b> đã có trong hệ thống và <b>chưa có Invoice</b>. Bạn có thể lưu để cập nhật / ghi đè hợp đồng cũ.
                           </span>
                         </div>
                       </div>
@@ -2888,13 +3265,13 @@ export default function SalesContractManagement({
                   {/* Thông báo nhắc nhở đợt trước NCC giao thiếu hàng */}
                   {previousShortageInfo && (
                     <div className="sc-shortage-alert-card">
-                      <div style={{ display: "flex", alignItems: "flex-start", gap: "14px" }}>
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
                         <div
                           style={{
-                            width: "42px",
-                            height: "42px",
-                            minWidth: "42px",
-                            borderRadius: "10px",
+                            width: "38px",
+                            height: "38px",
+                            minWidth: "38px",
+                            borderRadius: "8px",
                             background: "#fef3c7",
                             display: "flex",
                             alignItems: "center",
@@ -2902,88 +3279,258 @@ export default function SalesContractManagement({
                             color: "#d97706",
                             marginTop: "2px",
                             border: "1px solid #fde68a",
-                            boxShadow: "0 2px 8px rgba(245, 158, 11, 0.15)",
+                            boxShadow: "0 2px 6px rgba(245, 158, 11, 0.12)",
                           }}
                         >
-                          <AlertTriangle size={24} />
+                          <AlertTriangle size={20} />
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
-                            <div style={{ fontSize: "14.5px", fontWeight: 750, color: "#92400e", display: "flex", alignItems: "center", gap: "8px" }}>
-                              <span style={{ fontSize: "16px" }}>⚠️</span>
-                              <span>NHẮC NHỞ: ĐỢT NHẬP HÀNG TRƯỚC NHÀ CUNG CẤP GIAO THIẾU HÀNG!</span>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", marginBottom: "4px" }}>
+                            <div style={{ fontSize: "13.5px", color: "#92400e", lineHeight: "1.55" }}>
+                              {previousShortageInfo.contractNo ? (
+                                <>Số HĐ <b>{previousShortageInfo.contractNo}</b>, </>
+                              ) : previousShortageInfo.sourceLabel ? (
+                                <>{previousShortageInfo.sourceLabel}, </>
+                              ) : (
+                                <>Đợt trước, </>
+                              )}
+                              nhà cung cấp <b>{importPreview.sellerName || previousShortageInfo.supplierName}</b> đã giao thiếu <b>{previousShortageInfo.totalMissingCount}</b> sản phẩm. Hệ thống đã ghi nhận để nhà cung cấp giao bù trong đợt nhập này.
                             </div>
-                            <span
-                              className="sc-shortage-badge-pulse"
-                              style={{
-                                fontSize: "11px",
-                                fontWeight: 750,
-                                padding: "4px 12px",
-                                borderRadius: "999px",
-                                background: "linear-gradient(135deg, #d97706 0%, #b45309 100%)",
-                                color: "#ffffff",
-                                letterSpacing: "0.4px",
-                                textTransform: "uppercase",
-                              }}
-                            >
-                              Thiếu {previousShortageInfo.totalMissingCount} sản phẩm đợt trước
-                            </span>
-                          </div>
-                          <p style={{ margin: "8px 0 10px", fontSize: "13px", color: "#92400e", lineHeight: "1.55" }}>
-                            Ở đợt nhập hàng trước ({previousShortageInfo.sourceLabel}), nhà cung cấp <b>{importPreview.sellerName}</b> đã giao thiếu <b>{previousShortageInfo.totalMissingCount} sản phẩm</b>. Hệ thống đã ghi nhận để nhà cung cấp <b>giao bù trong đợt nhập này</b>.
-                          </p>
-                          <div style={{ fontSize: "12.5px", color: "#b45309", fontWeight: 650, display: "flex", alignItems: "center", gap: "6px" }}>
-                            <span>👉</span>
-                            <span>Vui lòng đối chiếu kỹ danh mục {importPreview.items?.length || 0} sản phẩm bên dưới xem NCC đã bổ sung các sản phẩm giao bù hay chưa:</span>
+                            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", flexShrink: 0 }}>
+                              <span
+                                className="sc-shortage-badge-pulse"
+                                style={{
+                                  fontSize: "12px",
+                                  fontWeight: 750,
+                                  padding: "4px 12px",
+                                  borderRadius: "999px",
+                                  background: "linear-gradient(135deg, #d97706 0%, #b45309 100%)",
+                                  color: "#ffffff",
+                                  letterSpacing: "0.3px",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                Thiếu: {previousShortageInfo.totalMissingCount}
+                              </span>
+
+                              <span
+                                style={{
+                                  fontSize: "12px",
+                                  fontWeight: 750,
+                                  padding: "4px 12px",
+                                  borderRadius: "999px",
+                                  background: shortageCompensationStats.chargedCount > 0
+                                    ? "linear-gradient(135deg, #dc2626 0%, #991b1b 100%)"
+                                    : "#f8fafc",
+                                  color: shortageCompensationStats.chargedCount > 0 ? "#ffffff" : "#475569",
+                                  border: shortageCompensationStats.chargedCount > 0 ? "1px solid #b91c1c" : "1px solid #cbd5e1",
+                                  letterSpacing: "0.3px",
+                                  whiteSpace: "nowrap",
+                                  boxShadow: shortageCompensationStats.chargedCount > 0 ? "0 2px 6px rgba(220, 38, 38, 0.25)" : "none",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                }}
+                              >
+                                {shortageCompensationStats.chargedCount > 0 && <span>⚠️</span>}
+                                Nhập bù nhưng tính tiền: {shortageCompensationStats.chargedCount}
+                              </span>
+
+                              {shortageCompensationStats.freeCount > 0 && (
+                                <span
+                                  style={{
+                                    fontSize: "12px",
+                                    fontWeight: 750,
+                                    padding: "4px 12px",
+                                    borderRadius: "999px",
+                                    background: "linear-gradient(135deg, #059669 0%, #047857 100%)",
+                                    color: "#ffffff",
+                                    letterSpacing: "0.3px",
+                                    whiteSpace: "nowrap",
+                                    boxShadow: "0 2px 6px rgba(5, 150, 105, 0.25)",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
+                                  }}
+                                >
+                                  ✓ Bù đúng giá (0đ): {shortageCompensationStats.freeCount}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
-                          {/* Danh sách các cây bị thiếu đợt trước */}
+                          {/* Danh sách các cây bị thiếu đợt trước - Phân trang 5 & Tìm kiếm */}
                           {previousShortageInfo.missingItems && previousShortageInfo.missingItems.length > 0 && (
-                            <div style={{ marginTop: "12px", padding: "12px 14px", background: "#ffffff", border: "1px solid #fde68a", borderRadius: "10px", boxShadow: "0 2px 6px rgba(245, 158, 11, 0.05)" }}>
-                              <div style={{ fontSize: "11.5px", fontWeight: 750, color: "#92400e", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>
-                                Danh sách sản phẩm giao thiếu đợt trước cần kiểm tra bù:
-                              </div>
-                              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                                {previousShortageInfo.missingItems.map((mItem, mIdx) => {
-                                  const isFoundInNew = (importPreview.items || []).some(
-                                    (it) => (mItem.serialNo && it.serialNo === mItem.serialNo) ||
-                                            (mItem.modelNo && it.modelNo === mItem.modelNo)
-                                  );
-                                  return (
-                                    <div
-                                      key={mIdx}
+                            <div style={{ marginTop: "10px", padding: "12px 14px", background: "#ffffff", border: "1px solid #fde68a", borderRadius: "10px", boxShadow: "0 2px 6px rgba(245, 158, 11, 0.05)" }}>
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", marginBottom: "10px" }}>
+                                <div style={{ fontSize: "12px", fontWeight: 750, color: "#92400e", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                                  Danh sách sản phẩm giao thiếu đợt trước cần kiểm tra bù:
+                                </div>
+                                <div style={{ position: "relative", width: "230px", maxWidth: "100%" }}>
+                                  <Search size={14} style={{ position: "absolute", left: "9px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8", pointerEvents: "none" }} />
+                                  <input
+                                    type="text"
+                                    placeholder="Tìm Model, Serial..."
+                                    value={shortageSearch}
+                                    onChange={(e) => setShortageSearch(e.target.value)}
+                                    style={{
+                                      width: "100%",
+                                      padding: "5px 26px 5px 28px",
+                                      fontSize: "12px",
+                                      border: "1px solid #cbd5e1",
+                                      borderRadius: "6px",
+                                      outline: "none",
+                                      background: "#f8fafc",
+                                      boxSizing: "border-box",
+                                    }}
+                                  />
+                                  {shortageSearch && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setShortageSearch("")}
                                       style={{
-                                        display: "inline-flex",
+                                        position: "absolute",
+                                        right: "6px",
+                                        top: "50%",
+                                        transform: "translateY(-50%)",
+                                        background: "none",
+                                        border: "none",
+                                        cursor: "pointer",
+                                        color: "#94a3b8",
+                                        padding: 0,
+                                        display: "flex",
                                         alignItems: "center",
-                                        gap: "8px",
-                                        padding: "6px 12px",
-                                        borderRadius: "8px",
-                                        fontSize: "12px",
-                                        background: isFoundInNew ? "#ecfdf5" : "#fef2f2",
-                                        border: isFoundInNew ? "1px solid #a7f3d0" : "1px solid #fecaca",
-                                        color: isFoundInNew ? "#065f46" : "#991b1b",
-                                        boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
                                       }}
+                                      title="Xóa tìm kiếm"
                                     >
-                                      <span style={{ fontWeight: 700 }}>
-                                        {mItem.maker || "PIANO"} {mItem.modelNo || mItem.model || "—"}
-                                      </span>
-                                      {mItem.serialNo && (
-                                        <span style={{ opacity: 0.85, fontSize: "11px", fontFamily: "monospace" }}>#{mItem.serialNo}</span>
-                                      )}
-                                      {isFoundInNew ? (
-                                        <span style={{ fontSize: "11px", fontWeight: 750, color: "#059669", display: "inline-flex", alignItems: "center", gap: "2px" }}>
-                                          ✓ Đã bù trong đợt này
-                                        </span>
-                                      ) : (
-                                        <span style={{ fontSize: "11px", fontWeight: 750, color: "#dc2626", display: "inline-flex", alignItems: "center", gap: "2px" }}>
-                                          ✗ Chưa có trong đợt này
-                                        </span>
-                                      )}
-                                    </div>
-                                  );
-                                })}
+                                      <X size={13} />
+                                    </button>
+                                  )}
+                                </div>
                               </div>
+
+                              {paginatedShortageItems.length === 0 ? (
+                                <div style={{ padding: "12px", textAlign: "center", fontSize: "12px", color: "#64748b" }}>
+                                  Không tìm thấy sản phẩm thiếu nào khớp với từ khóa "{shortageSearch}".
+                                </div>
+                              ) : (
+                                <div
+                                  className="sc-shortage-grid-2col"
+                                  style={{
+                                    display: "grid",
+                                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                                    gap: "8px 12px",
+                                  }}
+                                >
+                                  {paginatedShortageItems.map((mItem, mIdx) => {
+                                    const matchedNew = shortageMatchInfo.missingToNewMap.get(mItem);
+                                    const isFoundInNew = Boolean(matchedNew);
+                                    const isCharged = isFoundInNew && Number(matchedNew.price || 0) > 0;
+
+                                    return (
+                                      <div
+                                        key={mIdx}
+                                        style={{
+                                          display: "flex",
+                                          alignItems: "center",
+                                          justifyContent: "space-between",
+                                          gap: "10px",
+                                          padding: "8px 12px",
+                                          borderRadius: "8px",
+                                          fontSize: "12px",
+                                          background: !isFoundInNew
+                                            ? "#fef2f2"
+                                            : isCharged
+                                            ? "#fff7ed"
+                                            : "#ecfdf5",
+                                          border: !isFoundInNew
+                                            ? "1px solid #fecaca"
+                                            : isCharged
+                                            ? "1px solid #fdba74"
+                                            : "1px solid #a7f3d0",
+                                          color: !isFoundInNew
+                                            ? "#991b1b"
+                                            : isCharged
+                                            ? "#9a3412"
+                                            : "#065f46",
+                                          boxShadow: isCharged
+                                            ? "0 1px 4px rgba(234, 88, 12, 0.12)"
+                                            : "0 1px 3px rgba(0,0,0,0.02)",
+                                          boxSizing: "border-box",
+                                        }}
+                                      >
+                                        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                                          <span style={{ fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                            {mItem.maker || "PIANO"} {mItem.modelNo || mItem.model || "—"}
+                                          </span>
+                                          {mItem.serialNo && (
+                                            <span style={{ opacity: 0.85, fontSize: "11px", fontFamily: "monospace", flexShrink: 0 }}>
+                                              #{mItem.serialNo}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {!isFoundInNew ? (
+                                          <span style={{ fontSize: "11px", fontWeight: 750, color: "#dc2626", display: "inline-flex", alignItems: "center", gap: "2px", flexShrink: 0 }}>
+                                            ✗ Chưa có trong đợt này
+                                          </span>
+                                        ) : isCharged ? (
+                                          <span style={{ fontSize: "11px", fontWeight: 750, color: "#c2410c", display: "inline-flex", alignItems: "center", gap: "2px", flexShrink: 0 }} title={`Sản phẩm này cần nhập bù nhưng đang bị tính tiền: ¥${Number(matchedNew.price).toLocaleString()}`}>
+                                            ⚠️ Nhập bù nhưng tính tiền ({importPreview.currency === "JPY" ? "¥" : "$"}{Number(matchedNew.price).toLocaleString()})
+                                          </span>
+                                        ) : (
+                                          <span style={{ fontSize: "11px", fontWeight: 750, color: "#059669", display: "inline-flex", alignItems: "center", gap: "2px", flexShrink: 0 }}>
+                                            ✓ Đã bù (Giá 0đ)
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              {filteredShortageItems.length > 6 && (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    marginTop: "12px",
+                                    paddingTop: "8px",
+                                    borderTop: "1px dashed #fde68a",
+                                    fontSize: "12px",
+                                    color: "#78350f",
+                                    flexWrap: "wrap",
+                                    gap: "8px",
+                                  }}
+                                >
+                                  <span>
+                                    Hiển thị <b>{(shortagePage - 1) * 6 + 1} - {Math.min(shortagePage * 6, filteredShortageItems.length)}</b> trên tổng số <b>{filteredShortageItems.length}</b> sản phẩm thiếu
+                                  </span>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                    <button
+                                      type="button"
+                                      className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                                      disabled={shortagePage === 1}
+                                      onClick={() => setShortagePage((p) => Math.max(1, p - 1))}
+                                      style={{ padding: "2px 8px", fontSize: "11px", minHeight: "26px", height: "26px" }}
+                                    >
+                                      Trước
+                                    </button>
+                                    <span style={{ padding: "0 4px", fontWeight: 600 }}>
+                                      Trang {shortagePage} / {totalShortagePages}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                                      disabled={shortagePage === totalShortagePages}
+                                      onClick={() => setShortagePage((p) => Math.min(totalShortagePages, p + 1))}
+                                      style={{ padding: "2px 8px", fontSize: "11px", minHeight: "26px", height: "26px" }}
+                                    >
+                                      Sau
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -2991,7 +3538,7 @@ export default function SalesContractManagement({
                     </div>
                   )}
 
-                  {/* Category Switcher Tabs: Piano | Phụ Kiện | Linh Kiện (Tách rõ như làm phiếu nhập kho) */}
+                  {/* Category Switcher Tabs: Piano | Phụ Kiện (Tách rõ như làm phiếu nhập kho) */}
                   <div
                     style={{
                       display: "flex",
@@ -3079,81 +3626,6 @@ export default function SalesContractManagement({
                         {previewItemsByCategory.accessories.length}
                       </span>
                     </button>
-
-                    <button
-                      type="button"
-                      className={`sbm-btn ${importCategoryTab === "SPARE_PART" ? "sbm-btn-primary" : "sbm-btn-outline"}`}
-                      style={{
-                        padding: "8px 16px",
-                        fontSize: "13px",
-                        fontWeight: 700,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        borderRadius: "8px",
-                        background: importCategoryTab === "SPARE_PART" ? "#0891b2" : "#ffffff",
-                        color: importCategoryTab === "SPARE_PART" ? "#ffffff" : "#334155",
-                        borderColor: importCategoryTab === "SPARE_PART" ? "#0891b2" : "#cbd5e1",
-                        boxShadow: importCategoryTab === "SPARE_PART" ? "0 2px 6px rgba(8,145,178,0.25)" : "none",
-                        cursor: "pointer",
-                      }}
-                      onClick={() => {
-                        setImportCategoryTab("SPARE_PART");
-                        setPreviewPage(1);
-                      }}
-                    >
-                      <Wrench size={16} />
-                      <span>3. Linh Kiện</span>
-                      <span
-                        style={{
-                          padding: "2px 7px",
-                          borderRadius: "10px",
-                          fontSize: "11px",
-                          fontWeight: 700,
-                          background: importCategoryTab === "SPARE_PART" ? "rgba(255,255,255,0.25)" : "#ecfeff",
-                          color: importCategoryTab === "SPARE_PART" ? "#ffffff" : "#0e7490",
-                        }}
-                      >
-                        {previewItemsByCategory.spareParts.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`sbm-btn ${importCategoryTab === "ALL" ? "sbm-btn-primary" : "sbm-btn-outline"}`}
-                      style={{
-                        padding: "8px 14px",
-                        fontSize: "13px",
-                        fontWeight: 600,
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        borderRadius: "8px",
-                        marginLeft: "auto",
-                        background: importCategoryTab === "ALL" ? "#475569" : "#f8fafc",
-                        color: importCategoryTab === "ALL" ? "#ffffff" : "#475569",
-                        borderColor: importCategoryTab === "ALL" ? "#475569" : "#cbd5e1",
-                        cursor: "pointer",
-                      }}
-                      onClick={() => {
-                        setImportCategoryTab("ALL");
-                        setPreviewPage(1);
-                      }}
-                    >
-                      <span>Tất cả</span>
-                      <span
-                        style={{
-                          padding: "2px 7px",
-                          borderRadius: "10px",
-                          fontSize: "11px",
-                          fontWeight: 700,
-                          background: importCategoryTab === "ALL" ? "rgba(255,255,255,0.25)" : "#e2e8f0",
-                          color: importCategoryTab === "ALL" ? "#ffffff" : "#334155",
-                        }}
-                      >
-                        {previewItemsByCategory.totalCount}
-                      </span>
-                    </button>
                   </div>
 
                   {/* Toolbar Tìm kiếm & Thống kê sản phẩm Import */}
@@ -3162,11 +3634,7 @@ export default function SalesContractManagement({
                       <span>
                         {importCategoryTab === "PIANO"
                           ? "Danh Sách Đàn Piano"
-                          : importCategoryTab === "ACCESSORY"
-                          ? "Danh Sách Phụ Kiện"
-                          : importCategoryTab === "SPARE_PART"
-                          ? "Danh Sách Linh Kiện"
-                          : "Tất Cả Sản Phẩm"}
+                          : "Danh Sách Phụ Kiện"}
                       </span>
                       <span
                         style={{
@@ -3176,19 +3644,11 @@ export default function SalesContractManagement({
                           background:
                             importCategoryTab === "PIANO"
                               ? "#eff6ff"
-                              : importCategoryTab === "ACCESSORY"
-                              ? "#f5f3ff"
-                              : importCategoryTab === "SPARE_PART"
-                              ? "#ecfeff"
-                              : "#e0e7ff",
+                              : "#f5f3ff",
                           color:
                             importCategoryTab === "PIANO"
                               ? "#1d4ed8"
-                              : importCategoryTab === "ACCESSORY"
-                              ? "#6d28d9"
-                              : importCategoryTab === "SPARE_PART"
-                              ? "#0e7490"
-                              : "#3730a3",
+                              : "#6d28d9",
                           fontWeight: 700,
                         }}
                       >
@@ -3197,11 +3657,7 @@ export default function SalesContractManagement({
                           ? `/ ${
                               importCategoryTab === "PIANO"
                                 ? previewItemsByCategory.pianos.length
-                                : importCategoryTab === "ACCESSORY"
-                                ? previewItemsByCategory.accessories.length
-                                : importCategoryTab === "SPARE_PART"
-                                ? previewItemsByCategory.spareParts.length
-                                : importPreview.items?.length || 0
+                                : previewItemsByCategory.accessories.length
                             }`
                           : ""}{" "}
                         sản phẩm
@@ -3239,44 +3695,18 @@ export default function SalesContractManagement({
                           {importCategoryTab === "ACCESSORY" ? (
                             <tr>
                               <th style={{ width: 40, textAlign: "center" }}>STT</th>
-                              <th style={{ textAlign: "center", width: 95 }}>Phân loại</th>
                               <th>Tên Phụ Kiện</th>
                               <th>Hãng / Thương hiệu</th>
                               <th>Model / Quy cách</th>
+                              <th style={{ textAlign: "center", width: 65 }}>Số lượng</th>
                               <th style={{ textAlign: "center", width: 65 }}>Đơn vị</th>
                               <th style={{ textAlign: "center", width: 85 }}>Tình trạng</th>
                               <th style={{ textAlign: "center", width: 65 }}>Xuất Xứ</th>
                               <th style={{ textAlign: "right" }}>Đơn Giá ({importPreview.currency})</th>
                             </tr>
-                          ) : importCategoryTab === "SPARE_PART" ? (
-                            <tr>
-                              <th style={{ width: 40, textAlign: "center" }}>STT</th>
-                              <th style={{ textAlign: "center", width: 95 }}>Phân loại</th>
-                              <th>Tên Linh Kiện</th>
-                              <th>Nhóm linh kiện</th>
-                              <th>Hãng (Maker)</th>
-                              <th>Mã / Quy cách</th>
-                              <th style={{ textAlign: "center", width: 65 }}>Đơn vị</th>
-                              <th style={{ textAlign: "center", width: 85 }}>Tình trạng</th>
-                              <th style={{ textAlign: "right" }}>Đơn Giá ({importPreview.currency})</th>
-                            </tr>
-                          ) : importCategoryTab === "ALL" ? (
-                            <tr>
-                              <th style={{ width: 40, textAlign: "center" }}>STT</th>
-                              <th style={{ textAlign: "center", width: 100 }}>Phân loại</th>
-                              <th style={{ textAlign: "center", width: 85 }}>Tình trạng</th>
-                              <th>Tên / Loại hàng</th>
-                              <th>Hãng (Maker)</th>
-                              <th>Model / Quy cách</th>
-                              <th>Serial No</th>
-                              <th style={{ textAlign: "center", width: 60 }}>Năm</th>
-                              <th style={{ textAlign: "center", width: 60 }}>Xuất Xứ</th>
-                              <th style={{ textAlign: "right" }}>Đơn Giá ({importPreview.currency})</th>
-                            </tr>
                           ) : (
                             <tr>
                               <th style={{ width: 40, textAlign: "center" }}>STT</th>
-                              <th style={{ textAlign: "center", width: 95 }}>Phân loại</th>
                               <th style={{ textAlign: "center", width: 95 }}>Tình trạng</th>
                               <th>Loại Đàn</th>
                               <th>Hãng (Maker)</th>
@@ -3300,71 +3730,78 @@ export default function SalesContractManagement({
                           ) : (
                             paginatedPreviewItems.map((it, idx) => {
                               const actualIdx = (previewPage - 1) * PREVIEW_PAGE_SIZE + idx + 1;
-                              const cat = detectItemCategory(it);
                               const isNew = it.condition === "New";
 
-                              const categoryBadge =
-                                cat === "ACCESSORY" ? (
-                                  <span
-                                    className="sbm-badge"
-                                    style={{
-                                      background: "#f5f3ff",
-                                      color: "#6d28d9",
-                                      border: "1px solid #ddd6fe",
-                                      fontSize: "11px",
-                                      padding: "2px 6px",
-                                      borderRadius: "6px",
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: "3px",
-                                    }}
-                                  >
-                                    <Boxes size={12} /> Phụ kiện
-                                  </span>
-                                ) : cat === "SPARE_PART" ? (
-                                  <span
-                                    className="sbm-badge"
-                                    style={{
-                                      background: "#ecfeff",
-                                      color: "#0e7490",
-                                      border: "1px solid #a5f3fc",
-                                      fontSize: "11px",
-                                      padding: "2px 6px",
-                                      borderRadius: "6px",
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: "3px",
-                                    }}
-                                  >
-                                    <Wrench size={12} /> Linh kiện
-                                  </span>
-                                ) : (
-                                  <span
-                                    className="sbm-badge"
-                                    style={{
-                                      background: "#eff6ff",
-                                      color: "#1d4ed8",
-                                      border: "1px solid #bfdbfe",
-                                      fontSize: "11px",
-                                      padding: "2px 6px",
-                                      borderRadius: "6px",
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: "3px",
-                                    }}
-                                  >
-                                    <Piano size={12} /> Đàn Piano
-                                  </span>
-                                );
+                              const matchedShortageItem = shortageMatchInfo.newToMissingMap.get(it);
+                              const isShortageMatch = Boolean(matchedShortageItem);
+                              const isShortageCharged = isShortageMatch && Number(it.price || 0) > 0;
+                              const isShortageFree = isShortageMatch && Number(it.price || 0) === 0;
 
                               if (importCategoryTab === "ACCESSORY") {
                                 return (
-                                  <tr key={idx}>
+                                  <tr
+                                    key={idx}
+                                    style={{
+                                      background: isShortageCharged
+                                        ? "#fff7ed"
+                                        : isShortageFree
+                                        ? "#f0fdf4"
+                                        : undefined,
+                                      borderLeft: isShortageCharged
+                                        ? "4px solid #ea580c"
+                                        : isShortageFree
+                                        ? "4px solid #16a34a"
+                                        : undefined,
+                                    }}
+                                  >
                                     <td style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{actualIdx}</td>
-                                    <td style={{ textAlign: "center" }}>{categoryBadge}</td>
-                                    <td style={{ fontWeight: 600, color: "#334155" }}>{it.usedInstrument || it.name || "GHẾ ĐÀN PIANO"}</td>
+                                    <td style={{ fontWeight: 600, color: "#334155" }}>{it.usedInstrument || it.name || it.partName || "GHẾ ĐÀN PIANO"}</td>
                                     <td>{it.maker || "—"}</td>
-                                    <td><strong style={{ color: "#7c3aed" }}>{it.modelNo || "STANDARD"}</strong></td>
+                                    <td>
+                                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", width: "100%" }}>
+                                        <strong style={{ color: "#7c3aed", textAlign: "left" }}>{it.modelNo || it.partCode || "STANDARD"}</strong>
+                                        {isShortageCharged && (
+                                          <span
+                                            className="sbm-badge"
+                                            style={{
+                                              background: "#ffedd5",
+                                              color: "#c2410c",
+                                              border: "1px solid #fdba74",
+                                              fontSize: "10.5px",
+                                              padding: "2px 8px",
+                                              borderRadius: "4px",
+                                              fontWeight: 700,
+                                              flexShrink: 0,
+                                              whiteSpace: "nowrap",
+                                            }}
+                                            title="Sản phẩm này trùng với hàng giao thiếu đợt trước, theo quy định nhập bù thì đơn giá phải bằng 0!"
+                                          >
+                                            ⚠️ Trùng hàng bù (Đang tính tiền)
+                                          </span>
+                                        )}
+                                        {isShortageFree && (
+                                          <span
+                                            className="sbm-badge"
+                                            style={{
+                                              background: "#dcfce7",
+                                              color: "#15803d",
+                                              border: "1px solid #86efac",
+                                              fontSize: "10.5px",
+                                              padding: "2px 8px",
+                                              borderRadius: "4px",
+                                              fontWeight: 700,
+                                              flexShrink: 0,
+                                              whiteSpace: "nowrap",
+                                            }}
+                                          >
+                                            ✓ Hàng bù (0đ)
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td style={{ textAlign: "center", fontWeight: 700, color: "#0f172a" }}>
+                                      {it.quantity || it.qty || 1}
+                                    </td>
                                     <td style={{ textAlign: "center", color: "#64748b" }}>{it.unit || "Cái"}</td>
                                     <td style={{ textAlign: "center" }}>
                                       <span className={`sc-badge ${isNew ? "sc-badge-new" : "sc-badge-used"}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
@@ -3372,57 +3809,38 @@ export default function SalesContractManagement({
                                       </span>
                                     </td>
                                     <td style={{ textAlign: "center" }}>{it.origin || "—"}</td>
-                                    <td style={{ textAlign: "right", fontWeight: 600 }}>{it.price ? it.price.toLocaleString() : "0 (Đi kèm)"}</td>
-                                  </tr>
-                                );
-                              }
-
-                              if (importCategoryTab === "SPARE_PART") {
-                                return (
-                                  <tr key={idx}>
-                                    <td style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{actualIdx}</td>
-                                    <td style={{ textAlign: "center" }}>{categoryBadge}</td>
-                                    <td style={{ fontWeight: 600, color: "#334155" }}>{it.usedInstrument || it.partName || "Linh kiện đàn"}</td>
-                                    <td>{it.partCategory || "Phụ tùng thay thế"}</td>
-                                    <td>{it.maker || "—"}</td>
-                                    <td><strong style={{ color: "#0891b2" }}>{it.partCode || it.modelNo || "—"}</strong></td>
-                                    <td style={{ textAlign: "center", color: "#64748b" }}>{it.unit || "Cái"}</td>
-                                    <td style={{ textAlign: "center" }}>
-                                      <span className={`sc-badge ${isNew ? "sc-badge-new" : "sc-badge-used"}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
-                                        {isNew ? "Mới 100%" : "Cũ"}
-                                      </span>
+                                    <td
+                                      style={{
+                                        textAlign: "right",
+                                        fontWeight: 600,
+                                        color: isShortageCharged ? "#c2410c" : undefined,
+                                      }}
+                                    >
+                                      {it.price ? it.price.toLocaleString() : "0 (Đi kèm)"}
+                                      {isShortageCharged && <span style={{ marginLeft: "4px", fontSize: "11px" }}>⚠️</span>}
                                     </td>
-                                    <td style={{ textAlign: "right", fontWeight: 600 }}>{it.price?.toLocaleString()}</td>
-                                  </tr>
-                                );
-                              }
-
-                              if (importCategoryTab === "ALL") {
-                                return (
-                                  <tr key={idx}>
-                                    <td style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{actualIdx}</td>
-                                    <td style={{ textAlign: "center" }}>{categoryBadge}</td>
-                                    <td style={{ textAlign: "center" }}>
-                                      <span className={`sc-badge ${isNew ? "sc-badge-new" : "sc-badge-used"}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
-                                        {isNew ? "Mới" : "Cũ"}
-                                      </span>
-                                    </td>
-                                    <td style={{ fontWeight: 600, color: "#334155" }}>{it.usedInstrument}</td>
-                                    <td><b>{it.maker || "—"}</b></td>
-                                    <td><strong style={{ color: "#2563eb" }}>{it.modelNo || "—"}</strong></td>
-                                    <td style={{ fontFamily: "monospace" }}>{it.serialNo || "—"}</td>
-                                    <td style={{ textAlign: "center" }}>{it.year || "—"}</td>
-                                    <td style={{ textAlign: "center" }}>{it.origin || "—"}</td>
-                                    <td style={{ textAlign: "right", fontWeight: 600 }}>{it.price?.toLocaleString()}</td>
                                   </tr>
                                 );
                               }
 
                               // Mặc định: Đàn Piano (PIANO)
                               return (
-                                <tr key={idx}>
+                                <tr
+                                  key={idx}
+                                  style={{
+                                    background: isShortageCharged
+                                      ? "#fff7ed"
+                                      : isShortageFree
+                                      ? "#f0fdf4"
+                                      : undefined,
+                                    borderLeft: isShortageCharged
+                                      ? "4px solid #ea580c"
+                                      : isShortageFree
+                                      ? "4px solid #16a34a"
+                                      : undefined,
+                                  }}
+                                >
                                   <td style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{actualIdx}</td>
-                                  <td style={{ textAlign: "center" }}>{categoryBadge}</td>
                                   <td style={{ textAlign: "center" }}>
                                     <span className={`sc-badge ${isNew ? "sc-badge-new" : "sc-badge-used"}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
                                       {isNew ? "Đàn mới" : "Đàn cũ"}
@@ -3430,11 +3848,61 @@ export default function SalesContractManagement({
                                   </td>
                                   <td>{it.usedInstrument}</td>
                                   <td><b>{it.maker}</b></td>
-                                  <td><strong style={{ color: "#2563eb" }}>{it.modelNo}</strong></td>
+                                  <td>
+                                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", width: "100%" }}>
+                                      <strong style={{ color: "#2563eb", textAlign: "left" }}>{it.modelNo}</strong>
+                                      {isShortageCharged && (
+                                        <span
+                                          className="sbm-badge"
+                                          style={{
+                                            background: "#ffedd5",
+                                            color: "#c2410c",
+                                            border: "1px solid #fdba74",
+                                            fontSize: "10.5px",
+                                            padding: "2px 8px",
+                                            borderRadius: "4px",
+                                            fontWeight: 700,
+                                            flexShrink: 0,
+                                            whiteSpace: "nowrap",
+                                          }}
+                                          title="Sản phẩm này trùng với hàng giao thiếu đợt trước, theo quy định nhập bù thì đơn giá phải bằng 0!"
+                                        >
+                                          ⚠️ Trùng hàng bù (Đang tính tiền)
+                                        </span>
+                                      )}
+                                      {isShortageFree && (
+                                        <span
+                                          className="sbm-badge"
+                                          style={{
+                                            background: "#dcfce7",
+                                            color: "#15803d",
+                                            border: "1px solid #86efac",
+                                            fontSize: "10.5px",
+                                            padding: "2px 8px",
+                                            borderRadius: "4px",
+                                            fontWeight: 700,
+                                            flexShrink: 0,
+                                            whiteSpace: "nowrap",
+                                          }}
+                                        >
+                                          ✓ Hàng bù (0đ)
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
                                   <td style={{ fontFamily: "monospace", fontWeight: 700 }}>{it.serialNo || "—"}</td>
                                   <td style={{ textAlign: "center" }}>{it.year || "—"}</td>
                                   <td style={{ textAlign: "center" }}>{it.origin || "—"}</td>
-                                  <td style={{ textAlign: "right", fontWeight: 600 }}>{it.price?.toLocaleString()}</td>
+                                  <td
+                                    style={{
+                                      textAlign: "right",
+                                      fontWeight: 600,
+                                      color: isShortageCharged ? "#c2410c" : undefined,
+                                    }}
+                                  >
+                                    {it.price?.toLocaleString()}
+                                    {isShortageCharged && <span style={{ marginLeft: "4px", fontSize: "11px" }}>⚠️</span>}
+                                  </td>
                                 </tr>
                               );
                             })
@@ -3511,6 +3979,17 @@ export default function SalesContractManagement({
                   type="button"
                   className="sbm-btn sc-btn-primary"
                   onClick={handleSaveImportedContract}
+                  disabled={isDuplicateContractNo && existingContractHasInvoice}
+                  style={
+                    isDuplicateContractNo && existingContractHasInvoice
+                      ? { opacity: 0.5, cursor: "not-allowed", backgroundColor: "#94a3b8", borderColor: "#94a3b8" }
+                      : undefined
+                  }
+                  title={
+                    isDuplicateContractNo && existingContractHasInvoice
+                      ? "Không thể lưu vì hợp đồng này đã có Commercial Invoice trong hệ thống"
+                      : undefined
+                  }
                 >
                   <CheckCircle2 size={16} /> Xác Nhận Hợp Đồng
                 </button>
@@ -4085,8 +4564,6 @@ export default function SalesContractManagement({
                         <h3>
                           {detailProductTab === "accessory"
                             ? "Danh sách phụ kiện"
-                            : detailProductTab === "sparePart"
-                            ? "Danh sách linh kiện"
                             : "Danh sách đàn Piano"}
                         </h3>
                         <span>{detailVisibleItems.length} sản phẩm</span>
@@ -4117,13 +4594,6 @@ export default function SalesContractManagement({
                       >
                         🪑 Phụ kiện <span>{detailCategorizedItems.accessories.length}</span>
                       </button>
-                      <button
-                        type="button"
-                        className={detailProductTab === "sparePart" ? "active" : ""}
-                        onClick={() => { setDetailProductTab("sparePart"); setDetailProductPage(1); }}
-                      >
-                        ⚙️ Linh kiện <span>{detailCategorizedItems.spareParts.length}</span>
-                      </button>
                     </div>
                     <div className="sc-contract-detail-table-wrap">
                       <table className="sc-contract-detail-table">
@@ -4131,7 +4601,6 @@ export default function SalesContractManagement({
                           {detailProductTab === "accessory" ? (
                             <tr>
                               <th style={{ width: 40, textAlign: "center" }}>STT</th>
-                              <th style={{ width: 95, textAlign: "center" }}>Phân loại</th>
                               <th>Tên Phụ Kiện</th>
                               <th>Hãng / Hiệu</th>
                               <th>Model / Quy cách</th>
@@ -4141,24 +4610,10 @@ export default function SalesContractManagement({
                               <th style={{ textAlign: "center", width: 65 }}>Xuất xứ</th>
                               <th style={{ textAlign: "right" }}>Đơn giá</th>
                             </tr>
-                          ) : detailProductTab === "sparePart" ? (
-                            <tr>
-                              <th style={{ width: 40, textAlign: "center" }}>STT</th>
-                              <th style={{ width: 95, textAlign: "center" }}>Phân loại</th>
-                              <th>Tên Linh Kiện</th>
-                              <th>Nhóm linh kiện</th>
-                              <th>Hãng (Maker)</th>
-                              <th>Mã / Model</th>
-                              <th style={{ textAlign: "center", width: 55 }}>SL</th>
-                              <th style={{ textAlign: "center", width: 65 }}>Đơn vị</th>
-                              <th style={{ textAlign: "center", width: 85 }}>Tình trạng</th>
-                              <th style={{ textAlign: "right" }}>Đơn giá</th>
-                            </tr>
                           ) : (
                             /* Danh mục Đàn Piano */
                             <tr>
                               <th style={{ width: 40, textAlign: "center" }}>STT</th>
-                              <th style={{ width: 95, textAlign: "center" }}>Phân loại</th>
                               <th style={{ textAlign: "center", width: 95 }}>Tình trạng</th>
                               <th>Loại đàn</th>
                               <th>Hãng</th>
@@ -4174,39 +4629,22 @@ export default function SalesContractManagement({
                           {paginatedDetailItems.length === 0 ? (
                             <tr>
                               <td colSpan={10} className="sc-contract-detail-empty">
-                                Không có {detailProductTab === "accessory" ? "phụ kiện" : detailProductTab === "sparePart" ? "linh kiện" : "đàn piano"} phù hợp.
+                                Không có {detailProductTab === "accessory" ? "phụ kiện" : "đàn piano"} phù hợp.
                               </td>
                             </tr>
                           ) : (
                             paginatedDetailItems.map((it, localIdx) => {
                               const actualIdx = (detailProductPage - 1) * DOC_PAGE_SIZE + localIdx + 1;
-                              const cat = detectItemCategory(it);
                               const isNew = it.condition === "New";
                               const lineTotal = Number(it.price || 0) * Number(it.quantity || 1);
-
-                              const catBadge =
-                                cat === "ACCESSORY" ? (
-                                  <span className="sbm-badge" style={{ background: "#f5f3ff", color: "#6d28d9", border: "1px solid #ddd6fe", fontSize: "11px", padding: "2px 6px", borderRadius: "6px" }}>
-                                    🪑 Phụ kiện
-                                  </span>
-                                ) : cat === "SPARE_PART" ? (
-                                  <span className="sbm-badge" style={{ background: "#ecfeff", color: "#0e7490", border: "1px solid #a5f3fc", fontSize: "11px", padding: "2px 6px", borderRadius: "6px" }}>
-                                    ⚙️ Linh kiện
-                                  </span>
-                                ) : (
-                                  <span className="sbm-badge" style={{ background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", fontSize: "11px", padding: "2px 6px", borderRadius: "6px" }}>
-                                    🎹 Đàn Piano
-                                  </span>
-                                );
 
                               if (detailProductTab === "accessory") {
                                 return (
                                   <tr key={`${it.serialNo || it.modelNo || it.usedInstrument}-${actualIdx}`}>
                                     <td style={{ textAlign: "center" }}>{actualIdx}</td>
-                                    <td style={{ textAlign: "center" }}>{catBadge}</td>
-                                    <td><strong>{it.usedInstrument || it.name || "GHẾ ĐÀN PIANO"}</strong></td>
+                                    <td><strong>{it.usedInstrument || it.name || it.partName || "GHẾ ĐÀN PIANO"}</strong></td>
                                     <td>{it.maker || "—"}</td>
-                                    <td><strong style={{ color: "#7c3aed" }}>{it.modelNo || "STANDARD"}</strong></td>
+                                    <td><strong style={{ color: "#7c3aed" }}>{it.modelNo || it.partCode || "STANDARD"}</strong></td>
                                     <td style={{ textAlign: "center", fontWeight: 700 }}>{it.quantity || 1}</td>
                                     <td style={{ textAlign: "center", color: "#64748b" }}>{it.unit || "Cái"}</td>
                                     <td style={{ textAlign: "center" }}>
@@ -4222,32 +4660,10 @@ export default function SalesContractManagement({
                                 );
                               }
 
-                              if (detailProductTab === "sparePart") {
-                                return (
-                                  <tr key={`${it.serialNo || it.modelNo || it.usedInstrument}-${actualIdx}`}>
-                                    <td style={{ textAlign: "center" }}>{actualIdx}</td>
-                                    <td style={{ textAlign: "center" }}>{catBadge}</td>
-                                    <td><strong>{it.usedInstrument || it.partName || "Linh kiện đàn"}</strong></td>
-                                    <td>{it.partCategory || "Phụ tùng"}</td>
-                                    <td>{it.maker || "—"}</td>
-                                    <td><strong style={{ color: "#0891b2" }}>{it.partCode || it.modelNo || "—"}</strong></td>
-                                    <td style={{ textAlign: "center", fontWeight: 700 }}>{it.quantity || 1}</td>
-                                    <td style={{ textAlign: "center", color: "#64748b" }}>{it.unit || "Cái"}</td>
-                                    <td style={{ textAlign: "center" }}>
-                                      <span className={`sc-badge ${isNew ? "sc-badge-new" : "sc-badge-used"}`}>
-                                        {isNew ? "Mới 100%" : "Cũ"}
-                                      </span>
-                                    </td>
-                                    <td className="sc-contract-detail-price">¥{Number(it.price || 0).toLocaleString()}</td>
-                                  </tr>
-                                );
-                              }
-
                               /* Mặc định: Danh mục Đàn Piano (instrument) */
                               return (
                                 <tr key={`${it.serialNo || it.modelNo}-${actualIdx}`}>
                                   <td style={{ textAlign: "center" }}>{actualIdx}</td>
-                                  <td style={{ textAlign: "center" }}>{catBadge}</td>
                                   <td style={{ textAlign: "center" }}>
                                     <span className={`sc-badge ${isNew ? "sc-badge-new" : "sc-badge-used"}`}>
                                       {isNew ? "Đàn mới" : "Đàn cũ"}
@@ -5463,7 +5879,7 @@ export default function SalesContractManagement({
                   <Receipt size={36} color="#94a3b8" style={{ margin: "0 auto 8px auto", display: "block" }} />
                   <strong style={{ color: "#475569" }}>Chưa có file Commercial Invoice nào được nạp cho hợp đồng này</strong>
                   <p style={{ margin: "6px 0 14px 0", fontSize: "12.5px", color: "#64748b" }}>
-                    Vui lòng tải lên file Commercial Invoice (.pdf, .xlsx, .csv) để hệ thống tự động đối chiếu với Sales Contract.
+                    Vui lòng tải lên file Commercial Invoice định dạng <b>Commercial Invoice  {invoiceModalContract?.contractNo || selectedContract?.contractNo || ""}</b> (.pdf, .xlsx, .csv) để hệ thống tự động đối chiếu.
                   </p>
                   <button
                     type="button"

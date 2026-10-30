@@ -51,6 +51,8 @@ Session_*.md
 # Local API run logs (backend manual testing)
 backend/api-run.log
 backend/api-run.err.log
+backend/PianoBeauty.API/App_Data/warehouse-transfer-tasks.json*
+backend/PianoBeauty.API/App_Data/inventory-audit.json*
 backend/.build/
 
 # Local curl/Postman payload files (backend manual testing)

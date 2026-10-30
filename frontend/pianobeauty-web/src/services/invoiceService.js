@@ -222,7 +222,66 @@ const sanitizeInvoiceItems = (items) => {
   });
 };
 
+/**
+ * Kiểm tra định dạng tên file Commercial Invoice khi import.
+ * Quy định bắt buộc:
+ * 1. Tên file phải có định dạng: Commercial Invoice  <Số HĐ> (ví dụ: Commercial Invoice  EP-260925.pdf)
+ * 2. Số hợp đồng trích xuất từ tên file phải trùng khớp hoàn toàn với số hợp đồng của Sales Contract đang chọn đối chiếu.
+ */
+export const validateInvoiceFileName = (fileName, targetContractNo = "") => {
+  if (!fileName || typeof fileName !== "string") {
+    return {
+      isValid: false,
+      error: "Vui lòng chọn file Commercial Invoice để import.",
+    };
+  }
+
+  // Bỏ phần đuôi mở rộng file (.pdf, .xlsx, .xls, .csv, .txt, .json, v.v.)
+  let baseName = fileName.replace(/\.[^/.]+$/, "").trim();
+
+  // Bỏ phần đánh số bản sao của hệ điều hành Windows tải về nếu có (ví dụ: " (1)", " (2)")
+  baseName = baseName.replace(/\s*\(\d+\)$/, "").trim();
+
+  // Định dạng bắt buộc: Commercial Invoice  <Số HĐ> (ví dụ: Commercial Invoice  EP-260925)
+  // "Commercial Invoice" là cố định (không phân biệt chữ hoa/thường, cho phép khoảng trắng hoặc gạch nối giữa Commercial và Invoice),
+  // theo sau là 1 hoặc nhiều khoảng trắng / ký tự phân cách và số hợp đồng
+  const match = baseName.match(/^COMMERCIAL[\s\-_]+INVOICE[\s\-_]+([A-Za-z0-9][A-Za-z0-9\-_./\s]*)$/i);
+  if (!match) {
+    return {
+      isValid: false,
+      error: 'Tên file Invoice không đúng định dạng quy định! Chỉ cho phép import file có format: Commercial Invoice  <Số HĐ> (Ví dụ: "Commercial Invoice  EP-260925.pdf").',
+    };
+  }
+
+  const contractNo = match[1].trim();
+  if (!contractNo) {
+    return {
+      isValid: false,
+      error: 'Tên file Invoice thiếu số hợp đồng! Định dạng yêu cầu: Commercial Invoice  <Số HĐ> (Ví dụ: "Commercial Invoice  EP-260925.pdf").',
+    };
+  }
+
+  // Nếu có truyền targetContractNo (hợp đồng Sales Contract đang đối chiếu), bắt buộc phải trùng khớp
+  if (targetContractNo) {
+    const cleanTarget = String(targetContractNo).trim().toLowerCase();
+    const cleanExtracted = contractNo.toLowerCase();
+    if (cleanExtracted !== cleanTarget) {
+      return {
+        isValid: false,
+        error: `Số hợp đồng trích xuất từ tên file Invoice ("${contractNo}") không trùng khớp với số hợp đồng của Sales Contract ("${targetContractNo}")! Vui lòng chọn đúng file Commercial Invoice của hợp đồng "${targetContractNo}".`,
+        contractNo,
+      };
+    }
+  }
+
+  return {
+    isValid: true,
+    contractNo,
+  };
+};
+
 export const invoiceService = {
+  validateInvoiceFileName,
   async saveOriginalFile(invoiceNo, file) {
     if (!invoiceNo || !file) return false;
     const key = String(invoiceNo).trim().toLowerCase();
@@ -399,8 +458,10 @@ export const invoiceService = {
             shortageResolution: inv.shortageResolution || null,
             shortageDeductedAmount: inv.shortageDeductedAmount != null ? Number(inv.shortageDeductedAmount) : 0,
             exchangeRate: inv.exchangeRate != null ? Number(inv.exchangeRate) : 165,
-            receivingRecordId: inv.receivingRecordId || null,
+                        receivingRecordId: inv.receivingRecordId || null,
             receivingCode: inv.receivingCode || null,
+            receivedDate: inv.receivedDate || (inv.receivingRecordJson ? (typeof inv.receivingRecordJson === "string" ? JSON.parse(inv.receivingRecordJson) : inv.receivingRecordJson)?.receivedDate : null) || null,
+            receivingCreatedAt: inv.receivingCreatedAt || null,
             compensationStatus: inv.compensationStatus || null,
             compensationNote: inv.compensationNote || null,
             receivingRecordJson: inv.receivingRecordJson || null,
@@ -1230,8 +1291,10 @@ export const invoiceService = {
     }
 
     if (!invoiceNo) {
-      const matchFile = fileName.match(/([A-Za-z0-9\-_]+)/);
-      invoiceNo = matchFile ? matchFile[1] : `INV-${Date.now()}`;
+      const validation = validateInvoiceFileName(fileName);
+      invoiceNo = validation.isValid ? validation.contractNo : (fileName ? fileName.replace(/\.[^/.]+$/, "") : `INV-${Date.now()}`);
+      const matchFile = null;
+
     }
 
     const items = [];
@@ -1490,8 +1553,8 @@ export const invoiceService = {
 
     return {
       invoiceId: `INV-${Date.now()}`,
-      invoiceNo: file.name.replace(/\.[^/.]+$/, ""),
-      contractNo: file.name.replace(/\.[^/.]+$/, ""),
+      invoiceNo: (validateInvoiceFileName(file.name).isValid ? validateInvoiceFileName(file.name).contractNo : file.name.replace(/\.[^/.]+$/, "")),
+      contractNo: (validateInvoiceFileName(file.name).isValid ? validateInvoiceFileName(file.name).contractNo : file.name.replace(/\.[^/.]+$/, "")),
       invoiceDate: new Date().toISOString().split("T")[0],
       sellerName: "EPCO INC.",
       sellerAddress: "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN",
@@ -1530,8 +1593,8 @@ export const invoiceService = {
 
     return {
       invoiceId: `INV-${Date.now()}`,
-      invoiceNo: fileName ? fileName.replace(/\.[^/.]+$/, "") : `INV-${Date.now()}`,
-      contractNo: fileName ? fileName.replace(/\.[^/.]+$/, "") : "",
+      invoiceNo: (validateInvoiceFileName(fileName).isValid ? validateInvoiceFileName(fileName).contractNo : (fileName ? fileName.replace(/\.[^/.]+$/, "") : `INV-${Date.now()}`)),
+      contractNo: (validateInvoiceFileName(fileName).isValid ? validateInvoiceFileName(fileName).contractNo : (fileName ? fileName.replace(/\.[^/.]+$/, "") : "")),
       invoiceDate: new Date().toISOString().split("T")[0],
       sellerName: "EPCO INC.",
       totalUnits,

@@ -137,6 +137,11 @@ public class TransferInventoryCommandHandler
             }, ct);
 
             instrument.LocationId = targetLocation.LocationId;
+            if (instrument.Status == "PendingDisposalTransfer")
+            {
+                instrument.Condition = "Unrepairable";
+                instrument.Status = "PendingDisposal";
+            }
             instrument.UpdatedAt = now;
             await _uow.Instruments.UpdateAsync(instrument, ct);
         }, cancellationToken);

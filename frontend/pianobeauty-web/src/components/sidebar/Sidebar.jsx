@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { getCurrentUser, logout } from "../../api/authService";
-import inventoryAuditService from "../../api/inventoryAuditService";
+import inventoryAuditService, { isAuditTaskAssignedToUser } from "../../api/inventoryAuditService";
 import repairService from "../../api/repairService";
 import { businessGet } from "../../api/businessService";
 import outboundOrderService from "../../api/outboundOrderService";
 import orderHandoverService from "../../api/orderHandoverService";
 import { receivingService } from "../../api/supplyService";
 import userService from "../../api/userService";
+import warehouseTransferService from "../../services/warehouseTransferService";
 import {
   LayoutDashboard,
   PanelsTopLeft,
@@ -25,19 +26,16 @@ import {
   Warehouse,
   Truck,
   Building2,
+  ArrowLeftRight,
 } from "lucide-react";
 
 import "./Sidebar.css";
 
 const ownerSupplierBatchChildren = [
-  { label: "Hợp đồng thương mại", path: "/supplier-batch-management?tab=contracts" },
-  { label: "Hóa đơn thương mại", path: "/supplier-batch-management?tab=invoices" },
-  { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
+  { label: "Sales Contract", path: "/supplier-batch-management?tab=contracts" },
+  { label: "Commercial Invoice", path: "/supplier-batch-management?tab=invoices" },
+  { label: "Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
   { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
-];
-
-const warehouseStaffSupplierBatchChildren = [
-  { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
 ];
 
 const warehouseManagementChildren = [
@@ -45,6 +43,10 @@ const warehouseManagementChildren = [
   { label: "Quản lý phụ kiện", path: "/warehouse-management/accessories" },
   { label: "Quản lý linh kiện", path: "/warehouse-management/parts" },
   { label: "Vị trí lưu kho", path: "/warehouse-management/locations" },
+];
+
+const warehouseStaffTransferChildren = [
+  { label: "Nhiệm vụ điều chuyển", path: "/staff/transfer-tasks" },
 ];
 
 const ownerOutboundOrderChildren = [
@@ -75,7 +77,7 @@ const ownerInventoryAuditChildren = [
 ];
 
 const staffInventoryAuditChildren = [
-  { label: "Thực hiện kiểm kho", path: "/staff/inventory-stocktake" },
+  { label: "Nhiệm vụ kiểm kê", path: "/staff/inventory-stocktake" },
 ];
 
 const userManagementChildren = [
@@ -162,13 +164,6 @@ const menuByRole = {
 
   STAFF: [
     {
-      label: "Quản lý nhập hàng",
-      path: "/supplier-batch-management",
-      defaultPath: "/supplier-batch-management?tab=receiving",
-      icon: Package,
-      children: warehouseStaffSupplierBatchChildren,
-    },
-    {
       label: "Quản lý xuất hàng",
       path: "/outbound-orders",
       defaultPath: "/outbound-orders?tab=tasks",
@@ -181,6 +176,13 @@ const menuByRole = {
       defaultPath: "/staff/inventory-stocktake",
       icon: ClipboardList,
       children: staffInventoryAuditChildren,
+    },
+    {
+      label: "Nhiệm vụ điều chuyển",
+      path: "/staff/transfer-tasks",
+      defaultPath: "/staff/transfer-tasks",
+      icon: ArrowLeftRight,
+      children: warehouseStaffTransferChildren,
     },
   ],
 
@@ -221,6 +223,9 @@ menuByRole.SALE_STAFF = [
 function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
+  const user = getCurrentUser();
+  const role = (user?.roleCode || user?.role || "").trim().toUpperCase();
+  const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(role);
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
     const stored = localStorage.getItem("sidebar-collapsed");
@@ -235,10 +240,14 @@ function Sidebar() {
     "/repair": location.pathname.startsWith("/repair") || location.pathname.startsWith("/staff/repair-tasks"),
     "/manager/inventory-task-assignment": location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit"),
     "/staff/inventory-stocktake": location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit"),
+    "/staff/transfer-tasks": location.pathname.startsWith("/staff/transfer-tasks"),
     "/user-management": location.pathname === "/personnel-management" || location.pathname.startsWith("/password-reset-requests"),
   }));
 
   useEffect(() => {
+    if (location.pathname.startsWith("/staff/transfer-tasks")) {
+      setExpandedSubmenus((prev) => ({ ...prev, "/staff/transfer-tasks": true }));
+    }
     if (location.pathname.startsWith("/supplier-batch-management")) {
       setExpandedSubmenus((prev) => ({ ...prev, "/supplier-batch-management": true }));
     }
@@ -280,6 +289,7 @@ function Sidebar() {
   }, []);
 
   // Đếm nhiệm vụ kiểm kho chưa hoàn thành để đánh dấu chấm đỏ
+  const [uncompletedTransferCount, setUncompletedTransferCount] = useState(0);
   const [uncompletedAuditCount, setUncompletedAuditCount] = useState(0);
 
   useEffect(() => {
@@ -288,24 +298,11 @@ function Sidebar() {
         const tasks = inventoryAuditService.getTasks();
         const currentUser = getCurrentUser();
         const currentRole = currentUser?.role?.trim().toUpperCase();
-        const currentUserId = String(currentUser?.userId || currentUser?.id || "");
-        const currentUsername = (currentUser?.fullName || currentUser?.username || "").toLowerCase();
         const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(currentRole);
         const isManager = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
 
         if (isStaff) {
-          let myTasks = tasks.filter((t) => {
-            const matchId = currentUserId && String(t.staffId || "") === currentUserId;
-            const matchName = currentUsername && (
-              String(t.staffName || "").toLowerCase().includes(currentUsername) ||
-              currentUsername.includes(String(t.staffName || "").toLowerCase())
-            );
-            return matchId || matchName;
-          });
-          // Fallback if tasks were assigned in demo/dev mode
-          if (myTasks.length === 0 && tasks.length > 0) {
-            myTasks = tasks;
-          }
+          const myTasks = tasks.filter(task => isAuditTaskAssignedToUser(task, currentUser));
           // Uncompleted: pending, in_progress, rejected, or anything not approved/completed
           const uncompleted = myTasks.filter((t) => t.status !== "approved" && t.status !== "completed");
           setUncompletedAuditCount(uncompleted.length);
@@ -596,7 +593,36 @@ function Sidebar() {
     };
   }, [location.pathname]);
 
+  useEffect(() => {
+    const updateTransferCount = () => {
+      try {
+        const tasks = warehouseTransferService.getAll();
+        const pending = tasks.filter((t) => t.status === "Pending");
+        const currentUserId = user?.userId || user?.id;
+        const currentUsername = user?.username;
+        const myPending = isStaff
+          ? pending.filter(
+              (t) =>
+                !t.assignedStaffId ||
+                String(t.assignedStaffId) === String(currentUserId) ||
+                (currentUsername && t.assignedStaffUsername === currentUsername)
+            )
+          : pending;
+        setUncompletedTransferCount(myPending.length);
+      } catch {
+        setUncompletedTransferCount(0);
+      }
+    };
+
+    updateTransferCount();
+    const unsub = warehouseTransferService.subscribe(updateTransferCount);
+    return () => unsub();
+  }, [user, isStaff]);
+
   const getItemUncompletedCount = (path) => {
+    if (path === "/staff/transfer-tasks") {
+      return uncompletedTransferCount;
+    }
     if (path === "/staff/inventory-stocktake" || path === "/manager/inventory-task-assignment") {
       return uncompletedAuditCount;
     }
@@ -616,6 +642,9 @@ function Sidebar() {
   };
 
   const getChildUncompletedCount = (path) => {
+    if (path.startsWith("/staff/transfer-tasks")) {
+      return uncompletedTransferCount;
+    }
     if (path.startsWith("/staff/inventory-stocktake") || path.startsWith("/manager/inventory-task-assignment")) {
       return uncompletedAuditCount;
     }
@@ -638,9 +667,7 @@ function Sidebar() {
     return 0;
   };
 
-  // Lấy user đã đăng nhập
-  const user = getCurrentUser();
-  const role = user?.role?.trim().toUpperCase();
+  // Menu dành cho user hiện tại
 
   // Nếu role không hợp lệ thì không hiển thị menu
   const menuItems = menuByRole[role] || [];
@@ -699,6 +726,9 @@ function Sidebar() {
                             ...prev,
                             [item.path]: true,
                           }));
+                          if (typeof window !== "undefined") {
+                            window.dispatchEvent(new CustomEvent("sbm-tab-switch", { detail: { path: item.defaultPath } }));
+                          }
                           navigate(item.defaultPath);
                           return;
                         }
@@ -735,7 +765,7 @@ function Sidebar() {
                           const requestedTab = new URLSearchParams(location.search).get("tab");
                           const currentTab = !requestedTab || requestedTab === "contract-reconciliation"
                             ? "contracts"
-                            : requestedTab;
+                            : (requestedTab === "invoice-receiving" ? "invoices" : requestedTab);
                           const targetTab = new URLSearchParams(child.path.split("?")[1] || "").get("tab");
 
                           let isChildActive = false;
@@ -759,6 +789,8 @@ function Sidebar() {
                             }
                           } else if (child.path.startsWith("/repair") || child.path.startsWith("/staff/repair-tasks")) {
                             isChildActive = location.pathname.startsWith(child.path);
+                          } else if (child.path.startsWith("/staff/transfer-tasks")) {
+                            isChildActive = location.pathname.startsWith("/staff/transfer-tasks");
                           } else if (child.path.startsWith("/warehouse-management")) {
                             isChildActive = location.pathname === child.path || (child.path === "/warehouse-management/locations" && location.pathname === "/warehouse-location");
                           } else {
@@ -772,7 +804,16 @@ function Sidebar() {
                             <NavLink
                               key={child.path}
                               to={child.path}
-                              onClick={handleLinkClick}
+                              onClick={(e) => {
+                                handleLinkClick();
+                                if (child.path.startsWith("/supplier-batch-management")) {
+                                  e.preventDefault();
+                                  if (typeof window !== "undefined") {
+                                    window.dispatchEvent(new CustomEvent("sbm-tab-switch", { detail: { path: child.path } }));
+                                  }
+                                  navigate(child.path);
+                                }
+                              }}
                               className={`sidebar-sub-link ${isChildActive ? "active" : ""}`}
                             >
                               <span className={`sidebar-sub-dot ${hasChildUncompleted ? "has-uncompleted" : ""}`} />

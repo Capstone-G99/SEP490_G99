@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using PianoBeauty.Infrastructure.Identity;
+using PianoBeauty.API.Services;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -61,6 +62,8 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 // Application & Infrastructure Services
 // ============================================================
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<PianoBeauty.API.Services.WarehouseTransferTaskStore>();
+builder.Services.AddSingleton<PianoBeauty.API.Services.InventoryAuditStore>();
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -188,7 +191,19 @@ var app = builder.Build();
 // Seed only local development data. Production/staging data must be managed separately.
 if (app.Environment.IsDevelopment())
 {
+    using (var scope = app.Services.CreateScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        if (db.Database.IsRelational())
+        {
+            await db.Database.ExecuteSqlRawAsync(SparePartPurchaseSchema.CreateSql);
+            await db.Database.ExecuteSqlRawAsync(InventoryAuditStockSchema.CreateSql);
+        }
+    }
     await DevelopmentDataSeeder.SeedAsync(app.Services);
+    using var auditScope = app.Services.CreateScope();
+    await new InventoryAuditStockUpdater(auditScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>())
+        .ReconcileApproved(app.Services.GetRequiredService<InventoryAuditStore>(), app.Logger);
 }
 
 // ============================================================

@@ -47,8 +47,49 @@ export const receivingService = {
     return data;
   },
   async getById(id) {
-    const { data } = await axiosClient.get(`${API_ENDPOINTS.receivingRecords}/${id}`);
-    return data;
+    if (!id) return null;
+    // Client timestamp IDs (e.g. 1793244694232) are invoice receiving records, not legacy backend table records
+    if (Number(id) > 1000000000000) {
+      try {
+        const raw = localStorage.getItem("pb_commercial_invoices");
+        if (raw) {
+          const invoices = JSON.parse(raw);
+          const inv = Array.isArray(invoices) && invoices.find((i) =>
+            String(i.receivingRecordId) === String(id) || String(i.receivingCode) === String(id)
+          );
+          if (inv?.receivingRecordJson) {
+            return typeof inv.receivingRecordJson === "string"
+              ? JSON.parse(inv.receivingRecordJson)
+              : inv.receivingRecordJson;
+          }
+        }
+      } catch {}
+      return null;
+    }
+
+    try {
+      const { data } = await axiosClient.get(`${API_ENDPOINTS.receivingRecords}/${id}`);
+      return data;
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        try {
+          const raw = localStorage.getItem("pb_commercial_invoices");
+          if (raw) {
+            const invoices = JSON.parse(raw);
+            const inv = Array.isArray(invoices) && invoices.find((i) =>
+              String(i.receivingRecordId) === String(id) || String(i.receivingCode) === String(id)
+            );
+            if (inv?.receivingRecordJson) {
+              return typeof inv.receivingRecordJson === "string"
+                ? JSON.parse(inv.receivingRecordJson)
+                : inv.receivingRecordJson;
+            }
+          }
+        } catch {}
+        return null;
+      }
+      throw err;
+    }
   },
   async create(payload) {
     const { data } = await axiosClient.post(API_ENDPOINTS.receivingRecords, payload);

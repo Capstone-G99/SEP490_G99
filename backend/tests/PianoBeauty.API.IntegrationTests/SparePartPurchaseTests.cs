@@ -1,0 +1,151 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using PianoBeauty.API.Controllers;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Domain.Entities;
+using PianoBeauty.Infrastructure.Persistence;
+
+namespace PianoBeauty.API.IntegrationTests;
+
+public sealed class SparePartPurchaseTests : IDisposable
+{
+    private readonly PianoBeautyDbContext db = new(new DbContextOptionsBuilder<PianoBeautyDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private SparePartPurchasesController Controller => new(db, new Actor());
+    private sealed class Actor : ICurrentUserService { public long? UserId => 1; public bool IsAuthenticated => true; }
+    private async Task Seed(int stock = 100, decimal cost = 1000)
+    {
+        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 1, LocationCode = "LK-A1", LocationType = "SPARE_PART", IsActive = true });
+        db.SpareParts.Add(new SparePart { SparePartId = 1, PartCode = "KEY", PartName = "Phím đàn", Category = "Phím",
+            Unit = "Cái", StockQuantity = stock, UnitPrice = cost, LocationId = 1, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+    }
+    private static SparePartPurchasesController.LineInput Line(long? id, int quantity, decimal boxPrice) =>
+        new(id, "Phím đàn", "Phím", "Cái", [new(quantity, boxPrice, 1)]);
+    private static SparePartPurchasesController.PurchaseInput Input(decimal shipping, params SparePartPurchasesController.LineInput[] lines) =>
+        new(Guid.NewGuid().ToString(), "Shopee", "ORDER-1", DateTime.UtcNow, shipping, "Test", [.. lines]);
+    private static JsonElement Result(IActionResult result) => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value,
+        new JsonSerializerOptions(JsonSerializerDefaults.Web));
+    private Task<SparePart> Part(long id = 1) => db.SpareParts.AsNoTracking().SingleAsync(p => p.SparePartId == id);
+
+    [Fact]
+    public async Task UserExample_100At1000_Plus100At2000_Equals200At1500()
+    {
+        await Seed();
+        var result = Result(await Controller.Receive(Input(0, Line(1, 100, 200000)), default));
+        (await Part()).StockQuantity.Should().Be(200); (await Part()).UnitPrice.Should().Be(1500);
+        (await db.SpareParts.CountAsync()).Should().Be(1);
+        var lots = await db.SparePartLots.ToListAsync();
+        lots.Sum(l => l.RemainingQuantity).Should().Be(200); lots.Should().OnlyContain(l => l.UnitCost == 1500);
+        result.GetProperty("details").GetProperty("lines")[0].GetProperty("previousQuantity").GetInt32().Should().Be(100);
+    }
+
+    [Fact]
+    public async Task ShippingIsEqualPerType_ThenSpreadOverEachTypesQuantity()
+    {
+        await Seed();
+        db.SpareParts.Add(new SparePart { SparePartId = 2, PartCode = "STRING", PartName = "Dây đàn", Category = "Dây", Unit = "Sợi" });
+        await db.SaveChangesAsync();
+        var result = Result(await Controller.Receive(Input(30000, Line(1, 100, 200000), Line(2, 10, 50000)), default));
+        (await Part()).UnitPrice.Should().Be(1575); (await Part(2)).UnitPrice.Should().Be(6500);
+        var lines = result.GetProperty("details").GetProperty("lines");
+        lines[0].GetProperty("shippingAllocation").GetDecimal().Should().Be(15000);
+        lines[1].GetProperty("shippingAllocation").GetDecimal().Should().Be(15000);
+        result.GetProperty("totalCost").GetDecimal().Should().Be(280000);
+    }
+
+    [Fact]
+    public async Task SameTypeOnMultipleLines_CountsOnceForShipping_AndProducesSeparateBoxes()
+    {
+        await Seed(0, 0);
+        var result = Result(await Controller.Receive(Input(10000, Line(1, 50, 50000), Line(1, 50, 150000)), default));
+        var lines = result.GetProperty("details").GetProperty("lines");
+        lines.GetArrayLength().Should().Be(1); lines[0].GetProperty("boxes").GetArrayLength().Should().Be(2);
+        (await Part()).StockQuantity.Should().Be(100); (await Part()).UnitPrice.Should().Be(2100);
+        (await db.SparePartLots.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task OnlyRemainingStockIsAveraged_PreviousRepairAllocationsStayAtIssuedCost()
+    {
+        await Seed(50, 1000);
+        db.SparePartLots.Add(new SparePartLot { SparePartLotId = 1, SparePartId = 1, ContainerName = "OLD",
+            ReceivedQuantity = 200, RemainingQuantity = 50, UnitCost = 1000, LocationId = 1, ReceivedAt = DateTime.UtcNow.AddDays(-2) });
+        db.RepairMaterialAllocations.Add(new RepairMaterialAllocation { RepairMaterialAllocationId = 1, SparePartLotId = 1,
+            RepairPartId = 123, Quantity = 150, UnitCost = 1000 });
+        await db.SaveChangesAsync();
+        Result(await Controller.Receive(Input(0, Line(1, 100, 200000)), default));
+        (await Part()).StockQuantity.Should().Be(150); (await Part()).UnitPrice.Should().Be(1666.67m);
+        (await db.RepairMaterialAllocations.SingleAsync()).UnitCost.Should().Be(1000);
+    }
+
+    [Fact]
+    public async Task SelectingExistingOrEnteringSameName_ReusesTheCatalogIdentity()
+    {
+        await Seed();
+        Result(await Controller.Receive(Input(0, Line(null, 100, 200000)), default));
+        (await db.SpareParts.CountAsync()).Should().Be(1); (await Part()).StockQuantity.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task RetryingSameRequestDoesNotDoubleStock_AndChangedPayloadConflicts()
+    {
+        await Seed(); var input = Input(0, Line(1, 100, 200000));
+        var first = Result(await Controller.Receive(input, default));
+        var second = Result(await Controller.Receive(input, default));
+        first.GetProperty("id").GetInt64().Should().Be(second.GetProperty("id").GetInt64());
+        (await Part()).StockQuantity.Should().Be(200); (await db.SparePartPurchaseReceipts.CountAsync()).Should().Be(1);
+        Assert.IsType<ObjectResult>(await Controller.Receive(input with { ShippingCost = 1000 }, default)).StatusCode.Should().Be(409);
+    }
+
+    [Fact]
+    public async Task InvalidShelfOrQuantity_DoesNotChangeStock()
+    {
+        await Seed();
+        Assert.IsType<ObjectResult>(await Controller.Receive(Input(0, Line(1, 0, 1000)), default)).StatusCode.Should().Be(400);
+        var line = new SparePartPurchasesController.LineInput(1, null, null, null, [new(10, 1000, 999)]);
+        Assert.IsType<ObjectResult>(await Controller.Receive(Input(0, line), default)).StatusCode.Should().Be(409);
+        (await Part()).StockQuantity.Should().Be(100); (await db.SparePartPurchaseReceipts.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task LegacyBoxRecordsOfSameTypeShareOneWeightedAverage()
+    {
+        await Seed();
+        var first = await db.SpareParts.SingleAsync(); first.PartCode = "KEY-1"; first.PartName = "Phím đàn (DB-01)";
+        db.SpareParts.Add(new SparePart { SparePartId = 2, PartCode = "KEY-2", PartName = "Phím đàn (DB-02)",
+            Category = "Phím", Unit = "Cái", StockQuantity = 100, UnitPrice = 2000 });
+        await db.SaveChangesAsync();
+        var result = Result(await Controller.Receive(Input(0, Line(2, 100, 300000)), default));
+        (await Part()).UnitPrice.Should().Be(2000); (await Part(2)).UnitPrice.Should().Be(2000);
+        (await db.SpareParts.SumAsync(p => p.StockQuantity)).Should().Be(300);
+        (await db.SpareParts.CountAsync()).Should().Be(2);
+        result.GetProperty("details").GetProperty("lines")[0].GetProperty("previousQuantity").GetInt32().Should().Be(200);
+    }
+
+    [Fact]
+    public async Task FractionalShippingAllocationsRetainTheEntireShippingAmount()
+    {
+        await Seed(0, 0);
+        db.SpareParts.AddRange(new SparePart { SparePartId = 2, PartCode = "HAM", PartName = "Búa", Unit = "Cái" },
+            new SparePart { SparePartId = 3, PartCode = "STRING", PartName = "Dây", Unit = "Sợi" });
+        await db.SaveChangesAsync();
+        var result = Result(await Controller.Receive(Input(1, Line(1, 1, 1), Line(2, 1, 1), Line(3, 1, 1)), default));
+        var lines = result.GetProperty("details").GetProperty("lines").EnumerateArray().ToList();
+        lines.Sum(l => l.GetProperty("shippingAllocation").GetDecimal()).Should().Be(1);
+        lines[^1].GetProperty("shippingAllocation").GetDecimal().Should().Be(.34m);
+    }
+
+    [Fact]
+    public async Task ReceiptKeepsPurchasePricesAndShelfSnapshotAfterLaterReceipts()
+    {
+        await Seed(); var input = Input(0, Line(1, 100, 200000));
+        Result(await Controller.Receive(input, default));
+        var original = (await db.SparePartPurchaseReceipts.SingleAsync()).DetailsJson;
+        Result(await Controller.Receive(Input(0, Line(1, 100, 500000)), default));
+        (await db.SparePartPurchaseReceipts.SingleAsync(r => r.RequestId == input.RequestId)).DetailsJson.Should().Be(original);
+    }
+
+    public void Dispose() => db.Dispose();
+}

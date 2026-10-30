@@ -3,6 +3,8 @@ using Moq;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Features.Inventory.Commands;
 using PianoBeauty.Application.Features.Inventory.DTOs;
+using PianoBeauty.Application.Features.Instruments.Commands;
+using PianoBeauty.Application.Features.Instruments.DTOs;
 using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.UnitTests.Features.Inventory;
@@ -79,6 +81,46 @@ public sealed class TransferInventoryCommandTests
         _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
         _locations.Setup(l => l.GetByIdAsync(ToLocationId)).ReturnsAsync(BuildTargetLocation());
         return Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Assignment_PendingTransfer_PreservesLocationAndDoesNotMarkForDisposal()
+    {
+        var instrument = BuildInstrument("Out-for-repair");
+        _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(instrument);
+        var command = new UpdateInstrumentStatusCommand(100, new UpdateInstrumentStatusDto
+        {
+            Status = "PendingDisposalTransfer"
+        });
+        (await new UpdateInstrumentStatusCommandValidator().ValidateAsync(command)).IsValid.Should().BeTrue();
+
+        var result = await new UpdateInstrumentStatusCommandHandler(_instruments.Object).Handle(command);
+
+        result.IsSuccess.Should().BeTrue();
+        instrument.LocationId.Should().Be(FromLocationId);
+        instrument.Condition.Should().Be("Used");
+        instrument.Status.Should().Be("PendingDisposalTransfer");
+        _instruments.Verify(i => i.MarkForDisposalAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ConfirmedDisposalTransfer_ChangesStatusAndLocationTogether()
+    {
+        var instrument = BuildInstrument("PendingDisposalTransfer");
+        _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(instrument);
+        _locations.Setup(l => l.GetByIdAsync(ToLocationId)).ReturnsAsync(BuildTargetLocation());
+
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId
+        }));
+
+        result.IsSuccess.Should().BeTrue();
+        instrument.LocationId.Should().Be(ToLocationId);
+        instrument.Status.Should().Be("PendingDisposal");
+        instrument.Condition.Should().Be("Unrepairable");
+        _transactions.Verify(t => t.AddAsync(It.IsAny<InventoryTransaction>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]

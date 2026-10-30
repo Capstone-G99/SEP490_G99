@@ -48,6 +48,8 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
         public DbSet<CommercialInvoice> CommercialInvoices => Set<CommercialInvoice>();
         public DbSet<Accessory> Accessories => Set<Accessory>();
+        public DbSet<SparePartPurchaseReceipt> SparePartPurchaseReceipts => Set<SparePartPurchaseReceipt>();
+        public DbSet<InventoryAuditStockApplication> InventoryAuditStockApplications => Set<InventoryAuditStockApplication>();
         public DbSet<OrderHandover> OrderHandovers => Set<OrderHandover>();
         public DbSet<OrderHandoverItem> OrderHandoverItems => Set<OrderHandoverItem>();
 
@@ -56,6 +58,8 @@ namespace PianoBeauty.Infrastructure.Persistence
             base.OnModelCreating(modelBuilder);
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(PianoBeautyDbContext).Assembly);
             BusinessOperationsModel.Configure(modelBuilder);
+            SparePartPurchaseSchema.Configure(modelBuilder);
+            InventoryAuditStockSchema.Configure(modelBuilder);
 
             modelBuilder.Entity<SalesContract>(entity =>
             {

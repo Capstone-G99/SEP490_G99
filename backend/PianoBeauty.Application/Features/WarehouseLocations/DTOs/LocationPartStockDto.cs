@@ -18,6 +18,22 @@ public class LocationPartStockDto
     public string? Notes { get; set; }
     public DateTime ReceivedAt { get; set; }
     public List<PartWithdrawalDto> Withdrawals { get; set; } = [];
+    public string Unit { get; set; } = "";
+    public List<PartStockAdjustmentDto> StockAdjustments { get; set; } = [];
+}
+
+public class PartStockAdjustmentDto
+{
+    public long? SparePartLotId { get; set; }
+    public long? SparePartId { get; set; }
+    public long? LocationId { get; set; }
+    public int Before { get; set; }
+    public int After { get; set; }
+    public string Status { get; set; } = "";
+    public string ReportId { get; set; } = "";
+    public string TaskId { get; set; } = "";
+    public DateTime AppliedAt { get; set; }
+    public string ApprovedBy { get; set; } = "";
 }
 
 public class PartWithdrawalDto

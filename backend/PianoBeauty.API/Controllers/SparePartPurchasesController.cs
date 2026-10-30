@@ -1,0 +1,190 @@
+using System.Data;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Domain;
+using PianoBeauty.Domain.Entities;
+using PianoBeauty.Infrastructure.Persistence;
+
+namespace PianoBeauty.API.Controllers;
+
+[ApiController]
+[Route("api/v1/spare-part-purchases")]
+[Authorize(Roles = "BUSINESS_OWNER,OWNER")]
+public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurrentUserService actor) : ControllerBase
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    public sealed record BoxInput(int Quantity, decimal PurchasePrice, long LocationId);
+    public sealed record LineInput(long? SparePartId, string? PartName, string? Category, string? Unit, List<BoxInput> Boxes);
+    public sealed record PurchaseInput(string RequestId, string SourceName, string? OrderReference,
+        DateTime ReceivedAt, decimal ShippingCost, string? Notes, List<LineInput> Lines);
+    public sealed record BoxSnapshot(string BoxCode, int Quantity, decimal PurchasePrice, long LocationId, string LocationLabel);
+    public sealed record LineSnapshot(long SparePartId, string PartCode, string PartName, string Unit,
+        int PreviousQuantity, decimal PreviousValue, int ReceivedQuantity, decimal GoodsAmount, decimal ShippingAllocation,
+        decimal ReceivedUnitCost, decimal AverageUnitCost, int StockAfter, List<BoxSnapshot> Boxes);
+    public sealed record ReceiptDetails(string? Notes, List<LineSnapshot> Lines);
+
+    private static string Key(string? value) => Regex.Replace(value?.Trim().ToUpperInvariant() ?? "", @"\s+", " ");
+    private static string BaseCode(SparePart part)
+    {
+        var match = Regex.Match(part.Description ?? "", @"Mã linh kiện gốc:\s*([^|\n\r]+)", RegexOptions.IgnoreCase);
+        return Key(match.Success ? match.Groups[1].Value : Regex.Replace(part.PartCode, @"-\d+$", ""));
+    }
+    private static string BaseName(SparePart part) => Key(Regex.Replace(part.PartName, @"\s*\([^)]*-\d+\)$", ""));
+    private static bool SameType(SparePart a, SparePart b) => a.SparePartId == b.SparePartId ||
+        (BaseCode(a) == BaseCode(b) && BaseName(a) == BaseName(b) && Key(a.Unit) == Key(b.Unit) && Key(a.Category) == Key(b.Category));
+    private static object View(SparePartPurchaseReceipt receipt) => new
+    {
+        receipt.Id, receipt.ReceiptCode, receipt.SourceName, receipt.OrderReference, receipt.ReceivedAt, receipt.CreatedAt,
+        receipt.CreatedBy, receipt.GoodsTotal, receipt.ShippingCost, receipt.TotalCost,
+        Status = "Completed", Details = JsonSerializer.Deserialize<ReceiptDetails>(receipt.DetailsJson, Json)
+    };
+    private IActionResult Error(int status, string message) => StatusCode(status, new { error = new { message } });
+
+    [HttpGet]
+    public async Task<IActionResult> List(CancellationToken ct)
+    {
+        var receipts = await db.SparePartPurchaseReceipts.AsNoTracking().OrderByDescending(r => r.CreatedAt).Take(200).ToListAsync(ct);
+        return Ok(receipts.Select(View));
+    }
+
+    [HttpGet("lots")]
+    public async Task<IActionResult> Lots(CancellationToken ct) => Ok(await db.SparePartLots.AsNoTracking()
+        .Where(l => l.RemainingQuantity > 0).OrderBy(l => l.ReceivedAt).Select(l => new
+        {
+            l.SparePartLotId, l.SparePartId, BoxCode = l.ContainerName, l.ReceivedQuantity, l.RemainingQuantity,
+            l.LocationId, l.UnitCost, l.ReceivedAt
+        }).ToListAsync(ct));
+
+    [HttpPost]
+    public async Task<IActionResult> Receive(PurchaseInput input, CancellationToken ct)
+    {
+        if (actor.UserId is null) return Unauthorized();
+        if (!Guid.TryParse(input.RequestId, out _) || string.IsNullOrWhiteSpace(input.SourceName) || input.SourceName.Length > 255
+            || input.OrderReference?.Length > 255 || input.Notes?.Length > 2000 || input.ReceivedAt == default)
+            return Error(400, "Cần mã yêu cầu hợp lệ, nguồn mua và ngày nhận hàng.");
+        if (input.ShippingCost < 0 || input.ShippingCost > 1_000_000_000_000m || decimal.Round(input.ShippingCost, 2) != input.ShippingCost)
+            return Error(400, "Phí ship không hợp lệ.");
+        if (input.Lines is null || input.Lines.Count is < 1 or > 50 || input.Lines.Any(l => l.Boxes is null || l.Boxes.Count is < 1 or > 200
+            || l.Boxes.Any(b => b.Quantity is < 1 or > 1_000_000 || b.PurchasePrice < 0 || b.PurchasePrice > 1_000_000_000_000m
+                || decimal.Round(b.PurchasePrice, 2) != b.PurchasePrice || b.LocationId <= 0)))
+            return Error(400, "Mỗi loại cần ít nhất một thùng, số lượng nguyên dương, kệ và giá nhập thùng hợp lệ.");
+        if (input.Lines.Sum(l => l.Boxes.Sum(b => (long)b.Quantity)) > int.MaxValue)
+            return Error(400, "Tổng số lượng nhập quá lớn.");
+        if (input.Lines.Sum(l => l.Boxes.Sum(b => b.PurchasePrice)) + input.ShippingCost >= 10_000_000_000_000_000m)
+            return Error(400, "Tổng giá trị phiếu vượt giới hạn.");
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(input, Json))));
+        IActionResult? response = null;
+        try
+        {
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                // Serializable prevents a receipt racing another receipt/stock
+                // issue from calculating its average using an outdated balance.
+                await using var tx = db.Database.IsRelational()
+                    ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
+                var prior = await db.SparePartPurchaseReceipts.SingleOrDefaultAsync(r => r.RequestId == input.RequestId, ct);
+                if (prior is not null)
+                {
+                    response = prior.RequestHash == hash ? Ok(View(prior)) : Error(409, "Mã yêu cầu đã dùng cho một phiếu khác.");
+                    return;
+                }
+                var locationIds = input.Lines.SelectMany(l => l.Boxes).Select(b => b.LocationId).Distinct().ToList();
+                var locations = await db.WarehouseLocations.Where(l => locationIds.Contains(l.LocationId) && l.IsActive && l.LocationType == "SPARE_PART").ToDictionaryAsync(l => l.LocationId, ct);
+                if (locations.Count != locationIds.Count) throw new BusinessRuleException("Kệ linh kiện không tồn tại, đã ngừng hoạt động hoặc không đúng loại.");
+                var parts = await db.SpareParts.ToListAsync(ct);
+                var resolved = new List<(SparePart Part, List<BoxInput> Boxes)>();
+                foreach (var line in input.Lines)
+                {
+                    SparePart? part;
+                    if (line.SparePartId.HasValue)
+                    {
+                        part = parts.FirstOrDefault(p => p.SparePartId == line.SparePartId.Value);
+                        if (part is null) throw new BusinessRuleException("Linh kiện được chọn không còn tồn tại. Vui lòng tải lại danh mục.");
+                    }
+                    else
+                    {
+                        if (string.IsNullOrWhiteSpace(line.PartName) || line.PartName.Length > 200 || string.IsNullOrWhiteSpace(line.Unit)
+                            || line.Unit.Length > 30 || line.Category?.Length > 100)
+                            throw new BusinessRuleException("Linh kiện mới cần tên, đơn vị tính và phân loại hợp lệ.");
+                        part = parts.FirstOrDefault(p => BaseName(p) == Key(line.PartName) && Key(p.Unit) == Key(line.Unit) && Key(p.Category) == Key(line.Category));
+                        if (part is null)
+                        {
+                            part = new SparePart { PartCode = "LK" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant(),
+                                PartName = line.PartName.Trim(), Unit = line.Unit.Trim(), Category = line.Category?.Trim(),
+                                MinStockThreshold = 5, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+                            db.SpareParts.Add(part); await db.SaveChangesAsync(ct); parts.Add(part);
+                        }
+                    }
+                    var group = resolved.FindIndex(g => SameType(g.Part, part));
+                    if (group >= 0) resolved[group].Boxes.AddRange(line.Boxes);
+                    else resolved.Add((part, [.. line.Boxes]));
+                }
+                var shipping = SparePartPurchaseCosting.AllocateShipping(input.ShippingCost, resolved.Count);
+                var code = "PN-LK-" + DateTime.UtcNow.ToString("yyyyMMdd") + "-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+                var snapshots = new List<LineSnapshot>();
+                for (var index = 0; index < resolved.Count; index++)
+                {
+                    var (part, boxes) = resolved[index];
+                    var sameParts = parts.Where(p => SameType(p, part)).ToList();
+                    var ids = sameParts.Select(p => p.SparePartId).ToList();
+                    var lots = await db.SparePartLots.Where(l => ids.Contains(l.SparePartId) && l.RemainingQuantity > 0).ToListAsync(ct);
+                    var stock = checked((int)sameParts.Sum(p => (long)p.StockQuantity));
+                    decimal stockValue = 0;
+                    foreach (var oldPart in sameParts)
+                    {
+                        var partLots = lots.Where(l => l.SparePartId == oldPart.SparePartId).ToList();
+                        var untracked = oldPart.StockQuantity - partLots.Sum(l => l.RemainingQuantity);
+                        if (untracked < 0) throw new BusinessRuleException("Tồn thùng và tồn linh kiện không khớp. Cần kiểm tra lại trước khi nhập.");
+                        stockValue += partLots.Sum(l => l.RemainingQuantity * l.UnitCost) + untracked * oldPart.UnitPrice;
+                        if (untracked > 0)
+                        {
+                            var legacy = new SparePartLot { SparePartId = oldPart.SparePartId, ContainerName = "Tồn trước " + oldPart.PartCode,
+                                ReceivedQuantity = untracked, RemainingQuantity = untracked, UnitCost = oldPart.UnitPrice,
+                                LocationId = oldPart.LocationId, ReceivedAt = oldPart.CreatedAt };
+                            db.SparePartLots.Add(legacy); lots.Add(legacy);
+                        }
+                    }
+                    var quantity = boxes.Sum(b => b.Quantity); var goods = boxes.Sum(b => b.PurchasePrice);
+                    var average = SparePartPurchaseCosting.Average(stock, stockValue, quantity, goods, shipping[index]);
+                    // Only stock still on hand is revalued. Already issued repair
+                    // allocations keep their recorded cost and are never rewritten.
+                    foreach (var lot in lots) { lot.UnitCost = average; lot.Revision++; }
+                    foreach (var oldPart in sameParts) { oldPart.UnitPrice = average; oldPart.UpdatedAt = DateTime.UtcNow; }
+                    part.StockQuantity = checked(part.StockQuantity + quantity);
+                    part.LocationId ??= boxes[0].LocationId;
+                    var boxSnapshots = new List<BoxSnapshot>();
+                    for (var b = 0; b < boxes.Count; b++)
+                    {
+                        var box = boxes[b]; var location = locations[box.LocationId];
+                        var boxCode = code + "-" + (index + 1) + "-B" + (b + 1);
+                        db.SparePartLots.Add(new SparePartLot { SparePartId = part.SparePartId, ContainerName = boxCode,
+                            ReceivedQuantity = box.Quantity, RemainingQuantity = box.Quantity, UnitCost = average,
+                            LocationId = box.LocationId, ReceivedAt = input.ReceivedAt });
+                        boxSnapshots.Add(new(boxCode, box.Quantity, box.PurchasePrice, box.LocationId,
+                            location.Zone + " › " + location.Aisle + " › " + location.Rack + " (" + location.LocationCode + ")"));
+                    }
+                    snapshots.Add(new(part.SparePartId, part.PartCode, part.PartName, part.Unit, stock, stockValue, quantity, goods,
+                        shipping[index], Math.Round((goods + shipping[index]) / quantity, 2, MidpointRounding.AwayFromZero), average, stock + quantity, boxSnapshots));
+                }
+                var receipt = new SparePartPurchaseReceipt { RequestId = input.RequestId, RequestHash = hash, ReceiptCode = code,
+                    SourceName = input.SourceName.Trim(), OrderReference = input.OrderReference?.Trim(), ReceivedAt = input.ReceivedAt,
+                    CreatedAt = DateTime.UtcNow, CreatedBy = actor.UserId.Value, ShippingCost = input.ShippingCost,
+                    GoodsTotal = snapshots.Sum(l => l.GoodsAmount), TotalCost = snapshots.Sum(l => l.GoodsAmount) + input.ShippingCost,
+                    DetailsJson = JsonSerializer.Serialize(new ReceiptDetails(input.Notes, snapshots), Json) };
+                db.SparePartPurchaseReceipts.Add(receipt); await db.SaveChangesAsync(ct);
+                if (tx is not null) await tx.CommitAsync(ct);
+                response = Ok(View(receipt));
+            });
+        }
+        catch (BusinessRuleException ex) { return Error(409, ex.Message); }
+        catch (OverflowException) { return Error(400, "Số lượng hoặc giá trị nhập kho vượt giới hạn."); }
+        return response!;
+    }
+}

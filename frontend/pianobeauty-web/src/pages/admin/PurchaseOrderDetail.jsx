@@ -9,6 +9,7 @@ import sparePartService from "../../api/sparePartService";
 import { brandService, instrumentModelService, instrumentTypeService, warehouseService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
 import { getCurrentUser } from "../../api/authService";
+import modal from "../../services/modalService";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
 

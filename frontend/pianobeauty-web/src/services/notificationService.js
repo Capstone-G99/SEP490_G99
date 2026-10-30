@@ -5,21 +5,210 @@ const NOTIFICATIONS_STORAGE_KEY = "pb_notifications";
 const NOTIFICATION_EVENT = "pb_notification_updated";
 const PORT_MODAL_EVENT = "pb_port_modal_alert";
 
+const getContractNoFallback = () => {
+  try {
+    const rawInv = localStorage.getItem("pb_commercial_invoices");
+    if (rawInv) {
+      const invoices = JSON.parse(rawInv);
+      if (Array.isArray(invoices) && invoices.length > 0) {
+        const found = invoices.find((i) => i.contractNo)?.contractNo;
+        if (found) return found;
+      }
+    }
+    const rawContracts = localStorage.getItem("pb_sales_contracts");
+    if (rawContracts) {
+      const contracts = JSON.parse(rawContracts);
+      if (Array.isArray(contracts) && contracts.length > 0) {
+        const found = contracts.find((c) => c.contractNo)?.contractNo;
+        if (found) return found;
+      }
+    }
+  } catch {}
+  return "EP-260925";
+};
+
 const DEFAULT_NOTIFICATIONS = [
-  { id: 1, title: 'Lô hàng mới', desc: 'Lô đàn Piano Yamaha U3H vừa về kho.', time: '5 phút trước', isRead: false },
-  { id: 2, title: 'Đơn sửa chữa hoàn tất', desc: 'Đàn Korg LP-380 đã được sửa xong.', time: '2 giờ trước', isRead: false },
-  { id: 3, title: 'Phân công kiểm kho', desc: 'Bạn có nhiệm vụ kiểm kho khu vực A1.', time: '1 ngày trước', isRead: true },
+  { id: 1, title: 'Lô hàng mới', desc: 'Lô hàng theo hợp đồng EP-260925 vừa về kho.', time: '5 phút trước', isRead: false },
 ];
+
+const isLegacyDemoNotification = (item) => (
+  (String(item.id) === '2'
+    && item.title === 'Đơn sửa chữa hoàn tất'
+    && item.desc === 'Đàn Korg LP-380 đã được sửa xong.')
+  || (String(item.id) === '3'
+    && item.title === 'Phân công kiểm kho'
+    && item.desc === 'Bạn có nhiệm vụ kiểm kho khu vực A1.')
+);
 
 export const notificationService = {
   getAll() {
     try {
+      const contractNo = getContractNoFallback();
       const raw = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+      let list;
       if (!raw) {
-        localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(DEFAULT_NOTIFICATIONS));
-        return DEFAULT_NOTIFICATIONS;
+        list = [
+          { id: 1, title: 'Lô hàng mới', desc: `Lô hàng theo hợp đồng ${contractNo} vừa về kho.`, time: '5 phút trước', isRead: false },
+        ];
+        localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(list));
+      } else {
+        list = JSON.parse(raw);
       }
-      return JSON.parse(raw);
+      if (!Array.isArray(list)) list = DEFAULT_NOTIFICATIONS;
+
+      // Remove demo notifications already cached by older versions.
+      const filteredList = list.filter((item) => !isLegacyDemoNotification(item));
+      let changed = filteredList.length !== list.length;
+      list = filteredList;
+
+      // Migrate existing notification id 1 or notifications containing product names instead of contract numbers
+      if (list.some((item) => item.type === "TRANSFER_TASK_CREATED")) {
+        list = list.filter((item) => item.type !== "TRANSFER_TASK_CREATED");
+        changed = true;
+      }
+      list = list.map((item) => {
+        if (item.id === 1 || (item.title === 'Lô hàng mới' && /yamaha|u3h|piano/i.test(item.desc || ""))) {
+          changed = true;
+          return {
+            ...item,
+            title: 'Lô hàng mới',
+            desc: `Lô hàng theo hợp đồng ${contractNo} vừa về kho.`,
+          };
+        }
+        return item;
+      });
+
+      // Đồng bộ thông báo cho các nhiệm vụ điều chuyển kho đang Pending
+      try {
+        const rawTasks = localStorage.getItem("pb_warehouse_transfer_tasks");
+        if (rawTasks) {
+          const transferTasks = JSON.parse(rawTasks);
+          if (Array.isArray(transferTasks)) {
+            transferTasks.forEach((t) => {
+              if (t.status === "Pending") {
+                const dedup = `transfer_assign_${t.taskId}`;
+                const hasNotif = list.some(
+                  (n) => n.dedupKey === dedup || (n.data?.taskId === t.taskId && n.type === "TRANSFER_TASK_ASSIGNED")
+                );
+                if (!hasNotif) {
+                  list.unshift({
+                    id: `notif_tf_${t.taskId}`,
+                    dedupKey: dedup,
+                    type: "TRANSFER_TASK_ASSIGNED",
+                    role: "WAREHOUSE_STAFF",
+                    targetUserId: t.assignedStaffId,
+                    targetUsername: t.assignedStaffUsername,
+                    title: "Nhiệm vụ điều chuyển mới",
+                    desc: `Bạn nhận được nhiệm vụ điều chuyển đàn [${t.instrumentName || "Piano"} - Serial: ${t.serialNumber || "—"}] từ [${t.fromLocationLabel || "Chưa xác định"}] sang vị trí thanh lý [${t.toLocationLabel || "TL-3"}].`,
+                    time: "Vừa xong",
+                    isRead: false,
+                    createdAt: t.assignedAt || new Date().toISOString(),
+                    data: {
+                      taskId: t.taskId,
+                      instrumentId: t.instrumentId,
+                      serial: t.serialNumber,
+                    },
+                  });
+                  changed = true;
+                }
+              } else if (t.status === "Cancelled") {
+                const dedup = `transfer_cancelled_${t.taskId}`;
+                const hasNotif = list.some((n) => n.dedupKey === dedup
+                  || (n.data?.taskId === t.taskId && n.type === "TRANSFER_TASK_CANCELLED"));
+                if (!hasNotif) {
+                  list.unshift({
+                    id: `notif_tf_cancel_${t.taskId}`,
+                    dedupKey: dedup,
+                    type: "TRANSFER_TASK_CANCELLED",
+                    role: "WAREHOUSE_STAFF",
+                    targetUserId: t.assignedStaffId,
+                    targetUsername: t.assignedStaffUsername,
+                    title: "Nhiệm vụ điều chuyển đã bị hủy",
+                    desc: `Nhiệm vụ điều chuyển đàn [${t.instrumentName || "Piano"} - Serial: ${t.serialNumber || "—"}] đến [${t.toLocationLabel || "Khu vực Thanh Lý"}] đã được hủy. Bạn không cần thực hiện nhiệm vụ này.`,
+                    time: "Vừa xong",
+                    isRead: false,
+                    createdAt: t.cancelledAt || new Date().toISOString(),
+                    data: { taskId: t.taskId, instrumentId: t.instrumentId, serial: t.serialNumber },
+                  });
+                  changed = true;
+                }
+              } else if (t.status === "Completed") {
+                const dedup = `transfer_completed_${t.taskId}`;
+                const hasNotif = list.some(
+                  (n) => n.dedupKey === dedup || (n.data?.taskId === t.taskId && n.type === "TRANSFER_TASK_COMPLETED")
+                );
+                if (!hasNotif) {
+                  list.unshift({
+                    id: `notif_tf_comp_${t.taskId}`,
+                    dedupKey: dedup,
+                    type: "TRANSFER_TASK_COMPLETED",
+                    role: "OWNER",
+                    title: "Nhiệm vụ điều chuyển hoàn thành",
+                    desc: `Nhân viên [${t.completedBy || "Nhân viên kho"}] đã hoàn thành điều chuyển đàn [${t.instrumentName || "Piano"} - Serial: ${t.serialNumber || "—"}] đến [${t.toLocationLabel || "Khu vực Thanh Lý"}]. Trạng thái đàn hiện là CHỜ THANH LÝ.`,
+                    time: "Vừa xong",
+                    isRead: false,
+                    createdAt: t.completedAt || new Date().toISOString(),
+                    data: {
+                      taskId: t.taskId,
+                      instrumentId: t.instrumentId,
+                      serial: t.serialNumber,
+                    },
+                  });
+                  changed = true;
+                }
+              }
+            });
+          }
+        }
+      } catch (syncErr) {
+        console.warn("Lỗi khi sync notification từ transfer tasks:", syncErr);
+      }
+
+      // Server-backed audit tasks are shared across accounts and browsers.
+      // Build each account's notifications from the latest task state, retaining read flags.
+      try {
+        const tasks = JSON.parse(localStorage.getItem("pb_inventory_audit_tasks_v2") || "[]");
+        for (const task of Array.isArray(tasks) ? tasks : []) {
+          if (!task.serverBacked) continue;
+          const events = [{
+            key: `audit_assigned_${task.id}`, type: "INVENTORY_TASK_ASSIGNED", role: "WAREHOUSE_STAFF",
+            targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê mới",
+            desc: `Bạn được giao nhiệm vụ "${task.title}" (${task.locationCount || 0} vị trí). Hạn hoàn thành: ${task.deadline || "—"}.`,
+            createdAt: task.createdAt,
+          }];
+          if (task.status === "in_progress") events.push({
+            key: `audit_started_${task.id}`, type: "INVENTORY_TASK_IN_PROGRESS", role: "OWNER",
+            targetUserId: task.createdById, title: "Bắt đầu thực hiện kiểm kê",
+            desc: `${task.staffName} đã bắt đầu nhiệm vụ "${task.title}".`, createdAt: task.updatedAt,
+          });
+          if (task.status === "submitted") events.push({
+            key: `audit_submitted_${task.id}_${task.reportId}`, type: "INVENTORY_TASK_SUBMITTED", role: "OWNER",
+            targetUserId: task.createdById, title: "Báo cáo kiểm kê kho mới",
+            desc: `${task.staffName} đã gửi kết quả nhiệm vụ "${task.title}". Vui lòng xem và phê duyệt.`, createdAt: task.submittedAt,
+          });
+          if (task.status === "rejected") events.push({
+            key: `audit_rejected_${task.id}_${task.rejectedAt}`, type: "INVENTORY_TASK_REJECTED", role: "WAREHOUSE_STAFF",
+            targetUserId: task.staffId, title: "Yêu cầu kiểm tra lại kho",
+            desc: `Nhiệm vụ "${task.title}": ${task.rejectionReason || "Vui lòng kiểm tra lại số liệu."}`, createdAt: task.rejectedAt,
+          });
+          if (task.status === "approved" || task.status === "completed") events.push({
+            key: `audit_approved_${task.id}_${task.approvedAt}`, type: "INVENTORY_TASK_APPROVED", role: "WAREHOUSE_STAFF",
+            targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã được duyệt",
+            desc: `Kết quả nhiệm vụ "${task.title}" đã được phê duyệt và hoàn tất.`, createdAt: task.approvedAt,
+          });
+          for (const event of events) {
+            if (event.targetUserId == null || list.some(n => n.dedupKey === event.key)) continue;
+            list.unshift({ ...event, id: `notif_${event.key}`, dedupKey: event.key,
+              isRead: false, time: "Vừa xong", data: { taskId: task.id, reportId: task.reportId } });
+            changed = true;
+          }
+        }
+      } catch (error) { console.warn("Không thể đồng bộ thông báo kiểm kê:", error); }
+
+      if (changed) {
+        localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(list));
+      }
+      return list;
     } catch {
       return DEFAULT_NOTIFICATIONS;
     }
@@ -28,7 +217,13 @@ export const notificationService = {
   saveAll(list) {
     try {
       localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(list));
+      localStorage.setItem("pb_notification_last_update", String(Date.now()));
       window.dispatchEvent(new CustomEvent(NOTIFICATION_EVENT, { detail: list }));
+      try {
+        const channel = new BroadcastChannel("pb_notification_channel");
+        channel.postMessage({ type: "NOTIFICATION_UPDATED", timestamp: Date.now() });
+        channel.close();
+      } catch {}
     } catch (e) {
       console.warn("Failed to save notifications:", e);
     }
@@ -77,13 +272,35 @@ export const notificationService = {
   },
 
   subscribe(callback) {
-    const handler = (e) => callback(e.detail || this.getAll());
-    window.addEventListener(NOTIFICATION_EVENT, handler);
-    window.addEventListener("storage", (e) => {
-      if (e.key === NOTIFICATIONS_STORAGE_KEY) callback(this.getAll());
-    });
+    const notifHandler = (e) => callback(e.detail || this.getAll());
+    const storageHandler = (e) => {
+      if (
+        e.key === NOTIFICATIONS_STORAGE_KEY ||
+        e.key === "pb_notification_last_update" ||
+        e.key === "pb_warehouse_transfer_tasks" ||
+        e.key === "pb_inventory_audit_tasks_v2" ||
+        e.key === "pb_warehouse_transfer_last_update"
+      ) {
+        callback(this.getAll());
+      }
+    };
+    window.addEventListener(NOTIFICATION_EVENT, notifHandler);
+    window.addEventListener("storage", storageHandler);
+
+    let channel = null;
+    try {
+      channel = new BroadcastChannel("pb_notification_channel");
+      channel.onmessage = () => {
+        callback(this.getAll());
+      };
+    } catch {}
+
     return () => {
-      window.removeEventListener(NOTIFICATION_EVENT, handler);
+      window.removeEventListener(NOTIFICATION_EVENT, notifHandler);
+      window.removeEventListener("storage", storageHandler);
+      if (channel) {
+        try { channel.close(); } catch {}
+      }
     };
   },
 

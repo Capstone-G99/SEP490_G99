@@ -28,6 +28,7 @@ import { Header } from "../../components/header/Header.jsx";
 import { supplierService } from "../../api/supplyService.js";
 import { apiErrorMessage } from "../../api/apiError.js";
 import { salesContractService } from "../../services/salesContractService";
+import modal from "../../services/modalService.js";
 import { invoiceService } from "../../services/invoiceService";
 import "./PersonnelManagement.css";
 import "./SupplierManagement.css";
@@ -508,13 +509,6 @@ export default function SupplierManagement() {
                 </div>
                 <div className="supplier-header-text">
                   <h1>Quản Lý Nhà Cung Cấp</h1>
-                  <div className="supplier-header-breadcrumb">
-                    <span>Hệ thống PianoBeauty</span>
-                    <span className="divider">/</span>
-                    <span>Đối tác &amp; Cung ứng</span>
-                    <span className="divider">/</span>
-                    <span className="active">Danh bạ nhà cung cấp</span>
-                  </div>
                 </div>
               </div>
 
