@@ -7,10 +7,12 @@ namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 public sealed class RepairOrderRepository : IRepairOrderRepository
 {
     private readonly PianoBeautyDbContext _context;
+    private readonly ICurrentUserService? _actor;
 
-    public RepairOrderRepository(PianoBeautyDbContext context)
+    public RepairOrderRepository(PianoBeautyDbContext context, ICurrentUserService? actor = null)
     {
         _context = context;
+        _actor = actor;
     }
 
     public async Task<IReadOnlyList<RepairOrder>> GetAllAsync(
@@ -124,6 +126,32 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
             await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
             var oldStatus = _context.Entry(repairOrder).Property(x => x.Status).OriginalValue;
             var parts = await _context.RepairParts.Where(p => p.RepairDetail.RepairOrderId == repairOrder.RepairOrderId).ToListAsync(cancellationToken);
+            if (repairOrder.Status == "NOT_FOUND")
+            {
+                if (oldStatus is not ("PENDING" or "NOT_FOUND") || parts.Count > 0)
+                    throw new PianoBeauty.Domain.BusinessRuleException("Chỉ được báo Không tìm thấy khi nhiệm vụ đang chờ kiểm định và chưa có linh kiện.");
+
+                var outboundItems = await _context.OutboundOrderItems
+                    .Include(i => i.OutboundOrder)
+                    .Where(i => i.RepairOrderId == repairOrder.RepairOrderId && !i.ReplacedByItemId.HasValue)
+                    .ToListAsync(cancellationToken);
+                if (outboundItems.Any(i => i.OutboundOrder.Status is not ("Assigned" or "Picking" or "Cancelled")))
+                    throw new PianoBeauty.Domain.BusinessRuleException("Đơn xuất đã gửi kết quả hoặc đã kết thúc; không thể báo Không tìm thấy.");
+
+                foreach (var item in outboundItems.Where(i => i.OutboundOrder.Status is "Assigned" or "Picking"))
+                {
+                    item.Status = "missing";
+                    const string missingNote = "Kỹ thuật viên báo không tìm thấy đàn để kiểm định.";
+                    if (item.Notes?.Contains(missingNote, StringComparison.Ordinal) != true)
+                        item.Notes = string.IsNullOrWhiteSpace(item.Notes) ? missingNote : item.Notes + "\n" + missingNote;
+                }
+                foreach (var order in outboundItems.Where(i => i.OutboundOrder.Status is "Assigned" or "Picking")
+                    .Select(i => i.OutboundOrder).Distinct())
+                {
+                    order.Revision++;
+                    order.UpdatedAt = DateTime.UtcNow;
+                }
+            }
             if (repairOrder.Status == "IN_PROGRESS" && oldStatus != "IN_PROGRESS")
             {
                 if (await _context.InstrumentAssessments.AnyAsync(a => a.InstrumentId == repairOrder.InstrumentId && a.IsUnrepairable && a.Status == "Pending", cancellationToken))
@@ -148,7 +176,24 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
                 foreach (var part in parts) await InventoryValuation.RestoreAsync(_context, part, cancellationToken);
             }
             var instrument = await _context.Instruments.SingleAsync(i => i.InstrumentId == repairOrder.InstrumentId, cancellationToken);
-            if (instrument.Condition != "Unrepairable" && instrument.Status != "PendingDisposal")
+            if (repairOrder.Status == "NOT_FOUND" && oldStatus != "NOT_FOUND"
+                && !await _context.BusinessAuditEntries.AnyAsync(a => a.EntityType == "RepairOrder"
+                    && a.EntityId == repairOrder.RepairOrderId && a.Action == "NOT_FOUND", cancellationToken))
+            {
+                _context.BusinessAuditEntries.Add(new BusinessAuditEntry
+                {
+                    EntityType = "RepairOrder", EntityId = repairOrder.RepairOrderId,
+                    Action = "NOT_FOUND", BeforeValue = oldStatus,
+                    AfterValue = System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        status = "NOT_FOUND", instrumentId = instrument.InstrumentId,
+                        locationId = instrument.LocationId, instrumentStatus = instrument.Status
+                    }),
+                    PerformedBy = _actor?.UserId ?? repairOrder.TechnicianId,
+                    OccurredAt = DateTime.UtcNow
+                });
+            }
+            if (repairOrder.Status != "NOT_FOUND" && instrument.Condition != "Unrepairable" && instrument.Status != "PendingDisposal")
             {
                 if (repairOrder.Status == "COMPLETED")
                 {

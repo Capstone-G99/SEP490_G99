@@ -12,6 +12,11 @@ const repairService = {
     return data;
   },
 
+  async getHistory(repairOrderId) {
+    const { data } = await axiosClient.get(`${API_ENDPOINTS.repairOrders}/${repairOrderId}/history`);
+    return data;
+  },
+
   async createOrder(payload) {
     const { data } = await axiosClient.post(API_ENDPOINTS.repairOrders, payload);
     return data;

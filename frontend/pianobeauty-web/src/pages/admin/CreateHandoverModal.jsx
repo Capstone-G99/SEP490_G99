@@ -138,10 +138,11 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
         // Deduplicate by instrumentId
         const seen = new Set();
         const deduped = available.filter((item) => {
-          if (!item?.instrumentId || seen.has(item.instrumentId)) return false;
+          const instrumentId = Number(item?.instrumentId);
+          if (!Number.isInteger(instrumentId) || instrumentId <= 0 || seen.has(instrumentId)) return false;
           const st = String(item.status || '').trim().toLowerCase();
           if (['under-repair', 'under_repair', 'đang sửa chữa', 'in-repair', 'in_repair'].includes(st)) return false;
-          seen.add(item.instrumentId);
+          seen.add(instrumentId);
           return true;
         });
 
@@ -307,8 +308,11 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     if (expectedDeliveryDate && expectedDeliveryDate < localToday()) {
       return setError('Ngày hẹn giao dự kiến không được là ngày trong quá khứ.');
     }
-    if (selectedList.length === 0 && selectedAccessoryList.length === 0) {
-      return setError('Vui lòng chọn ít nhất 1 cây đàn hoặc phụ kiện để bàn giao.');
+    if (selectedList.length === 0) {
+      return setError('Đơn bàn giao phải có ít nhất 1 cây đàn.');
+    }
+    if (selectedList.some(item => !Number.isInteger(Number(item.instrument?.instrumentId)) || Number(item.instrument.instrumentId) <= 0)) {
+      return setError('Dữ liệu đàn không hợp lệ. Vui lòng đóng biểu mẫu, mở lại và chọn đàn lần nữa.');
     }
     if (selectedAccessoryList.some(item => item.quantity < 1 || item.quantity > item.accessory.stockQuantity))
       return setError('Số lượng phụ kiện phải lớn hơn 0 và không vượt quá tồn kho.');
@@ -325,7 +329,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
         expectedDeliveryDate: expectedDeliveryDate ? new Date(expectedDeliveryDate).toISOString() : null,
         notes: notes.trim() || null,
         items: [...selectedList.map((item) => ({
-          instrumentId: item.instrument.instrumentId,
+          instrumentId: Number(item.instrument.instrumentId),
           quantity: 1,
           salePrice: item.salePrice ? Number(item.salePrice) : null,
           notes: item.notes || null,
@@ -788,11 +792,15 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
               </button>
               <button
                 type="submit"
-                className="handover-btn-primary"
-                disabled={submitting || !deliveryAddress.trim() || Boolean(phoneValidationError) || (selectedList.length === 0 && selectedAccessoryList.length === 0)}
+                className={`handover-btn-primary ${selectedList.length === 0 ? 'missing-instrument' : ''}`}
+                disabled={submitting || !deliveryAddress.trim() || Boolean(phoneValidationError) || selectedList.length === 0}
               >
                 <Send size={15} />
-                <span>{submitting ? 'Đang gửi bàn giao...' : 'Gửi danh sách sản phẩm cho Owner'}</span>
+                <span>
+                  {selectedList.length === 0
+                    ? 'Đơn bàn giao cần ít nhất 1 cây đàn'
+                    : (submitting ? 'Đang gửi bàn giao...' : 'Gửi danh sách sản phẩm cho Owner')}
+                </span>
               </button>
             </div>
           </footer>

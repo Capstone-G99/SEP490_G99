@@ -33,6 +33,7 @@ import instrumentService from "../../api/instrumentService";
 import sparePartService from "../../api/sparePartService";
 import repairOutboundService from "../../api/repairOutboundService";
 import { notificationService } from "../../services/notificationService";
+import { buildRepairNotFoundNotification } from "../../services/repairNotificationRules";
 import modal from "../../services/modalService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
 import { getCurrentUser } from "../../api/authService";
@@ -50,6 +51,7 @@ import "./RepairTaskStaff.css";
 const STATUS_FILTERS = [
   { value: "ALL", label: "Tất cả" },
   { value: "PENDING", label: "Chờ kiểm định" },
+  { value: "NOT_FOUND", label: "Không tìm thấy" },
   { value: "INSPECTING", label: "Đang kiểm định" },
   { value: "PENDING_REVIEW", label: "Chờ xem xét" },
   { value: "APPROVED", label: "Chờ lấy linh kiện" },
@@ -191,9 +193,9 @@ export default function RepairTaskStaff() {
     }
   };
 
-  const loadOnSiteTasks = async () => {
+  const loadOnSiteTasks = async (dispatchData = null, notify = true) => {
     try {
-      const data = await businessGet('dispatch-orders');
+      const data = dispatchData ?? await businessGet('dispatch-orders');
       if (Array.isArray(data)) {
         const list = data
           .map(d => {
@@ -211,7 +213,7 @@ export default function RepairTaskStaff() {
             return String(d.parsedRepair?.staffId) === String(currentUser?.userId);
           });
         setOnSiteTasks(list);
-        window.dispatchEvent(new CustomEvent('repair-task-updated'));
+        if (notify) window.dispatchEvent(new CustomEvent('repair-task-updated'));
         if (list.length > 0 && !selectedOnSiteId) {
           setSelectedOnSiteId(list[0].dispatchOrderId);
         }
@@ -221,9 +223,9 @@ export default function RepairTaskStaff() {
     }
   };
 
-  const loadReturnInspectionTasks = async () => {
+  const loadReturnInspectionTasks = async (dispatchData = null, notify = true) => {
     try {
-      const data = await businessGet('dispatch-orders');
+      const data = dispatchData ?? await businessGet('dispatch-orders');
       if (Array.isArray(data)) {
         const list = data
           .map(d => {
@@ -244,13 +246,26 @@ export default function RepairTaskStaff() {
             return String(d.parsedReturn?.technicianId) === String(currentUser?.userId);
           });
         setReturnInspectionTasks(list);
-        window.dispatchEvent(new CustomEvent('repair-task-updated'));
+        if (notify) window.dispatchEvent(new CustomEvent('repair-task-updated'));
         if (list.length > 0 && !selectedReturnTaskId && (isReturnTab || statusFilter === 'RETURN_INSPECTION')) {
           setSelectedReturnTaskId(list[0].dispatchOrderId);
         }
       }
     } catch (err) {
       console.error("Không thể tải danh sách kiểm tra sản phẩm hoàn:", err);
+    }
+  };
+
+  const loadDispatchTasks = async () => {
+    try {
+      const data = await businessGet('dispatch-orders');
+      await Promise.all([
+        loadOnSiteTasks(data, false),
+        loadReturnInspectionTasks(data, false),
+      ]);
+      window.dispatchEvent(new CustomEvent('repair-task-updated'));
+    } catch (err) {
+      console.error('Không thể tải danh sách nhiệm vụ giao vận:', err);
     }
   };
 
@@ -475,8 +490,7 @@ export default function RepairTaskStaff() {
   useEffect(() => {
     if (currentRole && !isRepairTechnician) return;
     loadTasks();
-    loadOnSiteTasks();
-    loadReturnInspectionTasks();
+    loadDispatchTasks();
     sparePartService.getAll().then(setSparePartsDb).catch(console.error);
     warehouseLocationService.getAll().then(setWarehouseLocations).catch(console.error);
   }, [currentRole, isRepairTechnician]);
@@ -822,6 +836,30 @@ export default function RepairTaskStaff() {
     }
   };
 
+  const handleReportNotFound = async () => {
+    if (!selectedTaskId || !details || details.status !== 'PENDING' || submitting) return;
+    setSubmitting(true);
+    try {
+      const updatedOrder = await repairService.updateOrder(selectedTaskId, {
+        technicianId: details.technicianId,
+        status: 'NOT_FOUND',
+        notes: details.notes,
+      });
+      try {
+        const notification = buildRepairNotFoundNotification({ ...details, ...updatedOrder });
+        if (notification) notificationService.add(notification);
+      } catch (notificationError) {
+        console.warn('Không thể gửi thông báo không tìm thấy đàn:', notificationError);
+      }
+      await loadTasks();
+      await loadTaskDetails(selectedTaskId, true);
+    } catch (err) {
+      await modal.alert(apiErrorMessage(err, 'Không thể ghi nhận không tìm thấy đàn.'), 'Lỗi', { variant: 'danger' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleAddReportPart = () => {
     setReportParts([...reportParts, { sparePartId: "", quantity: 1, partName: "", unitCost: 0, stockQuantity: 0 }]);
   };
@@ -1134,6 +1172,8 @@ export default function RepairTaskStaff() {
     switch (status) {
       case "PENDING":
         return <span className="repair-status-badge pending"><Clock3 size={12} /> Chờ kiểm định</span>;
+      case "NOT_FOUND":
+        return <span className="repair-status-badge rejected"><AlertTriangle size={12} /> Không tìm thấy</span>;
       case "INSPECTING":
         return <span className="repair-status-badge inspecting"><Search size={12} /> Đang kiểm định</span>;
       case "PENDING_REVIEW":
@@ -1328,7 +1368,7 @@ export default function RepairTaskStaff() {
               <button
                 type="button"
                 className="repair-task-btn secondary"
-                onClick={() => { loadTasks(); loadOnSiteTasks(); loadReturnInspectionTasks(); }}
+                onClick={() => { loadTasks(); loadDispatchTasks(); }}
                 disabled={loading}
               >
                 <RefreshCw size={15} className={loading ? "spin" : ""} /> Làm mới
@@ -1687,14 +1727,24 @@ export default function RepairTaskStaff() {
                     {/* Action buttons */}
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                       {details.status === "PENDING" && (
-                        <button
-                          type="button"
-                          className="repair-task-btn info"
-                          onClick={() => handleUpdateStatus("INSPECTING")}
-                          disabled={submitting}
-                        >
-                          <Search size={15} /> Bắt đầu kiểm định
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="repair-task-btn info"
+                            onClick={() => handleUpdateStatus("INSPECTING")}
+                            disabled={submitting}
+                          >
+                            <Search size={15} /> Bắt đầu kiểm định
+                          </button>
+                          <button
+                            type="button"
+                            className="repair-task-btn not-found"
+                            onClick={handleReportNotFound}
+                            disabled={submitting}
+                          >
+                            <AlertTriangle size={15} /> Không tìm thấy
+                          </button>
+                        </>
                       )}
                       {details.status === "INSPECTING" && (
                         <button

@@ -18,7 +18,11 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService? _currentUser;
     private readonly IUserRepository? _users;
-    public UpdateOutboundOrderCommandHandler(IUnitOfWork uow, ICurrentUserService? currentUser = null, IUserRepository? users = null) { _uow = uow; _currentUser = currentUser; _users = users; }
+    private readonly IRepairDetailRepository? _repairDetails;
+    private readonly IRepairPartRepository? _repairParts;
+    public UpdateOutboundOrderCommandHandler(IUnitOfWork uow, ICurrentUserService? currentUser = null, IUserRepository? users = null,
+        IRepairDetailRepository? repairDetails = null, IRepairPartRepository? repairParts = null)
+    { _uow = uow; _currentUser = currentUser; _users = users; _repairDetails = repairDetails; _repairParts = repairParts; }
 
     public async Task<Result<OutboundOrderSummaryDto>> Handle(UpdateOutboundOrderCommand request, CancellationToken cancellationToken)
     {
@@ -57,6 +61,17 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 var item = order.Items.FirstOrDefault(i => i.OutboundOrderItemId == itemDto.OutboundOrderItemId);
                 if (item is not null)
                 {
+                    var requestedInspection = itemDto.Status?.Trim().ToLowerInvariant();
+                    if (item.RepairOrderId.HasValue && requestedInspection is "pass" or "unrepairable"
+                        && !string.Equals(item.Status, requestedInspection, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var repairOrder = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, cancellationToken);
+                        if (repairOrder != null && repairOrder.Status is not ("PENDING" or "INSPECTING"))
+                            return Result<OutboundOrderSummaryDto>.Failure("Báo cáo kiểm định đã được gửi hoặc đang xử lý; không thể cập nhật kết quả tại đơn xuất.", 409);
+
+                        if (_repairParts != null && (await _repairParts.GetAllAsync(repairOrderId: item.RepairOrderId.Value, cancellationToken: cancellationToken)).Count > 0)
+                            return Result<OutboundOrderSummaryDto>.Failure("Báo cáo kiểm định đã kèm linh kiện; không thể đổi trạng thái Đang kiểm định.", 409);
+                    }
                     if (InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) == "Unrepairable"
                         && InventoryLifecycle.IsDamageReport(itemDto.Status))
                         return Result<OutboundOrderSummaryDto>.Failure("Nhạc cụ Chờ thanh lý chỉ được chọn Đạt hoặc Mất", 400);
@@ -108,6 +123,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             return Result<OutboundOrderSummaryDto>.Failure("Nhạc cụ Chờ thanh lý chỉ được chọn Đạt hoặc Mất", 400);
         if (newStatus == "Inspected" && order.Items.Where(i => !i.ReplacedByItemId.HasValue).Any(i =>
             !string.Equals(i.Status, "pass", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(i.Status, "unrepairable", StringComparison.OrdinalIgnoreCase)
             && !InventoryLifecycle.IsLostReport(i.Status) && !InventoryLifecycle.IsDamageReport(i.Status)))
             return Result<OutboundOrderSummaryDto>.Failure("Cần báo cáo kết quả soạn cho tất cả sản phẩm", 409);
         if (newStatus == "Completed")
@@ -115,6 +131,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             if (oldStatus != "Inspected") return Result<OutboundOrderSummaryDto>.Failure("Đơn chưa được soạn và báo cáo kiểm xuất", 409);
             var activeItems = order.Items.Where(i => !i.ReplacedByItemId.HasValue && !itemsToRemove.Contains(i)).ToList();
             if (activeItems.Any(i => !string.Equals(i.Status, "pass", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(i.Status, "unrepairable", StringComparison.OrdinalIgnoreCase)
                 && !InventoryLifecycle.IsLostReport(i.Status) && !InventoryLifecycle.IsDamageReport(i.Status)))
                 return Result<OutboundOrderSummaryDto>.Failure("Cần báo cáo kết quả soạn cho tất cả sản phẩm", 409);
             var exportable = activeItems.Where(i => string.Equals(i.Status, "pass", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -170,6 +187,41 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         }
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
+            if (_repairDetails != null && request.Dto.Items is not null)
+            {
+                foreach (var itemDto in request.Dto.Items.Where(x => x.Status?.Trim().ToLowerInvariant() is "pass" or "unrepairable"))
+                {
+                    var item = order.Items.FirstOrDefault(i => i.OutboundOrderItemId == itemDto.OutboundOrderItemId);
+                    if (item?.RepairOrderId.HasValue != true) continue;
+                    var repairOrder = await _uow.RepairOrders.GetByIdAsync(item!.RepairOrderId!.Value, ct);
+                    if (repairOrder == null || repairOrder.Status is not ("PENDING" or "INSPECTING")) continue;
+
+                    var result = itemDto.Status!.Trim().ToLowerInvariant();
+                    var details = await _repairDetails.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: ct);
+                    var marker = $"OUTBOUND_INSPECTION:{item.OutboundOrderItemId}";
+                    if (!details.Any(d => d.Notes?.Contains(marker, StringComparison.Ordinal) == true))
+                    {
+                        await _repairDetails.AddAsync(new RepairDetail
+                        {
+                            RepairOrderId = repairOrder.RepairOrderId,
+                            RepairType = result == "pass" ? "INSPECTION_PASS" : "UNREPAIRABLE",
+                            Description = result == "pass"
+                                ? "Kiểm định chuẩn bị xuất kho: Đạt, không yêu cầu linh kiện."
+                                : "Kiểm định chuẩn bị xuất kho: Không thể sửa chữa.",
+                            Status = "PENDING_REVIEW",
+                            Notes = marker,
+                            CreatedAt = now,
+                            UpdatedAt = now
+                        }, ct);
+                    }
+                    repairOrder.Status = "PENDING_REVIEW";
+                    repairOrder.Notes = result == "pass"
+                        ? "Báo cáo kiểm định chuẩn bị xuất kho: Đạt (không kèm linh kiện)."
+                        : "Báo cáo kiểm định chuẩn bị xuất kho: Không thể sửa chữa.";
+                    repairOrder.UpdatedAt = now;
+                    await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
+                }
+            }
             if (request.Dto.InstrumentIds is not null)
             {
                 foreach (var item in itemsToRemove)
@@ -278,6 +330,50 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             if (string.Equals(newStatus, "Completed", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(oldStatus, "Completed", StringComparison.OrdinalIgnoreCase))
             {
+                if (_repairDetails != null)
+                {
+                    foreach (var inspectedItem in order.Items.Where(i => i.RepairOrderId.HasValue
+                        && (string.Equals(i.Status, "pass", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(i.Status, "unrepairable", StringComparison.OrdinalIgnoreCase))))
+                    {
+                        var repairOrder = await _uow.RepairOrders.GetByIdAsync(inspectedItem.RepairOrderId!.Value, ct);
+                        if (repairOrder == null) continue;
+                        var relatedDetails = await _repairDetails.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: ct);
+                        foreach (var report in relatedDetails.Where(d => d.Status == "PENDING_REVIEW"))
+                        {
+                            report.Status = "COMPLETED";
+                            report.UpdatedAt = now;
+                            await _repairDetails.UpdateAsync(report, ct);
+                        }
+                        var inspectedInstrument = inspectedItem.Instrument ?? await _uow.Instruments.GetByIdAsync(inspectedItem.InstrumentId);
+                        if (string.Equals(inspectedItem.Status, "unrepairable", StringComparison.OrdinalIgnoreCase))
+                        {
+                            repairOrder.Status = "UNREPAIRABLE";
+                            if (inspectedInstrument != null)
+                            {
+                                inspectedInstrument.Condition = "Unrepairable";
+                                inspectedInstrument.Status = "PendingDisposal";
+                            }
+                        }
+                        else
+                        {
+                            repairOrder.Status = "COMPLETED";
+                            repairOrder.CompletionDate = now;
+                            if (inspectedInstrument != null)
+                            {
+                                inspectedInstrument.Condition = "Repaired";
+                                inspectedInstrument.Status = "Repaired";
+                            }
+                        }
+                        repairOrder.UpdatedAt = now;
+                        await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
+                        if (inspectedInstrument != null)
+                        {
+                            inspectedInstrument.UpdatedAt = now;
+                            await _uow.Instruments.UpdateAsync(inspectedInstrument, ct);
+                        }
+                    }
+                }
                 foreach (var item in order.Items)
                 {
                     if (item.ReplacedByItemId.HasValue || (item.InventoryTransactionId.HasValue && !item.WasIssued)) continue;

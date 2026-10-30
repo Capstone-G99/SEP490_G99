@@ -42,11 +42,13 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
         if (await _uow.OrderHandovers.CodeExistsAsync(code, cancellationToken: cancellationToken))
             return Result<OrderHandoverSummaryDto>.Failure($"Mã đơn bàn giao '{code}' đã tồn tại", 409);
 
-        if (request.Dto.Items == null || request.Dto.Items.Count == 0)
-            return Result<OrderHandoverSummaryDto>.Failure("Cần chọn ít nhất 1 cây đàn để bàn giao", 400);
+        if (request.Dto.Items == null || !request.Dto.Items.Any(item => item.InstrumentId.HasValue))
+            return Result<OrderHandoverSummaryDto>.Failure("Đơn bàn giao phải có ít nhất 1 cây đàn", 400);
 
         if (request.Dto.Items.Any(item => item.InstrumentId.HasValue == item.AccessoryId.HasValue || item.Quantity < 1))
             return Result<OrderHandoverSummaryDto>.Failure("Mỗi dòng phải chọn đúng một đàn hoặc phụ kiện với số lượng hợp lệ", 400);
+        if (request.Dto.Items.Any(item => item.InstrumentId.HasValue && item.InstrumentId.Value <= 0))
+            return Result<OrderHandoverSummaryDto>.Failure("Mã nhạc cụ không hợp lệ", 400);
         var instrumentIds = request.Dto.Items.Where(x => x.InstrumentId.HasValue).Select(x => x.InstrumentId!.Value).Distinct().ToList();
         var instruments = new List<Instrument>();
 
@@ -191,11 +193,13 @@ public sealed class CancelOrderHandoverCommandHandler : IRequestHandler<CancelOr
 {
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
+    private readonly IUserRepository? _users;
 
-    public CancelOrderHandoverCommandHandler(IUnitOfWork uow, ICurrentUserService currentUser)
+    public CancelOrderHandoverCommandHandler(IUnitOfWork uow, ICurrentUserService currentUser, IUserRepository? users = null)
     {
         _uow = uow;
         _currentUser = currentUser;
+        _users = users;
     }
 
     public async Task<Result<bool>> Handle(CancelOrderHandoverCommand request, CancellationToken cancellationToken)
@@ -239,6 +243,20 @@ public sealed class CancelOrderHandoverCommandHandler : IRequestHandler<CancelOr
             {
                 outbound.Status = "Cancelled";
                 outbound.UpdatedAt = now;
+                var usedItemsMissingTask = outbound.Items
+                    .Where(item => !item.RepairOrderId.HasValue
+                        && InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) == "Used")
+                    .ToList();
+                long? fallbackTechnicianId = null;
+                if (usedItemsMissingTask.Count > 0)
+                {
+                    var linkedRepairId = outbound.Items.FirstOrDefault(item => item.RepairOrderId.HasValue)?.RepairOrderId;
+                    if (linkedRepairId.HasValue)
+                        fallbackTechnicianId = (await _uow.RepairOrders.GetByIdAsync(linkedRepairId.Value, ct))?.TechnicianId;
+                    if (!fallbackTechnicianId.HasValue && _users != null)
+                        fallbackTechnicianId = (await _users.GetAllAsync(ct)).FirstOrDefault(user => user.IsActive
+                            && user.Role?.RoleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN")?.UserId;
+                }
                 foreach (var item in outbound.Items)
                 {
                     var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
@@ -248,6 +266,21 @@ public sealed class CancelOrderHandoverCommandHandler : IRequestHandler<CancelOr
                         instrument.Status = condNorm == "Unrepairable" ? "PendingDisposal" : (condNorm == "Used" ? "Out-for-repair" : "Available");
                         instrument.UpdatedAt = now;
                         await _uow.Instruments.UpdateAsync(instrument, ct);
+                    }
+                    if (instrument != null && !item.RepairOrderId.HasValue
+                        && InventoryLifecycle.NormalizeCondition(instrument.Condition) == "Used"
+                        && fallbackTechnicianId.HasValue)
+                    {
+                        var repairOrder = await _uow.RepairOrders.AddAsync(new RepairOrder
+                        {
+                            InstrumentId = instrument.InstrumentId,
+                            TechnicianId = fallbackTechnicianId.Value,
+                            Status = "PENDING",
+                            Notes = $"Kiểm định đàn cũ từ đơn bàn giao {handover.HandoverCode} đã hủy",
+                            CreatedAt = now,
+                            UpdatedAt = now
+                        }, ct);
+                        item.RepairOrderId = repairOrder.RepairOrderId;
                     }
                 }
                 await _uow.OutboundOrders.UpdateAsync(outbound, ct);

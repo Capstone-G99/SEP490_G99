@@ -47,6 +47,7 @@ const STATUS_MAP = {
 };
 
 const REPAIR_STATUS_CONFIG = {
+  NOT_FOUND: { label: 'Không tìm thấy', badgeClass: 'sbm-badge-red' },
   PENDING: { label: 'Chờ KTV sửa chữa (PENDING)', badgeClass: 'sbm-badge-orange' },
   INSPECTING: { label: 'Đang kiểm định (INSPECTING)', badgeClass: 'sbm-badge-blue' },
   PENDING_REVIEW: { label: 'Chờ duyệt phương án (PENDING_REVIEW)', badgeClass: 'sbm-badge-orange' },
@@ -193,8 +194,17 @@ export default function OutboundOrderDetail() {
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [selectedRepairOrder, setSelectedRepairOrder] = useState(null);
 
-  const getLocationName = (locationId) => locations.find((location) => String(location.locationId) === String(locationId))?.locationName?.trim()
-    || 'Chưa có tên vị trí';
+  const getLocationName = (locationId) => {
+    const location = locations.find((item) => String(item.locationId) === String(locationId));
+    if (!location) return 'Chưa có vị trí';
+
+    const storagePosition = [location.zone, location.aisle, location.rack]
+      .map((value) => String(value || '').trim())
+      .filter(Boolean)
+      .join(' - ');
+
+    return storagePosition || location.locationName?.trim() || location.locationCode?.trim() || 'Chưa có vị trí';
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -235,7 +245,7 @@ export default function OutboundOrderDetail() {
       const initialMap = {};
       (enrichedData.items || []).forEach((item) => {
         let st = item.status || '';
-        if (item.repairStatus) {
+        if (item.repairStatus && st !== 'pass' && st !== 'unrepairable') {
           if (item.repairStatus === 'COMPLETED') {
             st = 'pass';
           } else if (st !== 'missing' && st !== 'damaged') {
@@ -275,6 +285,43 @@ export default function OutboundOrderDetail() {
     }));
   };
 
+  const handleRepairInspectionStatusChange = async (item, newStatus) => {
+    if (item.repairReportHasParts) {
+      setError('Báo cáo kiểm định đã kèm linh kiện; không thể đổi trạng thái Đang kiểm định.');
+      return;
+    }
+    const nextInspections = {
+      ...itemInspections,
+      [item.outboundOrderItemId]: { ...itemInspections[item.outboundOrderItemId], status: newStatus },
+    };
+    setItemInspections(nextInspections);
+    setUpdating(true);
+    setError('');
+    try {
+      await outboundOrderService.update(detail.outboundOrderId, {
+        orderCode: detail.orderCode,
+        outboundDate: detail.outboundDate,
+        status: detail.status,
+        remarks: detail.remarks || '',
+        assignedTo: detail.assignedTo,
+        items: Object.entries(nextInspections).map(([itemId, value]) => ({
+          outboundOrderItemId: Number(itemId),
+          status: value.status || null,
+          notes: value.reason?.trim() || null,
+        })),
+      });
+      setSuccessMsg(newStatus === 'pass'
+        ? 'Đã ghi nhận Đạt và tự động tạo báo cáo kiểm định không kèm linh kiện.'
+        : 'Đã ghi nhận Không thể sửa chữa và tự động tạo báo cáo kiểm định.');
+      await load();
+    } catch (cause) {
+      setError(apiErrorMessage(cause, 'Không thể cập nhật kết quả kiểm định.'));
+      await load();
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   const handleReasonChange = (itemId, reason) => {
     setItemInspections((prev) => ({
       ...prev,
@@ -297,7 +344,10 @@ export default function OutboundOrderDetail() {
   const damagedCount = Object.values(itemInspections).filter((item) => item.status === 'damaged').length;
   const passCount = Object.values(itemInspections).filter((item) => item.status === 'pass').length;
   const hasIssues = missingCount > 0 || damagedCount > 0;
-  const uninspectedCount = (detail?.items || []).filter((item) => !itemInspections[item.outboundOrderItemId]?.status).length;
+  const uninspectedCount = (detail?.items || []).filter((item) => {
+    const status = itemInspections[item.outboundOrderItemId]?.status || '';
+    return !status || status.startsWith('repair_');
+  }).length;
   const canApprove = passCount > 0 && uninspectedCount === 0;
   const hasReplacementHistory = (detail?.allItems || detail?.items || []).some((item) => item.replacedByItemId != null || item.replacementHistory?.length > 0);
   const canSwapIncidents = isOwner() && (detail?.status === 'Inspected' || (detail?.status === 'Assigned' && hasReplacementHistory));
@@ -671,9 +721,10 @@ export default function OutboundOrderDetail() {
   };
 
   const handleSendPickingResults = async () => {
-    const unrepairedItems = (detail?.items || []).filter(
-      (item) => item.repairStatus && item.repairStatus !== 'COMPLETED' && itemInspections[item.outboundOrderItemId]?.status !== 'missing'
-    );
+    const unrepairedItems = (detail?.items || []).filter((item) => {
+      const status = itemInspections[item.outboundOrderItemId]?.status || '';
+      return item.repairStatus && (!status || status.startsWith('repair_'));
+    });
     if (unrepairedItems.length > 0) {
       const serials = unrepairedItems.map((i) => i.serialNumber || i.inventoryNumber || `#${i.instrumentId}`).join(', ');
       setError(`Không thể gửi kết quả: Các đàn cũ sau chưa hoàn tất sửa chữa & kiểm định: ${serials}. Vui lòng xử lý hoàn tất tại Quản lý sửa chữa trước khi gửi.`);
@@ -926,7 +977,8 @@ export default function OutboundOrderDetail() {
                   type="button"
                   className="outbound-button primary"
                   onClick={handleStartPicking}
-                  disabled={updating}
+                  disabled={updating || uninspectedCount > 0}
+                  title={uninspectedCount > 0 ? `Còn ${uninspectedCount} đàn đang kiểm định` : undefined}
                 >
                   <PackageCheck size={18} /> Bắt đầu soạn hàng
                 </button>
@@ -1227,7 +1279,7 @@ export default function OutboundOrderDetail() {
                                 </td>
                                 <td>
                                   {isPickingMode ? (
-                                    item.repairStatus && item.repairStatus !== 'COMPLETED' ? (
+                                    item.repairStatus && inspection.status !== 'pass' && inspection.status !== 'unrepairable' ? (
                                       <div className="outbound-repair-picking-cell">
                                         <div style={{ marginBottom: '4px' }}>
                                           <span className={`sbm-badge ${REPAIR_STATUS_CONFIG[item.repairStatus]?.badgeClass || 'sbm-badge-orange'}`} style={{ fontSize: '11px', fontWeight: 600 }}>
@@ -1237,21 +1289,28 @@ export default function OutboundOrderDetail() {
                                         <select
                                           aria-label={`Trạng thái kiểm hàng serial ${item.serialNumber || index + 1}`}
                                           className={`outbound-inspection-select ${inspection.status === 'missing' ? 'missing' : 'under_repair'}`}
-                                          value={inspection.status === 'missing' ? 'missing' : 'under_repair'}
+                                          value={inspection.status === 'missing' ? 'missing' : 'under_inspection'}
                                           onChange={(e) => {
                                             if (e.target.value === 'missing') {
                                               handleInspectionStatusChange(item.outboundOrderItemId, 'missing');
-                                            } else {
-                                              handleInspectionStatusChange(item.outboundOrderItemId, `repair_${item.repairStatus.toLowerCase()}`);
+                                            } else if (e.target.value === 'pass' || e.target.value === 'unrepairable') {
+                                              handleRepairInspectionStatusChange(item, e.target.value);
                                             }
                                           }}
-                                          disabled={detail.status !== 'Picking' || updating}
+                                          disabled={detail.status !== 'Picking' || updating || item.repairReportHasParts}
                                         >
-                                          <option value="under_repair" disabled>
-                                            ⏳ Đang sửa chữa ({item.repairStatus})
+                                          <option value="under_inspection" disabled>
+                                            ⏳ Đang kiểm định
                                           </option>
+                                          <option value="pass">✓ Đạt</option>
+                                          <option value="unrepairable">✕ Không thể sửa chữa</option>
                                           <option value="missing">❌ Còn thiếu / Bị mất</option>
                                         </select>
+                                        {item.repairReportHasParts && (
+                                          <small style={{ display: 'block', color: '#b42318', marginTop: 4 }}>
+                                            Đã có báo cáo kèm linh kiện — không thể đổi trạng thái
+                                          </small>
+                                        )}
                                         {item.repairOrderId && (
                                           <button
                                             type="button"
@@ -1263,22 +1322,21 @@ export default function OutboundOrderDetail() {
                                           </button>
                                         )}
                                       </div>
-                                    ) : item.repairStatus === 'COMPLETED' ? (
+                                    ) : item.repairStatus === 'COMPLETED' || inspection.status === 'pass' || inspection.status === 'unrepairable' ? (
                                       <div className="outbound-repair-picking-cell">
                                         <div style={{ marginBottom: '4px' }}>
-                                          <span className="sbm-badge sbm-badge-green" style={{ fontSize: '11px', fontWeight: 600 }}>
-                                            ✓ Đạt (Đã sửa chữa hoàn tất)
+                                          <span className={`sbm-badge ${inspection.status === 'unrepairable' ? 'sbm-badge-red' : 'sbm-badge-green'}`} style={{ fontSize: '11px', fontWeight: 600 }}>
+                                            {inspection.status === 'unrepairable' ? '✕ Không thể sửa chữa' : '✓ Đạt'}
                                           </span>
                                         </div>
                                         <select
                                           aria-label={`Trạng thái kiểm hàng serial ${item.serialNumber || index + 1}`}
-                                          className="outbound-inspection-select pass"
+                                          className={`outbound-inspection-select ${inspection.status || 'pass'}`}
                                           value={inspection.status || 'pass'}
-                                          onChange={(e) => handleInspectionStatusChange(item.outboundOrderItemId, e.target.value)}
-                                          disabled={detail.status !== 'Picking' || updating}
+                                          disabled
                                         >
-                                          <option value="pass">✓ Đạt (Đã sửa chữa hoàn tất)</option>
-                                          <option value="missing">❌ Còn thiếu / Bị mất</option>
+                                          <option value="pass">✓ Đạt</option>
+                                          <option value="unrepairable">✕ Không thể sửa chữa</option>
                                         </select>
                                         {item.repairOrderId && (
                                           <button

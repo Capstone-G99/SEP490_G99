@@ -188,13 +188,6 @@ const menuByRole = {
 
   REPAIR_TECHNICIAN: [
     {
-      label: "Quản lý xuất hàng",
-      path: "/outbound-orders",
-      defaultPath: "/outbound-orders?tab=tasks",
-      icon: Truck,
-      children: taskOutboundOrderChildren,
-    },
-    {
       label: "Quản lý sửa chữa",
       path: "/staff/repair-tasks",
       defaultPath: "/staff/repair-tasks",
@@ -337,7 +330,10 @@ function Sidebar() {
 
   useEffect(() => {
     let isMounted = true;
+    let requestInFlight = false;
     const checkUncompletedRepairTasks = async () => {
+      if (requestInFlight) return;
+      requestInFlight = true;
       try {
         const currentUser = getCurrentUser();
         const currentRole = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
@@ -352,7 +348,7 @@ function Sidebar() {
             const orders = await repairService.getOrders(params);
             if (Array.isArray(orders)) {
               workshopCount = orders.filter(
-                (o) => o.status !== "COMPLETED" && o.status !== "CANCELLED"
+                (o) => !["COMPLETED", "CANCELLED", "NOT_FOUND"].includes(o.status)
               ).length;
             }
           } catch (e) {
@@ -400,6 +396,8 @@ function Sidebar() {
         }
       } catch (err) {
         console.warn("Lỗi kiểm tra nhiệm vụ sửa chữa trong Sidebar:", err);
+      } finally {
+        requestInFlight = false;
       }
     };
 

@@ -1,5 +1,6 @@
 import RepairReviewWarning from "../business/RepairReviewWarning";
 import RepairMaterialLedger from "../../components/repairs/RepairMaterialLedger";
+import RepairHistoryModal from "../../components/repairs/RepairHistoryModal";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -16,7 +17,8 @@ import {
   X,
   Truck,
   Printer,
-  ChevronDown
+  ChevronDown,
+  History
 } from "lucide-react";
 import repairService from "../../api/repairService";
 import sparePartService from "../../api/sparePartService";
@@ -33,6 +35,7 @@ import { Header } from "../../components/header/Header";
 import "./RepairManagement.css";
 
 const STATUS_LABELS = {
+  NOT_FOUND: "Không tìm thấy",
   PENDING: "Chờ kiểm định",
   INSPECTING: "Đang kiểm định",
   PENDING_REVIEW: "Chờ xem xét",
@@ -54,6 +57,8 @@ const formatCurrency = (value) => `${new Intl.NumberFormat("vi-VN").format(Numbe
 export default function RepairDetail() {
   const { repairOrderId } = useParams();
   const navigate = useNavigate();
+  const currentUser = getCurrentUser();
+  const canViewHistory = ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(String(currentUser?.roleCode || currentUser?.role || '').toUpperCase());
   const [order, setOrder] = useState(null);
   const [parts, setParts] = useState([]);
   const [cost, setCost] = useState(null);
@@ -67,6 +72,7 @@ export default function RepairDetail() {
 
   // Modals state
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [showWarningModal, setShowWarningModal] = useState(false);
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -1256,6 +1262,9 @@ export default function RepairDetail() {
                   <span className={`repair-detail-status repair-detail-status-${order.status?.toLowerCase()}`}>
                     {STATUS_LABELS[order.status] || order.status}
                   </span>
+                  {canViewHistory && <button type="button" className="repair-btn-secondary" onClick={() => setShowHistory(true)}>
+                    <History size={16} /> Xem lịch sử truy vết
+                  </button>}
                   
                   {/* Nút Duyệt kiểm định */}
                   {order.status === "PENDING_REVIEW" && (
@@ -2227,6 +2236,8 @@ export default function RepairDetail() {
           )}
 
           {/* ================= MODAL XÁC NHẬN HỦY ĐƠN SỬA CHỮA ================= */}
+          {showHistory && canViewHistory && order && <RepairHistoryModal repairOrderId={order.repairOrderId} onClose={() => setShowHistory(false)} />}
+
           {showCancelModal && (() => {
             const outbound = repairOutboundService.getByRepairOrderId(order?.repairOrderId, activeDetail?.repairDetailId, order);
             const isPicked = order?.isMaterialsIssued || ['IN_PROGRESS', 'PENDING_QA'].includes(order?.status);

@@ -1,6 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRepairReworkNotification } from './repairNotificationRules.js';
+import { buildRepairNotFoundNotification, buildRepairReworkNotification } from './repairNotificationRules.js';
+
+test('Owner can reconstruct a missing-piano notification using only server data on another browser', () => {
+  const notification = buildRepairNotFoundNotification({
+    repairOrderId: 62, instrumentId: 467, serialNumber: 'PIANO-467',
+    technicianUsername: 'tech7', status: 'NOT_FOUND', sourceHandoverCode: 'BG-20261030-2694',
+    updatedAt: '2026-10-30T16:00:00Z',
+  });
+  assert.equal(notification.role, 'OWNER');
+  assert.equal(notification.type, 'REPAIR_ORDER_NOT_FOUND');
+  assert.equal(notification.data.repairOrderId, 62);
+  assert.equal(notification.createdAt, '2026-10-30T16:00:00Z');
+  assert.equal(notification.dedupKey, 'repair_order_not_found_62');
+  assert.equal(notification.targetUserId, undefined);
+  assert.match(notification.desc, /tech7.*PIANO-467.*BG-20261030-2694/);
+});
+
+test('missing-piano notifications deduplicate with the technician notification and skip other statuses', () => {
+  const order = { repairOrderId: 62, instrumentId: 467, status: 'NOT_FOUND' };
+  assert.equal(buildRepairNotFoundNotification(order).dedupKey,
+    buildRepairNotFoundNotification({ ...order, updatedAt: '2026-10-30T16:01:00Z' }).dedupKey);
+  assert.equal(buildRepairNotFoundNotification({ ...order, status: 'PENDING' }), null);
+  assert.equal(buildRepairNotFoundNotification({ status: 'NOT_FOUND' }), null);
+});
 
 test('assigned technician receives a server-backed rework notification', () => {
   const notification = buildRepairReworkNotification({

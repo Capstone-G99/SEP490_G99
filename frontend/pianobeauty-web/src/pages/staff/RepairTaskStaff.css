@@ -82,6 +82,16 @@
   background: #f1f5f9;
 }
 
+.repair-task-btn.not-found {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.repair-task-btn.not-found:hover:not(:disabled) {
+  background: #fee2e2;
+}
+
 .repair-task-btn.primary {
   color: #ffffff;
   background: #7c3aed;
@@ -289,6 +299,7 @@
 .repair-task-group {
   overflow: hidden;
   border-radius: 10px;
+  flex: 0 0 auto;
 }
 
 .repair-task-group.handover {
@@ -361,6 +372,11 @@
   cursor: pointer;
   transition: all 0.2s ease;
   text-align: left;
+  flex: 0 0 auto;
+}
+
+.repair-task-list-container > .repair-task-item-card {
+  flex-shrink: 0;
 }
 
 .repair-task-item-card:hover {

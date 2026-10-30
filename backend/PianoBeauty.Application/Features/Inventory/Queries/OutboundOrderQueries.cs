@@ -46,13 +46,16 @@ public sealed class GetOutboundOrderByIdQueryHandler
 {
     private readonly IOutboundOrderRepository _repository;
     private readonly IRepairOrderRepository _repairOrderRepository;
+    private readonly IRepairPartRepository? _repairPartRepository;
 
     public GetOutboundOrderByIdQueryHandler(
         IOutboundOrderRepository repository,
-        IRepairOrderRepository repairOrderRepository)
+        IRepairOrderRepository repairOrderRepository,
+        IRepairPartRepository? repairPartRepository = null)
     {
         _repository = repository;
         _repairOrderRepository = repairOrderRepository;
+        _repairPartRepository = repairPartRepository;
     }
 
     public async Task<Result<OutboundOrderDetailDto>> Handle(GetOutboundOrderByIdQuery request, CancellationToken cancellationToken)
@@ -62,6 +65,11 @@ public sealed class GetOutboundOrderByIdQueryHandler
 
         var instrumentIds = order.Items.Select(x => x.InstrumentId).Distinct().ToList();
         var repairOrders = await _repairOrderRepository.GetByInstrumentIdsAsync(instrumentIds, cancellationToken);
+        var repairOrderIds = repairOrders.Select(x => x.RepairOrderId).ToHashSet();
+        var repairParts = new List<RepairPart>();
+        if (_repairPartRepository != null)
+            foreach (var repairOrderId in repairOrderIds)
+                repairParts.AddRange(await _repairPartRepository.GetAllAsync(repairOrderId: repairOrderId, cancellationToken: cancellationToken));
 
         var allDtos = order.Items.Select(item =>
         {
@@ -93,7 +101,9 @@ public sealed class GetOutboundOrderByIdQueryHandler
                         effectiveStatus = "pass";
                     }
                 }
-                else if (!InventoryLifecycle.IsLostReport(effectiveStatus) && !InventoryLifecycle.IsDamageReport(effectiveStatus))
+                else if (!string.Equals(effectiveStatus, "pass", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(effectiveStatus, "unrepairable", StringComparison.OrdinalIgnoreCase)
+                    && !InventoryLifecycle.IsLostReport(effectiveStatus) && !InventoryLifecycle.IsDamageReport(effectiveStatus))
                 {
                     effectiveStatus = $"repair_{ro.Status.ToLowerInvariant()}";
                 }
@@ -119,7 +129,8 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 ReplacedByItemId = item.ReplacedByItemId,
                 RepairOrderId = ro?.RepairOrderId ?? item.RepairOrderId,
                 RepairStatus = ro?.Status,
-                RepairTechnicianName = ro?.Technician?.FullName ?? ro?.Technician?.Username
+                RepairTechnicianName = ro?.Technician?.FullName ?? ro?.Technician?.Username,
+                RepairReportHasParts = ro != null && repairParts.Any(p => p.RepairDetail?.RepairOrderId == ro.RepairOrderId)
             };
         }).ToList();
 

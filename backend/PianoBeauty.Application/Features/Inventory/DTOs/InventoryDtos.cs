@@ -141,6 +141,7 @@ public class OutboundOrderItemDto
     public long? RepairOrderId { get; set; }
     public string? RepairStatus { get; set; }
     public string? RepairTechnicianName { get; set; }
+    public bool RepairReportHasParts { get; set; }
     public List<OutboundOrderItemDto> ReplacementHistory { get; set; } = [];
 }
 

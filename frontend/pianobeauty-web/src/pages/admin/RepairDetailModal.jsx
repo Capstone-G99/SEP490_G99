@@ -18,6 +18,7 @@ import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime } from '../../utils/dateUtils';
 
 const REPAIR_STATUS_CONFIG = {
+  NOT_FOUND: { label: 'Không tìm thấy', className: 'cancelled' },
   PENDING: { label: 'Chờ kiểm định', className: 'pending_review' },
   INSPECTING: { label: 'Đang kiểm định', className: 'picking' },
   PENDING_REVIEW: { label: 'Chờ xem xét', className: 'pending_review' },

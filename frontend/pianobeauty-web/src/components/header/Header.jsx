@@ -9,7 +9,7 @@ import inventoryAuditService from "../../api/inventoryAuditService";
 import repairService from "../../api/repairService";
 import orderHandoverService from "../../api/orderHandoverService";
 import { buildHandoverApprovedNotification, buildHandoverCancelledNotification } from "../../services/handoverNotificationRules";
-import { buildRepairReworkNotification } from "../../services/repairNotificationRules";
+import { buildRepairNotFoundNotification, buildRepairReworkNotification } from "../../services/repairNotificationRules";
 import { Ship, X, ArrowRight, ClipboardList, PackageCheck, Wrench, Send, Truck } from "lucide-react";
 import "./Header.css";
 
@@ -42,6 +42,11 @@ export function Header() {
           if (orderId == null) continue;
 
           if (isOwnerAccount) {
+            const notFoundNotification = buildRepairNotFoundNotification(order);
+            if (notFoundNotification) {
+              notificationService.add(notFoundNotification);
+              continue;
+            }
             if (String(order.status || "").toUpperCase() !== "PENDING_REVIEW") continue;
             const isUnrepairable = String(order.notes || "").toUpperCase().includes("KHÔNG THỂ SỬA CHỮA");
             const technicianName = order.technicianUsername || "Kỹ thuật viên";

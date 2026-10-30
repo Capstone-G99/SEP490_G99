@@ -5,6 +5,8 @@ using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Repairs.Commands;
 using PianoBeauty.Application.Features.Repairs.DTOs;
 using PianoBeauty.Application.Features.Repairs.Queries;
+using PianoBeauty.API.Services;
+using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -69,6 +71,15 @@ public sealed class RepairOrdersController : ControllerBase
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, Error(result.Error));
+    }
+
+    [HttpGet("{id:long}/history")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
+    public async Task<IActionResult> GetHistory(long id, [FromServices] PianoBeautyDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var history = await new RepairHistoryReader(db).Read(id, cancellationToken);
+        return history == null ? NotFound(Error("Không tìm thấy đơn sửa chữa.")) : Ok(history);
     }
 
     [HttpPost]

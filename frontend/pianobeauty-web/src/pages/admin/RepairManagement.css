@@ -487,6 +487,40 @@
   background: #faf5ff;
 }
 
+.repair-table .repair-handover-group-row td,
+.repair-table .repair-handover-group-row:hover td {
+  padding: 12px 16px;
+  background: #f5f3ff;
+  border-top: 1px solid #ddd6fe;
+  border-bottom: 1px solid #ede9fe;
+}
+
+.repair-handover-group-header,
+.repair-handover-group-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.repair-handover-group-header { justify-content: space-between; }
+.repair-handover-group-title { color: #6d28d9; }
+.repair-handover-group-count { padding: 3px 9px; border-radius: 20px; background: #ede9fe; font-size: 12px; font-weight: 650; }
+.repair-handover-group-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid #ddd6fe;
+  border-radius: 6px;
+  background: #fff;
+  color: #6d28d9;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.repair-handover-group-link:hover { background: #ede9fe; }
+
 .repair-order-code {
   color: #7c3aed;
   font-weight: 800;

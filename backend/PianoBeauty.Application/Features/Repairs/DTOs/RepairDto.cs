@@ -246,6 +246,7 @@ public static class RepairRules
     public static readonly IReadOnlyCollection<string> Statuses =
     [
         "PENDING",
+        "NOT_FOUND",
         "INSPECTING",
         "PENDING_REVIEW",
         "REJECTED",
@@ -275,7 +276,7 @@ public static class RepairRules
 
         return current switch
         {
-            "PENDING" => next is "INSPECTING" or "CANCELLED",
+            "PENDING" => next is "INSPECTING" or "CANCELLED" or "NOT_FOUND",
             "INSPECTING" => next is "PENDING_REVIEW" or "CANCELLED",
             "PENDING_REVIEW" => next is "REJECTED" or "APPROVED" or "CANCELLED" or "INSPECTING",
             "APPROVED" => next is "IN_PROGRESS" or "CANCELLED" or "PENDING_REVIEW",

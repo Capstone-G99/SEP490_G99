@@ -874,6 +874,14 @@
   box-shadow: 0 6px 16px rgba(124, 58, 237, 0.35);
 }
 
+.handover-btn-primary.missing-instrument,
+.handover-btn-primary.missing-instrument:disabled {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  border-color: #991b1b;
+  opacity: 1;
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.24);
+}
+
 .handover-btn-primary:disabled {
   opacity: 0.55;
   cursor: not-allowed;

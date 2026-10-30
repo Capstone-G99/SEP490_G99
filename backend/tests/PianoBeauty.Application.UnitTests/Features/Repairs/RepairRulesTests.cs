@@ -9,6 +9,7 @@ public sealed class RepairRulesTests
 {
     [Theory]
     [InlineData("PENDING")]
+    [InlineData("NOT_FOUND")]
     [InlineData("INSPECTING")]
     [InlineData("PENDING_REVIEW")]
     [InlineData("REJECTED")]
@@ -37,6 +38,11 @@ public sealed class RepairRulesTests
 
     [Theory]
     [InlineData("PENDING", "INSPECTING", true)]
+    [InlineData("PENDING", "NOT_FOUND", true)]
+    [InlineData("INSPECTING", "NOT_FOUND", false)]
+    [InlineData("PENDING_REVIEW", "NOT_FOUND", false)]
+    [InlineData("IN_PROGRESS", "NOT_FOUND", false)]
+    [InlineData("COMPLETED", "NOT_FOUND", false)]
     [InlineData("PENDING", "CANCELLED", true)]
     [InlineData("PENDING", "IN_PROGRESS", false)]
     [InlineData("INSPECTING", "PENDING_REVIEW", true)]

@@ -20,6 +20,7 @@ import {
   User,
   Calendar,
   ExternalLink,
+  ClipboardList,
 } from 'lucide-react';
 import { getCurrentUser } from '../../api/authStorage';
 import repairService from '../../api/repairService';
@@ -29,9 +30,15 @@ import { apiErrorMessage } from '../../api/apiError';
 import { getRepairRequestNotes } from '../../services/repairOrderNotes';
 import './RepairManagement.css';
 
-const PAGE_SIZE = 12;
+const GROUPS_PER_PAGE = 12;
+const repairGroupKey = repair => {
+  const handoverCode = String(repair.sourceHandoverCode || '').trim();
+  if (handoverCode) return `handover-${handoverCode}`;
+  return repair.sourceOutboundOrderId ? `outbound-${repair.sourceOutboundOrderId}` : `repair-${repair.repairOrderId}`;
+};
 
 const STATUS_CONFIG = {
+  NOT_FOUND: { label: 'Không tìm thấy', class: 'rejected', icon: AlertTriangle },
   PENDING: { label: 'Chờ kiểm định', class: 'pending', icon: Clock },
   INSPECTING: { label: 'Đang kiểm định', class: 'inspecting', icon: Search },
   PENDING_REVIEW: { label: 'Chờ xem xét', class: 'pending_review', icon: AlertTriangle },
@@ -47,6 +54,7 @@ const STATUS_CONFIG = {
 const STATUS_PILLS = [
   { value: 'ALL', label: 'Tất cả' },
   { value: 'PENDING', label: 'Chờ kiểm định' },
+  { value: 'NOT_FOUND', label: 'Không tìm thấy' },
   { value: 'INSPECTING', label: 'Đang kiểm định' },
   { value: 'PENDING_REVIEW', label: 'Chờ xem xét' },
   { value: 'APPROVED', label: 'Đã duyệt (Chờ LK)' },
@@ -188,6 +196,8 @@ export default function RepairManagement() {
         String(r.inventoryNumber || '').toLowerCase().includes(keyword) ||
         String(r.instrumentId || '').includes(keyword) ||
         String(r.technicianUsername || '').toLowerCase().includes(keyword) ||
+        String(r.sourceHandoverCode || '').toLowerCase().includes(keyword) ||
+        String(r.sourceOutboundOrderCode || '').toLowerCase().includes(keyword) ||
         String(r.notes || '').toLowerCase().includes(keyword);
 
       const matchStatus = statusFilter === 'ALL' || r.status === statusFilter;
@@ -203,10 +213,39 @@ export default function RepairManagement() {
     });
   }, [repairs, keyword, statusFilter, dateFrom, dateTo]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRepairs.length / PAGE_SIZE));
-  const pagedRepairs = useMemo(() => {
-    return filteredRepairs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  }, [filteredRepairs, page]);
+  const groupedRepairs = useMemo(() => {
+    const totals = new Map();
+    repairs.forEach(repair => {
+      const key = repairGroupKey(repair);
+      totals.set(key, (totals.get(key) || 0) + 1);
+    });
+    const groups = new Map();
+    filteredRepairs.forEach(repair => {
+      const key = repairGroupKey(repair);
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          handoverCode: repair.sourceHandoverCode,
+          outboundOrderId: repair.sourceOutboundOrderId,
+          outboundOrderCode: repair.sourceOutboundOrderCode,
+          totalCount: totals.get(key),
+          repairs: [],
+        });
+      }
+      groups.get(key).repairs.push(repair);
+    });
+    let rowOffset = 0;
+    return [...groups.values()].map(group => {
+      const result = { ...group, rowOffset };
+      rowOffset += group.repairs.length;
+      return result;
+    });
+  }, [repairs, filteredRepairs]);
+
+  const totalPages = Math.max(1, Math.ceil(groupedRepairs.length / GROUPS_PER_PAGE));
+  const pagedRepairGroups = useMemo(() => {
+    return groupedRepairs.slice((page - 1) * GROUPS_PER_PAGE, page * GROUPS_PER_PAGE);
+  }, [groupedRepairs, page]);
 
   useEffect(() => {
     setPage(1);
@@ -393,7 +432,7 @@ export default function RepairManagement() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Tìm mã đơn, số serial, KTV, ghi chú..."
+                    placeholder="Tìm mã bàn giao, mã đơn, serial, KTV..."
                   />
                 </label>
 
@@ -442,7 +481,7 @@ export default function RepairManagement() {
               </div>
 
               <span className="repair-toolbar-counter">
-                Hiển thị <strong>{filteredRepairs.length}</strong> / {repairs.length} đơn
+                <strong>{filteredRepairs.length}</strong> / {repairs.length} nhiệm vụ · {groupedRepairs.length} nhóm
               </span>
             </div>
 
@@ -471,7 +510,7 @@ export default function RepairManagement() {
                     </tr>
                   )}
 
-                  {!repairsLoading && pagedRepairs.length === 0 && (
+                  {!repairsLoading && pagedRepairGroups.length === 0 && (
                     <tr>
                       <td colSpan="8" className="repair-empty">
                         <PackageOpen size={36} />
@@ -481,66 +520,90 @@ export default function RepairManagement() {
                   )}
 
                   {!repairsLoading &&
-                    pagedRepairs.map((r, index) => {
-                      const itemIndex = (page - 1) * PAGE_SIZE + index + 1;
-                      const requestNotes = getRepairRequestNotes(r.notes);
-                      return (
-                        <tr key={r.repairOrderId}>
-                          <td style={{ color: '#64748b', fontWeight: '600' }}>{itemIndex}</td>
-                          <td>
-                            <span className="repair-order-code">#{r.repairOrderId}</span>
-                          </td>
-                          <td>
-                            <div className="repair-instrument-cell">
-                              <strong>{r.serialNumber || r.inventoryNumber || `Đàn #${r.instrumentId}`}</strong>
-                              <span style={{ fontSize: '11px', color: '#64748b' }}>
-                                {[r.modelName, r.makerName].filter(Boolean).join(' - ') || 'Chưa có Model - Maker'}
-                              </span>
-                            </div>
-                          </td>
-                          <td>
-                            <span className="repair-staff-badge">
-                              <User size={13} color="#64748b" />
-                              {r.technicianUsername || 'Chưa phân công'}
-                            </span>
-                          </td>
-                          <td>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                              <Calendar size={13} color="#94a3b8" />
-                              {formatDate(r.createdAt)}
-                            </span>
-                          </td>
-                          <td>
-                            <span
-                              title={requestNotes}
-                              style={{
-                                display: 'block',
-                                maxWidth: '280px',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                                color: requestNotes ? '#334155' : '#94a3b8',
-                              }}
-                            >
-                              {requestNotes || '—'}
-                            </span>
-                          </td>
-                          <td>{formatStatusPill(r.status)}</td>
-                          <td style={{ textAlign: 'center' }}>
-                            <div className="repair-row-actions" style={{ justifyContent: 'center' }}>
-                              <button
-                                type="button"
-                                className="repair-action-btn"
-                                title={`Xem chi tiết đơn sửa chữa #${r.repairOrderId}`}
-                                onClick={() => navigate(`/repair/${r.repairOrderId}`)}
-                              >
-                                <Eye size={17} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    pagedRepairGroups.map(group => (
+                      <React.Fragment key={group.key}>
+                        {(group.handoverCode || group.outboundOrderId) && (
+                          <tr className="repair-handover-group-row">
+                            <td colSpan="8">
+                              <div className="repair-handover-group-header">
+                                <div className="repair-handover-group-title">
+                                  <ClipboardList size={18} aria-hidden="true" />
+                                  <strong>Đơn bàn giao {group.handoverCode || group.outboundOrderCode || `#${group.outboundOrderId}`}</strong>
+                                  <span className="repair-handover-group-count">
+                                    {group.repairs.length === group.totalCount ? group.totalCount : `${group.repairs.length} / ${group.totalCount}`} nhiệm vụ
+                                  </span>
+                                </div>
+                                {group.outboundOrderId && (
+                                  <button type="button" className="repair-handover-group-link" onClick={() => navigate(`/outbound-orders/${group.outboundOrderId}`)}>
+                                    Xem đơn xuất <ExternalLink size={14} aria-hidden="true" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        {group.repairs.map((r, index) => {
+                          const itemIndex = group.rowOffset + index + 1;
+                          const requestNotes = getRepairRequestNotes(r.notes);
+                          return (
+                            <tr key={r.repairOrderId}>
+                              <td style={{ color: '#64748b', fontWeight: '600' }}>{itemIndex}</td>
+                              <td>
+                                <span className="repair-order-code">#{r.repairOrderId}</span>
+                              </td>
+                              <td>
+                                <div className="repair-instrument-cell">
+                                  <strong>{r.serialNumber || r.inventoryNumber || `Đàn #${r.instrumentId}`}</strong>
+                                  <span style={{ fontSize: '11px', color: '#64748b' }}>
+                                    {[r.modelName, r.makerName].filter(Boolean).join(' - ') || 'Chưa có Model - Maker'}
+                                  </span>
+                                </div>
+                              </td>
+                              <td>
+                                <span className="repair-staff-badge">
+                                  <User size={13} color="#64748b" />
+                                  {r.technicianUsername || 'Chưa phân công'}
+                                </span>
+                              </td>
+                              <td>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                  <Calendar size={13} color="#94a3b8" />
+                                  {formatDate(r.createdAt)}
+                                </span>
+                              </td>
+                              <td>
+                                <span
+                                  title={requestNotes}
+                                  style={{
+                                    display: 'block',
+                                    maxWidth: '280px',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                    color: requestNotes ? '#334155' : '#94a3b8',
+                                  }}
+                                >
+                                  {requestNotes || '—'}
+                                </span>
+                              </td>
+                              <td>{formatStatusPill(r.status)}</td>
+                              <td style={{ textAlign: 'center' }}>
+                                <div className="repair-row-actions" style={{ justifyContent: 'center' }}>
+                                  <button
+                                    type="button"
+                                    className="repair-action-btn"
+                                    title={`Xem chi tiết đơn sửa chữa #${r.repairOrderId}`}
+                                    onClick={() => navigate(`/repair/${r.repairOrderId}`)}
+                                  >
+                                    <Eye size={17} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))}
                 </tbody>
               </table>
             </div>
@@ -549,7 +612,7 @@ export default function RepairManagement() {
             {!repairsLoading && filteredRepairs.length > 0 && (
               <footer className="repair-pagination">
                 <span>
-                  Trang <strong>{page}</strong> / {totalPages} · Tổng cộng {filteredRepairs.length} đơn
+                  Trang <strong>{page}</strong> / {totalPages} · {groupedRepairs.length} nhóm · {filteredRepairs.length} nhiệm vụ
                 </span>
 
                 <div className="repair-pagination-controls">

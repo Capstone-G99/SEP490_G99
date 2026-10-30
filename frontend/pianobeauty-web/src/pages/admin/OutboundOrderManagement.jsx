@@ -97,7 +97,6 @@ export default function OutboundOrderManagement() {
       return rawTab === 'dispatch' ? 'dispatch' : 'handovers';
     }
     if (isOwner) {
-      if (rawTab === 'dispatch') return 'dispatch';
       if (rawTab === 'parts') return 'parts';
       return 'orders';
     }
@@ -615,7 +614,7 @@ export default function OutboundOrderManagement() {
               </button>
             )}
 
-            {(isOwner || isSaleStaff) && (
+            {isSaleStaff && (
               <button
                 type="button"
                 className={`outbound-tab-btn ${activeTab === 'dispatch' ? 'active' : ''}`}

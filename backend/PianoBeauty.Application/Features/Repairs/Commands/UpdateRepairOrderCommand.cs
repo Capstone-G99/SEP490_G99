@@ -150,6 +150,12 @@ public sealed class UpdateRepairOrderCommandHandler
         repairOrder.CompletionDate = completionDate; // Used as Deadline if APPROVED
         repairOrder.Notes = request.Dto.Notes?.Trim();
 
+        if (nextStatus == "NOT_FOUND" && repairOrder.Notes?.Contains("[KHÔNG TÌM THẤY ĐÀN]", StringComparison.Ordinal) != true)
+        {
+            repairOrder.Notes = (string.IsNullOrWhiteSpace(repairOrder.Notes) ? "" : repairOrder.Notes + "\n")
+                + "[KHÔNG TÌM THẤY ĐÀN] Kỹ thuật viên không tìm thấy đàn tại vị trí lưu trữ để bắt đầu kiểm định.";
+        }
+
         await _repairOrderRepository.UpdateAsync(repairOrder, cancellationToken);
 
         var updated = await _repairOrderRepository.GetByIdAsync(
