@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
 import {
-  ArrowDownToLine, ArrowUpFromLine, Boxes, CalendarDays,
-  ChartNoAxesColumn, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download,
+  ArrowDownToLine, ArrowUpFromLine, CalendarDays,
+  ChartNoAxesColumn, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Download,
   RefreshCw, TrendingDown, TrendingUp, Wrench,
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
@@ -48,35 +48,6 @@ const periods = {
 
 const stockColors = ["#7c3aed", "#a78bfa", "#38bdf8", "#22c55e", "#f59e0b", "#ef4444", "#cbd5e1"];
 
-const recentRows = [
-  { code: "PN-2026-104", type: "Nhập kho", object: "Lô Yamaha U1 – 12 đàn", time: "14/10/2026 08:42", status: "Hoàn tất" },
-  { code: "PX-2026-089", type: "Xuất kho", object: "Showroom Quận 1 – 4 đàn", time: "13/10/2026 16:20", status: "Hoàn tất" },
-  { code: "SC-2026-031", type: "Sửa chữa", object: "Kawai K300 – SN 2419087", time: "13/10/2026 14:05", status: "Đang xử lý" },
-  { code: "KK-2026-012", type: "Kiểm kê", object: "Kho trung tâm – Khu A", time: "12/10/2026 17:10", status: "Chờ duyệt" },
-  { code: "PN-2026-103", type: "Nhập kho", object: "Lô Kawai K300 – 8 đàn", time: "12/10/2026 10:35", status: "Hoàn tất" },
-  { code: "PX-2026-088", type: "Xuất kho", object: "Showroom Thủ Đức – 3 đàn", time: "11/10/2026 15:45", status: "Hoàn tất" },
-  { code: "SC-2026-030", type: "Sửa chữa", object: "Yamaha C3 – SN 5902140", time: "11/10/2026 09:18", status: "Đang xử lý" },
-  { code: "PN-2026-102", type: "Nhập kho", object: "Linh kiện dây đàn – 45 bộ", time: "10/10/2026 14:32", status: "Hoàn tất" },
-  { code: "KK-2026-011", type: "Kiểm kê", object: "Kho trung tâm – Khu B", time: "10/10/2026 08:40", status: "Hoàn tất" },
-  { code: "PX-2026-087", type: "Xuất kho", object: "Showroom Bình Thạnh – 5 đàn", time: "09/10/2026 16:05", status: "Hoàn tất" },
-  { code: "SC-2026-029", type: "Sửa chữa", object: "Roland LX708 – SN 884120", time: "09/10/2026 11:22", status: "Đang xử lý" },
-  { code: "PN-2026-101", type: "Nhập kho", object: "Lô Roland HP704 – 10 đàn", time: "08/10/2026 13:50", status: "Hoàn tất" },
-  { code: "PX-2026-086", type: "Xuất kho", object: "Showroom Quận 7 – 2 đàn", time: "08/10/2026 09:15", status: "Hoàn tất" },
-  { code: "KK-2026-010", type: "Kiểm kê", object: "Kho linh kiện – Kệ C", time: "07/10/2026 16:38", status: "Chờ duyệt" },
-  { code: "SC-2026-028", type: "Sửa chữa", object: "Kawai GL10 – SN 1975021", time: "07/10/2026 10:12", status: "Hoàn tất" },
-  { code: "PN-2026-100", type: "Nhập kho", object: "Phụ kiện ghế đàn – 30 bộ", time: "06/10/2026 14:08", status: "Hoàn tất" },
-  { code: "PX-2026-075", type: "Xuất kho", object: "Showroom Quận 3 – 3 đàn", time: "28/09/2026 15:20", status: "Hoàn tất" },
-  { code: "PN-2026-091", type: "Nhập kho", object: "Lô Yamaha YUS5 – 6 đàn", time: "17/09/2026 09:35", status: "Hoàn tất" },
-  { code: "SC-2026-024", type: "Sửa chữa", object: "Kawai K500 – SN 2210348", time: "05/09/2026 11:40", status: "Hoàn tất" },
-  { code: "KK-2026-008", type: "Kiểm kê", object: "Kho trung tâm – Khu C", time: "22/08/2026 16:10", status: "Hoàn tất" },
-  { code: "PX-2026-062", type: "Xuất kho", object: "Showroom Tân Bình – 4 đàn", time: "09/08/2026 13:25", status: "Hoàn tất" },
-  { code: "PN-2026-074", type: "Nhập kho", object: "Lô Roland GP9 – 5 đàn", time: "18/07/2026 08:50", status: "Hoàn tất" },
-  { code: "SC-2026-017", type: "Sửa chữa", object: "Yamaha U3 – SN 5180244", time: "26/06/2026 10:15", status: "Hoàn tất" },
-  { code: "PN-2026-052", type: "Nhập kho", object: "Linh kiện búa đàn – 24 bộ", time: "14/05/2026 14:42", status: "Hoàn tất" },
-  { code: "PX-2026-038", type: "Xuất kho", object: "Showroom Phú Nhuận – 2 đàn", time: "03/04/2026 09:08", status: "Hoàn tất" },
-  { code: "KK-2026-003", type: "Kiểm kê", object: "Kho trung tâm – Toàn kho", time: "15/01/2026 17:30", status: "Hoàn tất" },
-];
-
 const fileSafeDate = (value) => value.replaceAll("/", "-");
 const toIsoDate = (value) => {
   const [day, month, year] = value.split("/");
@@ -84,6 +55,18 @@ const toIsoDate = (value) => {
 };
 const fromIsoDate = (value) => value ? value.split("-").reverse().join("/") : "";
 const isoLocalDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const formatActivityTime = (value) => value && !Number.isNaN(Date.parse(value))
+  ? new Date(value).toLocaleString("vi-VN") : "—";
+const activityStatus = (rawStatus) => {
+  const status = String(rawStatus || "").toLowerCase();
+  if (["completed", "approved", "đã hoàn thành"].includes(status)) return { label: "Hoàn tất", tone: "done" };
+  if (["in_progress", "inprogress", "processing", "repairing", "đang sửa chữa"].includes(status)) return { label: "Đang xử lý", tone: "working" };
+  if (status === "submitted") return { label: "Chờ duyệt", tone: "waiting" };
+  if (status === "pending" || status === "draft") return { label: "Chờ thực hiện", tone: "waiting" };
+  if (status === "rejected") return { label: "Yêu cầu kiểm lại", tone: "waiting" };
+  if (status === "cancelled" || status === "canceled") return { label: "Đã hủy", tone: "waiting" };
+  return { label: rawStatus || "Chưa xác định", tone: "waiting" };
+};
 const parseDisplayDate = (value) => {
   const [day, month, year] = value.split("/").map(Number);
   return day && month && year ? new Date(Date.UTC(year, month - 1, day)) : null;
@@ -168,8 +151,9 @@ export default function ReportManagement() {
   }, [role, isOwner, navigate]);
 
   const [period, setPeriod] = useState("month");
-  const [dateFrom, setDateFrom] = useState("01/10/2026");
-  const [dateTo, setDateTo] = useState("14/10/2026");
+  const initialToday = new Date();
+  const [dateFrom, setDateFrom] = useState(fromIsoDate(isoLocalDate(new Date(initialToday.getFullYear(), initialToday.getMonth(), 1))));
+  const [dateTo, setDateTo] = useState(fromIsoDate(isoLocalDate(initialToday)));
   const [toast, setToast] = useState("");
   const [periodOpen, setPeriodOpen] = useState(false);
   const [activityPage, setActivityPage] = useState(1);
@@ -211,17 +195,14 @@ export default function ReportManagement() {
     return `conic-gradient(${segments.join(",")})`;
   }, [stockGroups]);
   const filteredActivityRows = useMemo(() => {
-    const rangeStart = parseDisplayDate(dateFrom);
-    const rangeEnd = parseDisplayDate(dateTo);
-    return recentRows.filter((row) => {
-      const rowDate = parseDisplayDate(row.time.split(" ")[0]);
-      if (!rowDate) return false;
-      if (period === "month") return rowDate.getUTCFullYear() === 2026 && rowDate.getUTCMonth() === 9;
-      if (period === "quarter") return rowDate.getUTCFullYear() === 2026 && rowDate.getUTCMonth() >= 9 && rowDate.getUTCMonth() <= 11;
-      if (period === "year") return rowDate.getUTCFullYear() === 2026 && rowDate.getUTCMonth() <= 9;
-      return period === "range" && rangeStart && rangeEnd && rowDate >= rangeStart && rowDate <= rangeEnd;
-    });
-  }, [period, dateFrom, dateTo]);
+    return (inventorySummary?.activities || []).map((item) => ({
+      code: item.code,
+      type: item.type,
+      object: item.description,
+      time: formatActivityTime(item.occurredAt),
+      ...activityStatus(item.status),
+    }));
+  }, [inventorySummary]);
   const activityPageSize = 10;
   const activityPageCount = Math.max(1, Math.ceil(filteredActivityRows.length / activityPageSize));
   const activityRows = filteredActivityRows.slice((activityPage - 1) * activityPageSize, activityPage * activityPageSize);
@@ -275,17 +256,18 @@ export default function ReportManagement() {
 
   const exportReport = () => {
     const lines = [
-      ["Báo cáo", reportLabel], ["Tổng giá trị kho", data.summary.inventory],
-      ["Số lượng nhập", inventorySummary?.receivedCount ?? 0], ["Số lượng xuất", inventorySummary?.outboundCount ?? 0],
-      ["Đang sửa chữa", data.summary.repair], [],
+      ["Báo cáo", reportLabel],
+      ["Phiếu nhập", inventorySummary?.operations?.inbound?.records ?? 0], ["Sản phẩm nhập", inventorySummary?.operations?.inbound?.quantity ?? 0],
+      ["Đơn xuất", inventorySummary?.operations?.outbound?.records ?? 0], ["Sản phẩm xuất", inventorySummary?.operations?.outbound?.quantity ?? 0],
+      ["Lệnh sửa chữa", inventorySummary?.operations?.repair?.total ?? 0], ["Nhiệm vụ kiểm kê", inventorySummary?.operations?.audit?.total ?? 0], [],
       ["Mã phiếu", "Loại", "Nội dung", "Thời gian", "Trạng thái"],
-      ...filteredActivityRows.map((row) => [row.code, row.type, row.object, row.time, row.status]),
+      ...filteredActivityRows.map((row) => [row.code, row.type, row.object, row.time, row.label]),
     ];
     const csv = `\uFEFF${lines.map((line) => line.map((cell = "") => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n")}`;
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    const dateSuffix = period === "range" ? `${fileSafeDate(dateFrom)}_${fileSafeDate(dateTo)}` : `${period}-2026`;
+    const dateSuffix = period === "range" ? `${fileSafeDate(dateFrom)}_${fileSafeDate(dateTo)}` : `${period}-${new Date().getFullYear()}`;
     link.download = `bao-cao-${dateSuffix}.csv`;
     link.click();
     URL.revokeObjectURL(url);
@@ -293,10 +275,10 @@ export default function ReportManagement() {
   };
 
   const cards = [
-    { title: "Tổng giá trị tồn kho", value: data.summary.inventory, note: "+5,2% so với kỳ trước", icon: Boxes, tone: "violet", trend: "up" },
-    { title: "Sản phẩm đã nhập", value: summaryLoading ? "Đang tải..." : `${inventorySummary?.receivedCount ?? 0} sản phẩm`, note: "Sản phẩm thực tế đã nhập trong kỳ", icon: ArrowDownToLine, tone: "blue", trend: "info" },
-    { title: "Sản phẩm đã xuất", value: summaryLoading ? "Đang tải..." : `${inventorySummary?.outboundCount ?? 0} sản phẩm`, note: "Phiếu xuất đã hoàn tất trong kỳ", icon: ArrowUpFromLine, tone: "green", trend: "info" },
-    { title: "Sản phẩm cũ chờ sửa chữa", value: summaryLoading ? "Đang tải..." : `${inventorySummary?.usedWaitingRepairCount ?? 0} sản phẩm`, note: "Số lượng hiện tại trong kho", icon: Wrench, tone: "orange", trend: "info" },
+    { title: "Nhập hàng", value: summaryLoading ? "Đang tải..." : `${inventorySummary?.operations?.inbound?.quantity ?? 0} sản phẩm`, note: `${inventorySummary?.operations?.inbound?.records ?? 0} phiếu nhập trong kỳ`, icon: ArrowDownToLine, tone: "blue", trend: "info" },
+    { title: "Xuất hàng", value: summaryLoading ? "Đang tải..." : `${inventorySummary?.operations?.outbound?.quantity ?? 0} sản phẩm`, note: `${inventorySummary?.operations?.outbound?.records ?? 0} đơn xuất trong kỳ`, icon: ArrowUpFromLine, tone: "green", trend: "info" },
+    { title: "Sửa chữa", value: summaryLoading ? "Đang tải..." : `${inventorySummary?.operations?.repair?.total ?? 0} lệnh`, note: `${inventorySummary?.operations?.repair?.inProgress ?? 0} đang xử lý · ${inventorySummary?.operations?.repair?.completed ?? 0} hoàn tất`, icon: Wrench, tone: "orange", trend: "info" },
+    { title: "Kiểm kê", value: summaryLoading ? "Đang tải..." : `${inventorySummary?.operations?.audit?.total ?? 0} nhiệm vụ`, note: `${inventorySummary?.operations?.audit?.pendingReview ?? 0} chờ duyệt · ${inventorySummary?.operations?.audit?.overdue ?? 0} quá hạn`, icon: ClipboardCheck, tone: "violet", trend: "info" },
   ];
 
   if (role && !isOwner) {
@@ -326,9 +308,9 @@ export default function ReportManagement() {
               </div>}
             </div>
             {period === "range" && <div className="report-date-range">
-              <div className="report-date-field"><span>Từ ngày</span><div className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateFromRef)} onKeyDown={(event) => handleDatePickerKey(event, dateFromRef)}><CalendarDays size={16} /><strong>{dateFrom || "dd/MM/yyyy"}</strong><input ref={dateFromRef} className="report-native-date" aria-label="Chọn từ ngày" type="date" value={toIsoDate(dateFrom)} max={toIsoDate(dateTo) || "2026-10-14"} onChange={(event) => setDateFrom(fromIsoDate(event.target.value))} /></div></div>
+              <div className="report-date-field"><span>Từ ngày</span><div className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateFromRef)} onKeyDown={(event) => handleDatePickerKey(event, dateFromRef)}><CalendarDays size={16} /><strong>{dateFrom || "dd/MM/yyyy"}</strong><input ref={dateFromRef} className="report-native-date" aria-label="Chọn từ ngày" type="date" value={toIsoDate(dateFrom)} max={toIsoDate(dateTo) || isoLocalDate(new Date())} onChange={(event) => setDateFrom(fromIsoDate(event.target.value))} /></div></div>
               <span className="report-date-separator">–</span>
-              <div className="report-date-field"><span>Đến ngày</span><div className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateToRef)} onKeyDown={(event) => handleDatePickerKey(event, dateToRef)}><CalendarDays size={16} /><strong>{dateTo || "dd/MM/yyyy"}</strong><input ref={dateToRef} className="report-native-date" aria-label="Chọn đến ngày" type="date" value={toIsoDate(dateTo)} min={toIsoDate(dateFrom)} max="2026-10-14" onChange={(event) => setDateTo(fromIsoDate(event.target.value))} /></div></div>
+              <div className="report-date-field"><span>Đến ngày</span><div className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateToRef)} onKeyDown={(event) => handleDatePickerKey(event, dateToRef)}><CalendarDays size={16} /><strong>{dateTo || "dd/MM/yyyy"}</strong><input ref={dateToRef} className="report-native-date" aria-label="Chọn đến ngày" type="date" value={toIsoDate(dateTo)} min={toIsoDate(dateFrom)} max={isoLocalDate(new Date())} onChange={(event) => setDateTo(fromIsoDate(event.target.value))} /></div></div>
             </div>}
             <button className="report-export" onClick={exportReport}><Download size={17} />Xuất báo cáo</button>
           </div>
@@ -345,7 +327,7 @@ export default function ReportManagement() {
 
         <section className="report-main-grid">
           <article className="report-panel report-flow-panel">
-            <div className="report-panel-head"><div><h2>Biến động nhập – xuất kho</h2><p>{period === "month" ? "Các ngày có phát sinh nhập hoặc xuất trong tháng" : period === "quarter" ? "Lượng nhập xuất theo từng tháng trong quý IV" : period === "year" ? "Lượng nhập xuất từ tháng 1 đến tháng 10/2026" : `Khoảng đã chọn được tổng hợp theo ${getRangeGrouping(dateFrom, dateTo)}`}</p></div><div className="report-chart-meta"><span className="report-chart-unit">Đơn vị: sản phẩm</span><div className="report-legend"><span><i className="inbound" />Số lượng nhập</span><span><i className="outbound" />Số lượng xuất</span></div></div></div>
+            <div className="report-panel-head"><div><h2>Biến động nhập – xuất kho</h2><p>{period === "range" ? `Khoảng đã chọn được tổng hợp theo ${getRangeGrouping(dateFrom, dateTo)}` : `${reportLabel} · Dữ liệu nhập xuất thực tế`}</p></div><div className="report-chart-meta"><span className="report-chart-unit">Đơn vị: sản phẩm</span><div className="report-legend"><span><i className="inbound" />Số lượng nhập</span><span><i className="outbound" />Số lượng xuất</span></div></div></div>
             <div className="report-chart">
               <div className="report-y-axis"><span>{maxFlow}</span><span>{Math.round(maxFlow * .75)}</span><span>{Math.round(maxFlow * .5)}</span><span>{Math.round(maxFlow * .25)}</span><span>0</span></div>
               <div className="report-bars">{reportFlow.map((item) => <div className="report-bar-group" key={item.label} title={`${item.label}: Nhập ${item.inbound}, Xuất ${item.outbound}`}>
@@ -367,7 +349,7 @@ export default function ReportManagement() {
           <article className="report-panel report-activity">
             <div className="report-panel-head"><div><h2>Hoạt động gần đây</h2><p>Cập nhật mới nhất trong hệ thống</p></div><button className="report-text-button">Xem tất cả</button></div>
             <div className="report-table-wrap"><table><thead><tr><th>Mã phiếu</th><th>Loại nghiệp vụ</th><th>Nội dung</th><th>Thời gian</th><th>Trạng thái</th></tr></thead>
-              <tbody>{activityRows.length > 0 ? activityRows.map((row) => <tr key={row.code}><td><strong>{row.code}</strong></td><td>{row.type}</td><td>{row.object}</td><td>{row.time}</td><td><span className={`report-status ${row.status === "Hoàn tất" ? "done" : row.status === "Đang xử lý" ? "working" : "waiting"}`}>{row.status}</span></td></tr>) : <tr><td className="report-table-empty" colSpan="5">Không có hoạt động trong kỳ báo cáo đã chọn.</td></tr>}</tbody>
+              <tbody>{activityRows.length > 0 ? activityRows.map((row, index) => <tr key={`${row.type}-${row.code}-${index}`}><td><strong>{row.code}</strong></td><td>{row.type}</td><td>{row.object}</td><td>{row.time}</td><td><span className={`report-status ${row.tone}`}>{row.label}</span></td></tr>) : <tr><td className="report-table-empty" colSpan="5">Không có hoạt động trong kỳ báo cáo đã chọn.</td></tr>}</tbody>
             </table></div>
             <div className="report-pagination">
               <span>{filteredActivityRows.length > 0 ? `Hiển thị ${(activityPage - 1) * activityPageSize + 1}–${Math.min(activityPage * activityPageSize, filteredActivityRows.length)} trong ${filteredActivityRows.length} hoạt động` : "0 hoạt động"}</span>

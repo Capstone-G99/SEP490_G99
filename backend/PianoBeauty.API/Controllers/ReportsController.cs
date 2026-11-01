@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using PianoBeauty.API.Services;
 using PianoBeauty.Infrastructure.Persistence;
+using System.Text.Json.Nodes;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -11,7 +13,20 @@ namespace PianoBeauty.API.Controllers;
 public sealed class ReportsController : ControllerBase
 {
     private readonly PianoBeautyDbContext _db;
-    public ReportsController(PianoBeautyDbContext db) => _db = db;
+    private readonly InventoryAuditStore _auditStore;
+    public ReportsController(PianoBeautyDbContext db, InventoryAuditStore auditStore)
+    {
+        _db = db;
+        _auditStore = auditStore;
+    }
+
+    private static string Text(JsonObject value, string key) => value[key]?.ToString() ?? "";
+    private static DateTime? JsonDate(JsonObject value, params string[] keys)
+    {
+        foreach (var key in keys)
+            if (DateTime.TryParse(Text(value, key), out var parsed)) return parsed;
+        return null;
+    }
 
     [HttpGet("inventory-summary")]
     public async Task<IActionResult> GetInventorySummary(
@@ -83,6 +98,73 @@ public sealed class ReportsController : ControllerBase
             stockComposition.Add(new { name = "Linh kiện", count = sparePartStock });
         var stockTotal = stockComposition.Sum(group => group.count);
 
+        var receivingActivities = await _db.ReceivingRecords.AsNoTracking()
+            .Where(record => record.ReceivedDate >= fromDate && record.ReceivedDate < toExclusive)
+            .Select(record => new
+            {
+                code = record.ReceivingCode,
+                type = "Nhập hàng",
+                description = (record.ContainerName ?? "Phiếu nhập kho") + " · " + record.QuantityEntries.Sum(entry => (int?)entry.Quantity).GetValueOrDefault() + " sản phẩm",
+                occurredAt = record.ReceivedDate,
+                status = record.Status
+            }).ToListAsync(cancellationToken);
+
+        var outboundActivities = await _db.OutboundOrders.AsNoTracking()
+            .Where(order => order.OutboundDate >= fromDate && order.OutboundDate < toExclusive)
+            .Select(order => new
+            {
+                code = order.OrderCode,
+                type = "Xuất hàng",
+                description = order.SalesChannel + " · " + order.Items.Count(item => item.ReplacedByItemId == null) + " sản phẩm",
+                occurredAt = order.OutboundDate,
+                status = order.Status
+            }).ToListAsync(cancellationToken);
+
+        var repairActivities = await _db.RepairOrders.AsNoTracking()
+            .Where(order => order.CreatedAt >= fromDate && order.CreatedAt < toExclusive)
+            .Select(order => new
+            {
+                code = "SC-" + order.RepairOrderId,
+                type = "Sửa chữa",
+                description = order.Instrument.Model.ModelName + " · SN " + (order.Instrument.SerialNumber ?? "—"),
+                occurredAt = order.CreatedAt,
+                status = order.Status
+            }).ToListAsync(cancellationToken);
+
+        var repairTotal = repairActivities.Count;
+        var repairCompleted = repairActivities.Count(item => item.status is "Completed" or "Đã hoàn thành");
+        var repairInProgress = repairTotal - repairCompleted;
+
+        var auditData = await _auditStore.Access(state =>
+        {
+            var tasks = state.Tasks.Select(task => new { task, date = JsonDate(task, "createdAt") })
+                .Where(item => item.date >= fromDate && item.date < toExclusive).ToList();
+            var activities = tasks.Select(item => new
+            {
+                code = Text(item.task, "id"), type = "Kiểm kê", description = Text(item.task, "title"),
+                occurredAt = item.date!.Value, status = Text(item.task, "status")
+            }).ToList();
+            return Task.FromResult(new
+            {
+                total = tasks.Count,
+                completed = tasks.Count(item => Text(item.task, "status") is "approved" or "completed"),
+                pendingReview = tasks.Count(item => Text(item.task, "status") == "submitted"),
+                overdue = tasks.Count(item => Text(item.task, "isOverdue").Equals("true", StringComparison.OrdinalIgnoreCase)
+                    || (DateOnly.TryParse(Text(item.task, "deadline"), out var deadline)
+                        && deadline < DateOnly.FromDateTime(DateTime.UtcNow)
+                        && Text(item.task, "status") is not ("approved" or "completed" or "cancelled" or "canceled"))),
+                activities
+            });
+        });
+
+        var activities = receivingActivities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status })
+            .Concat(outboundActivities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status }))
+            .Concat(repairActivities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status }))
+            .Concat(auditData.activities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status }))
+            .OrderByDescending(item => item.occurredAt)
+            .Take(500)
+            .ToList();
+
         return Ok(new
         {
             from = fromDate,
@@ -90,6 +172,14 @@ public sealed class ReportsController : ControllerBase
             receivedCount,
             outboundCount,
             usedWaitingRepairCount,
+            operations = new
+            {
+                inbound = new { records = receivingActivities.Count, quantity = receivedCount, completed = receivingActivities.Count(item => item.status == "Completed") },
+                outbound = new { records = outboundActivities.Count, quantity = outboundCount, completed = outboundActivities.Count(item => item.status == "Completed") },
+                repair = new { total = repairTotal, completed = repairCompleted, inProgress = repairInProgress },
+                audit = new { auditData.total, auditData.completed, auditData.pendingReview, auditData.overdue }
+            },
+            activities,
             flow,
             stockTotal,
             stockComposition

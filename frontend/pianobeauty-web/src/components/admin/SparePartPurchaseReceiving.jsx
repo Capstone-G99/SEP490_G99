@@ -21,6 +21,24 @@ const isSparePartStorage = location => {
   const code = String(location?.locationCode || '').trim().toUpperCase();
   return type === 'SPARE_PART' || /LINH\s*KIỆN|SPARE/.test(text) || /^(?:LK|SP)-/.test(code);
 };
+const validMoney = value => /^\d+(?:\.\d{1,2})?$/.test(String(value))
+  && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 1_000_000_000_000;
+const sanitizeInteger = value => String(value).replace(/\D/g, '');
+const sanitizeMoney = value => {
+  const cleaned = String(value).replace(',', '.').replace(/[^\d.]/g, '');
+  const [whole = '', ...decimalParts] = cleaned.split('.');
+  const decimals = decimalParts.join('').slice(0, 2);
+  return decimalParts.length ? `${whole}.${decimals}` : whole;
+};
+const preventInvalidNumberKeys = (event, integerOnly = false) => {
+  if (['-', '+', 'e', 'E'].includes(event.key) || (integerOnly && ['.', ','].includes(event.key))) event.preventDefault();
+};
+const validDate = value => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+};
 
 export default function SparePartPurchaseReceiving({ parts, accessories = [], locations, onClose, onCompleted = async () => {}, initialReceipt = null }) {
   const [tab, setTab] = useState(initialReceipt ? 'history' : 'create');
@@ -64,9 +82,58 @@ export default function SparePartPurchaseReceiving({ parts, accessories = [], lo
   const submit = async event => {
     event.preventDefault();
     setError('');
-    if (lines.some(line => line.itemType === 'ACCESSORY'
-      ? (line.mode === 'existing' ? !line.accessoryId : !line.partName.trim())
-      : (line.mode === 'existing' && !line.sparePartId))) { setError('Chọn mặt hàng có sẵn hoặc nhập tên mặt hàng mới cho từng dòng.'); return; }
+    const errors = [];
+    if (!source.trim()) errors.push('Vui lòng nhập nguồn mua.');
+    else if (source.trim().length > 255) errors.push('Nguồn mua không được vượt quá 255 ký tự.');
+    if (reference.trim().length > 255) errors.push('Mã đơn hoặc đường dẫn không được vượt quá 255 ký tự.');
+    if (!receivedAt) errors.push('Vui lòng chọn ngày nhập kho.');
+    else if (!validDate(receivedAt)) errors.push('Ngày nhập kho không hợp lệ.');
+    else if (receivedAt > today()) errors.push('Ngày nhập kho không được nằm trong tương lai.');
+    if (!validMoney(shipping)) errors.push('Phí ship phải là số từ 0 đến 1.000.000.000.000 và có tối đa 2 chữ số thập phân.');
+    if (!lines.length || lines.length > 50) errors.push('Phiếu nhập phải có từ 1 đến 50 mặt hàng.');
+    if (notes.length > 2000) errors.push('Ghi chú không được vượt quá 2.000 ký tự.');
+
+    let totalQuantity = 0;
+    let totalValue = Number(shipping) || 0;
+    lines.forEach((line, lineIndex) => {
+      const label = `Mặt hàng ${lineIndex + 1}`;
+      const isAccessory = line.itemType === 'ACCESSORY';
+      if (!['SPARE_PART', 'ACCESSORY'].includes(line.itemType)) errors.push(`${label}: loại mặt hàng không hợp lệ.`);
+      if (line.mode === 'existing') {
+        const selectedExists = isAccessory
+          ? accessories.some(item => String(item.accessoryId) === String(line.accessoryId))
+          : parts.some(item => String(item.sparePartId) === String(line.sparePartId));
+        if (!selectedExists) errors.push(`${label}: vui lòng chọn ${isAccessory ? 'phụ kiện' : 'linh kiện'} có trong danh mục.`);
+      } else {
+        if (!line.partName.trim()) errors.push(`${label}: vui lòng nhập tên ${isAccessory ? 'phụ kiện' : 'linh kiện'} mới.`);
+        else if (line.partName.trim().length > 200) errors.push(`${label}: tên mặt hàng không được vượt quá 200 ký tự.`);
+        if (!line.unit.trim()) errors.push(`${label}: vui lòng nhập đơn vị tính.`);
+        else if (line.unit.trim().length > 30) errors.push(`${label}: đơn vị tính không được vượt quá 30 ký tự.`);
+        if (line.category.trim().length > 100) errors.push(`${label}: phân loại không được vượt quá 100 ký tự.`);
+      }
+      if (!line.boxes.length || line.boxes.length > 200) errors.push(`${label}: phải có từ 1 đến 200 ${isAccessory ? 'lô nhập' : 'thùng'}.`);
+
+      line.boxes.forEach((box, boxIndex) => {
+        const boxLabel = `${label}, ${isAccessory ? 'lô' : 'thùng'} ${boxIndex + 1}`;
+        const quantity = Number(box.quantity);
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1_000_000) {
+          errors.push(`${boxLabel}: số lượng phải là số nguyên từ 1 đến 1.000.000.`);
+        } else totalQuantity += quantity;
+        if (!validMoney(box.purchasePrice)) errors.push(`${boxLabel}: giá nhập phải từ 0 đến 1.000.000.000.000 và có tối đa 2 chữ số thập phân.`);
+        else totalValue += Number(box.purchasePrice);
+        const location = locations.find(item => String(item.locationId) === String(box.locationId));
+        if (!location || location.isActive === false) errors.push(`${boxLabel}: vui lòng chọn vị trí lưu trữ đang hoạt động.`);
+        else if (isAccessory ? !isAccessoryStorage(location) : !isSparePartStorage(location)) {
+          errors.push(`${boxLabel}: vị trí không phù hợp với loại mặt hàng.`);
+        }
+      });
+    });
+    if (totalQuantity > 2_147_483_647) errors.push('Tổng số lượng nhập vượt giới hạn cho phép.');
+    if (totalValue >= 10_000_000_000_000_000) errors.push('Tổng giá trị phiếu nhập vượt giới hạn cho phép.');
+    if (errors.length) {
+      setError(`Vui lòng kiểm tra thông tin: ${errors.join(' • ')}`);
+      return;
+    }
     setBusy(true);
     try {
       const result = await purchaseService.receive({ requestId, sourceName: source.trim(), orderReference: reference.trim() || null,
@@ -92,7 +159,7 @@ export default function SparePartPurchaseReceiving({ parts, accessories = [], lo
         <button type="button" disabled={busy} aria-current={tab === 'create' ? 'page' : undefined} onClick={() => { setTab('create'); setError(''); }}>Tạo phiếu nhập</button>
         <button type="button" disabled={busy} aria-current={tab === 'history' ? 'page' : undefined} onClick={() => { setTab('history'); setError(''); }}>Phiếu đã nhập ({receipts.length})</button>
       </nav>
-      {tab === 'create' ? <form className="spr-form" onSubmit={submit}>
+      {tab === 'create' ? <form className="spr-form" noValidate onSubmit={submit}>
         <div className="spr-body">
           {error && <p className="spr-error" role="alert">{error}</p>}
           {!shelves.length && <p className="spr-error" role="status">Chưa có vị trí linh kiện hoặc phụ kiện khả dụng.</p>}
@@ -102,8 +169,8 @@ export default function SparePartPurchaseReceiving({ parts, accessories = [], lo
               <div className="spr-grid">
                 <label>Nguồn mua <span>*</span><input required maxLength={255} value={source} onChange={event => setSource(event.target.value)} placeholder="Shopee, Lazada, cửa hàng…" /></label>
                 <label>Mã đơn / Đường dẫn đơn hàng<input maxLength={255} value={reference} onChange={event => setReference(event.target.value)} placeholder="Mã đơn hoặc liên kết đơn mua" /></label>
-                <label>Ngày nhập kho <span>*</span><input required type="date" value={receivedAt} onChange={event => setReceivedAt(event.target.value)} /></label>
-                <label>Phí ship cả đơn (đ)<input required type="number" min="0" max="1000000000000" step="0.01" value={shipping} onChange={event => setShipping(event.target.value)} /></label>
+                <label>Ngày nhập kho <span>*</span><input required type="date" max={today()} value={receivedAt} onChange={event => setReceivedAt(event.target.value)} /></label>
+                <label>Phí ship cả đơn (đ)<input required type="text" inputMode="decimal" pattern="\d+(?:[.,]\d{1,2})?" value={shipping} onKeyDown={preventInvalidNumberKeys} onChange={event => setShipping(sanitizeMoney(event.target.value))} /></label>
               </div>
             </section>
             <div className="spr-section-heading"><h3><Boxes size={18} /> Mặt hàng nhập kho</h3><button type="button" className="spr-button secondary" onClick={() => setLines(old => [...old, newLine()])} disabled={lines.length >= 50}><Plus size={15} /> Thêm mặt hàng</button></div>
@@ -132,8 +199,8 @@ export default function SparePartPurchaseReceiving({ parts, accessories = [], lo
                 <div className="spr-boxes">
                   {line.boxes.map((box, boxIndex) => <div className="spr-box" key={box.key}>
                     <span className="spr-box-number">{isAccessory ? 'Lô' : 'Thùng'} {boxIndex + 1}</span>
-                    <label>{isAccessory ? 'Số lượng' : 'Số lượng / thùng'} <span>*</span><input required type="number" min="1" max="1000000" step="1" value={box.quantity} onChange={event => updateBox(line.key, box.key, { quantity: event.target.value })} /></label>
-                    <label>{isAccessory ? 'Tổng giá nhập (đ)' : 'Giá nhập cả thùng (đ)'} <span>*</span><input required type="number" min="0" max="1000000000000" step="0.01" value={box.purchasePrice} onChange={event => updateBox(line.key, box.key, { purchasePrice: event.target.value })} /></label>
+                    <label>{isAccessory ? 'Số lượng' : 'Số lượng / thùng'} <span>*</span><input required type="text" inputMode="numeric" pattern="\d*" value={box.quantity} onKeyDown={event => preventInvalidNumberKeys(event, true)} onChange={event => updateBox(line.key, box.key, { quantity: sanitizeInteger(event.target.value) })} /></label>
+                    <label>{isAccessory ? 'Tổng giá nhập (đ)' : 'Giá nhập cả thùng (đ)'} <span>*</span><input required type="text" inputMode="decimal" pattern="\d+(?:[.,]\d{1,2})?" value={box.purchasePrice} onKeyDown={preventInvalidNumberKeys} onChange={event => updateBox(line.key, box.key, { purchasePrice: sanitizeMoney(event.target.value) })} /></label>
                     <label>Vị trí lưu trữ <span>*</span><select required value={box.locationId} onChange={event => updateBox(line.key, box.key, { locationId: event.target.value })}><option value="">Chọn vị trí {isAccessory ? 'phụ kiện' : 'linh kiện'}</option>{lineShelves.map(shelf => <option key={shelf.locationId} value={shelf.locationId}>{[shelf.zone, shelf.aisle, shelf.rack ? 'Ô ' + shelf.rack : shelf.locationName].filter(Boolean).join(' › ')} ({shelf.locationCode})</option>)}</select></label>
                     <button type="button" className="spr-icon-button danger" disabled={line.boxes.length === 1} aria-label={`Xóa thùng ${boxIndex + 1} loại ${index + 1}`} onClick={() => updateLine(line.key, { boxes: line.boxes.filter(item => item.key !== box.key) })}><Trash2 size={15} /></button>
                   </div>)}
