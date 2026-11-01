@@ -59,9 +59,48 @@
 
 | ID | Use case | Description |
 |---|---|---|
-| UC-14 | View Warehouse Location | Display the location assigned to an inventory item. |
+| UC-14 | View Warehouse Location | Display the warehouse-location map and the item assigned to each location. An occupied instrument cell uses `BrandName + ModelName` as its primary label instead of an instrument ID or inventory number. |
 | UC-15 | Assign Warehouse Location | Assign an item to a warehouse location. |
 | UC-16 | Change Warehouse Location | Move an item from one location to another. |
+| UC-16A | Manual Warehouse Arrangement | Enter a manual arrangement mode and move an instrument between warehouse cells by drag and drop. |
+| UC-16B | Smart Warehouse Arrangement | Preview and explicitly apply deterministic proposals that separate New/Used areas, create one aisle per Brand, and compact gaps inside each aisle. |
+
+#### UC-14 instrument-cell display rules
+
+- An occupied instrument cell displays `"<BrandName> <ModelName>"` (for example, `"Yamaha U3"`).
+- `InstrumentId` and `InventoryNumber` are not used as the cell's primary label.
+- If only one of `BrandName` or `ModelName` is available, the available value is displayed. If both are unavailable, the cell displays `"Đàn chưa xác định"`.
+- An empty cell displays `"Còn trống"`.
+- The location code and cell number remain visible because they identify the warehouse location, not the instrument.
+- The location-detail view may show `InventoryNumber` and `SerialNumber` as secondary traceability information.
+
+#### UC-16 warehouse-arrangement modes
+
+- The instrument warehouse-location screen provides a `"Sắp xếp kho"` button to users with `inventory.write` permission.
+- Selecting the button opens two choices:
+  - `"Sắp xếp thủ công"`: available in the current release.
+  - `"Sắp xếp thông minh"`: opens a read-only preview. It never moves an instrument until the user selects `"Áp dụng đề xuất"`.
+- Manual arrangement is available only for instrument locations in the current release. It represents a real inventory transfer, not a visual-only reorder.
+- In manual mode, occupied instrument cells are draggable. Active, empty instrument cells are valid drop targets and are visually highlighted while dragging.
+- Empty, inactive, archived, or non-instrument cells cannot be dragged as a source. The current source cell and an occupied, inactive, archived, or non-instrument target cell cannot accept a drop.
+- Dropping an instrument on a valid target opens a confirmation dialog showing `BrandName + ModelName`, the source location code, and the target location code.
+- Confirming calls the inventory-transfer operation. The UI updates the map only after the server confirms success; cancelling or receiving an error leaves the original arrangement unchanged.
+- A successful move appends the normal `TransferOut` and `TransferIn` history records. Manual arrangement does not bypass inventory auditing.
+- Manual mode remains active after a successful move so the user can arrange multiple instruments. The user exits with a `"Hoàn tất"` action.
+- If the target becomes occupied or otherwise invalid before confirmation completes, the server rejects the transfer and the UI reloads the affected warehouse-location data.
+
+#### UC-16B smart-arrangement rules
+
+- Smart arrangement is deterministic and rule-based; it does not use machine learning.
+- Only active `INSTRUMENT` cells and placed instruments are included. Instruments in `Sold`, `Scrapped`, or `Dispatching` status are kept in place and shown as warnings.
+- `Condition = New` / `Mới` belongs to `"Khu vực Đàn Mới"`. `Used` / `Cũ` / `Secondhand` / `Refurbished` belongs to `"Khu vực Đàn Cũ"`. Unknown conditions are excluded with a warning rather than guessed.
+- Inside each condition area, every Brand is assigned a separate aisle named `"Dãy <BrandName>"`. Existing active cells are reused; UC-16B does not archive or delete surplus cells.
+- Within one condition-and-Brand aisle, occupied cells are compacted toward the lowest cell sequence. For example, if cells 1–10 are occupied except cell 5, the proposal moves the instrument at cell 10 to cell 5.
+- A proposal only uses destinations that are empty in its preview snapshot. It never proposes a direct instrument-to-instrument swap.
+- `"Xem trước"` is read-only and shows condition areas, Brand aisles, location metadata changes, instrument moves, and warnings.
+- `"Áp dụng đề xuất"` sends the preview `planId`. The server locks the relevant locations, rebuilds the plan, and rejects a stale plan with `409`; the user must preview again.
+- Applying a valid proposal updates location `Zone` / `Aisle` metadata and performs every instrument move in one database transaction. Each move appends the normal paired `TransferOut` and `TransferIn` history rows with reference type `SmartInventoryArrangement`.
+- If any apply step fails, all location metadata, instrument locations, and movement history from that plan are rolled back.
 
 ### FE2.3 Stock Monitoring
 

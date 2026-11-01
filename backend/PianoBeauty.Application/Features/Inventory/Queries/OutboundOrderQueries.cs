@@ -22,7 +22,7 @@ public sealed class GetOutboundOrdersQueryHandler
         return Result<IReadOnlyList<OutboundOrderSummaryDto>>.Success(orders.Select(Map).ToArray());
     }
 
-    internal static OutboundOrderSummaryDto Map(PianoBeauty.Domain.Entities.OutboundOrder order) => new()
+    public static OutboundOrderSummaryDto Map(PianoBeauty.Domain.Entities.OutboundOrder order) => new()
     {
         OutboundOrderId = order.OutboundOrderId,
         DispatchOrderId = order.DispatchOrder?.DispatchOrderId,

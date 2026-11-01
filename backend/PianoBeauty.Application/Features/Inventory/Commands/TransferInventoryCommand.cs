@@ -42,9 +42,10 @@ public class TransferInventoryCommandHandler
     /// và <c>POST /api/v1/inventory/transfer</c> (specs/api-contracts.md §4.5).
     ///   - Rule: người gọi phải đăng nhập → 401.
     ///   - Rule: instrument phải tồn tại → 404.
-    ///   - Rule: instrument đã <c>Sold</c> hoặc <c>Scrapped</c> (trạng thái terminal,
-    ///     specs/domains.md §3) → 409, không cho chuyển.
-    ///   - Rule: vị trí đích phải tồn tại → 404; phải <c>IsActive</c> → 409.
+    ///   - Rule: instrument đã <c>Sold</c>, <c>Scrapped</c> hoặc <c>Dispatching</c>
+    ///     → 409, không cho chuyển.
+    ///   - Rule: vị trí đích phải tồn tại → 404; phải <c>IsActive</c>, thuộc loại
+    ///     <c>INSTRUMENT</c> và chưa chứa đàn khác → 409.
     ///   - Rule: vị trí đích phải khác vị trí hiện tại → 400.
     ///   - Side-effect: trong <b>một</b> DB transaction, tạo 2 dòng
     ///     <see cref="InventoryTransaction"/> append-only (AGENT.md §4) —
@@ -97,6 +98,15 @@ public class TransferInventoryCommandHandler
                 "Vị trí kho đích đã ngừng hoạt động", 409);
         }
 
+        if (!string.Equals(
+                targetLocation.LocationType,
+                "INSTRUMENT",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return Result<TransferInventoryResultDto>.Failure(
+                "Vị trí kho đích không dành cho nhạc cụ", 409);
+        }
+
         var fromLocationId = instrument.LocationId;
         var now = DateTime.UtcNow;
         var performedBy = _currentUser.UserId.Value;
@@ -104,12 +114,52 @@ public class TransferInventoryCommandHandler
 
         InventoryTransaction? transferOut = null;
         InventoryTransaction? transferIn = null;
+        var targetOccupied = false;
+        string? targetConflictError = null;
+        var targetMissingAfterLock = false;
 
         // The provider runs with EnableRetryOnFailure (AGENT.md §4), so both writes
         // and the Instrument update must live inside the execution-strategy
         // callback — see IUnitOfWork.ExecuteInTransactionAsync.
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
+            // Serialize transfers that compete for the same destination. Without
+            // this row lock, two transactions could both observe an empty cell
+            // before either instrument update becomes visible to the other.
+            var lockedTarget = await _uow.WarehouseLocations.GetByIdForUpdateAsync(
+                targetLocation.LocationId,
+                ct);
+            if (lockedTarget is null)
+            {
+                targetMissingAfterLock = true;
+                return;
+            }
+
+            if (!lockedTarget.IsActive)
+            {
+                targetConflictError = "Vị trí kho đích đã ngừng hoạt động";
+                return;
+            }
+
+            if (!string.Equals(
+                    lockedTarget.LocationType,
+                    "INSTRUMENT",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                targetConflictError = "Vị trí kho đích không dành cho nhạc cụ";
+                return;
+            }
+
+            var occupiedLocationIds = await _uow.Instruments.GetOccupiedLocationIdsAsync(
+                new[] { targetLocation.LocationId },
+                instrument.InstrumentId,
+                ct);
+            if (occupiedLocationIds.Contains(targetLocation.LocationId))
+            {
+                targetOccupied = true;
+                return;
+            }
+
             transferOut = await _uow.InventoryTransactions.AddAsync(new InventoryTransaction
             {
                 InstrumentId = instrument.InstrumentId,
@@ -145,6 +195,23 @@ public class TransferInventoryCommandHandler
             instrument.UpdatedAt = now;
             await _uow.Instruments.UpdateAsync(instrument, ct);
         }, cancellationToken);
+
+        if (targetMissingAfterLock)
+        {
+            return Result<TransferInventoryResultDto>.Failure(
+                "Không tìm thấy vị trí kho đích", 404);
+        }
+
+        if (targetConflictError is not null)
+        {
+            return Result<TransferInventoryResultDto>.Failure(targetConflictError, 409);
+        }
+
+        if (targetOccupied)
+        {
+            return Result<TransferInventoryResultDto>.Failure(
+                "Vị trí kho đích đang có đàn", 409);
+        }
 
         return Result<TransferInventoryResultDto>.Success(new TransferInventoryResultDto
         {

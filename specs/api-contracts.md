@@ -126,16 +126,20 @@ List + paginate. Filters: `typeId`, `brandId`, `warehouseId`, `status`, `lifecyc
 {
   "items": [
     {
-      "id": 1,
+      "instrumentId": 1,
+      "inventoryNumber": "INS-20261001-0001",
       "serialNumber": "3049182",
-      "typeId": 2,
-      "brandId": 1,
-      "warehouseId": 1,
-      "locationId": "A-02",
-      "receiptDate": "2026-02-20T00:00:00Z",
-      "instrumentStatus": "Available",
-      "lifecycleStatus": "ReadyForResale",
-      "currentValuation": 7900000
+      "instrumentTypeId": 2,
+      "instrumentTypeName": "Upright Piano",
+      "modelId": 3,
+      "brandName": "Yamaha",
+      "modelName": "U3",
+      "locationId": 2,
+      "locationCode": "A-02",
+      "locationName": "Cell A-02",
+      "condition": "New",
+      "status": "Available",
+      "receivedDate": "2026-02-20T00:00:00Z"
     }
   ],
   "total": 250,
@@ -143,6 +147,8 @@ List + paginate. Filters: `typeId`, `brandId`, `warehouseId`, `status`, `lifecyc
   "pageSize": 20
 }
 ```
+
+`brandName` and `modelName` are server-resolved display fields. The warehouse-location map uses their trimmed concatenation as the primary label for an occupied instrument cell. `instrumentId` and `inventoryNumber` remain identifiers and must not be used as that cell label.
 
 ### 3.2 `GET /api/v1/instruments/{id}`
 
@@ -309,7 +315,7 @@ Warehouse names, location codes and the actor username are resolved server-side 
 
 ### 4.5 `POST /api/v1/inventory/transfer`
 
-Moves one instrument to another warehouse location (`UC-16`) and creates a paired `TransferOut` + `TransferIn` transaction. Both writes plus the instrument location update run in a single database transaction.
+Moves one instrument to another warehouse location (`UC-16`, `UC-16A`) and creates a paired `TransferOut` + `TransferIn` transaction. Both writes plus the instrument location update run in a single database transaction. The manual drag-and-drop arrangement mode reuses this endpoint; it does not introduce a separate movement API.
 
 Permission: `inventory.write`.
 
@@ -319,7 +325,7 @@ Request:
 {
   "instrumentId": 1,
   "toLocationId": 3,
-  "notes": "Move to service floor"
+  "notes": "Manual warehouse arrangement: A-01 -> A-02"
 }
 ```
 
@@ -329,9 +335,7 @@ Response `201`:
 {
   "instrumentId": 1,
   "inventoryNumber": "INS-20260926-0001",
-  "fromWarehouseId": 1,
   "fromLocationId": 2,
-  "toWarehouseId": 2,
   "toLocationId": 3,
   "transferOutTransactionId": 41,
   "transferInTransactionId": 42,
@@ -343,7 +347,95 @@ Response `201`:
 |---|---|
 | `400` | Target location equals the instrument's current location. |
 | `404` | Instrument or target location not found. |
-| `409` | Instrument is `Sold` or `Scrapped` (terminal), or the target location is inactive. |
+| `409` | Instrument is `Sold` or `Scrapped` (terminal), or the target location is inactive, archived, not an instrument location, or already occupied. |
+
+The server is authoritative for target availability and must recheck it within the transfer transaction to prevent two concurrent manual moves from occupying the same instrument cell.
+
+### 4.5A `GET /api/v1/inventory/smart-arrangement/preview`
+
+Builds a read-only `UC-16B` proposal from the current active instrument-location map. It separates New/Used areas, assigns one aisle per Brand, and proposes moves from the highest occupied cell into earlier gaps. This call performs no database mutation.
+
+Permission: `inventory.read`.
+
+Response `200` (abbreviated):
+
+```json
+{
+  "planId": "64_CHARACTER_SHA256_STATE_HASH",
+  "generatedAt": "2026-11-01T09:30:00Z",
+  "hasChanges": true,
+  "eligibleInstrumentCount": 10,
+  "moveCount": 1,
+  "locationUpdateCount": 4,
+  "zones": [
+    { "zone": "Khu vực Đàn Mới", "instrumentCount": 6, "aisleCount": 2 },
+    { "zone": "Khu vực Đàn Cũ", "instrumentCount": 4, "aisleCount": 2 }
+  ],
+  "locationUpdates": [
+    {
+      "locationId": 5,
+      "locationCode": "YAMAHA-05",
+      "fromZone": "Khu chung",
+      "fromAisle": "Dãy chung",
+      "toZone": "Khu vực Đàn Mới",
+      "toAisle": "Dãy Yamaha",
+      "reason": "Phân ô vào Khu vực Đàn Mới, Dãy Yamaha."
+    }
+  ],
+  "moves": [
+    {
+      "instrumentId": 10,
+      "inventoryNumber": "INS-20261101-0010",
+      "instrumentName": "Yamaha U1",
+      "conditionGroup": "Khu vực Đàn Mới",
+      "brandName": "Yamaha",
+      "fromLocationId": 10,
+      "fromLocationCode": "YAMAHA-10",
+      "toLocationId": 5,
+      "toLocationCode": "YAMAHA-05",
+      "aisle": "Dãy Yamaha",
+      "reason": "Lấp ô trống YAMAHA-05 bằng đàn ở vị trí cao nhất YAMAHA-10."
+    }
+  ],
+  "warnings": []
+}
+```
+
+The `planId` is a deterministic hash of relevant locations and placed instruments. `generatedAt` is informational and is not part of the hash.
+
+### 4.5B `POST /api/v1/inventory/smart-arrangement/apply`
+
+Applies exactly one current preview. It does not accept client-authored moves; the server rebuilds the proposal under row locks and compares the submitted `planId` before mutation.
+
+Permission: `inventory.write`.
+
+Request:
+
+```json
+{
+  "planId": "64_CHARACTER_SHA256_STATE_HASH"
+}
+```
+
+Response `200`:
+
+```json
+{
+  "planId": "64_CHARACTER_SHA256_STATE_HASH",
+  "appliedAt": "2026-11-01T09:31:00Z",
+  "movedInstrumentCount": 1,
+  "updatedLocationCount": 4
+}
+```
+
+| Status | Meaning |
+|---|---|
+| `400` | Missing or malformed `planId`. |
+| `401` | Caller is not authenticated. |
+| `403` | Caller lacks `inventory.write`. |
+| `409` | Warehouse state changed after preview; preview again before applying. |
+
+Every proposed move appends `TransferOut` + `TransferIn` with `ReferenceType = SmartInventoryArrangement`. Location metadata, instrument location changes, and all transaction rows commit atomically.
 
 ### 4.6 `POST /api/v1/inventory/assign-location`
 

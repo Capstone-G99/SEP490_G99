@@ -10,6 +10,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/auth")]
+[AllowAnonymous]
 public sealed class AuthController : ControllerBase
 {
     private readonly IMediator _mediator;

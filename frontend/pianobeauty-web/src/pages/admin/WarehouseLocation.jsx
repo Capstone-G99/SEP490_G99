@@ -5,6 +5,7 @@ import { getCurrentUser } from "../../api/authStorage";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import instrumentService from "../../api/instrumentService";
+import inventoryService from "../../api/inventoryService";
 import sparePartService from "../../api/sparePartService";
 import repairService from "../../api/repairService";
 import { warehouseLocationService } from "../../api/masterDataService";
@@ -17,7 +18,8 @@ import {
   Layers, Search, CheckCircle2,
   AlertCircle, X, ChevronDown, ChevronRight, RefreshCw,
   FolderTree, Grid, Calendar, FileText,
-  History, Archive, Maximize2, Minimize2
+  History, Archive, Maximize2, Minimize2,
+  Move, Sparkles, GripVertical
 } from "lucide-react";
 import "./WarehouseLocation.css";
 
@@ -65,6 +67,13 @@ const normalizeSearchText = (value) => String(value || '')
   .replace(/đ/g, 'd')
   .replace(/Đ/g, 'D')
   .toLocaleLowerCase('vi');
+const getInstrumentDisplayName = (instrument) => {
+  const displayName = [instrument?.brandName, instrument?.modelName]
+    .map(value => String(value || '').trim())
+    .filter(Boolean)
+    .join(' ');
+  return displayName || 'Đàn chưa xác định';
+};
 const getInstrumentCellSequence = (loc) => {
   const value = String(loc?.rack || loc?.locationCode || '');
   const matches = value.match(/\d+/g);
@@ -303,8 +312,18 @@ export default function WarehouseLocation() {
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [toast, setToast] = useState(null);
+  const [isArrangementMenuOpen, setIsArrangementMenuOpen] = useState(false);
+  const [arrangementMode, setArrangementMode] = useState(null);
+  const [dragSourceLocationId, setDragSourceLocationId] = useState(null);
+  const [dragTargetLocationId, setDragTargetLocationId] = useState(null);
+  const [isTransferringInstrument, setIsTransferringInstrument] = useState(false);
+  const [smartArrangementPreview, setSmartArrangementPreview] = useState(null);
+  const [isSmartArrangementLoading, setIsSmartArrangementLoading] = useState(false);
+  const [isApplyingSmartArrangement, setIsApplyingSmartArrangement] = useState(false);
   const mapPanStateRef = useRef(null);
   const suppressMapClickRef = useRef(false);
+  const arrangementMenuRef = useRef(null);
+  const arrangementDragRef = useRef({ instrument: null, sourceLocationId: null });
 
   useEffect(() => {
     const handleGlobalClick = () => setContextMenu(null);
@@ -348,6 +367,7 @@ export default function WarehouseLocation() {
 
   const handleMapPointerDown = (event) => {
     if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    if (arrangementMode === 'MANUAL') return;
     if (event.target.closest('button, input, select, textarea, a')) return;
 
     const horizontalScroller = event.currentTarget;
@@ -438,10 +458,25 @@ export default function WarehouseLocation() {
   }, []);
 
   useEffect(() => {
+    const handleOutsidePointerDown = (event) => {
+      if (!arrangementMenuRef.current?.contains(event.target)) {
+        setIsArrangementMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  }, []);
+
+  useEffect(() => {
     setIsGroupFilterOpen(false);
     setGroupFilterSearch("");
     setIsBulkRowSelecting(false);
     setSelectedRowNames(new Set());
+    setIsArrangementMenuOpen(false);
+    setArrangementMode(null);
+    arrangementDragRef.current = { instrument: null, sourceLocationId: null };
+    setDragSourceLocationId(null);
+    setDragTargetLocationId(null);
   }, [activeTab]);
 
   // Create Form State: For spare parts, location is configured up to Rack (Zone -> Aisle -> Rack)
@@ -948,6 +983,161 @@ export default function WarehouseLocation() {
   // Helpers to get items associated with a location
   const getInstrumentsAtLocation = (locId) => {
     return instruments.filter(i => Number(i.locationId) === Number(locId));
+  };
+
+  const resetArrangementDrag = () => {
+    arrangementDragRef.current = { instrument: null, sourceLocationId: null };
+    setDragSourceLocationId(null);
+    setDragTargetLocationId(null);
+  };
+
+  const startManualArrangement = () => {
+    setArrangementMode('MANUAL');
+    setIsArrangementMenuOpen(false);
+    setBulkDeleteRow(null);
+    setSelectedCellIds(new Set());
+    setContextMenu(null);
+    closeLocationInspector();
+  };
+
+  const finishManualArrangement = () => {
+    setArrangementMode(null);
+    setIsArrangementMenuOpen(false);
+    resetArrangementDrag();
+  };
+
+  const previewSmartArrangement = async () => {
+    setArrangementMode(null);
+    setIsArrangementMenuOpen(false);
+    resetArrangementDrag();
+    setIsSmartArrangementLoading(true);
+    try {
+      const preview = await inventoryService.previewSmartArrangement();
+      setSmartArrangementPreview(preview);
+    } catch (cause) {
+      showToast(apiErrorMessage(cause, 'Không thể tạo bản xem trước sắp xếp thông minh.'));
+    } finally {
+      setIsSmartArrangementLoading(false);
+    }
+  };
+
+  const applySmartArrangement = async () => {
+    if (!smartArrangementPreview?.planId || !smartArrangementPreview?.hasChanges) return;
+
+    const confirmed = await modal.confirm({
+      title: 'Áp dụng đề xuất sắp xếp kho',
+      message: `Áp dụng ${smartArrangementPreview.locationUpdateCount} thay đổi khu vực/dãy và ${smartArrangementPreview.moveCount} lượt chuyển đàn?`,
+      variant: 'primary',
+      confirmText: 'Áp dụng đề xuất'
+    });
+    if (!confirmed) return;
+
+    setIsApplyingSmartArrangement(true);
+    try {
+      const result = await inventoryService.applySmartArrangement(smartArrangementPreview.planId);
+      setSmartArrangementPreview(null);
+      await loadData();
+      showToast(
+        `Đã cập nhật ${result.updatedLocationCount} ô và chuyển ${result.movedInstrumentCount} đàn.`,
+        'success',
+        'Đã áp dụng đề xuất'
+      );
+    } catch (cause) {
+      showToast(apiErrorMessage(cause, 'Không thể áp dụng đề xuất sắp xếp kho.'));
+      await loadData();
+    } finally {
+      setIsApplyingSmartArrangement(false);
+    }
+  };
+
+  const handleArrangementDragStart = (event, location, instrument) => {
+    if (arrangementMode !== 'MANUAL' || !instrument || isTransferringInstrument) {
+      event.preventDefault();
+      return;
+    }
+
+    event.stopPropagation();
+    arrangementDragRef.current = {
+      instrument,
+      sourceLocationId: location.locationId
+    };
+    setDragSourceLocationId(location.locationId);
+    setDragTargetLocationId(null);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(instrument.instrumentId));
+  };
+
+  const canDropInstrumentAtLocation = (location, isOccupied) => (
+    arrangementMode === 'MANUAL' &&
+    arrangementDragRef.current.instrument &&
+    !isTransferringInstrument &&
+    location?.isActive !== false &&
+    String(location?.locationType || 'INSTRUMENT').toUpperCase() === 'INSTRUMENT' &&
+    Number(location?.locationId) !== Number(arrangementDragRef.current.sourceLocationId) &&
+    !isOccupied
+  );
+
+  const handleArrangementDragOver = (event, location, isOccupied) => {
+    if (!canDropInstrumentAtLocation(location, isOccupied)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    if (Number(dragTargetLocationId) !== Number(location.locationId)) {
+      setDragTargetLocationId(location.locationId);
+    }
+  };
+
+  const handleArrangementDragLeave = (event, location) => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    if (Number(dragTargetLocationId) === Number(location.locationId)) {
+      setDragTargetLocationId(null);
+    }
+  };
+
+  const handleArrangementDrop = async (event, targetLocation, isOccupied) => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const instrument = arrangementDragRef.current.instrument;
+    const sourceLocation = locations.find(
+      location => Number(location.locationId) === Number(arrangementDragRef.current.sourceLocationId)
+    );
+    const isValidTarget = canDropInstrumentAtLocation(targetLocation, isOccupied);
+    setDragTargetLocationId(null);
+
+    if (!instrument || !sourceLocation || !isValidTarget) {
+      showToast('Chỉ có thể chuyển đàn sang một ô nhạc cụ đang trống.');
+      return;
+    }
+
+    const instrumentName = getInstrumentDisplayName(instrument);
+    const confirmed = await modal.confirm({
+      title: 'Xác nhận chuyển vị trí đàn',
+      message: `Chuyển ${instrumentName} từ ô ${sourceLocation.locationCode} sang ô ${targetLocation.locationCode}?`,
+      variant: 'primary',
+      confirmText: 'Xác nhận chuyển'
+    });
+    if (!confirmed) return;
+
+    setIsTransferringInstrument(true);
+    try {
+      await inventoryService.transferInstrument({
+        instrumentId: instrument.instrumentId,
+        toLocationId: targetLocation.locationId,
+        notes: `Manual warehouse arrangement: ${sourceLocation.locationCode} -> ${targetLocation.locationCode}`
+      });
+      await loadData();
+      showToast(
+        `Đã chuyển ${instrumentName} sang ô ${targetLocation.locationCode}.`,
+        'success'
+      );
+    } catch (cause) {
+      showToast(apiErrorMessage(cause, 'Không thể chuyển đàn sang vị trí mới.'));
+      await loadData();
+    } finally {
+      setIsTransferringInstrument(false);
+      resetArrangementDrag();
+    }
   };
 
   const getAccessoriesAtLocation = (locId) => {
@@ -2211,11 +2401,70 @@ export default function WarehouseLocation() {
               </div>
             </div>
             <div className="wl-actions">
-              {activeTab === 'INSTRUMENT' && (
-                <button className="wl-btn wl-btn-outline" onClick={() => openCreateModal('INSTRUMENT')}>
-                  <Plus size={18} />
-                  Thêm Mới
-                </button>
+                <>
+                  <div className="wl-arrangement-menu" ref={arrangementMenuRef}>
+                    <button
+                      type="button"
+                      className={`wl-btn wl-arrangement-trigger ${arrangementMode === 'MANUAL' ? 'active' : ''}`}
+                      onClick={() => setIsArrangementMenuOpen(open => !open)}
+                      aria-haspopup="menu"
+                      aria-expanded={isArrangementMenuOpen}
+                      disabled={isTransferringInstrument || isSmartArrangementLoading || isApplyingSmartArrangement}
+                    >
+                      <Move size={18} />
+                      {arrangementMode === 'MANUAL' ? 'Đang sắp xếp thủ công' : 'Sắp xếp kho'}
+                      <ChevronDown size={15} />
+                    </button>
+
+                    {isArrangementMenuOpen && (
+                      <div className="wl-arrangement-menu-panel" role="menu">
+                        <button
+                          type="button"
+                          className="wl-arrangement-option"
+                          onClick={startManualArrangement}
+                          role="menuitem"
+                        >
+                          <span className="wl-arrangement-option-icon manual"><GripVertical size={18} /></span>
+                          <span>
+                            <strong>Sắp xếp thủ công</strong>
+                            <small>Kéo đàn sang một ô trống khác</small>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="wl-arrangement-option"
+                          onClick={previewSmartArrangement}
+                          disabled={isSmartArrangementLoading}
+                          role="menuitem"
+                        >
+                          <span className="wl-arrangement-option-icon smart"><Sparkles size={18} /></span>
+                          <span>
+                            <strong>Sắp xếp thông minh</strong>
+                            <small>{isSmartArrangementLoading ? 'Đang phân tích sơ đồ kho...' : 'Xem trước khu vực, dãy Brand và vị trí đề xuất'}</small>
+                          </span>
+                          <span className="wl-smart-preview-badge">Xem trước</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {arrangementMode === 'MANUAL' && (
+                    <button
+                      type="button"
+                      className="wl-btn wl-btn-primary"
+                      onClick={finishManualArrangement}
+                      disabled={isTransferringInstrument}
+                    >
+                      <CheckCircle2 size={18} />
+                      Hoàn tất
+                    </button>
+                  )}
+
+                  <button className="wl-btn wl-btn-outline" onClick={() => openCreateModal('INSTRUMENT')}>
+                    <Plus size={18} />
+                    Thêm Dãy Mới
+                  </button>
+                </>
               )}
               {activeTab === 'SPARE_PART' && (
                 <button className="wl-btn wl-btn-accent" onClick={() => openCreateModal('SPARE_PART')}>
@@ -2436,6 +2685,19 @@ export default function WarehouseLocation() {
               </div>
             </div>
 
+            {arrangementMode === 'MANUAL' && (
+              <div className="wl-arrangement-guide" role="status">
+                <span className="wl-arrangement-guide-icon"><GripVertical size={18} /></span>
+                <div>
+                  <strong>Chế độ sắp xếp thủ công</strong>
+                  <span>Kéo một ô đang có đàn và thả vào ô màu xanh đang trống. Không hỗ trợ hoán đổi hai đàn.</span>
+                </div>
+                {isTransferringInstrument && (
+                  <span className="wl-arrangement-progress"><RefreshCw size={15} /> Đang chuyển vị trí...</span>
+                )}
+              </div>
+            )}
+
             {/* Layout Main Grid: the map always keeps its full width. */}
             <div className="wl-main-grid">
               
@@ -2453,13 +2715,15 @@ export default function WarehouseLocation() {
                 ) : activeTab === 'INSTRUMENT' ? (
                   /* ===== INSTRUMENT VIEW: ZONE -> AISLE -> CELLS ===== */
                   <div
-                    className={`wl-instrument-hierarchy ${isMapPanning ? 'is-panning' : ''}`}
+                    className={`wl-instrument-hierarchy ${isMapPanning ? 'is-panning' : ''} ${arrangementMode === 'MANUAL' ? 'arrangement-mode' : ''}`}
                     onPointerDown={handleMapPointerDown}
                     onPointerMove={handleMapPointerMove}
                     onPointerUp={finishMapPan}
                     onPointerCancel={finishMapPan}
                     onClickCapture={handleMapClickCapture}
-                    title="Giữ chuột và kéo để di chuyển sơ đồ theo chiều ngang hoặc dọc"
+                    title={arrangementMode === 'MANUAL'
+                      ? 'Kéo đàn từ ô đang sử dụng sang một ô trống'
+                      : 'Giữ chuột và kéo để di chuyển sơ đồ theo chiều ngang hoặc dọc'}
                   >
                     {instrumentHierarchy.map(zoneGroup => {
                       const { zoneName, category, catConfig, isNoCell, aisles, locations: zoneLocs } = zoneGroup;
@@ -2746,7 +3010,7 @@ export default function WarehouseLocation() {
                                                         storedItems.slice(0, 5).map((inst, idx) => (
                                                           <div key={inst.instrumentId || idx} className="wl-nocell-item-tag">
                                                             <span className="wl-nit-code">{inst.inventoryNumber}</span>
-                                                            <span className="wl-nit-name">{inst.instrumentName || inst.modelName || 'Piano'}</span>
+                                                            <span className="wl-nit-name">{getInstrumentDisplayName(inst)}</span>
                                                             {inst.serialNumber && <span className="wl-nit-serial">SN: {inst.serialNumber}</span>}
                                                           </div>
                                                         ))
@@ -2817,17 +3081,38 @@ export default function WarehouseLocation() {
                                                     const isOccupied = items.length > 0;
                                                     const isSelected = selectedLocationId === loc.locationId;
                                                     const isMarkedForDelete = selectedCellIds.has(loc.locationId);
+                                                    const isDragSource = Number(dragSourceLocationId) === Number(loc.locationId);
+                                                    const isDragTarget = Number(dragTargetLocationId) === Number(loc.locationId);
+                                                    const isValidDropTarget = arrangementMode === 'MANUAL' && !isOccupied && loc.isActive !== false;
                                                     return (
                                                       <div
                                                         key={loc.locationId}
-                                                        className={`wl-piano-slot ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''}`}
-                                                        onClick={() => isBulkSelecting
-                                                          ? toggleCellForBulkDelete(loc)
-                                                          : handleSelectLocation(loc.locationId)}
-                                                        onContextMenu={(e) => handleCellContextMenu(e, loc, zoneName, aisleName, r.rowIndex, 0)}
-                                                        title={isBulkSelecting
-                                                          ? (isOccupied ? `${loc.locationCode}: Đang có đàn` : `${loc.locationCode}: Chọn để xóa`)
-                                                          : `${loc.locationCode} (Hàng Trái) - Chuột phải để chèn ô bên trên / bên dưới`}
+                                                        className={`wl-piano-slot ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''} ${isDragSource ? 'arrangement-source' : ''} ${isDragTarget ? 'arrangement-target' : ''} ${isValidDropTarget ? 'arrangement-available' : ''}`}
+                                                        draggable={arrangementMode === 'MANUAL' && isOccupied && !isTransferringInstrument}
+                                                        onDragStart={(event) => handleArrangementDragStart(event, loc, items[0])}
+                                                        onDragOver={(event) => handleArrangementDragOver(event, loc, isOccupied)}
+                                                        onDragLeave={(event) => handleArrangementDragLeave(event, loc)}
+                                                        onDrop={(event) => handleArrangementDrop(event, loc, isOccupied)}
+                                                        onDragEnd={resetArrangementDrag}
+                                                        onClick={() => {
+                                                          if (arrangementMode === 'MANUAL') return;
+                                                          if (isBulkSelecting) toggleCellForBulkDelete(loc);
+                                                          else handleSelectLocation(loc.locationId);
+                                                        }}
+                                                        onContextMenu={(event) => {
+                                                          if (arrangementMode === 'MANUAL') {
+                                                            event.preventDefault();
+                                                            return;
+                                                          }
+                                                          handleCellContextMenu(event, loc, zoneName, aisleName, r.rowIndex, 0);
+                                                        }}
+                                                        title={arrangementMode === 'MANUAL'
+                                                          ? (isOccupied
+                                                              ? `Kéo ${getInstrumentDisplayName(items[0])} sang một ô trống`
+                                                              : `Thả đàn vào ô ${loc.locationCode}`)
+                                                          : isBulkSelecting
+                                                            ? (isOccupied ? `${loc.locationCode}: Đang có đàn` : `${loc.locationCode}: Chọn để xóa`)
+                                                            : `${loc.locationCode} (Hàng Trái) - Chuột phải để chèn ô bên trên / bên dưới`}
                                                       >
                                                         {isBulkSelecting && (
                                                           <span className={`wl-cell-select-box ${isMarkedForDelete ? 'checked' : ''} ${isOccupied ? 'disabled' : ''}`}>
@@ -2842,7 +3127,7 @@ export default function WarehouseLocation() {
                                                         <div className="wl-piano-slot-status">
                                                           {isOccupied ? (
                                                             <span className="wl-status-pill occupied">
-                                                              {items[0]?.inventoryNumber || '1 đàn'}
+                                                              {getInstrumentDisplayName(items[0])}
                                                             </span>
                                                           ) : (
                                                             <span className="wl-status-pill empty">Còn trống</span>
@@ -2882,17 +3167,38 @@ export default function WarehouseLocation() {
                                                     const isOccupied = items.length > 0;
                                                     const isSelected = selectedLocationId === loc.locationId;
                                                     const isMarkedForDelete = selectedCellIds.has(loc.locationId);
+                                                    const isDragSource = Number(dragSourceLocationId) === Number(loc.locationId);
+                                                    const isDragTarget = Number(dragTargetLocationId) === Number(loc.locationId);
+                                                    const isValidDropTarget = arrangementMode === 'MANUAL' && !isOccupied && loc.isActive !== false;
                                                     return (
                                                       <div
                                                         key={loc.locationId}
-                                                        className={`wl-piano-slot ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''}`}
-                                                        onClick={() => isBulkSelecting
-                                                          ? toggleCellForBulkDelete(loc)
-                                                          : handleSelectLocation(loc.locationId)}
-                                                        onContextMenu={(e) => handleCellContextMenu(e, loc, zoneName, aisleName, r.rowIndex, 1)}
-                                                        title={isBulkSelecting
-                                                          ? (isOccupied ? `${loc.locationCode}: Đang có đàn` : `${loc.locationCode}: Chọn để xóa`)
-                                                          : `${loc.locationCode} (Hàng Phải) - Chuột phải để chèn ô bên trên / bên dưới`}
+                                                        className={`wl-piano-slot ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''} ${isDragSource ? 'arrangement-source' : ''} ${isDragTarget ? 'arrangement-target' : ''} ${isValidDropTarget ? 'arrangement-available' : ''}`}
+                                                        draggable={arrangementMode === 'MANUAL' && isOccupied && !isTransferringInstrument}
+                                                        onDragStart={(event) => handleArrangementDragStart(event, loc, items[0])}
+                                                        onDragOver={(event) => handleArrangementDragOver(event, loc, isOccupied)}
+                                                        onDragLeave={(event) => handleArrangementDragLeave(event, loc)}
+                                                        onDrop={(event) => handleArrangementDrop(event, loc, isOccupied)}
+                                                        onDragEnd={resetArrangementDrag}
+                                                        onClick={() => {
+                                                          if (arrangementMode === 'MANUAL') return;
+                                                          if (isBulkSelecting) toggleCellForBulkDelete(loc);
+                                                          else handleSelectLocation(loc.locationId);
+                                                        }}
+                                                        onContextMenu={(event) => {
+                                                          if (arrangementMode === 'MANUAL') {
+                                                            event.preventDefault();
+                                                            return;
+                                                          }
+                                                          handleCellContextMenu(event, loc, zoneName, aisleName, r.rowIndex, 1);
+                                                        }}
+                                                        title={arrangementMode === 'MANUAL'
+                                                          ? (isOccupied
+                                                              ? `Kéo ${getInstrumentDisplayName(items[0])} sang một ô trống`
+                                                              : `Thả đàn vào ô ${loc.locationCode}`)
+                                                          : isBulkSelecting
+                                                            ? (isOccupied ? `${loc.locationCode}: Đang có đàn` : `${loc.locationCode}: Chọn để xóa`)
+                                                            : `${loc.locationCode} (Hàng Phải) - Chuột phải để chèn ô bên trên / bên dưới`}
                                                       >
                                                         {isBulkSelecting && (
                                                           <span className={`wl-cell-select-box ${isMarkedForDelete ? 'checked' : ''} ${isOccupied ? 'disabled' : ''}`}>
@@ -2907,7 +3213,7 @@ export default function WarehouseLocation() {
                                                         <div className="wl-piano-slot-status">
                                                           {isOccupied ? (
                                                             <span className="wl-status-pill occupied">
-                                                              {items[0]?.inventoryNumber || '1 đàn'}
+                                                              {getInstrumentDisplayName(items[0])}
                                                             </span>
                                                           ) : (
                                                             <span className="wl-status-pill empty">Còn trống</span>
@@ -3478,7 +3784,7 @@ export default function WarehouseLocation() {
                                 {selectedLocationInstruments.map(inst => (
                                   <div key={inst.instrumentId} className="wl-inst-mini-card">
                                     <div className="wl-inst-mini-code">{inst.inventoryNumber}</div>
-                                    <div className="wl-inst-mini-name">{inst.instrumentName || inst.modelName || "Piano"}</div>
+                                    <div className="wl-inst-mini-name">{getInstrumentDisplayName(inst)}</div>
                                     {inst.serialNumber && (
                                       <div className="wl-inst-mini-serial">Serial: {inst.serialNumber}</div>
                                     )}
@@ -4172,6 +4478,161 @@ export default function WarehouseLocation() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {smartArrangementPreview && (
+        <div className="im-modal-overlay wl-modal-overlay">
+          <div className="im-modal wl-smart-arrangement-modal">
+            <div className="im-modal-header wl-smart-arrangement-header">
+              <div className="wl-smart-arrangement-title">
+                <span className="wl-smart-arrangement-title-icon"><Sparkles size={21} /></span>
+                <div>
+                  <h3 className="im-modal-title">Xem trước đề xuất sắp xếp thông minh</h3>
+                  <span>Chưa có thay đổi nào được áp dụng vào kho.</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="im-close-btn"
+                onClick={() => setSmartArrangementPreview(null)}
+                disabled={isApplyingSmartArrangement}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="im-modal-body wl-smart-arrangement-body">
+              <div className="wl-smart-summary-grid">
+                <div className="wl-smart-summary-card">
+                  <span>Đàn được phân tích</span>
+                  <strong>{smartArrangementPreview.eligibleInstrumentCount}</strong>
+                </div>
+                <div className="wl-smart-summary-card">
+                  <span>Khu vực Mới / Cũ</span>
+                  <strong>{smartArrangementPreview.zones?.length || 0}</strong>
+                </div>
+                <div className="wl-smart-summary-card">
+                  <span>Ô đổi khu vực / dãy</span>
+                  <strong>{smartArrangementPreview.locationUpdateCount}</strong>
+                </div>
+                <div className="wl-smart-summary-card accent">
+                  <span>Lượt chuyển đề xuất</span>
+                  <strong>{smartArrangementPreview.moveCount}</strong>
+                </div>
+              </div>
+
+              {(smartArrangementPreview.zones || []).length > 0 && (
+                <section className="wl-smart-section">
+                  <div className="wl-smart-section-heading">
+                    <h4>Khu vực và dãy Brand</h4>
+                    <span>Mỗi Brand được tách thành một dãy trong khu đàn Mới hoặc Cũ.</span>
+                  </div>
+                  <div className="wl-smart-zone-list">
+                    {smartArrangementPreview.zones.map(zone => (
+                      <div key={zone.zone} className="wl-smart-zone-row">
+                        <strong>{zone.zone}</strong>
+                        <span>{zone.aisleCount} dãy Brand</span>
+                        <span>{zone.instrumentCount} đàn</span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {(smartArrangementPreview.locationUpdates || []).length > 0 && (
+                <section className="wl-smart-section">
+                  <div className="wl-smart-section-heading">
+                    <h4>Đề xuất tạo khu vực và dãy</h4>
+                    <span>{smartArrangementPreview.locationUpdateCount} ô sẽ được cập nhật thông tin hiển thị.</span>
+                  </div>
+                  <div className="wl-smart-change-list">
+                    {smartArrangementPreview.locationUpdates.map(update => (
+                      <div key={update.locationId} className="wl-smart-change-row">
+                        <code>{update.locationCode}</code>
+                        <div>
+                          <strong>{update.toZone}</strong>
+                          <span>{update.toAisle}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <section className="wl-smart-section">
+                <div className="wl-smart-section-heading">
+                  <h4>Đề xuất lấp ô trống liên tiếp</h4>
+                  <span>Đàn ở vị trí cao nhất được đưa xuống ô trống sớm nhất; không hoán đổi hai đàn.</span>
+                </div>
+                {(smartArrangementPreview.moves || []).length > 0 ? (
+                  <div className="wl-smart-move-list">
+                    {smartArrangementPreview.moves.map(move => (
+                      <div key={`${move.instrumentId}-${move.toLocationId}`} className="wl-smart-move-row">
+                        <div className="wl-smart-move-instrument">
+                          <strong>{move.instrumentName}</strong>
+                          <span>{move.inventoryNumber} · {move.aisle}</span>
+                        </div>
+                        <div className="wl-smart-move-route">
+                          <code>{move.fromLocationCode}</code>
+                          <Move size={16} />
+                          <code>{move.toLocationCode}</code>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="wl-smart-empty-state">Các đàn trong từng dãy đã được xếp liên tiếp, không có ô trống cần lấp.</div>
+                )}
+              </section>
+
+              {(smartArrangementPreview.warnings || []).length > 0 && (
+                <section className="wl-smart-warning-list">
+                  <strong><AlertCircle size={16} /> Lưu ý trước khi áp dụng</strong>
+                  <ul>
+                    {smartArrangementPreview.warnings.map((warning, index) => (
+                      <li key={`${index}-${warning}`}>{warning}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {!smartArrangementPreview.hasChanges && (
+                <div className="wl-smart-no-changes">
+                  <CheckCircle2 size={19} /> Kho hiện đã phù hợp với các quy tắc đề xuất.
+                </div>
+              )}
+            </div>
+
+            <div className="im-modal-footer wl-smart-arrangement-footer">
+              <button
+                type="button"
+                className="im-btn im-btn-outline"
+                onClick={previewSmartArrangement}
+                disabled={isApplyingSmartArrangement || isSmartArrangementLoading}
+              >
+                <RefreshCw size={16} className={isSmartArrangementLoading ? 'wl-spin' : ''} />
+                Xem trước lại
+              </button>
+              <button
+                type="button"
+                className="im-btn im-btn-outline"
+                onClick={() => setSmartArrangementPreview(null)}
+                disabled={isApplyingSmartArrangement}
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                className="im-btn im-btn-primary"
+                onClick={applySmartArrangement}
+                disabled={!smartArrangementPreview.hasChanges || isApplyingSmartArrangement}
+              >
+                {isApplyingSmartArrangement ? <RefreshCw size={16} className="wl-spin" /> : <Sparkles size={16} />}
+                {isApplyingSmartArrangement ? 'Đang áp dụng...' : 'Áp dụng đề xuất'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

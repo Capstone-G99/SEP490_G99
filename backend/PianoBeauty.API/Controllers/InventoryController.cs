@@ -47,6 +47,33 @@ public sealed class InventoryController : ControllerBase
     }
 
     /// <summary>
+    /// UC-16B — previews New/Used areas, brand aisles, and gap-filling moves.
+    /// This endpoint is read-only and never relocates an instrument.
+    /// </summary>
+    [HttpGet("smart-arrangement/preview")]
+    [ProducesResponseType(typeof(SmartArrangementPreviewDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> PreviewSmartArrangement()
+    {
+        var result = await _mediator.Send(new PreviewSmartArrangementQuery());
+        return result.IsSuccess ? Ok(result.Data) : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
+    /// UC-16B — applies a previously previewed plan after revalidating that the
+    /// warehouse state has not changed.
+    /// </summary>
+    [HttpPost("smart-arrangement/apply")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ApplySmartArrangementResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ApplySmartArrangement([FromBody] ApplySmartArrangementDto dto)
+    {
+        var result = await _mediator.Send(new ApplySmartArrangementCommand(dto));
+        return result.IsSuccess ? Ok(result.Data) : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
     /// Issues one or more individually tracked instruments from their current warehouses
     /// and appends one immutable <c>Outbound</c> movement transaction per instrument.
     /// </summary>

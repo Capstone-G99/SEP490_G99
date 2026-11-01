@@ -6,6 +6,17 @@ public interface IWarehouseLocationRepository
 {
     Task<IReadOnlyList<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>> GetPartStockAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
     Task<WarehouseLocation?> GetByIdAsync(long id);
+    /// <summary>
+    /// Reads and locks one location row for the lifetime of the current database
+    /// transaction. Call only from inside <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.
+    /// </summary>
+    Task<WarehouseLocation?> GetByIdForUpdateAsync(long id, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Locks and returns every active instrument cell for one atomic smart-arrangement apply.
+    /// Call only from inside <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<WarehouseLocation>> GetActiveInstrumentLocationsForUpdateAsync(
+        CancellationToken cancellationToken = default);
     /// <summary>Lấy vị trí theo mã, bao gồm cả bản ghi đã xóa mềm.</summary>
     Task<WarehouseLocation?> GetByCodeAsync(string code);
     Task<WarehouseLocation?> GetByIdWithWarehouseAsync(long id);

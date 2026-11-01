@@ -63,6 +63,11 @@ The **core** of the system: every physical instrument has a unique identity and 
 
 - Serial number is unique across the system (when present); otherwise `(Type, Brand, System ID)` is unique.
 - `(Instrument ID, transaction type, transaction date)` is unique.
+- A warehouse location of type `INSTRUMENT` holds at most one active instrument. Moving an instrument to another such location is rejected when the target is already occupied.
+- An instrument location change and its paired `TransferOut` / `TransferIn` records are committed atomically; a failed move leaves the original location unchanged.
+- Smart arrangement treats `WarehouseLocation.Zone` as the New/Used condition area and `WarehouseLocation.Aisle` as the Brand aisle. It reuses active location records and does not change physical `LocationCode` identity.
+- A smart-arrangement preview is non-mutating and state-bound by `planId`. Apply must rebuild the plan under location locks and reject stale warehouse state before writing.
+- Smart-arrangement metadata updates, all instrument moves, and their paired append-only transactions form one atomic unit.
 - Inventory transactions are append-only; lifecycle status transitions are one-way except the **Repair Rework Exception Loop** (Quality Inspection → In Progress / Rejected when quality check fails).
 
 ## 4. Domain 3 — Repair & Quality Inspection

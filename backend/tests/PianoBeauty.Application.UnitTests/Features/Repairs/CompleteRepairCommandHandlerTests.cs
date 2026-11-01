@@ -18,11 +18,24 @@ namespace PianoBeauty.Application.UnitTests.Features.Repairs;
 public sealed class CompleteRepairCommandHandlerTests
 {
     private readonly Mock<IRepairOrderRepository> _repairOrderRepository = new(MockBehavior.Strict);
+    private readonly Mock<IInstrumentRepository> _instrumentRepository = new();
+    private readonly Mock<IRepairDetailRepository> _repairDetailRepository = new();
+    private readonly Mock<IOutboundOrderRepository> _outboundOrderRepository = new();
+    private readonly Mock<IOrderHandoverRepository> _orderHandoverRepository = new();
     private readonly CompleteRepairCommandHandler _sut;
 
     public CompleteRepairCommandHandlerTests()
     {
-        _sut = new CompleteRepairCommandHandler(_repairOrderRepository.Object, new Mock<IInstrumentRepository>().Object);
+        _repairDetailRepository.Setup(r => r.GetAllAsync(It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<RepairDetail>());
+        _outboundOrderRepository.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<OutboundOrder>());
+        _sut = new CompleteRepairCommandHandler(
+            _repairOrderRepository.Object,
+            _instrumentRepository.Object,
+            _repairDetailRepository.Object,
+            _outboundOrderRepository.Object,
+            _orderHandoverRepository.Object);
     }
 
     private static CompleteRepairCommand Command(DateTime? completionDate = null) =>
@@ -159,7 +172,12 @@ public sealed class CompleteRepairCommandHandlerTests
     public async Task Handle_MakesRepairedInstrumentAvailableForOutbound()
     {
         var instrumentRepo = new Mock<IInstrumentRepository>();
-        var sut = new CompleteRepairCommandHandler(_repairOrderRepository.Object, instrumentRepo.Object);
+        var sut = new CompleteRepairCommandHandler(
+            _repairOrderRepository.Object,
+            instrumentRepo.Object,
+            _repairDetailRepository.Object,
+            _outboundOrderRepository.Object,
+            _orderHandoverRepository.Object);
 
         var instrument = new Instrument { InstrumentId = 10, Condition = "Used", Status = "Under-repair" };
         var order = BuildOrder("PENDING_QA", DateTime.UtcNow.AddHours(-2));

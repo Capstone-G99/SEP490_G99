@@ -74,6 +74,378 @@
   gap: 12px;
 }
 
+.wl-arrangement-menu {
+  position: relative;
+}
+
+.wl-arrangement-trigger {
+  background: #ffffff;
+  color: #5b21b6;
+  border-color: #c4b5fd;
+  box-shadow: 0 2px 8px rgba(124, 58, 237, 0.12);
+}
+
+.wl-arrangement-trigger:hover,
+.wl-arrangement-trigger.active {
+  color: #ffffff;
+  background: #7c3aed;
+  border-color: #7c3aed;
+}
+
+.wl-arrangement-menu-panel {
+  position: absolute;
+  z-index: 1200;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 340px;
+  padding: 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.18);
+}
+
+.wl-arrangement-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  color: #1e293b;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.wl-arrangement-option:hover:not(:disabled) {
+  background: #f5f3ff;
+  transform: translateX(2px);
+}
+
+.wl-arrangement-option:disabled {
+  cursor: not-allowed;
+  color: #94a3b8;
+  background: #f8fafc;
+}
+
+.wl-arrangement-option > span:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wl-arrangement-option strong {
+  font-size: 13px;
+  color: inherit;
+}
+
+.wl-arrangement-option small {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.wl-arrangement-option:disabled small {
+  color: #94a3b8;
+}
+
+.wl-arrangement-option-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+}
+
+.wl-arrangement-option-icon.manual {
+  color: #6d28d9;
+  background: #ede9fe;
+}
+
+.wl-arrangement-option-icon.smart {
+  color: #0369a1;
+  background: #e0f2fe;
+}
+
+.wl-coming-soon-badge,
+.wl-smart-preview-badge {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: #64748b;
+  background: #e2e8f0;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.wl-smart-preview-badge {
+  color: #0369a1;
+  background: #e0f2fe;
+}
+
+.wl-smart-arrangement-modal {
+  width: min(920px, calc(100vw - 32px));
+  max-height: min(88vh, 900px);
+  display: flex;
+  flex-direction: column;
+}
+
+.wl-smart-arrangement-header {
+  background: linear-gradient(135deg, #f0f9ff 0%, #f5f3ff 100%);
+}
+
+.wl-smart-arrangement-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.wl-smart-arrangement-title > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wl-smart-arrangement-title > div > span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.wl-smart-arrangement-title-icon {
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 42px;
+  color: #0369a1;
+  background: #e0f2fe;
+  border: 1px solid #bae6fd;
+  border-radius: 12px;
+}
+
+.wl-smart-arrangement-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.wl-smart-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wl-smart-summary-card {
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.wl-smart-summary-card span {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.wl-smart-summary-card strong {
+  color: #0f172a;
+  font-size: 23px;
+}
+
+.wl-smart-summary-card.accent {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+}
+
+.wl-smart-summary-card.accent strong {
+  color: #6d28d9;
+}
+
+.wl-smart-section {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.wl-smart-section-heading {
+  padding: 12px 14px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.wl-smart-section-heading h4 {
+  margin: 0 0 3px;
+  color: #0f172a;
+  font-size: 13px;
+}
+
+.wl-smart-section-heading span {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.wl-smart-zone-list,
+.wl-smart-change-list,
+.wl-smart-move-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.wl-smart-zone-row,
+.wl-smart-change-row,
+.wl-smart-move-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.wl-smart-zone-row:last-child,
+.wl-smart-change-row:last-child,
+.wl-smart-move-row:last-child {
+  border-bottom: 0;
+}
+
+.wl-smart-zone-row strong {
+  margin-right: auto;
+  color: #1e293b;
+  font-size: 12px;
+}
+
+.wl-smart-zone-row span {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.wl-smart-change-row code,
+.wl-smart-move-route code {
+  color: #5b21b6;
+  background: #f5f3ff;
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.wl-smart-change-row > div,
+.wl-smart-move-instrument {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.wl-smart-change-row strong,
+.wl-smart-move-instrument strong {
+  color: #1e293b;
+  font-size: 12px;
+}
+
+.wl-smart-change-row span,
+.wl-smart-move-instrument span {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.wl-smart-move-instrument {
+  flex: 1;
+}
+
+.wl-smart-move-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #7c3aed;
+}
+
+.wl-smart-empty-state,
+.wl-smart-no-changes {
+  padding: 16px;
+  color: #475569;
+  font-size: 12px;
+  text-align: center;
+}
+
+.wl-smart-no-changes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #047857;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.wl-smart-warning-list {
+  padding: 13px 14px;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  font-size: 11px;
+}
+
+.wl-smart-warning-list > strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-smart-warning-list ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+.wl-smart-warning-list li + li {
+  margin-top: 4px;
+}
+
+.wl-smart-arrangement-footer {
+  gap: 9px;
+}
+
+.wl-smart-arrangement-footer .im-btn:first-child {
+  margin-right: auto;
+}
+
+@media (max-width: 720px) {
+  .wl-smart-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wl-smart-move-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .wl-smart-arrangement-footer {
+    flex-wrap: wrap;
+  }
+
+  .wl-smart-arrangement-footer .im-btn:first-child {
+    width: 100%;
+    margin-right: 0;
+  }
+}
+
 @media (max-width: 767px) {
   .wl-actions {
     flex-direction: column;
@@ -523,6 +895,60 @@
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.wl-arrangement-guide {
+  margin: 12px 16px 0;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: #4c1d95;
+  background: linear-gradient(135deg, #f5f3ff, #ede9fe);
+  border: 1px solid #c4b5fd;
+  border-radius: 11px;
+}
+
+.wl-arrangement-guide-icon {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: #7c3aed;
+  border-radius: 9px;
+}
+
+.wl-arrangement-guide > div {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wl-arrangement-guide strong {
+  font-size: 13px;
+}
+
+.wl-arrangement-guide div span {
+  color: #6d28d9;
+  font-size: 11px;
+}
+
+.wl-arrangement-progress {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.wl-arrangement-progress svg {
+  animation: wlSpin 0.8s linear infinite;
 }
 
 .wl-map-fullscreen-btn {
@@ -1340,6 +1766,40 @@
   outline: 2px solid var(--primary, #7c3aed);
   outline-offset: 2px;
   box-shadow: 0 4px 14px rgba(124, 58, 237, 0.25);
+}
+
+.wl-instrument-hierarchy.arrangement-mode .wl-piano-slot.occupied {
+  cursor: grab;
+}
+
+.wl-instrument-hierarchy.arrangement-mode .wl-piano-slot.occupied:active {
+  cursor: grabbing;
+}
+
+.wl-piano-slot.arrangement-available {
+  border: 2px dashed #22c55e;
+  background: #ecfdf5;
+  box-shadow: inset 0 0 0 2px rgba(34, 197, 94, 0.08);
+}
+
+.wl-piano-slot.arrangement-source {
+  opacity: 0.48;
+  border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+  transform: scale(0.97);
+}
+
+.wl-piano-slot.arrangement-target {
+  opacity: 1;
+  border: 2px solid #16a34a;
+  background: #dcfce7;
+  box-shadow: 0 0 0 5px rgba(34, 197, 94, 0.22);
+  transform: translateY(-3px) scale(1.02);
+}
+
+.wl-instrument-hierarchy.arrangement-mode .wl-piano-slot-empty-slot {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .wl-piano-slot-code {

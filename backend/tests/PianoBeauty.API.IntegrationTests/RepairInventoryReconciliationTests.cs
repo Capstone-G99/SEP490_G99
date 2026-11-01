@@ -53,7 +53,7 @@ public partial class BusinessOperationsTests
         (await catalog.GetPriceBranchesAsync([1]))[1].Sum(p => p.TotalQuantity).Should().Be(6);
         (await catalog.GetBoxCountsAsync([1]))[1].Should().Be(2);
         order.Status = "PENDING_QA"; await Save(db);
-        (await new CompleteRepairCommandHandler(new RepairOrderRepository(db), new InstrumentRepository(db))
+        (await new CompleteRepairCommandHandler(new RepairOrderRepository(db), new InstrumentRepository(db), new RepairDetailRepository(db), new OutboundOrderRepository(db), new OrderHandoverRepository(db))
             .Handle(new(1, new() { CompletionDate = DateTime.UtcNow }), default)).IsSuccess.Should().BeTrue();
         (await db.Instruments.SingleAsync()).CurrentCostPrice.Should().Be(120);
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(6);
