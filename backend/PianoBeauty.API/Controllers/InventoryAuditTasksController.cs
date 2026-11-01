@@ -21,6 +21,15 @@ public sealed class InventoryAuditTasksController(InventoryAuditStore store, Pia
     private bool Assigned(JsonObject task) => IsStaff && actor.UserId != null && Id(task, "staffId") == actor.UserId;
     private IActionResult Error(int code, string message) => StatusCode(code, new { error = new { message } });
     private static string Now => DateTime.UtcNow.ToString("O");
+    private static bool IsOverdue(JsonObject task)
+    {
+        var terminal = new[] { "approved", "completed", "cancelled", "canceled" };
+        return !terminal.Contains(Text(task, "status"))
+            && DateOnly.TryParse(Text(task, "deadline"), out var deadline)
+            && deadline < DateOnly.FromDateTime(DateTime.UtcNow);
+    }
+
+    private static void StampOverdue(JsonObject task) => task["isOverdue"] = IsOverdue(task);
 
     private void RecordHistory(JsonObject task, string action, string name, string? note = null, string? reportId = null)
     {
@@ -36,6 +45,7 @@ public sealed class InventoryAuditTasksController(InventoryAuditStore store, Pia
     public Task<IActionResult> GetAll() => store.Access<IActionResult>(state =>
     {
         var tasks = state.Tasks.Where(t => IsOwner || Assigned(t)).OrderByDescending(t => Text(t, "createdAt")).ToList();
+        tasks.ForEach(StampOverdue);
         var ids = tasks.Select(t => Text(t, "id")).ToHashSet();
         return Task.FromResult<IActionResult>(Ok(new { tasks, reports = state.Reports.Where(r => ids.Contains(Text(r, "taskId"))).ToList() }));
     });
@@ -118,6 +128,36 @@ public sealed class InventoryAuditTasksController(InventoryAuditStore store, Pia
         if (!IsOwner && !Assigned(task)) return Forbid();
         var status = Text(task, "status");
         var requestedStatus = Text(updates, "status");
+        if (updates.ContainsKey("deadline"))
+        {
+            if (!IsOwner) return Forbid();
+            if (status is "approved" or "completed" or "cancelled" or "canceled")
+                return Error(409, "Không thể gia hạn nhiệm vụ đã hoàn thành hoặc đã hủy.");
+            if (!DateOnly.TryParse(Text(updates, "deadline"), out var newDeadline))
+                return Error(400, "Thời hạn mới không hợp lệ.");
+            if (!DateOnly.TryParse(Text(task, "deadline"), out var oldDeadline) || newDeadline <= oldDeadline)
+                return Error(400, "Thời hạn mới phải sau thời hạn hiện tại.");
+            if (newDeadline < DateOnly.FromDateTime(DateTime.UtcNow))
+                return Error(400, "Thời hạn mới không được nằm trong quá khứ.");
+            var reason = Text(updates, "extensionReason").Trim();
+            if (string.IsNullOrWhiteSpace(reason)) return Error(400, "Vui lòng nhập lý do gia hạn.");
+
+            var ownerName = User.Identity?.Name ?? $"Người dùng #{actor.UserId}";
+            var extension = new JsonObject
+            {
+                ["id"] = Guid.NewGuid().ToString("N"), ["oldDeadline"] = oldDeadline.ToString("yyyy-MM-dd"),
+                ["newDeadline"] = newDeadline.ToString("yyyy-MM-dd"), ["reason"] = reason,
+                ["extendedAt"] = Now, ["extendedById"] = actor.UserId, ["extendedBy"] = ownerName
+            };
+            if (task["deadlineExtensions"] is not JsonArray extensions) task["deadlineExtensions"] = extensions = new JsonArray();
+            extensions.Add(extension);
+            task["deadline"] = newDeadline.ToString("yyyy-MM-dd");
+            task["extendedAt"] = extension["extendedAt"]?.DeepClone();
+            task["extendedBy"] = ownerName;
+            task["extensionReason"] = reason;
+            RecordHistory(task, "deadline_extended", ownerName,
+                $"Gia hạn từ {oldDeadline:dd/MM/yyyy} đến {newDeadline:dd/MM/yyyy}. Lý do: {reason}");
+        }
         if (!string.IsNullOrEmpty(requestedStatus))
         {
             var valid = IsOwner
@@ -178,6 +218,7 @@ public sealed class InventoryAuditTasksController(InventoryAuditStore store, Pia
             task["itemCount"] = items.Count;
         }
         task["updatedAt"] = Now;
+        StampOverdue(task);
         return Ok(task);
     }, true);
 

@@ -63,6 +63,40 @@ function InspectionStatusSelect({ value, onChange, disabled, label, expectedQuan
   </div>;
 }
 
+const getActualContainerCountFromStatuses = (location, results) => {
+  const containers = location?.containerItems || [];
+  if (containers.length === 0) return 0;
+
+  const statuses = containers.map((container) => results[container.containerId]?.status || "");
+  if (statuses.some((status) => !status)) return "";
+
+  return statuses.filter((status) => status !== "lost").length;
+};
+
+const getInspectionDraftKey = (taskId, user) => {
+  const userId = user?.userId || user?.id || user?.username || "warehouse-staff";
+  return `inventory-audit-draft:${userId}:${taskId}`;
+};
+
+const isTaskOverdue = (task) => {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return Boolean(task?.deadline && task.deadline < today
+    && !["approved", "completed", "cancelled", "canceled"].includes(task.status));
+};
+
+const readInspectionDraft = (taskId, user) => {
+  try {
+    const rawDraft = localStorage.getItem(getInspectionDraftKey(taskId, user));
+    if (!rawDraft) return null;
+    const draft = JSON.parse(rawDraft);
+    return draft && typeof draft === "object" ? draft : null;
+  } catch (error) {
+    console.warn("Không thể đọc bản nháp kiểm kê:", error);
+    return null;
+  }
+};
+
 export default function InventoryTaskStaff() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -114,6 +148,7 @@ export default function InventoryTaskStaff() {
   const [locationSummaries, setLocationSummaries] = useState({});
 
   const [generalNote, setGeneralNote] = useState("");
+  const [initializedDraftTaskId, setInitializedDraftTaskId] = useState("");
 
   // Load and refresh tasks
   const refreshData = () => {
@@ -194,6 +229,7 @@ export default function InventoryTaskStaff() {
 
     // If report exists (already submitted or approved), load its data
     if (selectedReport) {
+      setInitializedDraftTaskId("");
       setInstrumentResults(selectedReport.instrumentResults || {});
       setContainerResults(selectedReport.containerResults || {});
       setLocationSummaries(selectedReport.locationSummaries || {});
@@ -229,10 +265,13 @@ export default function InventoryTaskStaff() {
         };
       });
 
-      setInstrumentResults(initInst);
-      setContainerResults(initCont);
-      setLocationSummaries(initLoc);
-      setGeneralNote("");
+      const savedDraft = readInspectionDraft(selectedTask.id, currentUser);
+
+      setInstrumentResults({ ...initInst, ...(savedDraft?.instrumentResults || {}) });
+      setContainerResults({ ...initCont, ...(savedDraft?.containerResults || {}) });
+      setLocationSummaries({ ...initLoc, ...(savedDraft?.locationSummaries || {}) });
+      setGeneralNote(typeof savedDraft?.generalNote === "string" ? savedDraft.generalNote : "");
+      setInitializedDraftTaskId(String(selectedTask.id));
 
       // If pending, mark as in_progress
       if (selectedTask.status === "pending") {
@@ -240,6 +279,24 @@ export default function InventoryTaskStaff() {
       }
     }
   }, [selectedTask?.id, selectedReport?.id]);
+
+  // Persist an in-progress inspection per user and task so work can resume after interruption.
+  useEffect(() => {
+    if (!selectedTask || isReadOnly || initializedDraftTaskId !== String(selectedTask.id)) return;
+
+    try {
+      localStorage.setItem(getInspectionDraftKey(selectedTask.id, currentUser), JSON.stringify({
+        version: 1,
+        savedAt: new Date().toISOString(),
+        instrumentResults,
+        containerResults,
+        locationSummaries,
+        generalNote,
+      }));
+    } catch (error) {
+      console.warn("Không thể lưu bản nháp kiểm kê:", error);
+    }
+  }, [selectedTask?.id, isReadOnly, initializedDraftTaskId, currentUser, instrumentResults, containerResults, locationSummaries, generalNote]);
 
   // Group items by location
   const groupedLocations = useMemo(() => {
@@ -378,39 +435,66 @@ export default function InventoryTaskStaff() {
   useEffect(() => {
     if (!selectedTask || isReadOnly) return;
 
-    let hasNew = false;
-    const nextContainers = { ...containerResults };
-    const nextLocSummaries = { ...locationSummaries };
+    setContainerResults((previous) => {
+      let changed = false;
+      const next = { ...previous };
 
-    groupedLocations.forEach((loc) => {
-      if (loc.locationType === "SPARE_PART") {
-        const expectedCount = loc.expectedCount ?? loc.containerItems.length;
-        if (nextLocSummaries[loc.locationId]?.actualContainerCount === undefined) {
-          nextLocSummaries[loc.locationId] = {
-            ...(nextLocSummaries[loc.locationId] || {}),
-            actualContainerCount: "", // Để trống, bắt buộc nhập
-          };
-          hasNew = true;
-        }
-
-        loc.containerItems.forEach((c) => {
-          if (!nextContainers[c.containerId]) {
-            nextContainers[c.containerId] = {
-              status: "", // Để trống, bắt buộc chọn
-              actualQuantity: "", // Để trống, bắt buộc nhập
-              note: "",
-            };
-            hasNew = true;
+      groupedLocations.forEach((loc) => {
+        [...(loc.containerItems || []), ...(loc.accessoryItems || [])].forEach((item) => {
+          const key = item.containerId || item.accessoryId || item.id;
+          if (key != null && !next[key]) {
+            next[key] = { status: "", actualQuantity: "", note: "" };
+            changed = true;
           }
         });
-      }
+      });
+
+      return changed ? next : previous;
     });
 
-    if (hasNew) {
-      setContainerResults(nextContainers);
-      setLocationSummaries(nextLocSummaries);
-    }
+    setLocationSummaries((previous) => {
+      let changed = false;
+      const next = { ...previous };
+
+      groupedLocations.forEach((loc) => {
+        if (loc.locationType === "SPARE_PART" && next[loc.locationId]?.actualContainerCount === undefined) {
+          next[loc.locationId] = {
+            ...(next[loc.locationId] || {}),
+            actualContainerCount: "",
+          };
+          changed = true;
+        }
+      });
+
+      return changed ? next : previous;
+    });
   }, [groupedLocations, selectedTask, isReadOnly]);
+
+  // The physical box total is derived from the inspection statuses below:
+  // every inspected box counts as one, except a box marked as completely lost.
+  useEffect(() => {
+    if (!selectedTask || isReadOnly) return;
+
+    setLocationSummaries((previous) => {
+      let changed = false;
+      const next = { ...previous };
+
+      groupedLocations.forEach((loc) => {
+        if (loc.locationType !== "SPARE_PART") return;
+        const actualContainerCount = getActualContainerCountFromStatuses(loc, containerResults);
+        const current = previous[loc.locationId]?.actualContainerCount;
+        if (current !== actualContainerCount) {
+          next[loc.locationId] = {
+            ...(previous[loc.locationId] || {}),
+            actualContainerCount,
+          };
+          changed = true;
+        }
+      });
+
+      return changed ? next : previous;
+    });
+  }, [containerResults, groupedLocations, selectedTask, isReadOnly]);
 
   // Handlers for instrument inspection
   const setInstrumentCondition = (instId, status) => {
@@ -441,17 +525,6 @@ export default function InventoryTaskStaff() {
   };
 
   // Handlers for spare part location & containers
-  const setLocationActualContainers = (locId, count) => {
-    if (isReadOnly) return;
-    setLocationSummaries((prev) => ({
-      ...prev,
-      [locId]: {
-        ...(prev[locId] || {}),
-        actualContainerCount: count === "" ? "" : Number(count),
-      },
-    }));
-  };
-
   const setLocationNote = (locId, note) => {
     if (isReadOnly) return;
     setLocationSummaries((prev) => ({
@@ -577,12 +650,12 @@ export default function InventoryTaskStaff() {
       return;
     }
 
-    // 2. Validation BẮT BUỘC: Số lượng thùng thực tế tại các kệ linh kiện
+    // 2. Số lượng thùng thực tế được tự động tổng hợp từ tình trạng từng thùng.
     const sparePartLocs = groupedLocations.filter((l) => l.locationType === "SPARE_PART");
     for (const loc of sparePartLocs) {
       const act = locationSummaries[loc.locationId]?.actualContainerCount;
       if (act === undefined || act === "" || act === null || Number(act) < 0) {
-        alert(`Vui lòng nhập số lượng thùng thực tế tại kệ: ${loc.locationCode} - ${loc.locationName || "Kệ linh kiện"}`);
+        alert(`Vui lòng chọn tình trạng cho tất cả thùng tại kệ: ${loc.locationCode} - ${loc.locationName || "Kệ linh kiện"}. Số lượng thùng thực tế sẽ được tự động tính.`);
         return;
       }
     }
@@ -697,6 +770,13 @@ export default function InventoryTaskStaff() {
         locationSummaries,
       });
 
+      try {
+        localStorage.removeItem(getInspectionDraftKey(selectedTask.id, currentUser));
+      } catch (error) {
+        console.warn("Không thể xóa bản nháp kiểm kê đã gửi:", error);
+      }
+      setInitializedDraftTaskId("");
+
       // Tự động gửi thông báo đến Owner (Người giao nhiệm vụ / Quản lý)
       try {
         const staffDisplayName = currentUser?.fullName || currentUser?.username || selectedTask.staffName || "Nhân viên kho";
@@ -744,7 +824,10 @@ export default function InventoryTaskStaff() {
     }
   };
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status, task = null) => {
+    if (task && isTaskOverdue(task)) {
+      return <span className="audit-badge badge-rejected"><AlertTriangle size={12} /> Quá hạn</span>;
+    }
     switch (status) {
       case "pending":
         return <span className="audit-badge badge-pending">Chờ thực hiện</span>;
@@ -844,7 +927,7 @@ export default function InventoryTaskStaff() {
                             {isSelected ? <CheckCircle2 size={16} /> : <ClipboardList size={16} />}
                             {isSelected ? "Đang xem" : "Xem nhiệm vụ"}
                           </span>
-                          {getStatusBadge(task.status)}
+                          {getStatusBadge(task.status, task)}
                         </span>
 
                         <span className="task-title-text">{task.title}</span>
@@ -882,7 +965,7 @@ export default function InventoryTaskStaff() {
                     <div className="banner-left">
                       <div className="banner-code-row">
                         <span className="code-pill">{selectedTask.id}</span>
-                        {getStatusBadge(selectedTask.status)}
+                        {getStatusBadge(selectedTask.status, selectedTask)}
                       </div>
                       <h2>{selectedTask.title}</h2>
                       <div className="staff-task-facts">
@@ -895,6 +978,19 @@ export default function InventoryTaskStaff() {
                   </div>
 
                   {/* Status Notices */}
+                  {isTaskOverdue(selectedTask) && (
+                    <div className="status-notice notice-rejected" role="alert">
+                      <AlertTriangle size={18} />
+                      <div>
+                        <strong>Nhiệm vụ đã quá hạn hoàn thành</strong>
+                        <p>
+                          {selectedTask.status === "submitted"
+                            ? "Kết quả đã được lưu và đang chờ Owner xác nhận."
+                            : "Kết quả đã kiểm vẫn được lưu. Vui lòng tiếp tục hoàn thành phần còn lại hoặc chờ Owner cập nhật thời hạn mới."}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                   {selectedTask.status === "submitted" && (
                     <div className="status-notice notice-submitted">
                       <Clock3 size={18} />
@@ -1001,15 +1097,16 @@ export default function InventoryTaskStaff() {
                                 <span className="checker-label">Kiểm tra số thùng tại kệ:</span>
                                 <span className="expected-badge">Hệ thống: <strong>{loc.expectedCount ?? loc.containerItems.length} thùng</strong></span>
                                 <div className="actual-input-group">
-                                  <span>Thực tế: *</span>
+                                  <span>Thực tế:</span>
                                   <input
                                     type="number"
                                     min="0"
-                                    disabled={isReadOnly}
-                                    placeholder="Nhập SL"
+                                    readOnly
+                                    placeholder="Tự động"
                                     aria-label={`Số thùng thực tế tại ${loc.locationCode}`}
+                                    aria-readonly="true"
+                                    title="Tự động tính theo tình trạng của từng thùng bên dưới"
                                     value={locationSummaries[loc.locationId]?.actualContainerCount ?? ""}
-                                    onChange={(e) => setLocationActualContainers(loc.locationId, e.target.value)}
                                   />
                                   <span>thùng</span>
                                 </div>
@@ -1019,7 +1116,7 @@ export default function InventoryTaskStaff() {
                                   const exp = loc.expectedCount ?? loc.containerItems.length;
                                   const act = locationSummaries[loc.locationId]?.actualContainerCount;
                                   if (act === undefined || act === "" || act === null) {
-                                    return <span className="eval-badge eval-pending">Chưa nhập SL</span>;
+                                    return <span className="eval-badge eval-pending">Chưa đủ tình trạng thùng</span>;
                                   }
                                   if (Number(act) === exp) {
                                     return <span className="eval-badge eval-matched">Đủ thùng</span>;

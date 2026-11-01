@@ -118,6 +118,34 @@ export const getContainerBadgeClass = (rawStatus) => {
   return "res-badge res-box";
 };
 
+const getLocalDateInputValue = (date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const isValidDateInputValue = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+};
+
+const getAssignmentErrorMessage = (error) => {
+  const responseData = error?.response?.data;
+  return responseData?.error?.message
+    || responseData?.message
+    || error?.message
+    || "Không thể giao nhiệm vụ kiểm kê. Vui lòng thử lại.";
+};
+
+const isTaskOverdue = (task) => Boolean(
+  task?.deadline
+  && task.deadline < getLocalDateInputValue()
+  && !["approved", "completed", "cancelled", "canceled"].includes(task.status)
+);
+
 export default function InventoryTaskAssignment() {
   const navigate = useNavigate();
   const currentUser = getCurrentUser();
@@ -170,6 +198,8 @@ export default function InventoryTaskAssignment() {
   const [managerNotes, setManagerNotes] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
   const [showRejectInput, setShowRejectInput] = useState(false);
+  const [extensionDeadline, setExtensionDeadline] = useState("");
+  const [extensionReason, setExtensionReason] = useState("");
 
   // Create Task Form State
   const [formTitle, setFormTitle] = useState("");
@@ -637,19 +667,27 @@ export default function InventoryTaskAssignment() {
   const handleCreateTask = async (e) => {
     e.preventDefault();
 
-    if (!formStaffId) {
-      await modal.alert("Vui lòng chọn nhân viên kho phụ trách.", "Thông báo", { variant: "warning" });
+    const today = getLocalDateInputValue();
+    const validationErrors = [];
+
+    if (!formStaffId) validationErrors.push("Vui lòng chọn nhân viên kho phụ trách.");
+    if (!formDeadline) {
+      validationErrors.push("Vui lòng chọn hạn hoàn thành.");
+    } else if (!isValidDateInputValue(formDeadline)) {
+      validationErrors.push("Hạn hoàn thành không hợp lệ.");
+    } else if (formDeadline < today) {
+      validationErrors.push("Hạn hoàn thành không được là ngày trong quá khứ.");
+    }
+    if (selectedLocationIds.size === 0) validationErrors.push("Vui lòng chọn ít nhất 1 vị trí để kiểm kê.");
+
+    if (validationErrors.length > 0) {
+      await modal.alert(validationErrors.join("\n"), "Vui lòng kiểm tra thông tin", { variant: "warning" });
       return;
     }
 
     const assignedStaff = warehouseStaffUsers.find((u) => String(u.userId || u.id) === String(formStaffId));
     if (!assignedStaff) {
       await modal.alert("Chỉ được phân công cho nhân viên có vai trò Nhân viên kho (Warehouse Staff).", "Thông báo", { variant: "warning" });
-      return;
-    }
-
-    if (selectedLocationIds.size === 0) {
-      await modal.alert("Vui lòng chọn ít nhất 1 vị trí để kiểm kê.", "Thông báo", { variant: "warning" });
       return;
     }
 
@@ -739,7 +777,7 @@ export default function InventoryTaskAssignment() {
       title: formTitle.trim() || defaultTitle,
       staffId: formStaffId,
       staffName,
-      deadline: formDeadline || new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10),
+      deadline: formDeadline,
       note: formNote,
       selectedLocations: selectedLocs.map((l) => ({
         locationId: l.locationId,
@@ -795,7 +833,7 @@ export default function InventoryTaskAssignment() {
     refreshTasks();
     await modal.alert("Đã phân công nhiệm vụ kiểm kê thành công!", "Thành công", { variant: "success" });
     } catch (error) {
-      await modal.alert(error.response?.data?.error?.message || "Không thể giao nhiệm vụ kiểm kê. Vui lòng thử lại.", "Lỗi", { variant: "danger" });
+      await modal.alert(getAssignmentErrorMessage(error), "Không thể giao nhiệm vụ", { variant: "danger" });
     } finally {
       setAssignmentLoading(false);
     }
@@ -847,6 +885,8 @@ export default function InventoryTaskAssignment() {
     setManagerNotes(task.managerNotes || "");
     setRejectionReason("");
     setShowRejectInput(false);
+    setExtensionDeadline("");
+    setExtensionReason("");
   };
 
   const [searchParams] = useSearchParams();
@@ -972,7 +1012,44 @@ export default function InventoryTaskAssignment() {
     }
   };
 
-  const getStatusBadge = (status) => {
+  const handleExtendDeadline = async () => {
+    if (!reviewTask || actionLoading) return;
+    if (!extensionDeadline) {
+      await modal.alert("Vui lòng chọn thời hạn mới.", "Thiếu thông tin", { variant: "warning" });
+      return;
+    }
+    if (extensionDeadline <= reviewTask.deadline || extensionDeadline < getLocalDateInputValue()) {
+      await modal.alert("Thời hạn mới phải sau thời hạn hiện tại và không nằm trong quá khứ.", "Thời hạn không hợp lệ", { variant: "warning" });
+      return;
+    }
+    if (!extensionReason.trim()) {
+      await modal.alert("Vui lòng nhập lý do gia hạn.", "Thiếu lý do gia hạn", { variant: "warning" });
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      const updatedTask = await inventoryAuditService.updateTask(reviewTask.id, {
+        deadline: extensionDeadline,
+        extensionReason: extensionReason.trim(),
+      });
+      setReviewTask(updatedTask);
+      setExtensionDeadline("");
+      setExtensionReason("");
+      refreshTasks();
+      await modal.alert("Đã cập nhật thời hạn mới và lưu lịch sử gia hạn.", "Gia hạn thành công", { variant: "success" });
+    } catch (error) {
+      await modal.alert(getAssignmentErrorMessage(error), "Không thể gia hạn", { variant: "danger" });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const getStatusBadge = (status, task = null) => {
+    if (task && isTaskOverdue(task)) {
+      const overdueLabel = status === "submitted" ? "Quá hạn · Chờ Owner duyệt" : "Quá hạn";
+      return <span className="audit-badge badge-rejected"><AlertTriangle size={12} /> {overdueLabel}</span>;
+    }
     switch (status) {
       case "pending":
         return <span className="audit-badge badge-pending">Chờ thực hiện</span>;
@@ -995,7 +1072,7 @@ export default function InventoryTaskAssignment() {
   const activeReport = reportVersions.find(report => report.id === selectedReportId) || latestReport;
   const isLatestReport = Boolean(latestReport && activeReport?.id === latestReport.id);
   const taskHistory = getTaskAuditHistory(reviewTask, latestReport);
-  const historyActionNames = { assigned: "Giao nhiệm vụ", in_progress: "Bắt đầu / tiếp tục kiểm kê", submitted: "Gửi kết quả — Chờ Owner duyệt", rejected: "Yêu cầu kiểm lại", approved: "Owner phê duyệt" };
+  const historyActionNames = { assigned: "Giao nhiệm vụ", in_progress: "Bắt đầu / tiếp tục kiểm kê", submitted: "Gửi kết quả — Chờ Owner duyệt", rejected: "Yêu cầu kiểm lại", approved: "Owner phê duyệt", deadline_extended: "Gia hạn nhiệm vụ" };
   const reviewLocations = activeReport?.locations || reviewTask?.locations || [];
   const locationDisplay = item => getAuditLocation(item, reviewLocations, enrichedLocations);
 
@@ -1174,9 +1251,10 @@ export default function InventoryTaskAssignment() {
                     const newDamagedCount = taskReport?.findings?.newDamagedCount || task.findingsSummary?.newDamagedCount || 0;
                     const lostCount = taskReport?.findings?.lostCount || task.findingsSummary?.lostCount || 0;
                     const isSubmitted = task.status === "submitted";
+                    const overdue = isTaskOverdue(task);
 
                     return (
-                      <tr key={task.id} className={isSubmitted ? "row-submitted" : ""}>
+                      <tr key={task.id} className={`${isSubmitted ? "row-submitted" : ""} ${overdue ? "row-overdue" : ""}`}>
                         <td>
                           <span className="task-id-code">{task.id}</span>
                           <div className="task-created-time">
@@ -1207,12 +1285,12 @@ export default function InventoryTaskAssignment() {
                           </div>
                         </td>
                         <td>
-                          <div className="deadline-cell">
+                          <div className={`deadline-cell ${overdue ? "text-danger" : ""}`}>
                             <Clock size={13} />
                             <span>{task.deadline ? new Date(task.deadline).toLocaleDateString("vi-VN") : "—"}</span>
                           </div>
                         </td>
-                        <td>{getStatusBadge(task.status)}</td>
+                        <td>{getStatusBadge(task.status, task)}</td>
                         <td>
                           {task.status === "pending" || task.status === "in_progress" ? (
                             <span className="findings-hint text-muted">Đang chờ thực hiện...</span>
@@ -1298,7 +1376,7 @@ export default function InventoryTaskAssignment() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateTask} className="modal-body-form assignment-form">
+            <form onSubmit={handleCreateTask} noValidate className="modal-body-form assignment-form">
               <div className="assignment-form-content">
               <section className="assignment-details" aria-labelledby="assignment-details-title">
                 <h3 id="assignment-details-title"><ClipboardList size={18} /> Thông tin nhiệm vụ</h3>
@@ -1342,6 +1420,7 @@ export default function InventoryTaskAssignment() {
                     id="assignment-deadline"
                     required
                     type="date"
+                    min={getLocalDateInputValue()}
                     value={formDeadline}
                     onChange={(e) => setFormDeadline(e.target.value)}
                   />
@@ -1696,7 +1775,7 @@ export default function InventoryTaskAssignment() {
                 <button
                   type="submit"
                   className="stocktake-primary-btn"
-                  disabled={assignmentLoading || selectedLocationIds.size === 0 || !formStaffId || !formDeadline}
+                  disabled={assignmentLoading}
                 >
                   <Send size={16} /> {assignmentLoading ? "Đang giao nhiệm vụ..." : "Giao nhiệm vụ"}
                 </button>
@@ -1715,7 +1794,7 @@ export default function InventoryTaskAssignment() {
               <div>
                 <div className="modal-eyebrow-row">
                   <span className="code-pill">{reviewTask.id}</span>
-                  {getStatusBadge(reviewTask.status)}
+                  {getStatusBadge(reviewTask.status, reviewTask)}
                 </div>
                 <h2>{reviewTask.title}</h2>
                 <p>
@@ -1737,6 +1816,43 @@ export default function InventoryTaskAssignment() {
               {reviewTask.stockApplicationError && <p role="alert" className="audit-history-hint">
                 Chưa cập nhật được tồn kho: {reviewTask.stockApplicationError}
               </p>}
+              {isTaskOverdue(reviewTask) && (
+                <section className="assignment-details" aria-labelledby="deadline-extension-title">
+                  <h3 id="deadline-extension-title"><Clock size={18} /> Xử lý nhiệm vụ quá hạn</h3>
+                  <p className="audit-history-hint">
+                    Nhiệm vụ vẫn giữ trạng thái hiện tại. Nhân viên có thể tiếp tục kiểm kê; Owner có thể đặt thời hạn mới bên dưới.
+                  </p>
+                  <div className="form-meta-grid">
+                    <div className="form-field">
+                      <label htmlFor="extension-deadline">Thời hạn mới <span className="assignment-required">*</span></label>
+                      <input
+                        id="extension-deadline"
+                        type="date"
+                        min={getLocalDateInputValue()}
+                        value={extensionDeadline}
+                        onChange={(event) => setExtensionDeadline(event.target.value)}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="extension-reason">Lý do gia hạn <span className="assignment-required">*</span></label>
+                      <input
+                        id="extension-reason"
+                        type="text"
+                        maxLength={500}
+                        placeholder="Nhập lý do cần gia hạn nhiệm vụ..."
+                        value={extensionReason}
+                        onChange={(event) => setExtensionReason(event.target.value)}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>&nbsp;</label>
+                      <button type="button" className="stocktake-primary-btn" disabled={actionLoading} onClick={handleExtendDeadline}>
+                        <Clock size={15} /> {actionLoading ? "Đang cập nhật..." : "Cập nhật thời hạn"}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              )}
               <section className="audit-review-history" aria-label="Lịch sử kiểm kê">
                 <h3><History size={18} aria-hidden="true" /> Lịch sử & truy vết</h3>
                 <details>

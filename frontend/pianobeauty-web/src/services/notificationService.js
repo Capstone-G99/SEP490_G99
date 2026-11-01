@@ -203,6 +203,30 @@ export const notificationService = {
             targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã được duyệt",
             desc: `Kết quả nhiệm vụ "${task.title}" đã được phê duyệt và hoàn tất.`, createdAt: task.approvedAt,
           });
+          const today = new Date();
+          const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+          const terminalStatuses = ["approved", "completed", "cancelled", "canceled"];
+          const overdue = task.deadline && task.deadline < localToday && !terminalStatuses.includes(task.status);
+          if (overdue && task.status !== "submitted") events.push({
+            key: `audit_overdue_staff_${task.id}_${task.deadline}`, type: "INVENTORY_TASK_OVERDUE", role: "WAREHOUSE_STAFF",
+            targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã quá hạn",
+            desc: `Nhiệm vụ "${task.title}" đã quá hạn ${task.deadline}. Vui lòng tiếp tục và hoàn thành phần còn lại.`, createdAt: new Date().toISOString(),
+          });
+          if (overdue) events.push({
+            key: `audit_overdue_owner_${task.id}_${task.deadline}`, type: "INVENTORY_TASK_OVERDUE", role: "OWNER",
+            targetUserId: task.createdById, title: task.status === "submitted" ? "Báo cáo quá hạn đang chờ xác nhận" : "Nhiệm vụ kiểm kê đã quá hạn",
+            desc: task.status === "submitted"
+              ? `${task.staffName} đã gửi kết quả nhiệm vụ "${task.title}". Vui lòng xác nhận kết quả.`
+              : `Nhiệm vụ "${task.title}" của ${task.staffName} đã quá hạn ${task.deadline}. Vui lòng theo dõi hoặc gia hạn.`,
+            createdAt: new Date().toISOString(),
+          });
+          const latestExtension = task.deadlineExtensions?.[task.deadlineExtensions.length - 1];
+          if (latestExtension) events.push({
+            key: `audit_extended_${task.id}_${latestExtension.id || latestExtension.extendedAt}`, type: "INVENTORY_TASK_EXTENDED", role: "WAREHOUSE_STAFF",
+            targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã được gia hạn",
+            desc: `Nhiệm vụ "${task.title}" được gia hạn đến ${latestExtension.newDeadline}. Lý do: ${latestExtension.reason}.`,
+            createdAt: latestExtension.extendedAt,
+          });
           for (const event of events) {
             if (event.targetUserId == null || list.some(n => n.dedupKey === event.key)) continue;
             list.unshift({ ...event, id: `notif_${event.key}`, dedupKey: event.key,
