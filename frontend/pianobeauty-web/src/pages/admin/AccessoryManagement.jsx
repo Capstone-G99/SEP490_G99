@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Package,
   PackageOpen,
@@ -13,13 +13,14 @@ import {
   AlertTriangle,
   CheckCircle2,
   Tag,
-  Filter,
   MapPin,
   Layers,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   TrendingDown,
   DollarSign,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
@@ -54,7 +55,6 @@ const EMPTY_FORM = {
   unit: "Cái",
   stockQuantity: 1,
   purchasePrice: 0,
-  unitPrice: 0,
   locationId: "",
   notes: "",
 };
@@ -94,8 +94,10 @@ export default function AccessoryManagement() {
   // Filters
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [locationFilter, setLocationFilter] = useState("");
-  const [stockStatusFilter, setStockStatusFilter] = useState("all"); // 'all' | 'in_stock' | 'low_stock' | 'out_of_stock'
+  const [locationZoneFilter, setLocationZoneFilter] = useState("");
+  const [locationAisleFilter, setLocationAisleFilter] = useState("");
+  const [isLocationPopoverOpen, setIsLocationPopoverOpen] = useState(false);
+  const locationPopoverRef = useRef(null);
   const [page, setPage] = useState(1);
 
   // Modals
@@ -108,6 +110,27 @@ export default function AccessoryManagement() {
   const [viewingItem, setViewingItem] = useState(null);
   const [deletingItem, setDeletingItem] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const accessoryLocations = useMemo(() => {
+    const typedLocations = locations.filter((location) => String(location.locationType || "").toUpperCase() === "ACCESSORY");
+    return typedLocations.length > 0 ? typedLocations : locations;
+  }, [locations]);
+  const locationZones = useMemo(() => [...new Set(accessoryLocations.map((location) => location.zone || "Khu vực chung").filter(Boolean))], [accessoryLocations]);
+  const locationAisles = useMemo(() => [...new Set(accessoryLocations
+    .filter((location) => (location.zone || "Khu vực chung") === locationZoneFilter)
+    .map((location) => location.aisle || "Dãy chung")
+    .filter(Boolean))], [accessoryLocations, locationZoneFilter]);
+
+  useEffect(() => {
+    if (!isLocationPopoverOpen) return undefined;
+    const handleOutsideClick = (event) => {
+      if (locationPopoverRef.current && !locationPopoverRef.current.contains(event.target)) {
+        setIsLocationPopoverOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [isLocationPopoverOpen]);
 
   // Load locations and accessories
   const loadData = async () => {
@@ -148,32 +171,29 @@ export default function AccessoryManagement() {
       }
 
       // Category filter
-      if (categoryFilter && it.category !== categoryFilter) {
+      if (categoryFilter.trim() && !(it.category || "").toLowerCase().includes(categoryFilter.trim().toLowerCase())) {
         return false;
       }
 
       // Location filter
-      if (locationFilter) {
-        if (Number(it.locationId) !== Number(locationFilter)) {
-          return false;
-        }
+      if (locationZoneFilter || locationAisleFilter) {
+        const location = locations.find((loc) => Number(loc.locationId) === Number(it.locationId)) || it.location;
+        const zone = location?.zone || "Khu vực chung";
+        const aisle = location?.aisle || "Dãy chung";
+        if (locationZoneFilter && zone !== locationZoneFilter) return false;
+        if (locationAisleFilter && aisle !== locationAisleFilter) return false;
       }
-
-      // Stock status filter
-      if (stockStatusFilter === "in_stock" && it.stockQuantity <= 5) return false;
-      if (stockStatusFilter === "low_stock" && (it.stockQuantity <= 0 || it.stockQuantity > 5)) return false;
-      if (stockStatusFilter === "out_of_stock" && it.stockQuantity > 0) return false;
 
       return true;
     });
-  }, [items, search, categoryFilter, locationFilter, stockStatusFilter]);
+  }, [items, locations, search, categoryFilter, locationZoneFilter, locationAisleFilter]);
 
   // KPI Metrics
   const kpis = useMemo(() => {
     const totalKinds = items.length;
     const totalStock = items.reduce((sum, it) => sum + (Number(it.stockQuantity) || 0), 0);
     const totalValue = items.reduce((sum, it) => {
-      const price = Number(it.unitPrice || it.purchasePrice || 0);
+      const price = Number(it.purchasePrice || 0);
       return sum + (Number(it.stockQuantity) || 0) * price;
     }, 0);
     const lowOrOutStock = items.filter((it) => (Number(it.stockQuantity) || 0) <= 5).length;
@@ -191,7 +211,7 @@ export default function AccessoryManagement() {
   // Reset page when filter changes
   useEffect(() => {
     setPage(1);
-  }, [search, categoryFilter, locationFilter, stockStatusFilter]);
+  }, [search, categoryFilter, locationZoneFilter, locationAisleFilter]);
 
   // Toast auto-hide
   useEffect(() => {
@@ -228,7 +248,6 @@ export default function AccessoryManagement() {
       unit: item.unit || "Cái",
       stockQuantity: item.stockQuantity ?? 1,
       purchasePrice: item.purchasePrice || 0,
-      unitPrice: item.unitPrice || 0,
       locationId: item.locationId || "",
       notes: item.notes || "",
     });
@@ -264,7 +283,8 @@ export default function AccessoryManagement() {
         unit: formData.unit || "Cái",
         stockQuantity: Number(formData.stockQuantity) || 0,
         purchasePrice: Math.max(0, Number(formData.purchasePrice) || 0),
-        unitPrice: Math.max(0, Number(formData.unitPrice) || 0),
+        // Preserve an existing legacy selling price without exposing it in this inventory form.
+        ...(editingItem ? { unitPrice: Math.max(0, Number(editingItem.unitPrice) || 0) } : {}),
         // Updates omit location entirely so an information edit cannot move stock.
         ...(!editingItem ? { locationId: formData.locationId ? Number(formData.locationId) : null } : {}),
         notes: formData.notes?.trim() || null,
@@ -290,6 +310,11 @@ export default function AccessoryManagement() {
   // Confirm Delete
   const handleDelete = async () => {
     if (!deletingItem) return;
+    if (Number(deletingItem.stockQuantity) > 0) {
+      setDeletingItem(null);
+      setError("Không thể xóa phụ kiện khi vẫn còn tồn kho.");
+      return;
+    }
     setIsDeleting(true);
     try {
       await accessoryService.remove(deletingItem.accessoryId);
@@ -347,9 +372,34 @@ export default function AccessoryManagement() {
           <div className="am-card">
             {/* Toolbar */}
             <div className="am-toolbar">
+              <div className="am-toolbar-heading">
+                <div className="am-toolbar-title">
+                  <span className="am-toolbar-title-icon"><SlidersHorizontal size={17} /></span>
+                  <div>
+                    <strong>Bộ lọc danh sách</strong>
+                    <small>{filteredItems.length} phụ kiện phù hợp</small>
+                  </div>
+                </div>
+                {(search || categoryFilter || locationZoneFilter || locationAisleFilter) && (
+                  <button
+                    type="button"
+                    className="am-clear-filters"
+                    onClick={() => {
+                      setSearch("");
+                      setCategoryFilter("");
+                      setLocationZoneFilter("");
+                      setLocationAisleFilter("");
+                    }}
+                  >
+                    <X size={14} /> Xóa bộ lọc
+                  </button>
+                )}
+              </div>
               <div className="am-filter-group">
                 {/* Search */}
-                <div className="am-search-wrap">
+                <div className="am-filter-field am-filter-field-search">
+                  <label>Tìm kiếm</label>
+                  <div className="am-search-wrap">
                   <Search size={16} className="am-search-icon" />
                   <input
                     type="text"
@@ -368,62 +418,67 @@ export default function AccessoryManagement() {
                       <X size={14} />
                     </button>
                   )}
+                  </div>
                 </div>
 
                 {/* Category Filter */}
-                <select
-                  className="am-select"
+                <div className="am-filter-field">
+                  <label>Phân loại</label>
+                  <div className="am-category-filter-wrap">
+                  <Tag size={15} />
+                  <input
+                  type="text"
+                  className="am-filter-input"
+                  placeholder="Nhập phân loại..."
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                >
-                  <option value="">Tất cả phân loại</option>
-                  {CATEGORY_OPTIONS.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+                  aria-label="Lọc theo phân loại"
+                  />
+                  {categoryFilter && <button type="button" onClick={() => setCategoryFilter("")} aria-label="Xóa lọc phân loại"><X size={13} /></button>}
+                  </div>
+                </div>
 
                 {/* Location Filter */}
-                <select
-                  className="am-select"
-                  value={locationFilter}
-                  onChange={(e) => setLocationFilter(e.target.value)}
-                >
-                  <option value="">Tất cả vị trí kệ</option>
-                  {locations.map((loc) => (
-                    <option key={loc.locationId} value={loc.locationId}>
-                      {loc.locationCode} - {loc.locationName}
-                    </option>
-                  ))}
-                </select>
-
-                {/* Stock Status Filter */}
-                <select
-                  className="am-select"
-                  value={stockStatusFilter}
-                  onChange={(e) => setStockStatusFilter(e.target.value)}
-                >
-                  <option value="all">Tất cả tình trạng</option>
-                  <option value="in_stock">Còn hàng dồi dào (&gt; 5)</option>
-                  <option value="low_stock">Sắp hết hàng (1 - 5)</option>
-                  <option value="out_of_stock">Hết hàng (0)</option>
-                </select>
-
-                {(search || categoryFilter || locationFilter || stockStatusFilter !== "all") && (
-                  <button
-                    type="button"
-                    className="am-btn am-btn-ghost"
-                    onClick={() => {
-                      setSearch("");
-                      setCategoryFilter("");
-                      setLocationFilter("");
-                      setStockStatusFilter("all");
-                    }}
-                  >
-                    <X size={14} /> Xóa bộ lọc
+                <div className="am-filter-field">
+                  <label>Vị trí lưu kho</label>
+                  <div className="am-location-filter-wrap" ref={locationPopoverRef}>
+                  <button type="button" className={`am-location-filter-trigger ${locationZoneFilter ? "has-value" : ""}`} onClick={() => setIsLocationPopoverOpen((open) => !open)}>
+                    <MapPin size={15} />
+                    <span>{locationAisleFilter ? `${locationZoneFilter} › ${locationAisleFilter}` : locationZoneFilter ? `${locationZoneFilter} › Tất cả dãy` : "Tất cả vị trí"}</span>
+                    <ChevronDown size={14} className={isLocationPopoverOpen ? "is-open" : ""} />
                   </button>
-                )}
+
+                  {isLocationPopoverOpen && (
+                    <div className="am-location-popover">
+                      <div className="am-location-popover-header">
+                        <div><strong>Lọc vị trí</strong><small>Kết quả cập nhật ngay khi chọn</small></div>
+                        <button type="button" onClick={() => setIsLocationPopoverOpen(false)} aria-label="Đóng"><X size={15} /></button>
+                      </div>
+                      <div className="am-location-steps">
+                        <span className={locationZoneFilter ? "complete" : "active"}>Khu vực</span>
+                        <ChevronRight size={13} />
+                        <span className={locationAisleFilter ? "complete" : locationZoneFilter ? "active" : ""}>Dãy</span>
+                      </div>
+                      <div className="am-location-options">
+                        {!locationZoneFilter && locationZones.map((zone) => (
+                          <button key={zone} type="button" onClick={() => { setLocationZoneFilter(zone); setLocationAisleFilter(""); }}>
+                            <Layers size={16} /><span>{zone}</span><ChevronRight size={14} />
+                          </button>
+                        ))}
+                        {locationZoneFilter && locationAisles.map((aisle) => (
+                          <button key={aisle} type="button" className={locationAisleFilter === aisle ? "selected" : ""} onClick={() => setLocationAisleFilter(aisle)}>
+                            <MapPin size={16} /><span>{aisle}</span>{locationAisleFilter === aisle && <CheckCircle2 size={14} />}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="am-location-popover-footer">
+                        {locationZoneFilter && <button type="button" className="am-location-back" onClick={() => { setLocationZoneFilter(""); setLocationAisleFilter(""); }}><ChevronLeft size={14} /> Chọn khu vực khác</button>}
+                        {(locationZoneFilter || locationAisleFilter) && <button type="button" className="am-location-clear" onClick={() => { setLocationZoneFilter(""); setLocationAisleFilter(""); }}><X size={13} /> Xóa lọc</button>}
+                      </div>
+                    </div>
+                  )}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -439,21 +494,20 @@ export default function AccessoryManagement() {
                     <th style={{ width: "180px" }}>Vị Trí Lưu Kho</th>
                     <th style={{ width: "130px", textAlign: "center" }}>Tồn Kho</th>
                     <th style={{ width: "130px", textAlign: "right" }}>Giá Nhập (đ)</th>
-                    <th style={{ width: "130px", textAlign: "right" }}>Giá Bán (đ)</th>
                     <th style={{ width: "110px", textAlign: "center" }}>Thao Tác</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan="9" className="am-empty-state">
+                      <td colSpan="8" className="am-empty-state">
                         <RefreshCw size={24} className="spm-spin am-empty-icon" />
                         <div>Đang tải dữ liệu phụ kiện kho...</div>
                       </td>
                     </tr>
                   ) : pagedItems.length === 0 ? (
                     <tr>
-                      <td colSpan="9" className="am-empty-state">
+                      <td colSpan="8" className="am-empty-state">
                         <PackageOpen size={36} className="am-empty-icon" />
                         <div style={{ fontWeight: 600, color: "#475569" }}>
                           Không tìm thấy phụ kiện nào
@@ -511,11 +565,6 @@ export default function AccessoryManagement() {
                               ? `${Math.round(item.purchasePrice).toLocaleString()} đ`
                               : "—"}
                           </td>
-                          <td style={{ textAlign: "right" }} className="am-price">
-                            {Number(item.unitPrice || 0) > 0
-                              ? `${Math.round(item.unitPrice).toLocaleString()} đ`
-                              : "—"}
-                          </td>
                           <td>
                             <div className="am-actions-col" style={{ justifyContent: "center" }}>
                               <button
@@ -537,8 +586,10 @@ export default function AccessoryManagement() {
                               <button
                                 type="button"
                                 className="am-icon-btn danger"
-                                title="Xóa phụ kiện"
+                                title={qty > 0 ? `Không thể xóa vì còn ${qty} ${item.unit || "cái"} trong kho` : "Xóa phụ kiện"}
                                 onClick={() => setDeletingItem(item)}
+                                disabled={qty > 0}
+                                aria-disabled={qty > 0}
                               >
                                 <Trash2 size={15} />
                               </button>
@@ -749,30 +800,17 @@ export default function AccessoryManagement() {
                       onChange={(e) => setFormData({ ...formData, purchasePrice: e.target.value })}
                     />
                   </div>
-{/* Giá bán niêm yết */}
-                  <div className="am-form-group">
-                    <label className="am-label" htmlFor="am-sale-price">Đơn giá bán niêm yết (VNĐ)</label>
-                    <input id="am-sale-price"
-                      type="number"
-                      min="0"
-                      step="1000"
-                      className="am-input"
-                      value={formData.unitPrice}
-                      onChange={(e) => setFormData({ ...formData, unitPrice: e.target.value })}
-                    />
-                  </div>
 </div>
 </section>
 <section className="am-form-section">
   <div className="am-form-section-heading">
-    <h4 className="am-form-section-title" id="am-storage-label"><MapPin size={16} /> Vị trí kệ lưu trữ</h4>
+    <h4 className="am-form-section-title" id="am-storage-label"><MapPin size={16} /> Vị trí lưu kho</h4>
     <span className="am-readonly-badge">Chỉ xem</span>
   </div>
   <div className="am-storage-value" role="group" aria-labelledby="am-storage-label">
     <MapPin size={20} aria-hidden="true" />
     <div>
-      <strong>{formLocation?.locationCode || (formLocationId ? 'Vị trí #' + formLocationId : 'Chưa xếp vị trí kho')}</strong>
-      {formLocation && <p>{[formLocation.zone, formLocation.aisle, formLocation.rack ? 'Ô ' + formLocation.rack : formLocation.locationName].filter(Boolean).join(' › ') || formLocation.locationName}</p>}
+      <strong>{formLocation ? `${formLocation.zone || "Khu vực chung"} - ${formLocation.aisle || "Dãy chung"}` : (formLocationId ? `Vị trí #${formLocationId}` : "Chưa xếp vị trí kho")}</strong>
     </div>
   </div>
   <p className="am-field-hint">Vị trí được ghi nhận từ hoạt động nhập kho hoặc điều chuyển.</p>
@@ -875,7 +913,7 @@ export default function AccessoryManagement() {
                   <div className="am-detail-val">
                     {(() => {
                       const l = locations.find((loc) => Number(loc.locationId) === Number(viewingItem.locationId)) || viewingItem.location;
-                      return l ? `${l.locationCode} - ${l.locationName}` : "Chưa có vị trí";
+                      return l ? `${l.zone || "Khu vực chung"} - ${l.aisle || "Dãy chung"}` : "Chưa có vị trí";
                     })()}
                   </div>
                 </div>
@@ -885,15 +923,6 @@ export default function AccessoryManagement() {
                   <div className="am-detail-val">
                     {Number(viewingItem.purchasePrice || 0) > 0
                       ? `${Math.round(viewingItem.purchasePrice).toLocaleString()} đ`
-                      : "—"}
-                  </div>
-                </div>
-
-                <div className="am-detail-item">
-                  <div className="am-detail-lbl">Đơn giá bán niêm yết</div>
-                  <div className="am-detail-val">
-                    {Number(viewingItem.unitPrice || 0) > 0
-                      ? `${Math.round(viewingItem.unitPrice).toLocaleString()} đ`
                       : "—"}
                   </div>
                 </div>

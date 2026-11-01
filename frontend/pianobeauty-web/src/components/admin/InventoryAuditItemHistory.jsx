@@ -4,7 +4,8 @@ import inventoryAuditService from '../../api/inventoryAuditService.js';
 import { auditItemKey, getAuditLocation, getItemAuditHistory, formatAuditTime } from '../../services/inventoryAuditReview.js';
 
 const actionNames = { Inbound: 'Nhập kho', Receipt: 'Nhập kho', Receiving: 'Nhập kho', Outbound: 'Xuất kho',
-  TransferIn: 'Chuyển vào vị trí', TransferOut: 'Chuyển khỏi vị trí', Adjustment: 'Điều chỉnh tồn kho', Return: 'Hoàn trả' };
+  TransferIn: 'Chuyển vào vị trí', TransferOut: 'Chuyển khỏi vị trí', Adjustment: 'Điều chỉnh tồn kho', Return: 'Hoàn trả',
+  PickingCompleted: 'Đã soạn hàng', Restocked: 'Đã xếp lại vào kho' };
 const statusNames = { normal: 'Bình thường', good: 'Đầy đủ & Nguyên vẹn', shortage: 'Hao hụt', surplus: 'Dư thừa',
   lost: 'Bị mất', damaged: 'Hư hỏng', damaged_box: 'Hư bao bì' };
 
@@ -42,6 +43,7 @@ export default function InventoryAuditItemHistory({ item, taskId, tasks, reports
             {event.fromLocationId != null && `Từ: ${locationName(event.fromLocationId)}`}
             {event.fromLocationId != null && event.toLocationId != null && ' → '}
             {event.toLocationId != null && `Đến: ${locationName(event.toLocationId)}`}
+            {event.action === 'PickingCompleted' && ' → Đến: Đã soạn hàng'}
           </span>}
           {event.note && <p>{event.note}</p>}
         </li>)}

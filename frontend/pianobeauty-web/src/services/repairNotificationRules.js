@@ -5,7 +5,7 @@ export function buildRepairNotFoundNotification(order) {
   const orderId = order.repairOrderId ?? order.id;
   if (orderId == null) return null;
   const serial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
-  const source = order.sourceHandoverCode ? ` · Đơn bàn giao ${order.sourceHandoverCode}` : '';
+  const source = order.sourceHandoverCode ? ` · Đơn xuất hàng ${order.sourceHandoverCode}` : '';
   return {
     dedupKey: `repair_order_not_found_${orderId}`,
     type: 'REPAIR_ORDER_NOT_FOUND',

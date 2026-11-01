@@ -343,26 +343,59 @@
 /* Toolbar */
 .repair-toolbar {
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px 20px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  background: linear-gradient(180deg, #ffffff 0%, #fbfcff 100%);
+}
+
+.repair-toolbar-heading {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 20px;
-  border-bottom: 1px solid #e2e8f0;
-  background: #ffffff;
+}
+
+.repair-toolbar-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.repair-toolbar-heading strong {
+  display: block;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.repair-toolbar-heading small {
+  display: block;
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.repair-toolbar-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 9px;
+  color: #6d28d9;
+  background: #ede9fe;
 }
 
 .repair-filters {
-  display: flex;
-  flex: 1;
-  align-items: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(150px, 190px) auto auto;
+  align-items: end;
+  gap: 12px;
 }
 
 .repair-search {
   display: flex;
-  flex: 1 1 260px;
-  max-width: 380px;
   align-items: center;
   gap: 8px;
   height: 40px;
@@ -372,6 +405,24 @@
   color: #94a3b8;
   background: #ffffff;
 }
+
+.repair-search-field { min-width: 0; }
+
+.repair-search button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  color: #94a3b8;
+  background: transparent;
+  cursor: pointer;
+}
+
+.repair-search button:hover { color: #475569; background: #f1f5f9; }
 
 .repair-search:focus-within {
   border-color: #7c3aed;
@@ -419,6 +470,37 @@
   box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.1);
 }
 
+.repair-date-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.repair-date-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.repair-date-filter-group > div {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.repair-date-filter-group .repair-filter-field { gap: 3px; }
+.repair-date-filter-group .repair-filter-field > span { font-size: 9px; }
+.repair-date-filter-group .repair-filter-field input { height: 32px; border-color: #e2e8f0; }
+.repair-date-separator { align-self: center; margin-top: 12px; color: #94a3b8; font-weight: 700; }
+
 .repair-clear-filter {
   display: inline-flex;
   align-items: center;
@@ -447,11 +529,17 @@
 }
 
 .repair-toolbar-counter {
+  padding: 7px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
   color: #64748b;
-  font-size: 13px;
+  background: #ffffff;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
+
+.repair-toolbar-counter strong { display: inline; color: #6d28d9; font-size: inherit; }
 
 /* Table */
 .repair-table-wrap {
@@ -670,10 +758,9 @@
   .repair-stats-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-  .repair-toolbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
+  .repair-filters { grid-template-columns: minmax(260px, 1fr) minmax(150px, 190px); }
+  .repair-date-filter-group { grid-column: 1 / -1; }
+  .repair-clear-filter { justify-self: start; }
 }
 
 @media (max-width: 768px) {
@@ -684,6 +771,13 @@
     flex-direction: column;
     align-items: stretch;
   }
+  .repair-toolbar-heading { align-items: flex-start; }
+  .repair-toolbar-counter { white-space: normal; text-align: right; }
+  .repair-filters { grid-template-columns: 1fr; }
+  .repair-date-filter-group { grid-column: auto; }
+  .repair-date-filter-group > div { align-items: stretch; }
+  .repair-date-filter-group .repair-filter-field { flex: 1; min-width: 0; }
+  .repair-date-filter-group .repair-filter-field input { width: 100%; }
   .repair-linked-grid {
     grid-template-columns: 1fr;
   }

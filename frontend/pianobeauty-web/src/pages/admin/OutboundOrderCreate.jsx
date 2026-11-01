@@ -549,7 +549,7 @@ export default function OutboundOrderCreate() {
             targetUserId: activeHandover.saleStaffId,
             targetUsername: saleUser?.username || activeHandover.saleStaffName || null,
             title: "Đơn xuất kho đã được duyệt",
-            desc: `Đơn xuất kho #${orderCodeText} (${itemCount} sản phẩm) cho đơn bàn giao #${activeHandover.handoverCode} đã được Owner phê duyệt và phân công cho ${assignedStaff?.fullName || 'kỹ thuật viên phụ trách'}.`,
+            desc: `Đơn xuất kho #${orderCodeText} (${itemCount} sản phẩm) cho đơn xuất hàng #${activeHandover.handoverCode} đã được Owner phê duyệt và phân công cho ${assignedStaff?.fullName || 'kỹ thuật viên phụ trách'}.`,
             time: "Vừa xong",
             data: {
               orderCode: orderCodeText,
@@ -616,7 +616,7 @@ export default function OutboundOrderCreate() {
             <div className="outbound-handover-banner">
               <div className="handover-banner-icon">📋</div>
               <div className="handover-banner-info">
-                <strong>Đang tạo phiếu xuất từ Đơn bàn giao #{handover.handoverCode}</strong>
+                <strong>Đang tạo phiếu xuất từ Đơn xuất hàng #{handover.handoverCode}</strong>
                 <p>
                   Sale phụ trách: <strong>{handover.saleStaffName}</strong> · Khách hàng: <strong>{handover.customerName}</strong> ({handover.customerPhone || 'Chưa có SĐT'})
                   {handover.deliveryAddress && ` · Giao đến: ${handover.deliveryAddress}`}
@@ -646,7 +646,7 @@ export default function OutboundOrderCreate() {
             <div className="outbound-fields" style={{ padding: '24px' }}>
               {!isEditMode && pendingHandovers.length > 0 && (
                 <label style={{ gridColumn: 'span 2' }}>
-                  <span>Liên kết Đơn bàn giao từ Sale Staff (tùy chọn)</span>
+                  <span>Liên kết Đơn xuất hàng từ Sale Staff (tùy chọn)</span>
                   <select
                     value={selectedHandoverId}
                     onChange={(e) => handleSelectHandover(e.target.value)}

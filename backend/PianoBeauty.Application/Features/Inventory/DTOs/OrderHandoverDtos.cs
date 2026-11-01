@@ -16,6 +16,7 @@ public class OrderHandoverSummaryDto
     public DateTime? ExpectedDeliveryDate { get; set; }
     public string Status { get; set; } = "PENDING";
     public string? Notes { get; set; }
+    public long? CancelledByUserId { get; set; }
     public long? OutboundOrderId { get; set; }
     public string? OutboundOrderCode { get; set; }
     public int ItemCount { get; set; }
@@ -51,6 +52,7 @@ public class OrderHandoverItemDto
     public string? LocationName { get; set; }
     public decimal? SalePrice { get; set; }
     public string? Notes { get; set; }
+    public bool RemovedFromHandover { get; set; }
 }
 
 public class CreateOrderHandoverDto
@@ -63,6 +65,10 @@ public class CreateOrderHandoverDto
     public DateTime? ExpectedDeliveryDate { get; set; }
     public string? Notes { get; set; }
     public List<CreateOrderHandoverItemDto> Items { get; set; } = [];
+}
+
+public class UpdateOrderHandoverDto : CreateOrderHandoverDto
+{
 }
 
 public class CreateOrderHandoverItemDto

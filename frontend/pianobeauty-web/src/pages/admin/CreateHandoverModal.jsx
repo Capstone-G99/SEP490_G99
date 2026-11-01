@@ -30,17 +30,18 @@ import { notificationService } from '../../services/notificationService';
 import { normalizeVietnamPhone } from '../../services/phoneValidation';
 import './CreateHandoverModal.css';
 
-const formatCurrency = (val) => {
-  if (val == null || val === '' || isNaN(val)) return '—';
-  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
-};
 const PICKER_PAGE_SIZE = 10;
 const localToday = () => {
   const value = new Date();
   return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
+const parseAccessoryAvailableQuantity = (notes, fallback) => {
+  const match = String(notes || '').match(/^\[OUTBOUND_PICKING:status=missing;available=(\d+)\]/i);
+  return match ? Number(match[1]) : Number(fallback || 0);
+};
 
-export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
+export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initialHandover = null }) {
+  const isEditing = Boolean(initialHandover?.orderHandoverId);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -109,8 +110,11 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
       brandService.getAll().catch(() => []),
       warehouseLocationService.getAll().catch(() => []),
       accessoryService.getAll().catch(() => []),
+      isEditing
+        ? orderHandoverService.getById(initialHandover.orderHandoverId)
+        : Promise.resolve(null),
     ])
-      .then(([insts, modelList, brandList, locList, accessoryList]) => {
+      .then(async ([insts, modelList, brandList, locList, accessoryList, handoverDetail]) => {
         if (!active) return;
         const modelsArr = Array.isArray(modelList) ? modelList : modelList?.items || [];
         const brandsArr = Array.isArray(brandList) ? brandList : brandList?.items || [];
@@ -119,7 +123,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
         setModels(modelsArr);
         setBrands(brandsArr);
         setLocations(locsArr);
-        setAccessories((Array.isArray(accessoryList) ? accessoryList : accessoryList?.items || []).filter(item => Number(item.stockQuantity) > 0));
+        const allAccessories = Array.isArray(accessoryList) ? accessoryList : accessoryList?.items || [];
 
         // Filter available stock instruments
         const available = (insts || []).filter((item) => {
@@ -127,7 +131,6 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
           const excluded = [
             'sold', 'đã bán',
             'scrapped', 'đã thanh lý',
-            'lost', 'bị mất',
             'reserved', 'chờ xuất',
             'dispatching', 'đang xuất',
             'under-repair', 'under_repair', 'đang sửa chữa', 'in-repair', 'in_repair'
@@ -146,7 +149,82 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
           return true;
         });
 
-        setStockInstruments(deduped);
+        if (handoverDetail) {
+          const outboundDetail = handoverDetail.outboundOrderId
+            ? await outboundOrderService.getById(handoverDetail.outboundOrderId).catch(() => null)
+            : null;
+          const outboundByInstrument = new Map((outboundDetail?.items || [])
+            .map((item) => [Number(item.instrumentId), String(item.status || '').toLowerCase()]));
+          const activeHandoverItems = (handoverDetail.items || [])
+            .filter((item) => !item.removedFromHandover
+              && !String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]'))
+            .filter((item) => !item.instrumentId
+              || !['missing', 'lost'].includes(outboundByInstrument.get(Number(item.instrumentId))))
+            .map((item) => item.accessoryId && /^\[OUTBOUND_PICKING:status=missing;/i.test(String(item.notes || ''))
+              ? { ...item, quantity: parseAccessoryAvailableQuantity(item.notes, item.quantity) }
+              : item)
+            .filter((item) => !item.accessoryId || Number(item.quantity) > 0);
+          setCustomerName(handoverDetail.customerName || '');
+          setCustomerPhone(handoverDetail.customerPhone || '');
+          setDeliveryAddress(handoverDetail.deliveryAddress || '');
+          setSalesChannel(handoverDetail.salesChannel || 'Retail');
+          setExpectedDeliveryDate(handoverDetail.expectedDeliveryDate?.slice(0, 10) || '');
+          setNotes(handoverDetail.notes || '');
+
+          const instrumentSelections = new Map();
+          const currentInstruments = [];
+          activeHandoverItems.filter(item => item.instrumentId).forEach(item => {
+            const fromInventory = (insts || []).find(inst => Number(inst.instrumentId) === Number(item.instrumentId));
+            const instrument = fromInventory || {
+              instrumentId: item.instrumentId,
+              inventoryNumber: item.inventoryNumber,
+              serialNumber: item.serialNumber,
+              condition: item.condition,
+              status: item.instrumentStatus,
+              locationName: item.locationName,
+              modelName: item.modelName,
+              brandName: item.brandName,
+            };
+            currentInstruments.push(instrument);
+            instrumentSelections.set(Number(item.instrumentId), {
+              instrument,
+              salePrice: Number(item.salePrice) || 0,
+              notes: item.notes || '',
+            });
+          });
+          setStockInstruments([...currentInstruments, ...deduped].filter((item, index, list) =>
+            list.findIndex(candidate => Number(candidate.instrumentId) === Number(item.instrumentId)) === index));
+          setSelectedItems(instrumentSelections);
+
+          const quantities = new Map();
+          activeHandoverItems.filter(item => item.accessoryId).forEach(item =>
+            quantities.set(Number(item.accessoryId), Number(item.quantity)));
+          const editableAccessories = allAccessories.map(accessory => ({
+            ...accessory,
+            stockQuantity: Number(accessory.stockQuantity || 0) + Number(quantities.get(Number(accessory.accessoryId)) || 0),
+          }));
+          const accessorySelections = new Map();
+          activeHandoverItems.filter(item => item.accessoryId).forEach(item => {
+            const accessory = editableAccessories.find(entry => Number(entry.accessoryId) === Number(item.accessoryId)) || {
+              accessoryId: item.accessoryId,
+              accessoryCode: item.accessoryCode,
+              accessoryName: item.accessoryName,
+              unit: item.unit,
+              stockQuantity: Number(item.quantity),
+            };
+            accessorySelections.set(Number(item.accessoryId), {
+              accessory,
+              quantity: Number(item.quantity),
+              salePrice: Number(item.salePrice) || 0,
+              notes: item.notes || '',
+            });
+          });
+          setAccessories(editableAccessories.filter(item => Number(item.stockQuantity) > 0));
+          setSelectedAccessories(accessorySelections);
+        } else {
+          setStockInstruments(deduped);
+          setAccessories(allAccessories.filter(item => Number(item.stockQuantity) > 0));
+        }
       })
       .catch((err) => {
         if (active) setError(apiErrorMessage(err, 'Không thể tải danh sách đàn trong kho.'));
@@ -158,7 +236,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, isEditing, initialHandover?.orderHandoverId]);
 
   const conditionTag = (condition) => {
     const normalized = String(condition || '').trim().toLowerCase();
@@ -170,6 +248,11 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     }
     const isUsed = ['used', 'old', 'đàn cũ', 'cũ'].includes(normalized);
     return { label: isUsed ? 'Đàn cũ' : 'Đàn mới', className: isUsed ? 'used' : 'new' };
+  };
+
+  const isLostInstrument = (instrument) => {
+    const status = String(instrument?.status || instrument?.instrumentStatus || '').trim().toLowerCase();
+    return status === 'lost' || status === 'bị mất';
   };
 
   const getLocationDisplay = (item) => {
@@ -192,11 +275,13 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     let countNew = 0;
     let countRepaired = 0;
     let countUsed = 0;
+    let countUnrepairable = 0;
 
     stockInstruments.forEach((i) => {
-      const cond = conditionTag(i.condition).className;
+      const cond = isLostInstrument(i) ? 'unrepairable' : conditionTag(i.condition).className;
       if (cond === 'new') countNew += 1;
       else if (cond === 'repaired') countRepaired += 1;
+      else if (cond === 'unrepairable') countUnrepairable += 1;
       else countUsed += 1;
     });
 
@@ -205,6 +290,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
       new: countNew,
       repaired: countRepaired,
       used: countUsed,
+      unrepairable: countUnrepairable,
     };
   }, [stockInstruments]);
 
@@ -215,9 +301,10 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
       const brand = getBrandName(item.modelId);
       const loc = locations.find((l) => Number(l.locationId) === Number(item.locationId));
       const cond = conditionTag(item.condition);
+      const filterCondition = isLostInstrument(item) ? 'unrepairable' : cond.className;
 
       // Filter by condition
-      if (conditionFilter !== 'all' && cond.className !== conditionFilter) {
+      if (conditionFilter !== 'all' && filterCondition !== conditionFilter) {
         return false;
       }
 
@@ -242,6 +329,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
   }, [stockInstruments, models, brands, locations, search, conditionFilter, brandFilter]);
 
   const toggleSelect = (instrument) => {
+    if (isLostInstrument(instrument)) return;
     setSelectedItems((prev) => {
       const next = new Map(prev);
       if (next.has(instrument.instrumentId)) {
@@ -259,6 +347,12 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
 
   const selectedList = useMemo(() => Array.from(selectedItems.values()), [selectedItems]);
   const selectedAccessoryList = useMemo(() => Array.from(selectedAccessories.values()), [selectedAccessories]);
+  const invalidAccessorySelections = useMemo(() => selectedAccessoryList.filter((item) => {
+    const quantity = Number(item.quantity);
+    const stockQuantity = Number(item.accessory.stockQuantity || 0);
+    return !Number.isInteger(quantity) || quantity <= 0 || quantity > stockQuantity;
+  }), [selectedAccessoryList]);
+  const hasInvalidAccessoryQuantity = invalidAccessorySelections.length > 0;
   const filteredAccessories = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase('vi');
     if (!keyword) return accessories;
@@ -283,11 +377,6 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     if (current) next.set(accessoryId, { ...current, ...patch });
     return next;
   });
-  const totalAmount = useMemo(() => {
-    return selectedList.reduce((sum, item) => sum + (Number(item.salePrice) || 0), 0)
-      + selectedAccessoryList.reduce((sum, item) => sum + (Number(item.salePrice) || 0) * Number(item.quantity || 0), 0);
-  }, [selectedList, selectedAccessoryList]);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submitting) return;
@@ -308,14 +397,14 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
     if (expectedDeliveryDate && expectedDeliveryDate < localToday()) {
       return setError('Ngày hẹn giao dự kiến không được là ngày trong quá khứ.');
     }
-    if (selectedList.length === 0) {
-      return setError('Đơn bàn giao phải có ít nhất 1 cây đàn.');
+    if (selectedList.length === 0 && selectedAccessoryList.length === 0) {
+      return setError('Đơn xuất hàng phải có ít nhất 1 sản phẩm.');
     }
     if (selectedList.some(item => !Number.isInteger(Number(item.instrument?.instrumentId)) || Number(item.instrument.instrumentId) <= 0)) {
       return setError('Dữ liệu đàn không hợp lệ. Vui lòng đóng biểu mẫu, mở lại và chọn đàn lần nữa.');
     }
-    if (selectedAccessoryList.some(item => item.quantity < 1 || item.quantity > item.accessory.stockQuantity))
-      return setError('Số lượng phụ kiện phải lớn hơn 0 và không vượt quá tồn kho.');
+    if (hasInvalidAccessoryQuantity)
+      return setError('Số lượng phụ kiện phải là số nguyên lớn hơn 0 và không vượt quá tồn kho đang có.');
 
     setSubmitting(true);
     setError('');
@@ -337,7 +426,9 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
           quantity: Number(item.quantity), salePrice: Number(item.salePrice) || 0, notes: item.notes || null }))],
       };
 
-      const result = await orderHandoverService.create(payload);
+      const result = isEditing
+        ? await orderHandoverService.update(initialHandover.orderHandoverId, payload)
+        : await orderHandoverService.create(payload);
 
       // Gửi thông báo đến Owner
       try {
@@ -349,11 +440,15 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
         const customerInfo = `${customerName.trim()} - ${normalizedCustomerPhone}`;
 
         notificationService.add({
-          dedupKey: result?.orderHandoverId ? `order_handover_submitted_${result.orderHandoverId}` : undefined,
-          type: "ORDER_HANDOVER_SUBMITTED",
+          dedupKey: result?.orderHandoverId
+            ? `${isEditing ? 'order_handover_updated' : 'order_handover_submitted'}_${result.orderHandoverId}_${result.updatedAt || Date.now()}`
+            : undefined,
+          type: isEditing ? "ORDER_HANDOVER_UPDATED" : "ORDER_HANDOVER_SUBMITTED",
           role: "OWNER",
-          title: "Đơn bàn giao đàn mới từ Sale",
-          desc: `Nhân viên ${staffDisplayName} vừa gửi đơn bàn giao${codeText} gồm ${itemCount} sản phẩm cho khách hàng ${customerInfo}${pxkText}. Vui lòng xem xét và duyệt xuất kho.`,
+          title: isEditing ? "Sale Staff đã cập nhật đơn xuất hàng" : "Đơn xuất hàng mới từ Sale",
+          desc: isEditing
+            ? `Nhân viên ${staffDisplayName} vừa cập nhật đơn xuất hàng${codeText} cho khách hàng ${customerInfo}${pxkText}. Các nhiệm vụ kiểm định đã giao vẫn tiếp tục.`
+            : `Nhân viên ${staffDisplayName} vừa gửi đơn xuất hàng${codeText} gồm ${itemCount} sản phẩm cho khách hàng ${customerInfo}${pxkText}. Vui lòng xem xét và duyệt xuất kho.`,
           time: "Vừa xong",
           data: {
             orderHandoverId: result?.orderHandoverId,
@@ -367,12 +462,14 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
           },
         });
       } catch (notifErr) {
-        console.warn("Lỗi khi gửi thông báo bàn giao cho Owner:", notifErr);
+        console.warn("Lỗi khi gửi thông báo đơn xuất hàng cho Owner:", notifErr);
       }
 
       onSuccess?.();
     } catch (err) {
-      setError(apiErrorMessage(err, 'Không thể tạo đơn bàn giao. Vui lòng kiểm tra lại.'));
+      setError(apiErrorMessage(err, isEditing
+        ? 'Không thể cập nhật đơn xuất hàng. Vui lòng kiểm tra lại.'
+        : 'Không thể tạo đơn xuất hàng. Vui lòng kiểm tra lại.'));
     } finally {
       setSubmitting(false);
     }
@@ -393,36 +490,13 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
           <div className="handover-header-title-wrap">
             <h2 className="handover-header-title">
               <PackageOpen size={22} style={{ color: '#7c3aed' }} />
-              Bàn giao danh sách sản phẩm
+              {isEditing ? 'Cập nhật đơn xuất hàng' : 'Tạo đơn xuất hàng'}
             </h2>
           </div>
           <button type="button" className="handover-close-btn" aria-label="Đóng" onClick={onClose}>
             <X size={18} />
           </button>
         </header>
-
-        {/* Stepper Progress Bar */}
-        <div className="handover-stepper-bar">
-          <div className="handover-step-item completed">
-            <span className="handover-step-circle">✓</span>
-            <span>1. Khách chốt đàn & cọc</span>
-          </div>
-          <span className="handover-step-arrow">→</span>
-          <div className="handover-step-item active">
-            <span className="handover-step-circle">2</span>
-            <span>2. Bàn giao cho Owner (Hiện tại)</span>
-          </div>
-          <span className="handover-step-arrow">→</span>
-          <div className="handover-step-item">
-            <span className="handover-step-circle">3</span>
-            <span>3. Owner duyệt & tạo phiếu xuất</span>
-          </div>
-          <span className="handover-step-arrow">→</span>
-          <div className="handover-step-item">
-            <span className="handover-step-circle">4</span>
-            <span>4. Nhân viên kho xuất đàn</span>
-          </div>
-        </div>
 
         {error && (
           <div className="handover-error-banner" role="alert">
@@ -536,12 +610,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
               <div className="handover-summary-box">
                 <div className="handover-summary-top">
                   <span className="handover-summary-badge">
-                    <CheckCircle2 size={13} /> Tóm tắt đơn bàn giao
+                    <CheckCircle2 size={13} /> Tóm tắt đơn xuất hàng
                   </span>
-                  <span className="handover-summary-total-label">Tổng giá trị sản phẩm:</span>
-                </div>
-                <div className="handover-summary-total-value">
-                  {formatCurrency(totalAmount)}
                 </div>
 
                 <div className="handover-summary-stats-grid">
@@ -563,8 +633,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                   </div>
                   <div className="handover-stat-item">
                     <span className="handover-stat-label">Trạng thái gửi:</span>
-                    <span className="handover-stat-value" style={{ color: '#d97706' }}>
-                      Chờ Owner duyệt
+                    <span className="handover-stat-value" style={{ color: '#2563eb' }}>
+                      Chờ soạn hàng
                     </span>
                   </div>
                 </div>
@@ -631,6 +701,13 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                   >
                     Đàn cũ ({counts.used})
                   </button>
+                  <button
+                    type="button"
+                    className={`handover-pill-btn ${conditionFilter === 'unrepairable' ? 'active' : ''}`}
+                    onClick={() => setConditionFilter('unrepairable')}
+                  >
+                    Không thể sửa chữa ({counts.unrepairable})
+                  </button>
                 </div>}
               </div>
 
@@ -652,7 +729,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                       <div className="handover-inst-content"><div className="handover-inst-top"><span className="handover-inst-model">{item.accessoryName}</span><span className="handover-condition-badge new">Phụ kiện</span></div>
                         <span className="handover-serial-pill">Mã: {item.accessoryCode}</span>
                         <div className="handover-location-tag"><PackageOpen size={11} /><span>Tồn {item.stockQuantity} {item.unit}</span></div>
-                        <div className="handover-price-tag">Giá: {formatCurrency(item.unitPrice || item.purchasePrice)}</div></div>
+                      </div>
                     </div>;
                   })}</div>
                 ) : filteredInstruments.length === 0 ? (
@@ -667,15 +744,17 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                   <div className="handover-grid">
                     {pagedInstruments.map((item) => {
                       const isSelected = selectedItems.has(item.instrumentId);
+                      const isLost = isLostInstrument(item);
                       const model = models.find((m) => Number(m.modelId) === Number(item.modelId));
-                      const brand = getBrandName(item.modelId);
                       const cond = conditionTag(item.condition);
 
                       return (
                         <div
                           key={item.instrumentId}
-                          className={`handover-inst-card ${isSelected ? 'selected' : ''}`}
+                          className={`handover-inst-card ${isSelected ? 'selected' : ''} ${isLost ? 'disabled lost' : ''}`}
                           onClick={() => toggleSelect(item)}
+                          aria-disabled={isLost}
+                          title={isLost ? 'Đàn đã được báo mất, không thể chọn để xuất kho' : undefined}
                         >
                           <span className="handover-checkbox">
                             {isSelected && <Check size={14} />}
@@ -687,7 +766,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                                 {model?.modelName || `Model #${item.modelId}`}
                               </span>
                               <span className={`handover-condition-badge ${cond.className}`}>
-                                {cond.label}
+                                {isLost ? 'Bị mất' : cond.label}
                               </span>
                             </div>
 
@@ -702,9 +781,6 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                               </span>
                             </div>
 
-                            <div className="handover-price-tag">
-                              Giá: {item.sellingPrice ? formatCurrency(item.sellingPrice) : 'Chưa niêm yết'}
-                            </div>
                           </div>
                         </div>
                       );
@@ -728,11 +804,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                   <div className="handover-selected-drawer-head">
                     <div className="handover-selected-title">
                       <CheckCircle2 size={16} />
-                      <span>Danh sách bàn giao ({selectedList.length} đàn, {selectedAccessoryList.length} loại phụ kiện)</span>
+                      <span>Danh sách xuất hàng ({selectedList.length} đàn, {selectedAccessoryList.length} loại phụ kiện)</span>
                     </div>
-                    <span style={{ fontSize: '11px', color: '#6b21a8' }}>
-                      (Giá bán áp dụng tự động theo thiết lập của Owner)
-                    </span>
                   </div>
 
                   <div className="handover-selected-list">
@@ -745,7 +818,6 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                           <span style={{ color: '#475467', fontWeight: 500, fontSize: '11px' }}>
                             ({entry.instrument.serialNumber || '—'})
                           </span>
-                          <span>{entry.salePrice > 0 ? formatCurrency(entry.salePrice) : 'Chưa giá'}</span>
                           <button
                             type="button"
                             className="handover-pill-delete-btn"
@@ -760,13 +832,20 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
                         </div>
                       );
                     })}
-                    {selectedAccessoryList.map((entry, idx) => <div key={`selected-accessory-${entry.accessory.accessoryId}`} className="handover-selected-pill-item">
-                      <span>PK{idx + 1}</span><strong>{entry.accessory.accessoryName}</strong>
-                      <input type="number" min="1" max={entry.accessory.stockQuantity} value={entry.quantity} aria-label={`Số lượng ${entry.accessory.accessoryName}`}
-                        onChange={event => updateAccessorySelection(entry.accessory.accessoryId, { quantity: Number(event.target.value) })} style={{ width: 64 }} />
-                      <span>{entry.accessory.unit} · {formatCurrency(entry.salePrice)} / {entry.accessory.unit}</span>
-                      <button type="button" className="handover-pill-delete-btn" onClick={() => toggleAccessory(entry.accessory)} title="Bỏ phụ kiện"><Trash2 size={13} /></button>
-                    </div>)}
+                    {selectedAccessoryList.map((entry, idx) => {
+                      const quantity = Number(entry.quantity);
+                      const stockQuantity = Number(entry.accessory.stockQuantity || 0);
+                      const invalidQuantity = !Number.isInteger(quantity) || quantity <= 0 || quantity > stockQuantity;
+                      return <div key={`selected-accessory-${entry.accessory.accessoryId}`} className={`handover-selected-pill-item ${invalidQuantity ? 'invalid' : ''}`}>
+                        <span>PK{idx + 1}</span><strong>{entry.accessory.accessoryName}</strong>
+                        <input type="number" min="1" max={stockQuantity} step="1" value={entry.quantity} aria-label={`Số lượng ${entry.accessory.accessoryName}`}
+                          aria-invalid={invalidQuantity}
+                          onChange={event => updateAccessorySelection(entry.accessory.accessoryId, { quantity: Number(event.target.value) })} style={{ width: 64 }} />
+                        <span>{entry.accessory.unit}</span>
+                        {invalidQuantity && <small className="handover-quantity-error">Nhập từ 1 đến {stockQuantity}</small>}
+                        <button type="button" className="handover-pill-delete-btn" onClick={() => toggleAccessory(entry.accessory)} title="Bỏ phụ kiện"><Trash2 size={13} /></button>
+                      </div>;
+                    })}
                   </div>
                 </div>
               )}
@@ -777,8 +856,6 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
           <footer className="handover-modal-footer">
             <div className="handover-footer-summary">
               <span>Đã chọn: <strong>{selectedList.length} đàn · {selectedAccessoryList.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} phụ kiện</strong></span>
-              <span>•</span>
-              <span>Tổng giá trị: <strong>{formatCurrency(totalAmount)}</strong></span>
             </div>
 
             <div className="handover-footer-actions">
@@ -792,14 +869,16 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess }) {
               </button>
               <button
                 type="submit"
-                className={`handover-btn-primary ${selectedList.length === 0 ? 'missing-instrument' : ''}`}
-                disabled={submitting || !deliveryAddress.trim() || Boolean(phoneValidationError) || selectedList.length === 0}
+                className={`handover-btn-primary ${selectedList.length === 0 && selectedAccessoryList.length === 0 ? 'missing-instrument' : ''}`}
+                disabled={submitting || !deliveryAddress.trim() || Boolean(phoneValidationError) || hasInvalidAccessoryQuantity || (selectedList.length === 0 && selectedAccessoryList.length === 0)}
               >
                 <Send size={15} />
                 <span>
-                  {selectedList.length === 0
-                    ? 'Đơn bàn giao cần ít nhất 1 cây đàn'
-                    : (submitting ? 'Đang gửi bàn giao...' : 'Gửi danh sách sản phẩm cho Owner')}
+                  {selectedList.length === 0 && selectedAccessoryList.length === 0
+                    ? 'Đơn xuất hàng cần ít nhất 1 sản phẩm'
+                    : (submitting
+                      ? (isEditing ? 'Đang lưu thay đổi...' : 'Đang gửi đơn xuất hàng...')
+                      : (isEditing ? 'Lưu thay đổi và báo Owner' : 'Gửi danh sách sản phẩm cho Owner'))}
                 </span>
               </button>
             </div>

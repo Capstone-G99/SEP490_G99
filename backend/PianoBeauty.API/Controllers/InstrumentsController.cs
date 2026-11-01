@@ -32,6 +32,8 @@ public class InstrumentsController : ControllerBase
         [FromQuery] string? status = null,
         [FromQuery] string? condition = null,
         [FromQuery] long? locationId = null,
+        [FromQuery] string? locationZone = null,
+        [FromQuery] string? locationAisle = null,
         [FromQuery] string? search = null,
         [FromQuery] string? sortBy = null,
         [FromQuery] string? sortOrder = null,
@@ -39,7 +41,7 @@ public class InstrumentsController : ControllerBase
         [FromQuery] int pageSize = 20)
     {
         var result = await _mediator.Send(new GetAllInstrumentsQuery(
-            typeId, brandId, modelId, status, condition, locationId, search, sortBy, sortOrder, page, pageSize));
+            typeId, brandId, modelId, status, condition, locationId, locationZone, locationAisle, search, sortBy, sortOrder, page, pageSize));
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });

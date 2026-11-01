@@ -61,6 +61,13 @@ export const notificationService = {
       let changed = filteredList.length !== list.length;
       list = filteredList;
 
+      // Remove the retired handover-approval notification from existing caches.
+      const withoutRetiredHandoverApprovals = list.filter(
+        (item) => !String(item.dedupKey || "").startsWith("order_handover_approved_")
+      );
+      if (withoutRetiredHandoverApprovals.length !== list.length) changed = true;
+      list = withoutRetiredHandoverApprovals;
+
       // Migrate existing notification id 1 or notifications containing product names instead of contract numbers
       if (list.some((item) => item.type === "TRANSFER_TASK_CREATED")) {
         list = list.filter((item) => item.type !== "TRANSFER_TASK_CREATED");

@@ -414,6 +414,48 @@
   margin-bottom: 8px;
 }
 
+.repair-instrument-condition-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.repair-instrument-condition-tag.used {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.repair-instrument-condition-tag.repaired {
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.repair-no-repeat-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 8px;
+  padding: 5px 8px;
+  border: 1px solid #86efac;
+  border-radius: 6px;
+  background: #f0fdf4;
+  color: #15803d;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.repair-no-repeat-button:hover:not(:disabled) {
+  background: #dcfce7;
+}
+
+.repair-no-repeat-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .repair-task-item-meta {
   display: flex;
   align-items: center;

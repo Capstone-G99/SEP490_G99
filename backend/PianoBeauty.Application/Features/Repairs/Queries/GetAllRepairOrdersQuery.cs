@@ -42,6 +42,13 @@ public sealed class GetAllRepairOrdersQueryHandler
 
         var outboundOrders = await _outboundOrderRepository.GetAllAsync(cancellationToken);
         var handovers = await _orderHandoverRepository.GetAllAsync(cancellationToken: cancellationToken);
+        var cancelledHandovers = handovers
+            .Where(handover => string.Equals(handover.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        // Cancellation is handled transactionally by CancelOrderHandoverCommand.
+        // Do not mutate repair orders from a read query: orders with an existing
+        // inspection report must remain active after the handover is cancelled.
         var handoversByOutboundId = handovers
             .Where(handover => handover.OutboundOrderId.HasValue)
             .ToDictionary(handover => handover.OutboundOrderId!.Value);
@@ -58,9 +65,17 @@ public sealed class GetAllRepairOrdersQueryHandler
             PianoBeauty.Domain.Entities.OrderHandover? handover = null;
             var isHandoverOrder = source != null
                 && handoversByOutboundId.TryGetValue(source.OutboundOrderId, out handover);
+            if (!isHandoverOrder)
+            {
+                handover = handovers.FirstOrDefault(candidate =>
+                    candidate.Items.Any(item => item.InstrumentId == order.InstrumentId)
+                    && order.CreatedAt >= candidate.CreatedAt.AddMinutes(-5)
+                    && order.CreatedAt <= candidate.UpdatedAt.AddMinutes(5));
+                isHandoverOrder = handover != null;
+            }
             return RepairMappings.ToOrderDto(order,
-                sourceOutboundOrderId: isHandoverOrder ? source!.OutboundOrderId : null,
-                sourceOutboundOrderCode: isHandoverOrder ? source!.OrderCode : null,
+                sourceOutboundOrderId: isHandoverOrder ? source?.OutboundOrderId ?? handover!.OutboundOrderId : null,
+                sourceOutboundOrderCode: isHandoverOrder ? source?.OrderCode ?? handover!.OutboundOrder?.OrderCode : null,
                 sourceHandoverCode: isHandoverOrder ? handover!.HandoverCode : null);
         }).ToList());
     }

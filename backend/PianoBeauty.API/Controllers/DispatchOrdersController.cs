@@ -57,6 +57,16 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         .Include(d => d.ReturnReceivingRecord)
         .Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).ThenInclude(i => i.Model).ThenInclude(m => m.Brand);
 
+    private static int DispatchAccessoryQuantity(OrderHandoverItem item)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(item.Notes ?? string.Empty,
+            @"^\[OUTBOUND_PICKING:status=(?:pass|missing);available=(\d+)\]",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return match.Success && int.TryParse(match.Groups[1].Value, out var available)
+            ? Math.Min(item.Quantity, Math.Max(0, available))
+            : item.Quantity;
+    }
+
     private static object View(DispatchOrder d, OrderHandover? handover = null, Dictionary<long, decimal>? repairCosts = null) => new
     {
         d.DispatchOrderId, DispatchCode = $"DSP-{d.OutboundOrderId:D6}", d.OutboundOrderId,
@@ -80,7 +90,25 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         },
         OnSiteRepair = ExtractSection(d.OutboundOrder.Remarks, "ON_SITE_REPAIR"),
         DirectReturn = ExtractSection(d.OutboundOrder.Remarks, "DIRECT_RETURN"),
-        Items = d.OutboundOrder.Items.Where(i => i.WasIssued && !i.ReplacedByItemId.HasValue).Select(i => new
+        Accessories = handover?.Items
+            .Where(i => i.AccessoryId.HasValue
+                && (i.Notes == null || !i.Notes.Contains("[REMOVED_FROM_HANDOVER]")))
+            .Select(i => new
+            {
+                i.OrderHandoverItemId,
+                i.AccessoryId,
+                AccessoryCode = i.Accessory != null ? i.Accessory.AccessoryCode : $"PK-{i.AccessoryId}",
+                AccessoryName = i.Accessory != null ? i.Accessory.AccessoryName : "Phụ kiện",
+                Unit = i.Accessory != null ? i.Accessory.Unit : "Cái",
+                Quantity = DispatchAccessoryQuantity(i)
+            })
+            .Where(i => i.Quantity > 0),
+        // Include legacy finalized rows whose picking/repair transaction caused
+        // WasIssued to remain false. New finalizations persist WasIssued correctly,
+        // while this keeps already-created dispatch orders complete and traceable.
+        Items = d.OutboundOrder.Items.Where(i => !i.ReplacedByItemId.HasValue
+            && (i.Notes == null || !i.Notes.Contains("[REMOVED_FROM_HANDOVER]"))
+            && (i.WasIssued || i.Status == "pass")).Select(i => new
         {
             i.OutboundOrderItemId, i.InstrumentId, i.Instrument.SerialNumber,
             BrandName = i.Instrument.Model.Brand.BrandName, ModelName = i.Instrument.Model.ModelName,
@@ -99,6 +127,7 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         var outboundOrderIds = dispatches.Select(d => d.OutboundOrderId).Distinct().ToList();
         var handovers = await db.OrderHandovers.AsNoTracking()
             .Include(h => h.SaleStaff)
+            .Include(h => h.Items).ThenInclude(i => i.Accessory)
             .Where(h => h.OutboundOrderId.HasValue && outboundOrderIds.Contains(h.OutboundOrderId.Value))
             .ToListAsync(ct);
         var handoverMap = handovers.ToDictionary(h => h.OutboundOrderId!.Value);
@@ -165,7 +194,9 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             if (input.DepositAmount.HasValue && nextPayment != "Deposit")
             { failure = BadRequest("Số tiền cọc chỉ được cấu hình khi chọn Đã cọc."); return; }
             var order = dispatch.OutboundOrder;
-            var issued = order.Items.Where(i => i.WasIssued && !i.ReplacedByItemId.HasValue).ToList();
+            var issued = order.Items.Where(i => !i.ReplacedByItemId.HasValue
+                && (i.Notes == null || !i.Notes.Contains("[REMOVED_FROM_HANDOVER]"))
+                && (i.WasIssued || i.Status == "pass")).ToList();
             var returning = issued.Where(i => InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) != "Unrepairable").ToList();
             if (nextStatus != dispatch.Status && (issued.Count == 0 || issued.Any(i => i.Instrument.Status != "Dispatching")))
             { failure = Conflict("Sản phẩm không còn ở trạng thái Đang xuất."); return; }
@@ -363,7 +394,10 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         var repairCostMap = new Dictionary<long, decimal>();
         if (failure == null && dispatch != null)
         {
-            ho = await db.OrderHandovers.AsNoTracking().Include(h => h.SaleStaff).FirstOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, ct);
+            ho = await db.OrderHandovers.AsNoTracking()
+                .Include(h => h.SaleStaff)
+                .Include(h => h.Items).ThenInclude(i => i.Accessory)
+                .FirstOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, ct);
             foreach (var item in dispatch.OutboundOrder.Items)
             {
                 repairCostMap[item.InstrumentId] = await InventoryValuation.SpentRepairCostAsync(db, item.InstrumentId, ct);

@@ -12,6 +12,8 @@ public record GetAllInstrumentsQuery(
     string? Status = null,
     string? Condition = null,
     long? LocationId = null,
+    string? LocationZone = null,
+    string? LocationAisle = null,
     string? Search = null,
     string? SortBy = null,
     string? SortOrder = null,
@@ -163,12 +165,34 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
         {
             instruments = instruments.Where(i => i.LocationId == request.LocationId.Value).ToList();
         }
-
-        if (!string.IsNullOrEmpty(request.Search))
+        else
         {
+            if (!string.IsNullOrWhiteSpace(request.LocationZone))
+            {
+                var zone = request.LocationZone.Trim();
+                instruments = instruments.Where(i =>
+                    i.Location != null && string.Equals(i.Location.Zone, zone, StringComparison.OrdinalIgnoreCase)
+                ).ToList();
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.LocationAisle))
+            {
+                var aisle = request.LocationAisle.Trim();
+                instruments = instruments.Where(i =>
+                    i.Location != null && string.Equals(i.Location.Aisle, aisle, StringComparison.OrdinalIgnoreCase)
+                ).ToList();
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var search = request.Search.Trim();
             instruments = instruments.Where(i =>
-                i.InventoryNumber.Contains(request.Search) ||
-                (i.SerialNumber != null && i.SerialNumber.Contains(request.Search))).ToList();
+                (!string.IsNullOrEmpty(i.InventoryNumber) && i.InventoryNumber.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(i.SerialNumber) && i.SerialNumber.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+                (i.Model != null && !string.IsNullOrEmpty(i.Model.ModelName) && i.Model.ModelName.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+                (i.Model?.Brand != null && !string.IsNullOrEmpty(i.Model.Brand.BrandName) && i.Model.Brand.BrandName.Contains(search, StringComparison.OrdinalIgnoreCase))
+            ).ToList();
         }
 
         var total = instruments.Count;

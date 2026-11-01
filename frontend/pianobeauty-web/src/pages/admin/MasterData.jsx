@@ -92,6 +92,8 @@ export default function MasterData() {
   const [form, setForm] = useState({ name: "", description: "", brandId: "", instrumentTypeId: "" });
   const [isSaving, setIsSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+  const [duplicateError, setDuplicateError] = useState("");
+  const [isCheckingDuplicate, setIsCheckingDuplicate] = useState(false);
 
   // Auto-dismiss toast
   useEffect(() => {
@@ -154,6 +156,7 @@ export default function MasterData() {
   // Modal open / close
   const openModalWith = (type, item = null) => {
     setError("");
+    setDuplicateError("");
     setModalType(type);
     setEditingItem(item);
     setForm({
@@ -169,7 +172,65 @@ export default function MasterData() {
     setIsModalOpen(false);
     setEditingItem(null);
     setError("");
+    setDuplicateError("");
   };
+
+  // Check the latest database state while the user is editing.
+  useEffect(() => {
+    if (!isModalOpen) return undefined;
+
+    const inputName = form.name.trim();
+    if (!inputName || (modalType === "model" && !form.brandId)) {
+      setDuplicateError("");
+      setIsCheckingDuplicate(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setIsCheckingDuplicate(true);
+    const timer = setTimeout(async () => {
+      try {
+        const service = modalType === "type"
+          ? instrumentTypeService
+          : modalType === "brand"
+          ? brandService
+          : instrumentModelService;
+        const latestItems = (await service.getAll()) || [];
+        if (cancelled) return;
+
+        const normalizedName = inputName.toLocaleLowerCase("vi-VN");
+        const duplicate = latestItems.some((item) => {
+          const itemName = item.typeName || item.brandName || item.modelName || "";
+          const isSameItem = modalType === "type"
+            ? item.instrumentTypeId === editingItem?.instrumentTypeId
+            : modalType === "brand"
+            ? item.brandId === editingItem?.brandId
+            : item.modelId === editingItem?.modelId;
+          const isSameBrand = modalType !== "model" || Number(item.brandId) === Number(form.brandId);
+          return !isSameItem && isSameBrand && itemName.trim().toLocaleLowerCase("vi-VN") === normalizedName;
+        });
+
+        setDuplicateError(
+          duplicate
+            ? modalType === "type"
+              ? "Tên loại nhạc cụ đã tồn tại trong hệ thống."
+              : modalType === "brand"
+              ? "Tên thương hiệu đã tồn tại trong hệ thống."
+              : "Tên model đã tồn tại trong thương hiệu đã chọn."
+            : ""
+        );
+      } catch {
+        if (!cancelled) setDuplicateError("");
+      } finally {
+        if (!cancelled) setIsCheckingDuplicate(false);
+      }
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isModalOpen, modalType, form.name, form.brandId, editingItem]);
 
   // Helper check for linked inventory
   const checkLinkedInventory = (type, item) => {
@@ -272,6 +333,7 @@ export default function MasterData() {
 
   // Save Master Data (Create or Update)
   const saveMasterData = async () => {
+    if (isCheckingDuplicate || duplicateError) return;
     setIsSaving(true);
     setError("");
     try {
@@ -304,7 +366,9 @@ export default function MasterData() {
         }
       } else {
         const nameExists = models.find(
-          (m) => m.modelName.toLowerCase() === inputName.toLowerCase() && m.modelId !== editingItem?.modelId
+          (m) => m.modelName.toLowerCase() === inputName.toLowerCase()
+            && Number(m.brandId) === Number(form.brandId)
+            && m.modelId !== editingItem?.modelId
         );
         if (nameExists) throw new Error("Tên dòng model đã tồn tại.");
 
@@ -934,7 +998,6 @@ export default function MasterData() {
                                 </div>
                                 <div className="md-title-cell-text">
                                   <strong>{model.modelName}</strong>
-                                  <span>Model Code: M-{model.modelId}</span>
                                 </div>
                               </div>
                             </td>
@@ -1119,7 +1182,7 @@ export default function MasterData() {
                 </label>
                 <input
                   type="text"
-                  className="md-form-input"
+                  className={`md-form-input ${duplicateError ? "md-form-input-invalid" : ""}`}
                   placeholder={
                     modalType === "brand"
                       ? "Ví dụ: Yamaha, Kawai, Roland, Casio..."
@@ -1130,7 +1193,19 @@ export default function MasterData() {
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   autoFocus
+                  aria-invalid={Boolean(duplicateError)}
+                  aria-describedby={duplicateError ? "master-data-name-error" : undefined}
                 />
+                {isCheckingDuplicate && (
+                  <div className="md-field-status">
+                    <RefreshCw size={14} className="animate-spin" /> Đang kiểm tra dữ liệu...
+                  </div>
+                )}
+                {!isCheckingDuplicate && duplicateError && (
+                  <div id="master-data-name-error" className="md-field-error" role="alert">
+                    <AlertCircle size={14} /> {duplicateError}
+                  </div>
+                )}
               </div>
 
               {/* Model specific selects: Brand & Instrument Type */}
@@ -1221,7 +1296,7 @@ export default function MasterData() {
                 <button
                   type="button"
                   onClick={saveMasterData}
-                  disabled={isSaving || isSaved}
+                  disabled={isSaving || isSaved || isCheckingDuplicate || Boolean(duplicateError)}
                   className="md-btn md-btn-primary"
                 >
                   {isSaving ? (

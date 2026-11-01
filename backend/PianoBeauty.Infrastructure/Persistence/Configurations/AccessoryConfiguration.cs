@@ -17,6 +17,9 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.Property(e => e.Unit).HasMaxLength(50).IsRequired();
             builder.Property(e => e.PurchasePrice).HasPrecision(18, 2);
             builder.Property(e => e.UnitPrice).HasPrecision(18, 2);
+            // Prevent two simultaneous outbound orders from reserving the same
+            // accessory balance based on an identical stale stock value.
+            builder.Property(e => e.StockQuantity).IsConcurrencyToken();
 
             builder.HasIndex(e => e.AccessoryCode).IsUnique();
             builder.HasIndex(e => e.LocationId);

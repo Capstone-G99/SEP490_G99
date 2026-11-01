@@ -154,7 +154,7 @@ export default function RepairTaskStaff() {
         try {
           const handovers = await orderHandoverService.getAll();
           const linkedHandovers = (Array.isArray(handovers) ? handovers : [])
-            .filter((handover) => handover.outboundOrderId);
+            .filter((handover) => handover.outboundOrderId && String(handover.status || '').toUpperCase() !== 'CANCELLED');
           const outboundResults = await Promise.allSettled(
             linkedHandovers.map((handover) => outboundOrderService.getById(handover.outboundOrderId))
           );
@@ -169,12 +169,15 @@ export default function RepairTaskStaff() {
                 sourceOutboundOrderId: handover.outboundOrderId,
                 sourceOutboundOrderCode: handover.outboundOrderCode || outbound.orderCode,
                 sourceHandoverCode: handover.handoverCode,
+                instrumentCondition: item.condition,
               });
             });
           });
           enrichedTasks = enrichedTasks.map((task) => ({
             ...task,
             ...(task.sourceHandoverCode ? {} : sourceByRepairOrderId.get(String(task.repairOrderId))),
+            instrumentCondition: task.instrumentCondition
+              || sourceByRepairOrderId.get(String(task.repairOrderId))?.instrumentCondition,
           }));
         } catch (sourceError) {
           console.warn('Không thể đối chiếu nhóm đơn bàn giao:', sourceError);
@@ -855,6 +858,54 @@ export default function RepairTaskStaff() {
       await loadTaskDetails(selectedTaskId, true);
     } catch (err) {
       await modal.alert(apiErrorMessage(err, 'Không thể ghi nhận không tìm thấy đàn.'), 'Lỗi', { variant: 'danger' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReportNoRepairNeeded = async (task) => {
+    if (!task?.repairOrderId || task.status !== 'PENDING' || submitting) return;
+    const confirmed = await modal.confirm({
+      title: 'Báo cáo không cần sửa chữa lại',
+      message: `Xác nhận đàn ${task.serialNumber || task.inventoryNumber || `#${task.instrumentId}`} đã sửa chữa và không cần sửa chữa lại? Báo cáo sẽ được gửi Owner xem xét.`,
+      variant: 'primary',
+      confirmText: 'Gửi báo cáo',
+    });
+    if (!confirmed) return;
+
+    setSubmitting(true);
+    try {
+      const reportText = 'Đàn đã sửa chữa, kiểm định đạt và không cần sửa chữa lại.';
+      const currentOrder = await repairService.getOrderById(task.repairOrderId);
+      const alreadyReported = (currentOrder?.details || []).some((detail) =>
+        String(detail.repairType || '').toUpperCase() === 'INSPECTION_PASS');
+      if (!alreadyReported) {
+        await repairService.createDetail({
+          repairOrderId: task.repairOrderId,
+          repairType: 'INSPECTION_PASS',
+          description: reportText,
+          notes: 'Báo cáo kiểm định chuẩn bị xuất kho: Không cần sửa chữa lại.',
+        });
+      }
+      const updated = await repairService.updateOrder(task.repairOrderId, {
+        technicianId: task.technicianId,
+        status: 'PENDING_REVIEW',
+        notes: `${task.notes ? `${task.notes}\n\n` : ''}[KẾT LUẬN KIỂM ĐỊNH: KHÔNG CẦN SỬA CHỮA LẠI]\n${reportText}`,
+      });
+      notificationService.add({
+        dedupKey: `repair_no_repeat_needed_${task.repairOrderId}_${updated?.updatedAt || Date.now()}`,
+        type: 'REPAIR_ORDER_SUBMITTED',
+        role: 'OWNER',
+        title: 'Báo cáo đàn không cần sửa chữa lại',
+        desc: `Kỹ thuật viên xác nhận đàn ${task.serialNumber || task.inventoryNumber || `#${task.instrumentId}`} đã sửa chữa và đạt kiểm định cho đơn xuất ${task.sourceHandoverCode || task.sourceOutboundOrderCode || ''}.`,
+        time: 'Vừa xong',
+        data: { repairOrderId: task.repairOrderId, outboundOrderId: task.sourceOutboundOrderId },
+      });
+      await loadTasks();
+      if (selectedTaskId === task.repairOrderId) await loadTaskDetails(task.repairOrderId, true);
+      await modal.alert('Đã gửi báo cáo không cần sửa chữa lại lên Owner.', 'Thành công', { variant: 'success' });
+    } catch (err) {
+      await modal.alert(apiErrorMessage(err, 'Không thể gửi báo cáo không cần sửa chữa lại.'), 'Lỗi', { variant: 'danger' });
     } finally {
       setSubmitting(false);
     }
@@ -1596,7 +1647,7 @@ export default function RepairTaskStaff() {
                           {isHandoverGroup && (
                             <div className="repair-task-group-header">
                               <div>
-                                <span>Đơn bàn giao</span>
+                                <span>Đơn xuất hàng</span>
                                 <strong>{group.sourceHandoverCode || group.sourceOutboundOrderCode || `#${group.sourceOutboundOrderId}`}</strong>
                               </div>
                               <span className="repair-task-group-count">{group.tasks.length} đàn</span>
@@ -1606,14 +1657,25 @@ export default function RepairTaskStaff() {
                             {group.tasks.map((task) => {
                               const isSelected = selectedTaskId === task.repairOrderId && !selectedReturnTaskId;
                               const hasSlip = ['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(task.status);
+                              const normalizedCondition = String(task.instrumentCondition || '').trim().toLowerCase();
+                              const isRepairedInstrument = ['repaired', 'đã sửa chữa'].includes(normalizedCondition);
+                              const conditionLabel = isRepairedInstrument ? 'Đàn đã sửa chữa' : 'Đàn cũ';
                               return (
-                                <button
-                                  type="button"
+                                <div
                                   key={task.repairOrderId}
                                   className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
+                                  role="button"
+                                  tabIndex={0}
                                   onClick={() => {
                                     setSelectedTaskId(task.repairOrderId);
                                     setSelectedReturnTaskId(null);
+                                  }}
+                                  onKeyDown={(event) => {
+                                    if (event.key === 'Enter' || event.key === ' ') {
+                                      event.preventDefault();
+                                      setSelectedTaskId(task.repairOrderId);
+                                      setSelectedReturnTaskId(null);
+                                    }
                                   }}
                                 >
                                   <div className="repair-task-item-header">
@@ -1622,13 +1684,27 @@ export default function RepairTaskStaff() {
                                   </div>
                                   <div className="repair-task-item-sub">
                                     <strong style={{ color: '#0f172a' }}>{task.serialNumber || task.inventoryNumber || `Đàn #${task.instrumentId}`}</strong>
+                                    <span className={`repair-instrument-condition-tag ${isRepairedInstrument ? 'repaired' : 'used'}`}>{conditionLabel}</span>
                                     {hasSlip && <span className="repair-task-parts-tag">📦 Có phiếu LK</span>}
                                   </div>
+                                  {isRepairedInstrument && task.status === 'PENDING' && (
+                                    <button
+                                      type="button"
+                                      className="repair-no-repeat-button"
+                                      disabled={submitting}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        handleReportNoRepairNeeded(task);
+                                      }}
+                                    >
+                                      <CheckCircle2 size={13} /> Báo cáo không cần sửa chữa lại
+                                    </button>
+                                  )}
                                   <div className="repair-task-item-meta">
                                     <span><Clock3 size={13} /> {new Date(task.createdAt).toLocaleDateString('vi-VN')}</span>
                                     {isAdmin && <span><User size={13} /> {task.technicianUsername || 'Chưa phân công'}</span>}
                                   </div>
-                                </button>
+                                </div>
                               );
                             })}
                           </div>

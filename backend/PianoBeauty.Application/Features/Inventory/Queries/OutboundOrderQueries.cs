@@ -28,6 +28,11 @@ public sealed class GetOutboundOrdersQueryHandler
         DispatchOrderId = order.DispatchOrder?.DispatchOrderId,
         OrderCode = order.OrderCode,
         OutboundDate = order.OutboundDate,
+        IssuedAt = order.Items
+            .Where(item => item.WasIssued && item.InventoryTransaction != null)
+            .Select(item => (DateTime?)item.InventoryTransaction!.TransactionDate)
+            .OrderBy(date => date)
+            .FirstOrDefault(),
         SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
         Status = order.Status,
@@ -37,7 +42,17 @@ public sealed class GetOutboundOrdersQueryHandler
         CreatedAt = order.CreatedAt,
         UpdatedAt = order.UpdatedAt,
         AssignedTo = order.AssignedTo,
-        AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username
+        AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username,
+        RepairTechnicianNames = order.Items
+            .Where(item => item.RepairOrder?.Technician != null)
+            .Select(item => item.RepairOrder!.Technician.FullName ?? item.RepairOrder.Technician.Username)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct()
+            .ToList(),
+        RestockPendingCount = order.Items.Count(item =>
+            string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
+            || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)))
     };
 }
 
@@ -77,21 +92,32 @@ public sealed class GetOutboundOrderByIdQueryHandler
             if (item.RepairOrderId.HasValue)
             {
                 ro = repairOrders.FirstOrDefault(r => r.RepairOrderId == item.RepairOrderId.Value);
+                if (string.Equals(ro?.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase)) ro = null;
             }
             if (ro == null)
             {
-                ro = repairOrders.FirstOrDefault(r => r.InstrumentId == item.InstrumentId && (r.Notes != null && r.Notes.Contains(order.OrderCode)));
+                ro = repairOrders.FirstOrDefault(r => r.InstrumentId == item.InstrumentId
+                    && !string.Equals(r.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase)
+                    && (r.Notes != null && r.Notes.Contains(order.OrderCode)));
             }
             if (ro == null)
             {
                 var cond = InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition);
                 if (cond == "Used")
                 {
-                    ro = repairOrders.FirstOrDefault(r => r.InstrumentId == item.InstrumentId);
+                    ro = repairOrders.FirstOrDefault(r => r.InstrumentId == item.InstrumentId
+                        && !string.Equals(r.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase));
                 }
             }
 
-            var effectiveStatus = item.Status;
+            var removedAfterPassingInspection = item.Notes?.Contains(
+                "[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true
+                && (string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.Status, "restocked", StringComparison.OrdinalIgnoreCase));
+            // restock_pending/restocked describes the warehouse return workflow,
+            // not the inspection result.  A removed row only enters this workflow
+            // after it was inspected as pass, so keep displaying that result.
+            var effectiveStatus = removedAfterPassingInspection ? "pass" : item.Status;
             if (ro != null)
             {
                 if (string.Equals(ro.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
@@ -129,8 +155,10 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 ReplacedByItemId = item.ReplacedByItemId,
                 RepairOrderId = ro?.RepairOrderId ?? item.RepairOrderId,
                 RepairStatus = ro?.Status,
+                RepairTechnicianId = ro?.TechnicianId,
                 RepairTechnicianName = ro?.Technician?.FullName ?? ro?.Technician?.Username,
-                RepairReportHasParts = ro != null && repairParts.Any(p => p.RepairDetail?.RepairOrderId == ro.RepairOrderId)
+                RepairReportHasParts = ro != null && repairParts.Any(p => p.RepairDetail?.RepairOrderId == ro.RepairOrderId),
+                RemovedFromHandover = item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true
             };
         }).ToList();
 
@@ -151,6 +179,11 @@ public sealed class GetOutboundOrderByIdQueryHandler
             DispatchOrderId = order.DispatchOrder?.DispatchOrderId,
             OrderCode = order.OrderCode,
             OutboundDate = order.OutboundDate,
+            IssuedAt = order.Items
+                .Where(item => item.WasIssued && item.InventoryTransaction != null)
+                .Select(item => (DateTime?)item.InventoryTransaction!.TransactionDate)
+                .OrderBy(date => date)
+                .FirstOrDefault(),
             SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
         Status = order.Status,
@@ -161,6 +194,16 @@ public sealed class GetOutboundOrderByIdQueryHandler
             UpdatedAt = order.UpdatedAt,
             AssignedTo = order.AssignedTo,
             AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username,
+            RepairTechnicianNames = repairOrders
+                .Where(repair => repair.Technician != null)
+                .Select(repair => repair.Technician.FullName ?? repair.Technician.Username)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct()
+                .ToList(),
+            RestockPendingCount = order.Items.Count(item =>
+                string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase))),
             Items = activeDtos.ToArray(),
             AllItems = allDtos.ToArray()
         });

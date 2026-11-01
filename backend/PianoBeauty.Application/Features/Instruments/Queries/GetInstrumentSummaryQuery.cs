@@ -46,13 +46,14 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
             instruments = instruments.Where(i => i.LocationId == request.LocationId.Value).ToList();
         }
 
-        if (!string.IsNullOrEmpty(request.Search))
+        if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var s = request.Search.Trim();
             instruments = instruments.Where(i =>
                 (!string.IsNullOrEmpty(i.InventoryNumber) && i.InventoryNumber.Contains(s, StringComparison.OrdinalIgnoreCase)) ||
                 (!string.IsNullOrEmpty(i.SerialNumber) && i.SerialNumber.Contains(s, StringComparison.OrdinalIgnoreCase)) ||
-                (i.Model != null && !string.IsNullOrEmpty(i.Model.ModelName) && i.Model.ModelName.Contains(s, StringComparison.OrdinalIgnoreCase))
+                (i.Model != null && !string.IsNullOrEmpty(i.Model.ModelName) && i.Model.ModelName.Contains(s, StringComparison.OrdinalIgnoreCase)) ||
+                (i.Model?.Brand != null && !string.IsNullOrEmpty(i.Model.Brand.BrandName) && i.Model.Brand.BrandName.Contains(s, StringComparison.OrdinalIgnoreCase))
             ).ToList();
         }
 

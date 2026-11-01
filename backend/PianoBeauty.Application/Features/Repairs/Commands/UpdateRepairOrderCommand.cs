@@ -67,7 +67,23 @@ public sealed class UpdateRepairOrderCommandHandler
                 409);
         }
 
-        if (!RepairRules.CanTransition(repairOrder.Status, nextStatus))
+        var directNoRepairReview = false;
+        if (string.Equals(repairOrder.Status, "PENDING", StringComparison.OrdinalIgnoreCase)
+            && nextStatus == "PENDING_REVIEW")
+        {
+            var submittedDetails = await _repairDetailRepository.GetAllAsync(
+                repairOrderId: request.Id,
+                cancellationToken: cancellationToken);
+            var latestSubmittedDetail = submittedDetails
+                .OrderByDescending(detail => detail.RepairDetailId)
+                .FirstOrDefault();
+            directNoRepairReview = string.Equals(
+                latestSubmittedDetail?.RepairType,
+                "INSPECTION_PASS",
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (!directNoRepairReview && !RepairRules.CanTransition(repairOrder.Status, nextStatus))
         {
             return Result<RepairOrderDto>.Failure(
                 $"Không thể chuyển repair order từ {repairOrder.Status} sang {nextStatus}",

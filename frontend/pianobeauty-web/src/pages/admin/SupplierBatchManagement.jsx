@@ -2089,6 +2089,57 @@ export default function SupplierBatchManagement() {
     return true;
   };
 
+  const resolveReceivingSupplierId = (record, batchList = batches) => {
+    const directSupplierId = record?.supplierId ?? record?.purchaseReceipt?.supplierId;
+    if (directSupplierId != null && directSupplierId !== "") return Number(directSupplierId);
+
+    const linkedBatch = batchList.find((batch) => Number(batch.batchId) === Number(record?.batchId));
+    if (linkedBatch?.supplierId != null) return Number(linkedBatch.supplierId);
+
+    const supplierName = record?.supplierName || record?.sellerName || record?.purchaseReceipt?.sourceName;
+    if (!supplierName) return null;
+    const matchedSupplier = suppliers.find(
+      (supplier) => normalize(supplier.supplierName) === normalize(supplierName)
+    );
+    return matchedSupplier?.supplierId != null ? Number(matchedSupplier.supplierId) : null;
+  };
+
+  const getBatchFilterStatus = (batch) => {
+    const hasReceivingRecord = receivingRecords.some(
+      (record) => Number(record.batchId) === Number(batch.batchId)
+    );
+    if (["Cancelled", "Canceled"].includes(batch.status)) return "Cancelled";
+    if (batch.status === "AwaitingReceiving" || (hasReceivingRecord && ["Delivering", "AwaitingDelivery"].includes(batch.status))) {
+      return "AwaitingReceiving";
+    }
+    if (["PendingSend", "Draft", "Pending"].includes(batch.status || "PendingSend")) return "PendingSend";
+    if (["Delivering", "AwaitingDelivery"].includes(batch.status)) return "Delivering";
+    return batch.status || "PendingSend";
+  };
+
+  const availableStatusOptions = useMemo(() => {
+    const statuses = activeTab === "orders"
+      ? batches.map(getBatchFilterStatus)
+      : activeTab === "receiving"
+      ? deduplicateReceivingRecords(Array.isArray(receivingRecords) ? receivingRecords : []).map((record) => record.status)
+      : [];
+
+    return [...new Set(statuses.filter(Boolean))]
+      .map((status) => ({
+        value: status,
+        label: activeTab === "orders"
+          ? (purchaseOrderStatusLabels[status] || status)
+          : formatReceivingStatus(status),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "vi"));
+  }, [activeTab, batches, receivingRecords]);
+
+  useEffect(() => {
+    if (statusFilter && !availableStatusOptions.some((option) => option.value === statusFilter)) {
+      setStatusFilter("");
+    }
+  }, [statusFilter, availableStatusOptions]);
+
   useEffect(() => {
     setCurrentPage(1);
   }, [activeTab, query, supplierFilter, statusFilter, fromDate, toDate]);
@@ -2196,8 +2247,8 @@ export default function SupplierBatchManagement() {
   const isMatchReceiving = (record, q, sFilter, stFilter, fDate, tDate, batchList) => {
     const batch = batchList.find((b) => Number(b.batchId) === Number(record.batchId));
     if (sFilter) {
-      const suppId = record.supplierId || batch?.supplierId;
-      if (suppId && Number(suppId) !== Number(sFilter)) return false;
+      const suppId = resolveReceivingSupplierId(record, batchList);
+      if (suppId == null || Number(suppId) !== Number(sFilter)) return false;
     }
     if (stFilter && record.status !== stFilter) return false;
     if (fDate || tDate) {
@@ -4329,28 +4380,9 @@ export default function SupplierBatchManagement() {
                 <div className="sbm-input-wrapper">
                   <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
                     <option value="">Tất cả trạng thái</option>
-
-                    {activeTab === "orders" && (
-                      <>
-                        <option value="PendingSend">Chờ gửi đơn</option>
-                        <option value="Delivering">Đang giao</option>
-                        <option value="AwaitingReceiving">Chờ nhập kho</option>
-                        <option value="PartiallyReceived">Đã nhận một phần</option>
-                        <option value="Inspecting">Đang kiểm hàng</option>
-                        <option value="WaitingSupplemental">Chờ PO bổ sung</option>
-                        <option value="Completed">Hoàn tất</option>
-                        <option value="Cancelled">Hủy bỏ</option>
-                      </>
-                    )}
-                    {activeTab === "receiving" && (
-                      <>
-                        <option value="Draft">Đã tạo phiếu</option>
-                        <option value="Inspecting">Đang kiểm hàng</option>
-                        <option value="AwaitingManager">Chờ Manager</option>
-                        <option value="WaitingSupplemental">Chờ PO bổ sung</option>
-                        <option value="Completed">Đã nhập kho</option>
-                      </>
-                    )}
+                    {availableStatusOptions.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
                   </select>
                   <ChevronDown className="sbm-input-icon right" size={18} />
                 </div>

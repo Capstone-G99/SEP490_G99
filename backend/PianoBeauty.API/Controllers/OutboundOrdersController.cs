@@ -71,6 +71,15 @@ public sealed class OutboundOrdersController : ControllerBase
         return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
     }
 
+    [HttpPost("{id:long}/confirm-restock")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "WAREHOUSE_STAFF,STAFF")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    public async Task<IActionResult> ConfirmRestock(long id, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new ConfirmOutboundRestockCommand(id), cancellationToken);
+        return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
+    }
+
     [HttpDelete("{id:long}")]
     [Microsoft.AspNetCore.Authorization.Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]

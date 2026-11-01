@@ -17,8 +17,18 @@ const orderHandoverService = {
     return data;
   },
 
+  async update(id, payload) {
+    const { data } = await axiosClient.put(`${API_ENDPOINTS.orderHandovers}/${id}`, payload);
+    return data;
+  },
+
   async cancel(id, reason = '') {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.orderHandovers}/${id}/cancel`, { reason });
+    return data;
+  },
+
+  async finalize(id) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.orderHandovers}/${id}/finalize`);
     return data;
   },
 };

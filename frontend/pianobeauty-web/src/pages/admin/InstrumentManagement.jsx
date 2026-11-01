@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
 import instrumentService from "../../api/instrumentService";
@@ -12,11 +12,9 @@ import { apiErrorMessage } from "../../api/apiError";
 import { toInstrumentView } from "../../api/instrumentAdapter";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
-import SellingPriceEditor from "../../components/instruments/SellingPriceEditor";
 import {
   RefreshCw,
   Search,
-  Filter,
   ChevronDown,
   ChevronUp,
   Music,
@@ -32,7 +30,6 @@ import {
   Sparkles,
   Layers,
   Download,
-  Tag,
   ArchiveX,
   History,
   ArrowRight,
@@ -80,6 +77,15 @@ const CONDITION_CONFIG = {
     color: "#64748b",
   },
 };
+
+const INSTRUMENT_PAGE_SIZE = 10;
+
+const CONDITION_TABS = [
+  { value: "", label: "Tất cả", description: "Toàn bộ danh sách", icon: Music, tone: "all" },
+  { value: "Used", label: "Đàn cũ", description: "Đàn đã qua sử dụng", icon: History, tone: "used" },
+  { value: "New", label: "Đàn mới", description: "Đàn mới nhập kho", icon: Sparkles, tone: "new" },
+  { value: "Unrepairable", label: "Không thể sửa chữa", description: "Chờ xử lý hoặc thanh lý", icon: AlertOctagon, tone: "unrepairable" },
+];
 
 function getConditionGroup(item) {
   const cond = String(item.raw?.condition || item.condition || "").trim().toLowerCase();
@@ -129,16 +135,6 @@ function isUnrepairableItem(item, condGroupKey) {
 }
 
 
-const buildSellingPriceGroups = (items) => {
-  const groups = new Map();
-  items.forEach(item => {
-    const condition = item.raw?.priceGroupCondition || item.raw?.condition;
-    const key = `${item.brandId}:${item.modelId}:${condition}`;
-    if (!groups.has(key)) groups.set(key, { key, brandId: item.brandId, brandName: item.brand, modelId: item.modelId, modelName: item.model, condition, price: item.sellingPrice });
-  });
-  return [...groups.values()];
-};
-
 const REPAIR_ORDER_STATUS_MAP = {
   PENDING: "Chờ kiểm định",
   INSPECTING: "Đang kiểm định",
@@ -149,30 +145,6 @@ const REPAIR_ORDER_STATUS_MAP = {
   PENDING_QA: "Chờ QC",
   COMPLETED: "Hoàn thành",
   CANCELLED: "Đã hủy"
-};
-
-const DISCOUNT_TAG_REGEX = /\s*\[DISCOUNT_TAG:(?:(PERCENT):(\d{1,3})|(PRICE):(\d+)|(PURCHASE_PRICE)|(\d{1,3}))\]\s*/i;
-
-const getDiscountTag = (item) => {
-  const match = String(item?.raw?.notes || "").match(DISCOUNT_TAG_REGEX);
-  if (!match) return null;
-  if (match[3]) return { mode: "price", price: Number(match[4]), percent: null };
-  if (match[5]) return { mode: "price", price: Number(item?.raw?.purchasePrice || 0), percent: null };
-  return { mode: "percent", percent: Number(match[2] || match[6]), price: null };
-};
-
-const getDiscountPercent = (item) => {
-  const tag = getDiscountTag(item);
-  return tag?.mode === "percent" ? tag.percent : null;
-};
-
-const getDiscountedSellingPrice = (item) => {
-  const tag = getDiscountTag(item);
-  const sellingPrice = Number(item?.sellingPrice);
-  if (!tag) return Number.isFinite(sellingPrice) ? sellingPrice : null;
-  if (tag.mode === "price") return tag.price;
-  if (!Number.isFinite(sellingPrice)) return null;
-  return Math.max(0, Math.round(sellingPrice * (100 - tag.percent) / 100));
 };
 
 const getInstrumentAge = (item) => {
@@ -215,6 +187,7 @@ export default function InstrumentManagement() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
+  const loadRequestId = useRef(0);
   const [error, setError] = useState("");
   const location = useLocation();
   const [search, setSearch] = useState(location.state?.search || "");
@@ -224,6 +197,10 @@ export default function InstrumentManagement() {
   const [filterStatus, setFilterStatus] = useState("");
   const [filterCondition, setFilterCondition] = useState("");
   const [filterLocation, setFilterLocation] = useState("");
+  const [filterLocationZone, setFilterLocationZone] = useState("");
+  const [filterLocationAisle, setFilterLocationAisle] = useState("");
+  const filterLocationPickerRef = useRef(null);
+  const liquidationLocationPickerRef = useRef(null);
   const [collapsedConditions, setCollapsedConditions] = useState({});
   const [inventoryActionModal, setInventoryActionModal] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
@@ -235,6 +212,16 @@ export default function InstrumentManagement() {
   const [selectedStaffId, setSelectedStaffId] = useState("");
   const [selectedLiquidationLocationId, setSelectedLiquidationLocationId] = useState("");
   const [liquidationNotes, setLiquidationNotes] = useState("");
+
+  const modelTabOptions = useMemo(() => catalogs.models
+    .filter((model) => model.isActive !== false)
+    .map((model) => ({
+      modelId: model.modelId,
+      modelName: model.modelName,
+      brandName: catalogs.brands.find((brand) => brand.brandId === model.brandId)?.brandName || "",
+    }))
+    .sort((a, b) => a.modelName.localeCompare(b.modelName, "vi") || a.brandName.localeCompare(b.brandName, "vi")),
+  [catalogs.models, catalogs.brands]);
 
     const isWarehouseStaffUser = (u) => {
     if (!u) return false;
@@ -431,12 +418,22 @@ export default function InstrumentManagement() {
         if (t.transactionType === "TransferOut" && pairedTransfer) return;
         const isTransfer = ["TRANSFER", "TransferIn", "TransferOut"].includes(t.transactionType);
         const fromLabel = getLocLabelByIdOrCode(t.fromLocationId || (t.transactionType === "TransferIn" ? pairedTransfer?.fromLocationId : null), t.fromLocationCode || pairedTransfer?.fromLocationCode);
-        const toLabel = getLocLabelByIdOrCode(t.toLocationId, t.toLocationCode);
+        const toLabel = t.transactionType === "PickingCompleted"
+          ? "Soạn hàng"
+          : getLocLabelByIdOrCode(t.toLocationId, t.toLocationCode);
         events.push({
           id: 'api-' + t.inventoryTransactionId,
           date: new Date(t.transactionDate),
           type: isTransfer ? "TRANSFER" : t.transactionType,
-          typeLabel: t.transactionType === "RECEIVING" ? "Tiếp nhận kho" : (isTransfer ? "Điều chuyển vị trí" : t.transactionType),
+          typeLabel: t.transactionType === "RECEIVING"
+            ? "Tiếp nhận kho"
+            : t.transactionType === "PickingCompleted"
+              ? "Đã soạn hàng"
+              : t.transactionType === "Restocked"
+                ? "Đã xếp lại vào kho"
+                : t.transactionType === "Adjustment"
+                  ? "Điều chỉnh tồn kho"
+              : (isTransfer ? "Điều chuyển vị trí" : t.transactionType),
           from: fromLabel,
           to: toLabel,
           performedBy: t.performedByUsername || "Hệ thống",
@@ -533,6 +530,28 @@ export default function InstrumentManagement() {
   const [selectedLocationZone, setSelectedLocationZone] = useState("");
   const [selectedLocationAisle, setSelectedLocationAisle] = useState("");
 
+  useEffect(() => {
+    if (!isLocationPickerOpen || locationPickerPurpose !== "filter") return undefined;
+    const handleOutsideClick = (event) => {
+      if (filterLocationPickerRef.current && !filterLocationPickerRef.current.contains(event.target)) {
+        setIsLocationPickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [isLocationPickerOpen, locationPickerPurpose]);
+
+  useEffect(() => {
+    if (!isLocationPickerOpen || locationPickerPurpose !== "liquidation") return undefined;
+    const handleOutsideClick = (event) => {
+      if (liquidationLocationPickerRef.current && !liquidationLocationPickerRef.current.contains(event.target)) {
+        setIsLocationPickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [isLocationPickerOpen, locationPickerPurpose]);
+
   const normalizeLocationText = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const getLocationZone = (location) => location.zone
     || (normalizeLocationText(location.description).includes("dan cu") ? "Khu vực Đàn Cũ"
@@ -545,26 +564,44 @@ export default function InstrumentManagement() {
   };
   const selectableLocations = useMemo(() => catalogs.locations.filter((location) => location.isActive !== false), [catalogs.locations]);
   const locationZones = useMemo(() => [...new Set(selectableLocations.map(getLocationZone))], [selectableLocations]);
+  const liquidationLocationZones = useMemo(() => [...new Set(
+    selectableLocations.filter(isLiquidationLocation).map(getLocationZone),
+  )], [selectableLocations]);
   const locationsInSelectedZone = selectableLocations.filter((location) => getLocationZone(location) === selectedLocationZone);
   const locationAisles = [...new Set(locationsInSelectedZone.map(getLocationAisle))];
   const locationsInSelectedAisle = locationsInSelectedZone.filter((location) => getLocationAisle(location) === selectedLocationAisle);
   const selectedZoneIsLiquidation = locationsInSelectedZone.some(isLiquidationLocation);
   const selectedFormLocation = catalogs.locations.find((location) => Number(location.locationId) === Number(formData.locationId));
+  const selectedFilterLocation = catalogs.locations.find((location) => Number(location.locationId) === Number(filterLocation));
   const openLocationPicker = (purpose = "form") => {
-    const selectedId = purpose === "liquidation" ? selectedLiquidationLocationId : formData.locationId;
+    const selectedId = purpose === "liquidation"
+      ? selectedLiquidationLocationId
+      : purpose === "filter"
+      ? filterLocation
+      : formData.locationId;
     const current = catalogs.locations.find((location) => Number(location.locationId) === Number(selectedId));
     setLocationPickerPurpose(purpose);
-    setSelectedLocationZone(current ? getLocationZone(current) : "");
-    setSelectedLocationAisle(current ? getLocationAisle(current) : "");
+    setSelectedLocationZone(current ? getLocationZone(current) : purpose === "filter" ? filterLocationZone : "");
+    setSelectedLocationAisle(current ? getLocationAisle(current) : purpose === "filter" ? filterLocationAisle : "");
     setIsLocationPickerOpen(true);
   };
   const chooseLocation = (location) => {
     if (locationPickerPurpose === "liquidation") setSelectedLiquidationLocationId(String(location.locationId));
-    else setFormData((current) => ({ ...current, locationId: String(location.locationId) }));
-    setIsLocationPickerOpen(false);
+    else if (locationPickerPurpose === "filter") {
+      setFilterLocation(String(location.locationId));
+      setFilterLocationZone(getLocationZone(location));
+      setFilterLocationAisle(getLocationAisle(location));
+      loadData(1, search, {
+        locationId: location.locationId,
+        locationZone: getLocationZone(location),
+        locationAisle: getLocationAisle(location),
+      });
+    } else setFormData((current) => ({ ...current, locationId: String(location.locationId) }));
+    if (locationPickerPurpose !== "filter") setIsLocationPickerOpen(false);
   };
 
   const loadData = async (targetPage = page, query = search, overrides = {}) => {
+    const requestId = ++loadRequestId.current;
     setLoading(true);
     setError("");
     try {
@@ -576,36 +613,45 @@ export default function InstrumentManagement() {
     const statusVal = overrides.status !== undefined ? overrides.status : filterStatus;
     const conditionVal = overrides.condition !== undefined ? overrides.condition : filterCondition;
     const locationVal = overrides.locationId !== undefined ? overrides.locationId : filterLocation;
+    const locationZoneVal = overrides.locationZone !== undefined ? overrides.locationZone : filterLocationZone;
+    const locationAisleVal = overrides.locationAisle !== undefined ? overrides.locationAisle : filterLocationAisle;
     try {
       const [result, brands, models, locations] = await Promise.all([
         instrumentService.getAll({
           page: targetPage,
-          pageSize: 100,
+          pageSize: INSTRUMENT_PAGE_SIZE,
           search: query || undefined,
           brandId: brandIdVal || undefined,
           typeId: typeIdVal || undefined,
           modelId: modelIdVal || undefined,
           status: statusVal || undefined,
           condition: conditionVal || undefined,
-          locationId: locationVal || undefined
+          locationId: locationVal || undefined,
+          locationZone: locationZoneVal || undefined,
+          locationAisle: locationAisleVal || undefined,
         }),
         brandService.getAll(),
         instrumentModelService.getAll(),
         warehouseLocationService.getAll(),
       ]);
+      if (requestId !== loadRequestId.current) return;
       const nextCatalogs = { brands, models, locations };
       setCatalogs(nextCatalogs);
       setData(result.items.map((item) => toInstrumentView(item, nextCatalogs)));
       setTotal(result.total);
       setPage(result.page);
     } catch (cause) {
-      setError(apiErrorMessage(cause));
+      if (requestId === loadRequestId.current) setError(apiErrorMessage(cause));
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestId.current) setLoading(false);
     }
   };
 
-  useEffect(() => { if (role && !isOwner) return; loadData(1, search); }, [role, isOwner]);
+  useEffect(() => {
+    if (role && !isOwner) return undefined;
+    const timer = setTimeout(() => loadData(1, search), 350);
+    return () => clearTimeout(timer);
+  }, [role, isOwner, search]);
 
   const handleAddClick = () => {
     setEditingItem(null);
@@ -678,8 +724,12 @@ export default function InstrumentManagement() {
       modelId: model.modelId,
       serialNumber: serialVal || null,
       condition: editingItem ? (formData.raw?.condition || "New") : "New",
-      purchasePrice: Number(formData.purchasePrice) || 0,
-      currentCostPrice: Number(formData.currentCostPrice) || 0,
+      purchasePrice: editingItem
+        ? Number(editingItem.raw?.purchasePrice) || 0
+        : Number(formData.purchasePrice) || 0,
+      currentCostPrice: editingItem
+        ? Number(editingItem.raw?.currentCostPrice) || 0
+        : Number(formData.currentCostPrice) || 0,
       year: formData.raw?.year || null,
       warehouseId: catalogs.locations.find((item) => item.locationId === Number(locationId))?.warehouseId || formData.raw?.warehouseId || null,
       locationId,
@@ -722,36 +772,6 @@ export default function InstrumentManagement() {
       } catch (cause) {
         setError(apiErrorMessage(cause, "Không thể xóa nhạc cụ."));
       }
-    }
-  };
-
-  const handleSaveDiscountTag = async () => {
-    const item = inventoryActionModal?.item;
-    if (!item) return;
-    const discountMode = inventoryActionModal.discountMode || "percent";
-    const percent = Number(inventoryActionModal.percent);
-    const discountPrice = Number(inventoryActionModal.discountPrice);
-    if (discountMode === "percent" && (!Number.isInteger(percent) || percent < 0 || percent > 100)) {
-      setError("Phần trăm giảm giá phải là số nguyên từ 0 đến 100.");
-      return;
-    }
-    if (discountMode === "price" && (!Number.isFinite(discountPrice) || discountPrice < 0)) {
-      setError("Giá giảm phải là số tiền hợp lệ và không được âm.");
-      return;
-    }
-    const baseNotes = String(item.raw?.notes || "").replace(DISCOUNT_TAG_REGEX, " ").trim();
-    let discountTag = "";
-    if (discountMode === "price") discountTag = `[DISCOUNT_TAG:PRICE:${Math.round(discountPrice)}]`;
-    else if (percent > 0) discountTag = `[DISCOUNT_TAG:PERCENT:${percent}]`;
-    const notes = discountTag
-      ? `${baseNotes}${baseNotes ? " " : ""}${discountTag}`
-      : (baseNotes || null);
-    try {
-      await instrumentService.updateNotes(item.instrumentId, notes);
-      await loadData(page);
-      setInventoryActionModal(null);
-    } catch (cause) {
-      setError(apiErrorMessage(cause, "Không thể cập nhật tag giảm giá."));
     }
   };
 
@@ -912,6 +932,11 @@ export default function InstrumentManagement() {
     return <span className="im-status im-status-storage">{status}</span>;
   }
 
+  const isReservedForOutbound = (item) => {
+    const status = String(item?.raw?.status || item?.status || '').trim().toLowerCase();
+    return status === 'reserved' || status === 'chờ xuất';
+  };
+
   const groupedInstruments = useMemo(() => {
     const conditionOrder = ["NEW", "USED", "REPAIRED", "UNREPAIRABLE", "OTHER"];
     const groups = {};
@@ -921,28 +946,22 @@ export default function InstrumentManagement() {
       if (!groups[condInfo.key]) {
         groups[condInfo.key] = {
           ...condInfo,
-          brands: {},
-        };
-      }
-      const brandName = item.brand || "Chưa rõ thương hiệu";
-      const brandKey = String(item.brandId || brandName);
-      if (!groups[condInfo.key].brands[brandKey]) {
-        groups[condInfo.key].brands[brandKey] = {
-          brandName,
-          brandKey,
           models: {},
         };
       }
+      const brandName = item.brand || "Chưa rõ thương hiệu";
       const modelName = item.model || "Chưa rõ model";
-      const modelKey = String(item.modelId || modelName);
-      if (!groups[condInfo.key].brands[brandKey].models[modelKey]) {
-        groups[condInfo.key].brands[brandKey].models[modelKey] = {
+      const modelKey = String(item.modelId || `${item.brandId || brandName}:${modelName}`);
+      if (!groups[condInfo.key].models[modelKey]) {
+        groups[condInfo.key].models[modelKey] = {
+          modelKey,
           modelName,
           modelId: item.modelId,
+          brandName,
           items: [],
         };
       }
-      groups[condInfo.key].brands[brandKey].models[modelKey].items.push(item);
+      groups[condInfo.key].models[modelKey].items.push(item);
     });
 
     return Object.values(groups)
@@ -953,27 +972,14 @@ export default function InstrumentManagement() {
       })
       .map((condGroup) => ({
         ...condGroup,
-        totalCount: Object.values(condGroup.brands).reduce(
-          (acc, b) =>
-            acc +
-            Object.values(b.models).reduce(
-              (mAcc, m) => mAcc + m.items.length,
-              0
-            ),
+        totalCount: Object.values(condGroup.models).reduce(
+          (count, model) => count + model.items.length,
           0
         ),
-        brandList: Object.values(condGroup.brands)
-          .sort((a, b) => a.brandName.localeCompare(b.brandName))
-          .map((b) => ({
-            ...b,
-            totalCount: Object.values(b.models).reduce(
-              (mAcc, m) => mAcc + m.items.length,
-              0
-            ),
-            modelList: Object.values(b.models).sort((a, b) =>
-              a.modelName.localeCompare(b.modelName)
-            ),
-          })),
+        modelList: Object.values(condGroup.models).sort((a, b) =>
+          a.modelName.localeCompare(b.modelName, "vi")
+            || a.brandName.localeCompare(b.brandName, "vi")
+        ),
       }));
   }, [data]);
 
@@ -1059,15 +1065,8 @@ export default function InstrumentManagement() {
                     placeholder="Tìm theo thương hiệu, model, số serial..."
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") loadData(1, search);
-                    }}
                   />
                 </div>
-                <button className="im-btn im-btn-dark" onClick={() => loadData(1, search)}>
-                  <Filter size={14} />
-                  LỌC
-                </button>
               </div>
 
               <div className="im-filter-grid">
@@ -1130,7 +1129,8 @@ export default function InstrumentManagement() {
                       onChange={(e) => {
                         const val = e.target.value;
                         setFilterCondition(val);
-                        loadData(1, search, { condition: val });
+                        setFilterModelId("");
+                        loadData(1, search, { condition: val, modelId: "" });
                       }}
                     >
                       <option value="">Tất cả phân loại</option>
@@ -1144,27 +1144,154 @@ export default function InstrumentManagement() {
                 </div>
                 <div className="im-filter-item">
                   <label>VỊ TRÍ</label>
-                  <div className="im-select-wrapper">
-                    <select
-                      className="im-select"
-                      value={filterLocation}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setFilterLocation(val);
-                        loadData(1, search, { locationId: val });
-                      }}
-                    >
-                      <option value="">Tất cả Vị trí</option>
-                      {catalogs.locations.map((l) => (
-                        <option key={l.locationId} value={l.locationId}>
-                          {l.locationCode}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="im-select-icon" size={14} />
+                  <div className="im-filter-location-wrap" ref={filterLocationPickerRef}>
+                    <button type="button" className="im-location-picker-trigger im-filter-location-trigger" onClick={() => {
+                      if (isLocationPickerOpen && locationPickerPurpose === "filter") setIsLocationPickerOpen(false);
+                      else openLocationPicker("filter");
+                    }}>
+                      <MapPin size={15} />
+                      <span>
+                        {selectedFilterLocation
+                          ? `${getLocationZone(selectedFilterLocation)} › ${getLocationAisle(selectedFilterLocation)} › ${selectedFilterLocation.rack ? `Ô ${selectedFilterLocation.rack}` : (selectedFilterLocation.locationName || selectedFilterLocation.locationCode)}`
+                          : filterLocationAisle
+                          ? `${filterLocationZone} › ${filterLocationAisle} › Tất cả ô`
+                          : filterLocationZone
+                          ? `${filterLocationZone} › Tất cả dãy`
+                          : "Tất cả vị trí"}
+                      </span>
+                      <ChevronDown size={14} className={isLocationPickerOpen && locationPickerPurpose === "filter" ? "is-open" : ""} />
+                    </button>
+
+                    {isLocationPickerOpen && locationPickerPurpose === "filter" && (
+                      <div className="im-filter-location-popover">
+                        <div className="im-filter-location-popover-header">
+                          <div>
+                            <strong>Lọc theo vị trí</strong>
+                            <small>Kết quả cập nhật ngay theo lựa chọn</small>
+                          </div>
+                          <button type="button" onClick={() => setIsLocationPickerOpen(false)} aria-label="Đóng"><X size={16} /></button>
+                        </div>
+                        <div className="im-location-picker-breadcrumb">
+                          <span className={selectedLocationZone ? "is-complete" : "is-current"}>Khu vực</span><ChevronDown size={13} />
+                          <span className={selectedLocationAisle ? "is-complete" : selectedLocationZone ? "is-current" : ""}>Dãy</span><ChevronDown size={13} />
+                          <span className={selectedLocationAisle ? "is-current" : ""}>Ô</span>
+                        </div>
+                        <p className="im-location-picker-label">{!selectedLocationZone ? "Chọn khu vực" : !selectedLocationAisle ? "Chọn dãy" : "Chọn ô hoặc giữ tất cả ô"}</p>
+                        <div className="im-location-picker-options im-filter-location-options">
+                          {!selectedLocationZone && locationZones.map((zone) => <button key={zone} type="button" onClick={() => {
+                            setSelectedLocationZone(zone);
+                            setSelectedLocationAisle("");
+                            setFilterLocation("");
+                            setFilterLocationZone(zone);
+                            setFilterLocationAisle("");
+                            loadData(1, search, { locationId: "", locationZone: zone, locationAisle: "" });
+                          }}><Layers size={17} /><span>{zone}</span><ArrowRight size={15} /></button>)}
+                          {selectedLocationZone && !selectedLocationAisle && locationAisles.map((aisle) => <button key={aisle} type="button" onClick={() => {
+                            setSelectedLocationAisle(aisle);
+                            setFilterLocation("");
+                            setFilterLocationZone(selectedLocationZone);
+                            setFilterLocationAisle(aisle);
+                            loadData(1, search, { locationId: "", locationZone: selectedLocationZone, locationAisle: aisle });
+                          }}><ArchiveX size={17} /><span>{aisle}</span><ArrowRight size={15} /></button>)}
+                          {selectedLocationAisle && locationsInSelectedAisle.map((location) => <button key={location.locationId} type="button" className={Number(filterLocation) === Number(location.locationId) ? "is-selected" : ""} onClick={() => chooseLocation(location)}><MapPin size={17} /><span>{location.rack ? `Ô ${location.rack}` : (location.locationName || location.locationCode)}</span><small>{location.locationCode}</small></button>)}
+                        </div>
+                        <div className="im-location-picker-footer">
+                          {(selectedLocationZone || selectedLocationAisle) && <button type="button" className="im-location-picker-back" onClick={() => {
+                            if (selectedLocationAisle) {
+                              setSelectedLocationAisle("");
+                              setFilterLocation("");
+                              setFilterLocationAisle("");
+                              loadData(1, search, { locationId: "", locationZone: selectedLocationZone, locationAisle: "" });
+                            } else {
+                              setSelectedLocationZone("");
+                              setFilterLocation("");
+                              setFilterLocationZone("");
+                              setFilterLocationAisle("");
+                              loadData(1, search, { locationId: "", locationZone: "", locationAisle: "" });
+                            }
+                          }}><Undo2 size={14} /> Quay lại</button>}
+                          {(filterLocation || filterLocationZone || filterLocationAisle) && <button type="button" className="im-location-filter-clear" onClick={() => {
+                            setFilterLocation("");
+                            setFilterLocationZone("");
+                            setFilterLocationAisle("");
+                            setSelectedLocationZone("");
+                            setSelectedLocationAisle("");
+                            loadData(1, search, { locationId: "", locationZone: "", locationAisle: "" });
+                          }}><X size={14} /> Xóa lọc</button>}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="im-catalog-tabs">
+              <div className="im-condition-tabs" role="tablist" aria-label="Lọc đàn theo tình trạng">
+                {CONDITION_TABS.map((tab) => {
+                  const TabIcon = tab.icon;
+                  const isActive = filterCondition === tab.value;
+                  return (
+                    <button
+                      key={tab.value || "all"}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      className={`im-condition-tab im-condition-tab-${tab.tone} ${isActive ? "active" : ""}`}
+                      onClick={() => {
+                        setFilterCondition(tab.value);
+                        setFilterModelId("");
+                        loadData(1, search, { condition: tab.value, modelId: "" });
+                      }}
+                    >
+                      <span className="im-condition-tab-icon"><TabIcon size={18} /></span>
+                      <span className="im-condition-tab-copy">
+                        <strong>{tab.label}</strong>
+                        <small>{tab.description}</small>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {["Used", "New"].includes(filterCondition) && (
+                <div className="im-model-filter-row">
+                  <div className="im-model-filter-label">
+                    <Layers size={15} />
+                    <span>Chọn theo Model</span>
+                  </div>
+                  <div className="im-model-tabs" role="tablist" aria-label="Lọc theo model">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={!filterModelId}
+                      className={`im-model-tab ${!filterModelId ? "active" : ""}`}
+                      onClick={() => {
+                        setFilterModelId("");
+                        loadData(1, search, { modelId: "" });
+                      }}
+                    >
+                      Tất cả Model
+                    </button>
+                    {modelTabOptions.map((model) => (
+                      <button
+                        key={model.modelId}
+                        type="button"
+                        role="tab"
+                        aria-selected={String(filterModelId) === String(model.modelId)}
+                        className={`im-model-tab ${String(filterModelId) === String(model.modelId) ? "active" : ""}`}
+                        onClick={() => {
+                          setFilterModelId(String(model.modelId));
+                          loadData(1, search, { modelId: model.modelId });
+                        }}
+                      >
+                        <strong>{model.modelName}</strong>
+                        {model.brandName && <small>{model.brandName}</small>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="im-groups-container">
@@ -1204,32 +1331,18 @@ export default function InstrumentManagement() {
 
                     {!isCollapsed && (
                       <div className="im-condition-body">
-                        {condGroup.brandList.map((brand) => (
-                          <div key={brand.brandKey} className="im-brand-section">
-                            <div className="im-brand-header">
-                              <span className="im-brand-title">
-                                <Layers size={16} className="im-text-primary" />
-                                {brand.brandName}
-                              </span>
-                              <span className="im-brand-badge">
-                                {brand.totalCount} cây đàn
-                              </span>
-                            </div>
-
-                            <div className="im-brand-models">
-                              {brand.modelList.map((model) => (
-                                <div key={model.modelId} className="im-model-section">
+                        <div className="im-brand-models">
+                          {condGroup.modelList.map((model) => (
+                                <div key={model.modelKey} className="im-model-section">
                                   <div className="im-model-header">
                                     <span className="im-model-title">
+                                      <Layers size={16} className="im-text-primary" />
                                       Model: <strong>{model.modelName}</strong>
+                                      <span className="im-model-brand">{model.brandName}</span>
                                     </span>
                                     <span className="im-model-badge">
                                       {model.items.length} cây
                                     </span>
-                                  </div>
-
-                                  <div className="im-selling-price-groups">
-                                    {buildSellingPriceGroups(model.items).map(group => <SellingPriceEditor key={group.key} group={group} onSaved={() => loadData(page)} />)}
                                   </div>
 
                                   <div className="im-table-responsive">
@@ -1243,8 +1356,6 @@ export default function InstrumentManagement() {
                                           <th className="text-center">TUỔI ĐÀN</th>
                                           <th className="text-center">VỊ TRÍ</th>
                                           <th className="text-center">GIÁ NHẬP</th>
-                                          <th className="text-center">GIÁ BÁN</th>
-                                          <th className="text-center">GIÁ SAU GIẢM</th>
                                           <th className="text-center">TRẠNG THÁI</th>
                                           <th className="text-center" style={{ width: "190px" }}>THAO TÁC</th>
                                         </tr>
@@ -1290,21 +1401,6 @@ export default function InstrumentManagement() {
                                                 </span>
                                               )}
                                             </td>
-                                            <td className="text-center im-price-text">
-                                              {item.sellingPrice == null ? "Chưa cấu hình" : formatCurrency(item.sellingPrice)}
-                                            </td>
-                                            <td className="text-center im-price-text im-final-price-text">
-                                              {getDiscountedSellingPrice(item) == null
-                                                ? "Chưa cấu hình"
-                                                : formatCurrency(getDiscountedSellingPrice(item))}
-                                              {!isUnrepairableItem(item, condGroup.key) && getDiscountTag(item) && (
-                                                  <span className="im-discount-tag">
-                                                  {getDiscountTag(item).mode === "price"
-                                                    ? "Giá áp dụng"
-                                                    : `Giảm ${getDiscountTag(item).percent}%`}
-                                                </span>
-                                              )}
-                                            </td>
                                             <td className="text-center">{renderStatus(item.status)}</td>
                                             <td className="text-center im-dropdown-container">
                                               <div className="im-actions">
@@ -1318,25 +1414,11 @@ export default function InstrumentManagement() {
                                                 <button
                                                   onClick={() => handleEditClick(item)}
                                                   className="im-icon-btn"
-                                                  title="Chỉnh sửa"
+                                                  disabled={isReservedForOutbound(item)}
+                                                  title={isReservedForOutbound(item) ? 'Không thể chỉnh sửa đàn đang chờ xuất' : 'Chỉnh sửa'}
                                                 >
                                                   <Pencil size={16} />
                                                 </button>
-                                                {!isUnrepairableItem(item, condGroup.key) && (
-                                                  <button
-                                                    onClick={() => setInventoryActionModal({
-                                                      type: "discount",
-                                                      item,
-                                                      percent: getDiscountPercent(item) ?? 10,
-                                                      discountMode: getDiscountTag(item)?.mode || "percent",
-                                                      discountPrice: getDiscountTag(item)?.price ?? Number(item.raw?.purchasePrice || 0),
-                                                    })}
-                                                    className={`im-icon-btn im-discount-btn ${getDiscountTag(item) ? "active" : ""}`}
-                                                    title={getDiscountTag(item) ? "Sửa hoặc gỡ tag giảm giá" : "Thêm tag giảm giá"}
-                                                  >
-                                                    <Tag size={16} />
-                                                  </button>
-                                                )}
                                                 {item.status === "CHỜ ĐIỀU CHUYỂN THANH LÝ" ||
                                                 item.raw?.status === "PendingDisposalTransfer" ||
                                                 Boolean(warehouseTransferService.getPendingTaskForInstrument?.(item.instrumentId)) ? (
@@ -1358,7 +1440,8 @@ export default function InstrumentManagement() {
                                                       setInventoryActionModal({ type: "liquidation", item });
                                                     }}
                                                     className="im-icon-btn im-liquidation-btn"
-                                                    title="Chuyển sang thanh lý"
+                                                    disabled={isReservedForOutbound(item)}
+                                                    title={isReservedForOutbound(item) ? 'Không thể chuyển thanh lý đàn đang chờ xuất' : 'Chuyển sang thanh lý'}
                                                   >
                                                     <ArchiveX size={16} />
                                                   </button>
@@ -1371,10 +1454,8 @@ export default function InstrumentManagement() {
                                     </table>
                                   </div>
                                 </div>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1391,89 +1472,13 @@ export default function InstrumentManagement() {
                 <div className="im-pagination-controls">
                   <button className="im-page-btn" disabled={page <= 1} onClick={() => loadData(page - 1, search)}>‹</button>
                   <button className="im-page-btn active">{page}</button>
-                  <button className="im-page-btn" disabled={page * 100 >= total} onClick={() => loadData(page + 1, search)}>›</button>
+                  <button className="im-page-btn" disabled={page * INSTRUMENT_PAGE_SIZE >= total} onClick={() => loadData(page + 1, search)}>›</button>
                 </div>
               </div>
             </div>
           </div>
         </div>
       </main>
-
-      {inventoryActionModal?.type === "discount" && (
-        <div className="im-modal-overlay" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setInventoryActionModal(null);
-        }}>
-          <div className="im-modal im-action-modal" role="dialog" aria-modal="true" aria-labelledby="discount-modal-title">
-            <div className="im-modal-header">
-              <h3 id="discount-modal-title" className="im-modal-title"><Tag size={20} /> Tag giảm giá</h3>
-              <button type="button" className="im-close-btn" onClick={() => setInventoryActionModal(null)}><X size={20} /></button>
-            </div>
-            <div className="im-action-modal-body">
-              <p>Đàn <strong>{inventoryActionModal.item.serial || inventoryActionModal.item.id}</strong></p>
-              <label>Hình thức giảm giá</label>
-              <div className="im-discount-mode-grid">
-                <button
-                  type="button"
-                  className={`im-discount-mode ${inventoryActionModal.discountMode === "percent" ? "active" : ""}`}
-                  onClick={() => setInventoryActionModal((current) => ({ ...current, discountMode: "percent" }))}
-                >
-                  <strong>Theo phần trăm</strong><small>Giảm theo tỷ lệ % giá bán</small>
-                </button>
-                <button
-                  type="button"
-                  className={`im-discount-mode ${inventoryActionModal.discountMode === "price" ? "active" : ""}`}
-                  onClick={() => setInventoryActionModal((current) => ({ ...current, discountMode: "price" }))}
-                >
-                  <strong>Theo giá nhập</strong><small>Bán bằng giá nhập {formatCurrency(inventoryActionModal.item.raw?.purchasePrice)}</small>
-                </button>
-              </div>
-              {inventoryActionModal.discountMode === "percent" && (
-                <>
-                  <label htmlFor="instrument-discount-percent">Phần trăm giảm giá</label>
-                  <div className="im-discount-input-wrap">
-                    <input
-                      id="instrument-discount-percent"
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="1"
-                      className="im-input"
-                      value={inventoryActionModal.percent}
-                      onChange={(event) => setInventoryActionModal((current) => ({ ...current, percent: event.target.value }))}
-                      autoFocus
-                    />
-                    <span>%</span>
-                  </div>
-                  <small>Nhập từ 1–100 để gắn tag; nhập 0 để gỡ tag giảm giá.</small>
-                </>
-              )}
-              {inventoryActionModal.discountMode === "price" && (
-                <>
-                  <label htmlFor="instrument-discount-price">Giá áp dụng (VNĐ)</label>
-                  <div className="im-discount-price-input-wrap">
-                    <input
-                      id="instrument-discount-price"
-                      type="number"
-                      min="0"
-                      step="1000"
-                      className="im-input"
-                      value={inventoryActionModal.discountPrice}
-                      onChange={(event) => setInventoryActionModal((current) => ({ ...current, discountPrice: event.target.value }))}
-                      autoFocus
-                    />
-                    <span>VNĐ</span>
-                  </div>
-                  <small>Giá nhập hiện tại: {formatCurrency(inventoryActionModal.item.raw?.purchasePrice)}. Bạn có thể nhập mức giá khác.</small>
-                </>
-              )}
-            </div>
-            <div className="im-modal-footer">
-              <button type="button" className="im-btn im-btn-outline" onClick={() => setInventoryActionModal(null)}>Hủy</button>
-              <button type="button" className="im-btn im-btn-dark" onClick={handleSaveDiscountTag}>Lưu tag</button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {inventoryActionModal?.type === "liquidation" && (
         <div className="im-modal-overlay" onMouseDown={(event) => {
@@ -1555,18 +1560,66 @@ export default function InstrumentManagement() {
                       );
                     })}
                 </select>
-                <button type="button" className="im-location-picker-trigger" onClick={() => openLocationPicker("liquidation")}>
-                  <MapPin size={17} />
-                  <span>{(() => {
-                    const location = catalogs.locations.find((item) => Number(item.locationId) === Number(selectedLiquidationLocationId));
-                    if (!location) return "Chọn vị trí lưu kho thanh lý đích mới";
-                    const rackLabel = location.rack
-                      ? (String(location.rack).startsWith("Ô") ? location.rack : `Ô ${location.rack}`)
-                      : (location.locationName || location.locationCode);
-                    return `${getLocationZone(location)} › ${getLocationAisle(location)}${isLiquidationLocation(location) ? "" : ` › ${rackLabel}`}`;
-                  })()}</span>
-                  <ChevronDown size={15} />
-                </button>
+                <div className="im-filter-location-wrap im-liquidation-location-wrap" ref={liquidationLocationPickerRef}>
+                  <button type="button" className="im-location-picker-trigger" onClick={() => {
+                    if (isLocationPickerOpen && locationPickerPurpose === "liquidation") setIsLocationPickerOpen(false);
+                    else openLocationPicker("liquidation");
+                  }}>
+                    <MapPin size={17} />
+                    <span>{(() => {
+                      const location = catalogs.locations.find((item) => Number(item.locationId) === Number(selectedLiquidationLocationId));
+                      if (!location) return "Chọn vị trí lưu kho thanh lý đích mới";
+                      return `${getLocationZone(location)} › ${getLocationAisle(location)}`;
+                    })()}</span>
+                    <ChevronDown size={15} className={isLocationPickerOpen && locationPickerPurpose === "liquidation" ? "is-open" : ""} />
+                  </button>
+
+                  {isLocationPickerOpen && locationPickerPurpose === "liquidation" && (
+                    <div className="im-filter-location-popover im-liquidation-location-popover">
+                      <div className="im-filter-location-popover-header">
+                        <div>
+                          <strong>Chọn vị trí thanh lý</strong>
+                          <small>Chọn lần lượt khu vực và dãy</small>
+                        </div>
+                        <button type="button" onClick={() => setIsLocationPickerOpen(false)} aria-label="Đóng"><X size={16} /></button>
+                      </div>
+                      <div className="im-location-picker-breadcrumb">
+                        <span className={selectedLocationZone ? "is-complete" : "is-current"}>Khu vực</span>
+                        <ChevronDown size={14} />
+                        <span className={selectedLocationAisle ? "is-complete" : selectedLocationZone ? "is-current" : ""}>Dãy</span>
+                      </div>
+                      <p className="im-location-picker-label">
+                        {!selectedLocationZone ? "Chọn khu vực thanh lý" : !selectedLocationAisle ? "Chọn dãy" : "Xác nhận vị trí"}
+                      </p>
+                      <div className="im-location-picker-options im-filter-location-options">
+                        {!selectedLocationZone && liquidationLocationZones.map((zone) => (
+                          <button key={zone} type="button" onClick={() => {
+                            setSelectedLocationZone(zone);
+                            setSelectedLocationAisle("");
+                          }}><Layers size={18} /><span>{zone}</span><ArrowRight size={16} /></button>
+                        ))}
+                        {selectedLocationZone && !selectedLocationAisle && locationAisles.map((aisle) => (
+                          <button key={aisle} type="button" onClick={() => setSelectedLocationAisle(aisle)}>
+                            <ArchiveX size={18} /><span>{aisle}</span><ArrowRight size={16} />
+                          </button>
+                        ))}
+                        {selectedLocationAisle && locationsInSelectedAisle.slice(0, 1).map((location) => (
+                          <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}>
+                            <CheckCircle2 size={18} /><span>{selectedLocationZone} › {selectedLocationAisle}</span><ArrowRight size={16} />
+                          </button>
+                        ))}
+                      </div>
+                      {(selectedLocationZone || selectedLocationAisle) && (
+                        <div className="im-location-picker-footer">
+                          <button type="button" className="im-location-picker-back" onClick={() => {
+                            if (selectedLocationAisle) setSelectedLocationAisle("");
+                            else setSelectedLocationZone("");
+                          }}><Undo2 size={15} /> Quay lại</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
                 {inventoryActionModal?.item &&
                   selectedLiquidationLocationId &&
                   Number(selectedLiquidationLocationId) === Number(inventoryActionModal.item.locationId || inventoryActionModal.item.raw?.locationId) && (
@@ -1754,27 +1807,63 @@ export default function InstrumentManagement() {
         </div>
       )}
 
-      {isLocationPickerOpen && (
-        <div className="im-modal-overlay im-location-picker-overlay">
+      {isLocationPickerOpen && locationPickerPurpose === "form" && (
+        <div className="im-modal-overlay im-location-picker-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setIsLocationPickerOpen(false);
+        }}>
           <div className="im-modal im-location-picker-modal">
             <div className="im-modal-header">
-              <h3 className="im-modal-title"><MapPin size={20} /> {locationPickerPurpose === "liquidation" ? "Chọn vị trí lưu kho đích mới" : "Chọn vị trí trong kho"}</h3>
+              <h3 className="im-modal-title"><MapPin size={20} /> {
+                locationPickerPurpose === "liquidation"
+                  ? "Chọn vị trí lưu kho đích mới"
+                  : locationPickerPurpose === "filter"
+                  ? "Lọc theo vị trí trong kho"
+                  : "Chọn vị trí trong kho"
+              }</h3>
               <button type="button" onClick={() => setIsLocationPickerOpen(false)} className="im-close-btn"><X size={20} /></button>
             </div>
             <div className="im-modal-body">
               <div className="im-location-picker-breadcrumb">
                 <span className={selectedLocationZone ? "is-complete" : "is-current"}>Khu vực</span><ChevronDown size={14} />
                 <span className={selectedLocationAisle ? "is-complete" : selectedLocationZone ? "is-current" : ""}>Dãy</span>
-                {!selectedZoneIsLiquidation && <><ChevronDown size={14} /><span className={selectedLocationAisle ? "is-current" : ""}>Ô</span></>}
+                {(!selectedZoneIsLiquidation || locationPickerPurpose === "filter") && <><ChevronDown size={14} /><span className={selectedLocationAisle ? "is-current" : ""}>Ô</span></>}
               </div>
-              <p className="im-location-picker-label">{!selectedLocationZone ? "Chọn khu vực" : !selectedLocationAisle ? "Chọn dãy" : selectedZoneIsLiquidation ? "Xác nhận dãy thanh lý" : "Chọn ô"}</p>
+              <p className="im-location-picker-label">{!selectedLocationZone ? "Chọn khu vực" : !selectedLocationAisle ? "Chọn dãy" : selectedZoneIsLiquidation && locationPickerPurpose !== "filter" ? "Xác nhận dãy thanh lý" : "Chọn ô"}</p>
               <div className="im-location-picker-options">
-                {!selectedLocationZone && locationZones.map((zone) => <button key={zone} type="button" onClick={() => { setSelectedLocationZone(zone); setSelectedLocationAisle(""); }}><Layers size={18} /><span>{zone}</span><ArrowRight size={16} /></button>)}
-                {selectedLocationZone && !selectedLocationAisle && locationAisles.map((aisle) => <button key={aisle} type="button" onClick={() => setSelectedLocationAisle(aisle)}><ArchiveX size={18} /><span>{aisle}</span><ArrowRight size={16} /></button>)}
-                {selectedLocationAisle && selectedZoneIsLiquidation && locationsInSelectedAisle.slice(0, 1).map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><CheckCircle2 size={18} /><span>{selectedLocationZone} › {selectedLocationAisle}</span><ArrowRight size={16} /></button>)}
-                {selectedLocationAisle && !selectedZoneIsLiquidation && locationsInSelectedAisle.map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><MapPin size={18} /><span>{location.rack ? `Ô ${location.rack}` : (location.locationName || location.locationCode)}</span><small>{location.locationCode}</small></button>)}
+                {!selectedLocationZone && locationZones.map((zone) => <button key={zone} type="button" onClick={() => {
+                  setSelectedLocationZone(zone);
+                  setSelectedLocationAisle("");
+                  if (locationPickerPurpose === "filter") {
+                    setFilterLocation("");
+                    setFilterLocationZone(zone);
+                    setFilterLocationAisle("");
+                    loadData(1, search, { locationId: "", locationZone: zone, locationAisle: "" });
+                  }
+                }}><Layers size={18} /><span>{zone}</span><ArrowRight size={16} /></button>)}
+                {selectedLocationZone && !selectedLocationAisle && locationAisles.map((aisle) => <button key={aisle} type="button" onClick={() => {
+                  setSelectedLocationAisle(aisle);
+                  if (locationPickerPurpose === "filter") {
+                    setFilterLocation("");
+                    setFilterLocationZone(selectedLocationZone);
+                    setFilterLocationAisle(aisle);
+                    loadData(1, search, { locationId: "", locationZone: selectedLocationZone, locationAisle: aisle });
+                  }
+                }}><ArchiveX size={18} /><span>{aisle}</span><ArrowRight size={16} /></button>)}
+                {selectedLocationAisle && selectedZoneIsLiquidation && locationPickerPurpose !== "filter" && locationsInSelectedAisle.slice(0, 1).map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><CheckCircle2 size={18} /><span>{selectedLocationZone} › {selectedLocationAisle}</span><ArrowRight size={16} /></button>)}
+                {selectedLocationAisle && (!selectedZoneIsLiquidation || locationPickerPurpose === "filter") && locationsInSelectedAisle.map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><MapPin size={18} /><span>{location.rack ? `Ô ${location.rack}` : (location.locationName || location.locationCode)}</span><small>{location.locationCode}</small></button>)}
               </div>
-              {(selectedLocationZone || selectedLocationAisle) && <button type="button" className="im-location-picker-back" onClick={() => { if (selectedLocationAisle) setSelectedLocationAisle(""); else setSelectedLocationZone(""); }}><Undo2 size={15} /> Quay lại</button>}
+              <div className="im-location-picker-footer">
+                {(selectedLocationZone || selectedLocationAisle) && <button type="button" className="im-location-picker-back" onClick={() => { if (selectedLocationAisle) setSelectedLocationAisle(""); else setSelectedLocationZone(""); }}><Undo2 size={15} /> Quay lại</button>}
+                {locationPickerPurpose === "filter" && (filterLocation || filterLocationZone || filterLocationAisle) && (
+                  <button type="button" className="im-location-filter-clear" onClick={() => {
+                    setFilterLocation("");
+                    setFilterLocationZone("");
+                    setFilterLocationAisle("");
+                    setIsLocationPickerOpen(false);
+                    loadData(1, search, { locationId: "", locationZone: "", locationAisle: "" });
+                  }}><X size={15} /> Xóa lọc vị trí</button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1795,7 +1884,6 @@ export default function InstrumentManagement() {
                 </div>
               )}
               <h2 className="im-detail-name">{viewingItem.brand} {viewingItem.model}</h2>
-              <p className="im-detail-brand">Model: {viewingItem.model}</p>
               <div className="im-detail-header-badges">
                 <span className="im-detail-id">{viewingItem.serial || viewingItem.id}</span>
                 {renderInstrumentType(viewingItem)}
@@ -1831,11 +1919,6 @@ export default function InstrumentManagement() {
               <div className="im-detail-row border-top">
                 <span>Giá nhập</span>
                 <strong className="im-price-value">{formatCurrency(viewingPurchasePrice)}</strong>
-              </div>
-
-              <div className="im-detail-row">
-                <span>Giá bán</span>
-                <strong className="im-price-value">{viewingItem.sellingPrice == null ? "Chưa cấu hình" : formatCurrency(viewingItem.sellingPrice)}</strong>
               </div>
 
               {viewingIsUsed && repairContext.loading && (
@@ -2205,7 +2288,9 @@ export default function InstrumentManagement() {
                             <ArrowRight size={16} />
                           </div>
                           <div className={'im-route-box to' + (event.isCurrent ? ' active-destination' : '')}>
-                            <span className="im-route-label">{event.isCurrent ? "Đang lưu kho tại:" : "Đến vị trí:"}</span>
+                            <span className="im-route-label">
+                              {event.type === "PickingCompleted" ? "Trạng thái:" : (event.isCurrent ? "Đang lưu kho tại:" : "Đến vị trí:")}
+                            </span>
                             <strong className="im-route-text">{event.to}</strong>
                           </div>
                         </div>

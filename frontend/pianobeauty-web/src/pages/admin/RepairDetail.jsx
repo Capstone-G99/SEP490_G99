@@ -283,6 +283,45 @@ export default function RepairDetail() {
       || newestFirst[0];
   }, [order]);
 
+  const isNoRepairNeededReport = useMemo(() => {
+    if (!order?.details?.length) return false;
+    const latest = [...order.details].sort((a, b) => Number(b.repairDetailId) - Number(a.repairDetailId))[0];
+    return String(latest?.repairType || '').trim().toUpperCase() === 'INSPECTION_PASS';
+  }, [order?.details]);
+
+  const handleApproveNoRepairNeeded = async () => {
+    const confirmed = await modal.confirm({
+      title: 'Duyệt hoàn thành kiểm định',
+      message: 'Xác nhận đàn đã sửa chữa, kiểm định đạt và không cần sửa chữa lại? Đơn sửa chữa sẽ được hoàn thành ngay.',
+      variant: 'primary',
+      confirmText: 'Duyệt hoàn thành',
+      cancelText: 'Quay lại',
+    });
+    if (!confirmed) return;
+    setSubmitting(true);
+    try {
+      await repairService.completeOrder(order.repairOrderId, {
+        notes: `${order.notes || ''}\n[OWNER DUYỆT]: Đàn đã sửa chữa, kiểm định đạt và không cần sửa chữa lại.`.trim(),
+      });
+      notificationService.add({
+        dedupKey: `repair_no_repeat_completed_${order.repairOrderId}`,
+        type: 'REPAIR_ORDER_COMPLETED',
+        role: 'REPAIR_TECHNICIAN',
+        targetUserId: order.technicianId,
+        targetUsername: order.technicianUsername || null,
+        title: 'Báo cáo không cần sửa chữa lại đã được duyệt',
+        desc: `Owner đã duyệt hoàn thành đơn #${order.repairOrderId}. Đàn ${order.serialNumber || order.inventoryNumber || ''} đạt kiểm định và không cần sửa chữa lại.`,
+        time: 'Vừa xong',
+        data: { repairOrderId: order.repairOrderId, instrumentId: order.instrumentId },
+      });
+      window.location.reload();
+    } catch (err) {
+      await modal.alert(apiErrorMessage(err, 'Không thể duyệt hoàn thành báo cáo.'), 'Lỗi', { variant: 'danger' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const latestDetailId = useMemo(() => {
     if (!order?.details?.length) return null;
     return Math.max(...order.details.map(detail => Number(detail.repairDetailId) || 0));
@@ -1311,7 +1350,7 @@ export default function RepairDetail() {
                       </div>
                     ) : (
                       <button 
-                        onClick={handleApproveInspectionClick} 
+                        onClick={isNoRepairNeededReport ? handleApproveNoRepairNeeded : handleApproveInspectionClick} 
                         disabled={submitting || hasStockShortage}
                         title={hasStockShortage ? "Không thể duyệt vì số lượng linh kiện trong kho không đủ" : undefined}
                         style={{ 
@@ -1329,7 +1368,7 @@ export default function RepairDetail() {
                           fontSize: '13px'
                         }}
                       >
-                        <CheckCircle size={16} /> Duyệt kiểm định để sửa chữa
+                        <CheckCircle size={16} /> {isNoRepairNeededReport ? 'Duyệt hoàn thành' : 'Duyệt kiểm định để sửa chữa'}
                       </button>
                     )
                   )}

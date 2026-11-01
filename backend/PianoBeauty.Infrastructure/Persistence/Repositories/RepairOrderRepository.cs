@@ -121,9 +121,8 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
         RepairOrder repairOrder,
         CancellationToken cancellationToken = default)
     {
-        await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        async Task ApplyUpdateAsync()
         {
-            await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
             var oldStatus = _context.Entry(repairOrder).Property(x => x.Status).OriginalValue;
             var parts = await _context.RepairParts.Where(p => p.RepairDetail.RepairOrderId == repairOrder.RepairOrderId).ToListAsync(cancellationToken);
             if (repairOrder.Status == "NOT_FOUND")
@@ -213,6 +212,18 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
             repairOrder.UpdatedAt = DateTime.UtcNow;
             _context.RepairOrders.Update(repairOrder);
             await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        if (_context.Database.CurrentTransaction != null)
+        {
+            await ApplyUpdateAsync();
+            return;
+        }
+
+        await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
+            await ApplyUpdateAsync();
             await tx.CommitAsync(cancellationToken);
         });
     }

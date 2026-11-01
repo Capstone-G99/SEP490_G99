@@ -6,8 +6,8 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory;
 public class OrderHandoverStatusResolverTests
 {
     [Theory]
-    [InlineData("Assigned", "WAITING_PICKING")]
-    [InlineData("Picking", "WAITING_PICKING")]
+    [InlineData("Assigned", "PICKING")]
+    [InlineData("Picking", "PICKING")]
     [InlineData("Inspected", "INSPECTED")]
     [InlineData("PendingDispatch", "PENDING_DISPATCH")]
     [InlineData("Dispatched", "DISPATCHED")]

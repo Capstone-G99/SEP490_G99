@@ -52,13 +52,17 @@ public static class OrderHandoverStatusResolver
             if (string.Equals(outStatus, "Inspected", System.StringComparison.OrdinalIgnoreCase))
                 return "INSPECTED";
 
-            if (string.Equals(outStatus, "WaitingPicking", System.StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(outStatus, "Assigned", System.StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(outStatus, "Picking", System.StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(outStatus, "Picking", System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(outStatus, "Assigned", System.StringComparison.OrdinalIgnoreCase))
+                return "PICKING";
+
+            if (string.Equals(outStatus, "WaitingPicking", System.StringComparison.OrdinalIgnoreCase))
                 return "WAITING_PICKING";
 
             if (string.Equals(outStatus, "PendingReview", System.StringComparison.OrdinalIgnoreCase))
-                return "PENDING";
+                return string.Equals(h.Status, "WAITING_PICKING", System.StringComparison.OrdinalIgnoreCase)
+                    ? "WAITING_PICKING"
+                    : "PENDING";
         }
 
         return h.Status;
@@ -68,6 +72,12 @@ public static class OrderHandoverStatusResolver
 public sealed class GetOrderHandoversQueryHandler
     : IRequestHandler<GetOrderHandoversQuery, Result<IReadOnlyList<OrderHandoverSummaryDto>>>
 {
+    private static long? GetCancelledByUserId(string? notes)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(notes ?? "", @"\[CANCELLED_BY_USER_ID:(\d+)\]");
+        return match.Success && long.TryParse(match.Groups[1].Value, out var id) ? id : null;
+    }
+
     private readonly IOrderHandoverRepository _repository;
 
     public GetOrderHandoversQueryHandler(IOrderHandoverRepository repository)
@@ -94,12 +104,13 @@ public sealed class GetOrderHandoversQueryHandler
             ExpectedDeliveryDate = h.ExpectedDeliveryDate,
             Status = OrderHandoverStatusResolver.ResolveEffectiveStatus(h),
             Notes = h.Notes,
+            CancelledByUserId = GetCancelledByUserId(h.Notes),
             OutboundOrderId = h.OutboundOrderId,
             OutboundOrderCode = h.OutboundOrder?.OrderCode,
-            ItemCount = h.Items.Sum(i => i.Quantity),
-            InstrumentCount = h.Items.Where(i => i.InstrumentId.HasValue).Sum(i => i.Quantity),
-            AccessoryCount = h.Items.Where(i => i.AccessoryId.HasValue).Sum(i => i.Quantity),
-            TotalAmount = h.Items.Sum(i => (i.SalePrice ?? 0) * i.Quantity),
+            ItemCount = h.Items.Where(i => i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", System.StringComparison.Ordinal) != true).Sum(i => i.Quantity),
+            InstrumentCount = h.Items.Where(i => i.InstrumentId.HasValue && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", System.StringComparison.Ordinal) != true).Sum(i => i.Quantity),
+            AccessoryCount = h.Items.Where(i => i.AccessoryId.HasValue && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", System.StringComparison.Ordinal) != true).Sum(i => i.Quantity),
+            TotalAmount = h.Items.Where(i => i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", System.StringComparison.Ordinal) != true).Sum(i => (i.SalePrice ?? 0) * i.Quantity),
             CreatedAt = h.CreatedAt,
             UpdatedAt = h.UpdatedAt
         }).ToList();
@@ -111,6 +122,12 @@ public sealed class GetOrderHandoversQueryHandler
 public sealed class GetOrderHandoverByIdQueryHandler
     : IRequestHandler<GetOrderHandoverByIdQuery, Result<OrderHandoverDetailDto>>
 {
+    private static long? GetCancelledByUserId(string? notes)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(notes ?? "", @"\[CANCELLED_BY_USER_ID:(\d+)\]");
+        return match.Success && long.TryParse(match.Groups[1].Value, out var id) ? id : null;
+    }
+
     private readonly IOrderHandoverRepository _repository;
 
     public GetOrderHandoverByIdQueryHandler(IOrderHandoverRepository repository)
@@ -145,9 +162,11 @@ public sealed class GetOrderHandoverByIdQueryHandler
             InstrumentStatus = i.Instrument?.Status,
             LocationName = i.Instrument?.Location?.LocationName,
             SalePrice = i.SalePrice ?? i.Instrument?.SellingPrice,
-            Notes = i.Notes
+            Notes = i.Notes,
+            RemovedFromHandover = i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", System.StringComparison.Ordinal) == true
         }).ToList();
 
+        var activeItems = items.Where(item => !item.RemovedFromHandover).ToList();
         return Result<OrderHandoverDetailDto>.Success(new OrderHandoverDetailDto
         {
             OrderHandoverId = h.OrderHandoverId,
@@ -161,12 +180,13 @@ public sealed class GetOrderHandoverByIdQueryHandler
             ExpectedDeliveryDate = h.ExpectedDeliveryDate,
             Status = OrderHandoverStatusResolver.ResolveEffectiveStatus(h),
             Notes = h.Notes,
+            CancelledByUserId = GetCancelledByUserId(h.Notes),
             OutboundOrderId = h.OutboundOrderId,
             OutboundOrderCode = h.OutboundOrder?.OrderCode,
-            ItemCount = items.Sum(i => i.Quantity),
-            InstrumentCount = items.Where(i => i.InstrumentId.HasValue).Sum(i => i.Quantity),
-            AccessoryCount = items.Where(i => i.AccessoryId.HasValue).Sum(i => i.Quantity),
-            TotalAmount = items.Sum(i => (i.SalePrice ?? 0) * i.Quantity),
+            ItemCount = activeItems.Sum(i => i.Quantity),
+            InstrumentCount = activeItems.Where(i => i.InstrumentId.HasValue).Sum(i => i.Quantity),
+            AccessoryCount = activeItems.Where(i => i.AccessoryId.HasValue).Sum(i => i.Quantity),
+            TotalAmount = activeItems.Sum(i => (i.SalePrice ?? 0) * i.Quantity),
             CreatedAt = h.CreatedAt,
             UpdatedAt = h.UpdatedAt,
             Items = items

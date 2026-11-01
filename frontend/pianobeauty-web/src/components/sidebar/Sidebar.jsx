@@ -51,12 +51,11 @@ const warehouseStaffTransferChildren = [
 
 const ownerOutboundOrderChildren = [
   { label: "Danh sách đơn xuất kho", path: "/outbound-orders?tab=orders" },
-  { label: "Quản lý đơn đang xuất", path: "/outbound-orders?tab=dispatch" },
   { label: "Xuất linh kiện sửa chữa", path: "/outbound-orders?tab=parts" },
 ];
 
 const saleStaffOutboundOrderChildren = [
-  { label: "Bàn giao đơn hàng", path: "/outbound-orders?tab=handovers" },
+  { label: "Đơn xuất hàng", path: "/outbound-orders?tab=handovers" },
   { label: "Quản lý đơn đang xuất", path: "/outbound-orders?tab=dispatch" },
 ];
 

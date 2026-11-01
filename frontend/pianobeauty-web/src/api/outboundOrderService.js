@@ -25,6 +25,10 @@ const outboundOrderService = {
     const { data } = await axiosClient.post(`${url}/${id}/swap`, payload);
     return data;
   },
+  async confirmRestock(id) {
+    const { data } = await axiosClient.post(`${url}/${id}/confirm-restock`);
+    return data;
+  },
   async remove(id) {
     await axiosClient.delete(`${url}/${id}`);
   },

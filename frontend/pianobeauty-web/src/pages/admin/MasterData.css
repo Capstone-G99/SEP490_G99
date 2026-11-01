@@ -546,7 +546,7 @@
 
 .md-title-cell {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
 }
 
@@ -1008,6 +1008,30 @@
   outline: none;
   border-color: #8f55d9;
   box-shadow: 0 0 0 3px rgba(143, 85, 217, 0.12);
+}
+
+.md-form-input.md-form-input-invalid,
+.md-form-input.md-form-input-invalid:focus {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
+}
+
+.md-field-status,
+.md-field-error {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 18px;
+  font-size: 12px;
+}
+
+.md-field-status {
+  color: #64748b;
+}
+
+.md-field-error {
+  color: #dc2626;
+  font-weight: 500;
 }
 
 .md-form-textarea {

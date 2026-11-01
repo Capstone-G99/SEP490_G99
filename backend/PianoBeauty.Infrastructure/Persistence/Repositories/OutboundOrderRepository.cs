@@ -10,12 +10,16 @@ public sealed class OutboundOrderRepository : IOutboundOrderRepository
     public OutboundOrderRepository(PianoBeautyDbContext context) => _context = context;
 
     public async Task<IReadOnlyList<OutboundOrder>> GetAllAsync(CancellationToken cancellationToken = default) =>
-        await _context.OutboundOrders.AsNoTracking().Include(x => x.DispatchOrder).Include(x => x.Items).Include(x => x.AssignedStaff).Where(x => x.Status != "Deleted")
+        await _context.OutboundOrders.AsNoTracking().Include(x => x.DispatchOrder)
+            .Include(x => x.Items).ThenInclude(x => x.RepairOrder).ThenInclude(x => x!.Technician)
+            .Include(x => x.Items).ThenInclude(x => x.InventoryTransaction)
+            .Include(x => x.AssignedStaff).Where(x => x.Status != "Deleted")
             .OrderByDescending(x => x.CreatedAt).ToListAsync(cancellationToken);
 
     public Task<OutboundOrder?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
         _context.OutboundOrders.Include(x => x.DispatchOrder).Include(x => x.AssignedStaff)
             .Include(x => x.Items).ThenInclude(x => x.Instrument).ThenInclude(x => x.Model).ThenInclude(x => x.Brand)
+            .Include(x => x.Items).ThenInclude(x => x.InventoryTransaction)
             .FirstOrDefaultAsync(x => x.OutboundOrderId == id && x.Status != "Deleted", cancellationToken);
 
     public Task<bool> CodeExistsAsync(string code, long? excludeId = null, CancellationToken cancellationToken = default) =>

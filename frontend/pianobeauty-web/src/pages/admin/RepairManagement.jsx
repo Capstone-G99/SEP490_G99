@@ -426,15 +426,36 @@ export default function RepairManagement() {
             
             {/* Toolbar */}
             <div className="repair-toolbar">
+              <div className="repair-toolbar-heading">
+                <div>
+                  <span className="repair-toolbar-icon"><Search size={17} /></span>
+                  <div>
+                    <strong>Tìm kiếm và lọc</strong>
+                    <small>Kết quả được cập nhật ngay theo điều kiện đã chọn</small>
+                  </div>
+                </div>
+                <span className="repair-toolbar-counter">
+                  <strong>{filteredRepairs.length}</strong> / {repairs.length} nhiệm vụ · {groupedRepairs.length} nhóm
+                </span>
+              </div>
+
               <div className="repair-filters">
-                <label className="repair-search">
-                  <Search size={17} />
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Tìm mã bàn giao, mã đơn, serial, KTV..."
-                  />
-                </label>
+                <div className="repair-filter-field repair-search-field">
+                  <span>Tìm kiếm</span>
+                  <label className="repair-search">
+                    <Search size={17} />
+                    <input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Mã bàn giao, mã đơn, serial, kỹ thuật viên..."
+                    />
+                    {search && (
+                      <button type="button" onClick={() => setSearch('')} aria-label="Xóa nội dung tìm kiếm">
+                        <X size={14} />
+                      </button>
+                    )}
+                  </label>
+                </div>
 
                 <div className="repair-filter-field">
                   <span>Trạng thái</span>
@@ -450,24 +471,29 @@ export default function RepairManagement() {
                   </select>
                 </div>
 
-                <div className="repair-filter-field">
-                  <span>Từ ngày nhận</span>
-                  <input
-                    type="date"
-                    value={dateFrom}
-                    max={dateTo || undefined}
-                    onChange={(e) => setDateFrom(e.target.value)}
-                  />
-                </div>
-
-                <div className="repair-filter-field">
-                  <span>Đến ngày nhận</span>
-                  <input
-                    type="date"
-                    value={dateTo}
-                    min={dateFrom || undefined}
-                    onChange={(e) => setDateTo(e.target.value)}
-                  />
+                <div className="repair-date-filter-group">
+                  <span className="repair-date-filter-label"><Calendar size={13} /> Ngày nhận</span>
+                  <div>
+                    <label className="repair-filter-field">
+                      <span>Từ ngày</span>
+                      <input
+                        type="date"
+                        value={dateFrom}
+                        max={dateTo || undefined}
+                        onChange={(e) => setDateFrom(e.target.value)}
+                      />
+                    </label>
+                    <span className="repair-date-separator">→</span>
+                    <label className="repair-filter-field">
+                      <span>Đến ngày</span>
+                      <input
+                        type="date"
+                        value={dateTo}
+                        min={dateFrom || undefined}
+                        onChange={(e) => setDateTo(e.target.value)}
+                      />
+                    </label>
+                  </div>
                 </div>
 
                 <button
@@ -479,10 +505,6 @@ export default function RepairManagement() {
                   <FilterX size={15} /> Xóa lọc
                 </button>
               </div>
-
-              <span className="repair-toolbar-counter">
-                <strong>{filteredRepairs.length}</strong> / {repairs.length} nhiệm vụ · {groupedRepairs.length} nhóm
-              </span>
             </div>
 
             {/* Table */}
@@ -528,7 +550,7 @@ export default function RepairManagement() {
                               <div className="repair-handover-group-header">
                                 <div className="repair-handover-group-title">
                                   <ClipboardList size={18} aria-hidden="true" />
-                                  <strong>Đơn bàn giao {group.handoverCode || group.outboundOrderCode || `#${group.outboundOrderId}`}</strong>
+                                  <strong>Đơn xuất hàng {group.handoverCode || group.outboundOrderCode || `#${group.outboundOrderId}`}</strong>
                                   <span className="repair-handover-group-count">
                                     {group.repairs.length === group.totalCount ? group.totalCount : `${group.repairs.length} / ${group.totalCount}`} nhiệm vụ
                                   </span>

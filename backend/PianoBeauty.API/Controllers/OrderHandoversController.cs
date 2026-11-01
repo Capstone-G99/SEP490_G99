@@ -46,10 +46,25 @@ public sealed class OrderHandoversController : ControllerBase
         return result.IsSuccess ? StatusCode(201, result.Data) : StatusCode(result.StatusCode, Error(result.Error));
     }
 
+    [HttpPut("{id:long}")]
+    public async Task<IActionResult> Update(long id, [FromBody] UpdateOrderHandoverDto dto, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new UpdateOrderHandoverCommand(id, dto), cancellationToken);
+        return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
+    }
+
     [HttpPost("{id:long}/cancel")]
     public async Task<IActionResult> Cancel(long id, [FromBody] CancelHandoverRequest? body, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new CancelOrderHandoverCommand(id, body?.Reason), cancellationToken);
+        return result.IsSuccess ? Ok(new { success = true }) : StatusCode(result.StatusCode, Error(result.Error));
+    }
+
+    [HttpPost("{id:long}/finalize")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF,SALE")]
+    public async Task<IActionResult> Finalize(long id, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new FinalizeOrderHandoverCommand(id), cancellationToken);
         return result.IsSuccess ? Ok(new { success = true }) : StatusCode(result.StatusCode, Error(result.Error));
     }
 

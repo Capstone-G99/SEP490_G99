@@ -227,6 +227,7 @@ export default function SparePartManagement() {
   };
 
   const handleDeleteClick = (group) => {
+    if ((Number(group.stockQuantity) || 0) > 0) return;
     setDeletingItem(group);
     setIsDeleteOpen(true);
   };
@@ -299,6 +300,12 @@ export default function SparePartManagement() {
 
   const handleConfirmDelete = async () => {
     if (!deletingItem) return;
+    if ((Number(deletingItem.stockQuantity) || 0) > 0) {
+      setIsDeleteOpen(false);
+      setDeletingItem(null);
+      setError("Không thể xóa linh kiện khi vẫn còn tồn kho.");
+      return;
+    }
     try {
       const targetItems = Array.isArray(deletingItem.rawItems) && deletingItem.rawItems.length > 0
         ? deletingItem.rawItems
@@ -464,9 +471,6 @@ export default function SparePartManagement() {
             <div className="spm-header">
               <div>
                 <h1 className="spm-title">Quản Lý Linh Kiện</h1>
-                <p className="spm-subtitle">
-                  Theo dõi tồn kho, ngưỡng cảnh báo và giá linh kiện piano.
-                </p>
               </div>
               <div className="spm-header-actions">
                 <button
@@ -479,50 +483,6 @@ export default function SparePartManagement() {
                   <span>Note cần mua</span>
                   <span className="spm-note-count-pill">{noteItems.length}</span>
                 </button>
-              </div>
-            </div>
-
-            {/* KPI */}
-            <div className="spm-kpi-grid">
-              <div className="spm-kpi-card">
-                <div className="spm-kpi-info">
-                  <span className="spm-kpi-label">TỔNG LINH KIỆN</span>
-                  <div className="spm-kpi-value">{total}</div>
-                  <span className="spm-kpi-label">Danh mục trong hệ thống</span>
-                </div>
-                <div className="spm-kpi-icon-wrap spm-bg-blue-light spm-text-blue">
-                  <Boxes size={20} />
-                </div>
-              </div>
-              <div className="spm-kpi-card">
-                <div className="spm-kpi-info">
-                  <span className="spm-kpi-label">DƯỚI NGƯỠNG</span>
-                  <div className="spm-kpi-value spm-text-warning">{belowThresholdCount}</div>
-                  <span className="spm-kpi-label">Cần bổ sung sớm</span>
-                </div>
-                <div className="spm-kpi-icon-wrap spm-bg-warning-light spm-text-warning">
-                  <TrendingDown size={20} />
-                </div>
-              </div>
-              <div className="spm-kpi-card">
-                <div className="spm-kpi-info">
-                  <span className="spm-kpi-label">HẾT HÀNG</span>
-                  <div className="spm-kpi-value spm-text-danger">{outOfStockCount}</div>
-                  <span className="spm-kpi-label">Tồn kho = 0</span>
-                </div>
-                <div className="spm-kpi-icon-wrap spm-bg-danger-light spm-text-danger">
-                  <AlertCircle size={20} />
-                </div>
-              </div>
-              <div className="spm-kpi-card">
-                <div className="spm-kpi-info">
-                  <span className="spm-kpi-label">GIÁ TRỊ TỒN</span>
-                  <div className="spm-kpi-value spm-text-success">{formatCurrency(totalValue)}</div>
-                  <span className="spm-kpi-label">Ước tính theo đơn giá</span>
-                </div>
-                <div className="spm-kpi-icon-wrap spm-bg-success-light spm-text-success">
-                  <Package size={20} />
-                </div>
               </div>
             </div>
 
@@ -807,7 +767,11 @@ export default function SparePartManagement() {
                                   <button
                                     className="spm-icon-btn danger"
                                     onClick={() => handleDeleteClick(group)}
-                                    title="Xóa nhóm linh kiện này"
+                                    disabled={(Number(group.stockQuantity) || 0) > 0}
+                                    aria-disabled={(Number(group.stockQuantity) || 0) > 0}
+                                    title={(Number(group.stockQuantity) || 0) > 0
+                                      ? `Không thể xóa vì còn tồn kho ${group.stockQuantity.toLocaleString()} ${group.unit}`
+                                      : "Xóa nhóm linh kiện này"}
                                   >
                                     <Trash2 size={15} />
                                   </button>

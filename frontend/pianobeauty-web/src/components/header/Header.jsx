@@ -8,7 +8,13 @@ import warehouseTransferService from "../../services/warehouseTransferService";
 import inventoryAuditService from "../../api/inventoryAuditService";
 import repairService from "../../api/repairService";
 import orderHandoverService from "../../api/orderHandoverService";
-import { buildHandoverApprovedNotification, buildHandoverCancelledNotification } from "../../services/handoverNotificationRules";
+import outboundOrderService from "../../api/outboundOrderService";
+import {
+  buildHandoverCancelledForOwnerNotification,
+  buildHandoverCancelledNotification,
+  buildHandoverSubmittedForOwnerNotification,
+  buildHandoverUpdatedForOwnerNotification,
+} from "../../services/handoverNotificationRules";
 import { buildRepairNotFoundNotification, buildRepairReworkNotification } from "../../services/repairNotificationRules";
 import { Ship, X, ArrowRight, ClipboardList, PackageCheck, Wrench, Send, Truck } from "lucide-react";
 import "./Header.css";
@@ -28,7 +34,42 @@ export function Header() {
       const role = String(user?.role || user?.roleCode || user?.roleName || "").trim().toUpperCase();
       const userId = user?.userId ?? user?.id;
       const isRepairTechnicianAccount = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(role);
+      const isWarehouseStaffAccount = ["WAREHOUSE_STAFF", "STAFF"].includes(role)
+        || role.includes("WAREHOUSE") || role.includes("KHO");
       const isOwnerAccount = ["BUSINESS_OWNER", "OWNER"].includes(role);
+
+      // Assignment notifications must be reconstructed from server-backed orders.
+      // notificationService uses browser-local storage, so a notification created
+      // in the Owner's browser cannot by itself reach the assignee's browser.
+      const syncOutboundAssignments = async () => {
+        if (!isWarehouseStaffAccount || userId == null) return;
+        const orders = await outboundOrderService.getOrders();
+        for (const order of Array.isArray(orders) ? orders : []) {
+          if (String(order.assignedTo) !== String(userId)) continue;
+          if (!["Assigned", "Picking", "Inspected"].includes(String(order.status || ""))) continue;
+          const orderId = order.outboundOrderId;
+          if (orderId == null) continue;
+          notificationService.add({
+            dedupKey: `outbound_assigned_${orderId}_${userId}`,
+            type: "OUTBOUND_ORDER_ASSIGNED",
+            role: "WAREHOUSE_STAFF",
+            targetUserId: userId,
+            targetUsername: user?.username || null,
+            title: "Nhiệm vụ soạn hàng xuất kho mới",
+            desc: `Bạn được phân công phụ trách đơn xuất kho #${order.orderCode} (${order.itemCount || 0} sản phẩm). Vui lòng kiểm tra và xử lý.`,
+            time: "Vừa xong",
+            createdAt: order.updatedAt || order.createdAt || new Date().toISOString(),
+            data: {
+              outboundOrderId: orderId,
+              orderCode: order.orderCode,
+              assignedTo: Number(userId),
+              assignedStaffName: order.assignedStaffName,
+              itemCount: order.itemCount || 0,
+              assignmentScope: "WAREHOUSE_PICKING",
+            },
+          });
+        }
+      };
 
       const syncRepairOrders = async () => {
         if (!isRepairTechnicianAccount && !isOwnerAccount) return;
@@ -207,39 +248,48 @@ export function Header() {
 
       const syncOrderHandovers = async () => {
         const isSaleAccount = ["SALE_STAFF", "SALE"].includes(role);
-        if (!isOwnerAccount && !isSaleAccount) return;
-        const handovers = await orderHandoverService.getAll(isSaleAccount ? {} : { status: "PENDING" });
+        if (!isOwnerAccount && !isSaleAccount && !isWarehouseStaffAccount) return;
+        const handovers = await orderHandoverService.getAll();
+        const outboundById = isWarehouseStaffAccount
+          ? new Map((await outboundOrderService.getOrders()).map((order) => [String(order.outboundOrderId), order]))
+          : new Map();
         for (const handover of Array.isArray(handovers) ? handovers : []) {
-          if (isSaleAccount) {
-            if (String(handover.saleStaffId) !== String(userId)) continue;
-            const notifications = [
-              buildHandoverApprovedNotification(handover),
-              buildHandoverCancelledNotification(handover),
-            ];
-            notifications.forEach((notification) => {
-              if (notification) notificationService.add(notification);
+          if (isWarehouseStaffAccount) {
+            const outbound = outboundById.get(String(handover.outboundOrderId));
+            if (!outbound || String(outbound.assignedTo) !== String(userId)) continue;
+            const createdAt = new Date(handover.createdAt || 0).getTime();
+            const updatedAt = new Date(handover.updatedAt || 0).getTime();
+            if (!Number.isFinite(updatedAt) || updatedAt <= createdAt + 1000) continue;
+            if (String(handover.status || '').toUpperCase() === 'CANCELLED') continue;
+            notificationService.add({
+              dedupKey: `outbound_handover_updated_${handover.orderHandoverId}_${handover.updatedAt}`,
+              type: 'OUTBOUND_ORDER_UPDATED',
+              role: 'WAREHOUSE_STAFF',
+              targetUserId: userId,
+              targetUsername: user?.username || null,
+              title: 'Đơn xuất hàng được Sale Staff cập nhật',
+              desc: `Đơn #${outbound.orderCode || handover.handoverCode} vừa được cập nhật sản phẩm. Vui lòng kiểm tra lại danh sách soạn hàng và xử lý hàng cần hoàn kho.`,
+              time: 'Vừa xong',
+              createdAt: handover.updatedAt,
+              data: { outboundOrderId: outbound.outboundOrderId, handoverId: handover.orderHandoverId },
             });
             continue;
           }
-          if (String(handover.status || "").toUpperCase() !== "PENDING") continue;
-          const handoverId = handover.orderHandoverId;
-          if (handoverId == null) continue;
-          notificationService.add({
-            dedupKey: `order_handover_submitted_${handoverId}`,
-            type: "ORDER_HANDOVER_SUBMITTED",
-            role: "OWNER",
-            title: "Đơn bàn giao mới từ Sale Staff",
-            desc: `${handover.saleStaffName || "Sale Staff"} đã gửi đơn ${handover.handoverCode || `#${handoverId}`} gồm ${handover.itemCount || 0} dòng sản phẩm cho khách hàng ${handover.customerName || "—"}. Vui lòng xem xét duyệt xuất kho.`,
-            time: "Vừa xong",
-            createdAt: handover.createdAt || new Date().toISOString(),
-            data: {
-              orderHandoverId: handoverId,
-              handoverCode: handover.handoverCode,
-              outboundOrderId: handover.outboundOrderId,
-              outboundOrderCode: handover.outboundOrderCode,
-              customerName: handover.customerName,
-            },
-          });
+          if (isSaleAccount) {
+            if (String(handover.saleStaffId) !== String(userId)) continue;
+            const cancelledNotification = buildHandoverCancelledNotification(handover);
+            if (cancelledNotification) notificationService.add(cancelledNotification);
+            continue;
+          }
+          const cancelledNotification = buildHandoverCancelledForOwnerNotification(
+            handover,
+            handover.saleStaffName || "Sale Staff"
+          );
+          if (cancelledNotification) notificationService.add(cancelledNotification);
+          const updatedNotification = buildHandoverUpdatedForOwnerNotification(handover);
+          if (updatedNotification) notificationService.add(updatedNotification);
+          const submittedNotification = buildHandoverSubmittedForOwnerNotification(handover);
+          if (submittedNotification) notificationService.add(submittedNotification);
         }
       };
 
@@ -248,6 +298,7 @@ export function Header() {
         inventoryAuditService.syncWithBackend(),
         syncRepairOrders(),
         syncOrderHandovers(),
+        syncOutboundAssignments(),
       ]);
       results.forEach(result => { if (result.status === "rejected") console.warn("Không thể đồng bộ nhiệm vụ kho:", result.reason); });
     };
@@ -380,7 +431,7 @@ export function Header() {
       }
       return;
     }
-    if (n.type === "ORDER_HANDOVER_SUBMITTED" || n.type === "ORDER_HANDOVER_CANCELLED" || n.type === "HANDOVER_ORDER_CREATED") {
+    if (n.type === "ORDER_HANDOVER_SUBMITTED" || n.type === "ORDER_HANDOVER_UPDATED" || n.type === "ORDER_HANDOVER_CANCELLED" || n.type === "HANDOVER_ORDER_CREATED") {
       setShowNotifications(false);
       const handoverId = n.data?.orderHandoverId || n.orderHandoverId;
       const outboundOrderId = n.data?.outboundOrderId || n.outboundOrderId;

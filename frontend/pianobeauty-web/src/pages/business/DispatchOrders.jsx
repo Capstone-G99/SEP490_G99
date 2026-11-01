@@ -1992,7 +1992,8 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
 
   const refundable = ['Deposit', 'Paid'].includes(order.paymentStatus);
   const canReturn = order.items.some((i) => i.canReturn);
-  const priced = order.items.every((i) => i.salePrice != null);
+  const accessories = Array.isArray(order.accessories) ? order.accessories : [];
+  const accessoryQuantity = accessories.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
 
   // Parse Saved Delivery Info
   const savedDeliveryInfo = useMemo(() => {
@@ -2315,15 +2316,9 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
           </span>
         </div>
         <div className="metric-col">
-          <span className="metric-label">Số lượng nhạc cụ</span>
+          <span className="metric-label">Số lượng sản phẩm</span>
           <span className="metric-value">
-            <b>{order.items.length}</b> đàn
-          </span>
-        </div>
-        <div className="metric-col">
-          <span className="metric-label">Tổng giá trị đơn</span>
-          <span className="metric-value price">
-            <b>{priced ? money(order.items.reduce((sum, i) => sum + Number(i.salePrice), 0)) : 'Chưa đủ giá'}</b>
+            <b>{order.items.length}</b> đàn · <b>{accessoryQuantity}</b> phụ kiện
           </span>
         </div>
         <div className="metric-col">
@@ -2666,12 +2661,12 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         </div>
       )}
 
-      {/* Danh sách nhạc cụ trong đơn */}
+      {/* Danh sách sản phẩm trong đơn */}
       <details className="dispatch-items-details">
         <summary>
           <div className="summary-left">
-            <span className="summary-title">Danh sách nhạc cụ</span>
-            <span className="summary-count-chip">{order.items.length} nhạc cụ</span>
+            <span className="summary-title">Danh sách sản phẩm</span>
+            <span className="summary-count-chip">{order.items.length} đàn · {accessoryQuantity} phụ kiện</span>
           </div>
           <span className="summary-toggle-icon">
             <ChevronDown size={18} />
@@ -2681,11 +2676,10 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
           <table className="dispatch-table">
             <thead>
               <tr>
-                <th>Số Serial</th>
-                <th>Thương hiệu · Model</th>
+                <th>Mã / Serial</th>
+                <th>Sản phẩm</th>
                 <th>Tình trạng khi xuất</th>
                 <th>Trạng thái hiện tại</th>
-                <th>Giá bán</th>
                 <th>Hoàn hàng</th>
               </tr>
             </thead>
@@ -2696,14 +2690,24 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                   <td><span className="brand-model-text"><strong>{i.brandName}</strong> · {i.modelName}</span></td>
                   <td><span className="table-condition-pill">{conditionLabel(i.condition)}</span></td>
                   <td><span className="table-status-pill">{inventoryStatusLabel(i.instrumentStatus)}</span></td>
-                  <td><span className="table-price">{money(i.salePrice)}</span></td>
                   <td>
-                    {i.canReturn ? (
+                    {order.status === 'Delivered' ? (
+                      <span className="return-eligible-tag false">Không hoàn</span>
+                    ) : i.canReturn ? (
                       <span className="return-eligible-tag true">Được nhận hoàn</span>
                     ) : (
                       <span className="return-eligible-tag false">Hàng thanh lý — không hoàn</span>
                     )}
                   </td>
+                </tr>
+              ))}
+              {accessories.map((item) => (
+                <tr key={`accessory-${item.orderHandoverItemId || item.accessoryId}`}>
+                  <td><span className="serial-badge">{item.accessoryCode || `PK-${item.accessoryId}`}</span></td>
+                  <td><span className="brand-model-text"><strong>{item.accessoryName || 'Phụ kiện'}</strong> · SL: {item.quantity} {item.unit || 'Cái'}</span></td>
+                  <td><span className="table-condition-pill">Phụ kiện</span></td>
+                  <td><span className="table-status-pill">Đã xuất</span></td>
+                  <td><span className="return-eligible-tag false">Không hoàn</span></td>
                 </tr>
               ))}
             </tbody>

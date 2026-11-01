@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, Clock, ExternalLink, PackageOpen, Truck, User, X } from 'lucide-react';
+import { CalendarDays, Hash, MapPin, PackageOpen, Phone, ShoppingBag, Truck, User, X } from 'lucide-react';
 import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime as formatDate } from '../../utils/dateUtils';
 import modal from '../../services/modalService';
 
-const formatCurrency = (val) => {
-  if (val == null || val === '' || isNaN(val)) return '—';
-  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
+const parseAccessoryInspection = (notes = '') => {
+  const match = String(notes).match(/^\[OUTBOUND_PICKING:status=(pass|missing);available=(\d+)\](?:\r?\n)?/i);
+  return match ? {
+    status: match[1].toLowerCase(),
+    availableQuantity: Number(match[2]),
+    reason: String(notes).slice(match[0].length),
+  } : null;
 };
 
 export default function HandoverDetailModal({
@@ -17,13 +20,14 @@ export default function HandoverDetailModal({
   onClose,
   onCreateOutbound,
   onCancel,
-  isOwnerOrAdmin,
   isSaleStaff,
+  onEdit,
+  onUpdated,
 }) {
-  const navigate = useNavigate();
   const [detail, setDetail] = useState(handoverSummary);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [submittingOutbound, setSubmittingOutbound] = useState(false);
 
   useEffect(() => {
     if (!handoverSummary?.orderHandoverId) return;
@@ -39,13 +43,54 @@ export default function HandoverDetailModal({
           if (data.outboundOrderId) {
             const outbound = await outboundOrderService.getById(data.outboundOrderId).catch(() => null);
             if (outbound?.status === 'Inspected') normalized = { ...data, status: 'INSPECTED' };
-            if (outbound?.status === 'PendingDispatch') normalized = { ...data, status: 'PENDING_DISPATCH' };
+            const statusByOutboundStatus = {
+              PendingReview: 'WAITING_PICKING',
+              Assigned: 'PICKING',
+              Picking: 'PICKING',
+              Inspected: 'INSPECTED',
+              PendingDispatch: 'PENDING_DISPATCH',
+              Dispatched: 'DISPATCHED',
+              Returning: 'RETURNING',
+              Returned: 'RETURNED',
+              Completed: 'COMPLETED',
+              Cancelled: 'CANCELLED',
+            };
+            const outboundItemByInstrument = new Map(
+              (outbound?.items || []).map((item) => [Number(item.instrumentId), item])
+            );
+            normalized = {
+              ...data,
+              status: statusByOutboundStatus[outbound?.status] || data.status,
+              assignedStaffName: outbound?.assignedStaffName || null,
+              repairTechnicianNames: Array.from(new Set([
+                ...(outbound?.repairTechnicianNames || []),
+                ...(outbound?.items || []).map((item) => item.repairTechnicianName),
+              ].filter(Boolean))),
+              outboundOrder: outbound,
+              items: (data.items || []).map((item) => {
+                if (item.itemType === 'ACCESSORY' || item.accessoryId) {
+                  return { ...item, accessoryInspection: parseAccessoryInspection(item.notes) };
+                }
+                const outboundItem = outboundItemByInstrument.get(Number(item.instrumentId));
+                return { ...item, inspectionStatus: outboundItem?.status || '' };
+              }),
+            };
+            if (['PICKING', 'INSPECTED'].includes(normalized.status)) {
+              const instrumentsComplete = (outbound?.items || []).filter((item) => !item.removedFromHandover).every((item) => {
+                const status = String(item.status || '').trim().toLowerCase();
+                return ['pass', 'unrepairable', 'missing', 'lost', 'damaged', 'scratched'].includes(status);
+              });
+              const accessoryItems = (normalized.items || []).filter((item) => !item.removedFromHandover
+                && (item.itemType === 'ACCESSORY' || item.accessoryId));
+              const accessoriesComplete = accessoryItems.every((item) => Boolean(item.accessoryInspection));
+              normalized.status = instrumentsComplete && accessoriesComplete ? 'INSPECTED' : 'PICKING';
+            }
           }
           if (active) setDetail(normalized);
         }
       })
       .catch((err) => {
-        if (active) setError(apiErrorMessage(err, 'Không thể tải chi tiết đơn bàn giao.'));
+        if (active) setError(apiErrorMessage(err, 'Không thể tải chi tiết đơn xuất hàng.'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -75,6 +120,8 @@ export default function HandoverDetailModal({
       case 'WAITING_PICKING':
       case 'OUTBOUND_CREATED':
         return <span className="outbound-status assigned">Chờ soạn hàng</span>;
+      case 'PICKING':
+        return <span className="outbound-status picking">Đang soạn hàng</span>;
       case 'INSPECTED':
         return <span className="outbound-status inspected">Đã kiểm hàng</span>;
       case 'PENDING_DISPATCH':
@@ -94,23 +141,80 @@ export default function HandoverDetailModal({
     }
   };
 
+  const formatInspectionStatus = (item) => {
+    const isAccessory = item.itemType === 'ACCESSORY' || item.accessoryId;
+    const inspection = isAccessory ? item.accessoryInspection : { status: item.inspectionStatus };
+    const status = String(inspection?.status || '').trim().toLowerCase();
+    if (status === 'pass') return <span className="sbm-badge sbm-badge-green">✓ Đạt (Đủ hàng)</span>;
+    if (status === 'missing' || status === 'lost') {
+      const quantity = isAccessory && Number.isFinite(inspection.availableQuantity)
+        ? ` · đang có ${inspection.availableQuantity}/${Number(item.quantity || 1)}`
+        : '';
+      return <span className="sbm-badge sbm-badge-red">Còn thiếu / Bị mất{quantity}</span>;
+    }
+    if (status === 'damaged') return <span className="sbm-badge sbm-badge-red">Hư hỏng / Trầy xước</span>;
+    if (status === 'unrepairable') return <span className="sbm-badge sbm-badge-red">Không thể sửa chữa</span>;
+    if (String(detail?.status || '').toUpperCase() === 'PICKING') {
+      return <span className="sbm-badge sbm-badge-gray">Đang soạn hàng</span>;
+    }
+    return <span className="sbm-badge sbm-badge-gray">Chưa kiểm tra</span>;
+  };
+
   if (!handoverSummary) return null;
+  const activeItems = (detail?.items || []).filter((item) => !item.removedFromHandover
+    && !String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]'));
+  const finalInspectionStatuses = ['pass', 'unrepairable', 'missing', 'lost', 'damaged', 'scratched'];
+  const allItemsInspected = activeItems.length > 0 && activeItems.every((item) => {
+    if (item.itemType === 'ACCESSORY' || item.accessoryId) return Boolean(item.accessoryInspection?.status);
+    return finalInspectionStatuses.includes(String(item.inspectionStatus || '').trim().toLowerCase());
+  });
+  const hasPassedInstrument = activeItems.some((item) => !(item.itemType === 'ACCESSORY' || item.accessoryId)
+    && String(item.inspectionStatus || '').trim().toLowerCase() === 'pass');
+  const canExport = allItemsInspected && hasPassedInstrument
+    && ['PICKING', 'INSPECTED'].includes(String(detail?.status || '').toUpperCase());
+
+  const handleExport = async () => {
+    const outbound = detail?.outboundOrder;
+    if (!outbound?.outboundOrderId || !canExport || submittingOutbound) return;
+    const confirmed = await modal.confirm({
+      title: 'Xuất hàng',
+      message: `Xác nhận xuất các sản phẩm đạt của đơn ${detail.handoverCode}? Hệ thống sẽ tạo đơn chờ giao hàng.`,
+      confirmText: 'Xuất hàng',
+      variant: 'primary',
+    });
+    if (!confirmed) return;
+
+    setSubmittingOutbound(true);
+    setError('');
+    try {
+      await orderHandoverService.finalize(detail.orderHandoverId);
+      setDetail((previous) => ({ ...previous, status: 'PENDING_DISPATCH' }));
+      await onUpdated?.();
+      await modal.alert('Đã xuất hàng và tạo đơn chờ giao thành công.', 'Thành công', { variant: 'success' });
+    } catch (cause) {
+      setError(apiErrorMessage(cause, cause?.message || 'Không thể xuất hàng.'));
+    } finally {
+      setSubmittingOutbound(false);
+    }
+  };
 
   return (
     <div className="outbound-modal-backdrop" onMouseDown={onClose}>
       <section
-        className="outbound-modal"
+        className="outbound-modal handover-detail-modal"
         role="dialog"
         aria-modal="true"
-        style={{ width: 'min(920px, 95vw)', maxHeight: '90vh' }}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <header>
-          <div>
-            <span>CHI TIẾT ĐƠN BÀN GIAO ĐƠN HÀNG</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '4px' }}>
-              <h2 style={{ margin: 0 }}>{detail?.handoverCode || handoverSummary.handoverCode}</h2>
-              {formatHandoverStatus(detail?.status || handoverSummary.status)}
+        <header className="handover-detail-header">
+          <div className="handover-detail-heading">
+            <div className="handover-detail-heading-icon"><PackageOpen size={22} /></div>
+            <div>
+              <span>CHI TIẾT ĐƠN XUẤT HÀNG</span>
+              <div className="handover-detail-code-row">
+                <h2>{detail?.handoverCode || handoverSummary.handoverCode}</h2>
+                {formatHandoverStatus(detail?.status || handoverSummary.status)}
+              </div>
             </div>
           </div>
           <button type="button" aria-label="Đóng" onClick={onClose}>
@@ -120,105 +224,45 @@ export default function HandoverDetailModal({
 
         {error && <div className="outbound-alert" style={{ margin: '16px 24px 0' }} role="alert">{error}</div>}
 
-        {detail?.outboundOrderId && (
-          <div
-            style={{
-              margin: '16px 24px 0',
-              padding: '12px 16px',
-              borderRadius: '10px',
-              background: detail.status === 'COMPLETED' ? '#f0fdf4'
-                : (['DISPATCHED', 'DELIVERING'].includes(detail.status) ? '#eff6ff'
-                : (['WAITING_PICKING', 'OUTBOUND_CREATED', 'INSPECTED', 'PENDING_DISPATCH'].includes(detail.status) ? '#eff6ff' : '#fffbeb')),
-              border: `1px solid ${detail.status === 'COMPLETED' ? '#bbf7d0'
-                : (['DISPATCHED', 'DELIVERING', 'WAITING_PICKING', 'OUTBOUND_CREATED', 'INSPECTED', 'PENDING_DISPATCH'].includes(detail.status) ? '#bfdbfe' : '#fde68a')}`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              color: detail.status === 'COMPLETED' ? '#166534'
-                : (['DISPATCHED', 'DELIVERING', 'WAITING_PICKING', 'OUTBOUND_CREATED', 'INSPECTED', 'PENDING_DISPATCH'].includes(detail.status) ? '#1e40af' : '#92400e'),
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <CheckCircle2 size={18} style={{ color: detail.status === 'COMPLETED' ? '#16a34a' : (['DISPATCHED', 'DELIVERING', 'WAITING_PICKING', 'OUTBOUND_CREATED', 'INSPECTED', 'PENDING_DISPATCH'].includes(detail.status) ? '#2563eb' : '#d97706'), flexShrink: 0 }} />
-              <span style={{ fontSize: '13px', fontWeight: 600 }}>
-                {detail.status === 'COMPLETED'
-                  ? `Đơn hàng đã được giao thành công và hoàn tất (Phiếu xuất #${detail.outboundOrderCode || detail.outboundOrderId})`
-                  : detail.status === 'DELIVERING'
-                  ? `Đơn hàng đang trên đường vận chuyển giao cho khách (Phiếu xuất #${detail.outboundOrderCode || detail.outboundOrderId})`
-                  : detail.status === 'DISPATCHED'
-                  ? `Đơn xuất kho #${detail.outboundOrderCode || detail.outboundOrderId} đã hoàn tất soạn hàng và đã xuất kho`
-                  : detail.status === 'INSPECTED'
-                  ? `Đơn xuất kho #${detail.outboundOrderCode || detail.outboundOrderId} đã được kiểm hàng và đang chờ Owner duyệt xuất kho`
-                  : detail.status === 'PENDING_DISPATCH'
-                  ? `Đơn xuất kho #${detail.outboundOrderCode || detail.outboundOrderId} đã được Owner duyệt và đang chờ xuất hàng`
-                  : (detail.status === 'WAITING_PICKING' || detail.status === 'OUTBOUND_CREATED')
-                  ? `Đơn bàn giao này đã được Owner phê duyệt và chuyển sang Chờ soạn hàng (Phiếu #${detail.outboundOrderCode || detail.outboundOrderId})`
-                  : `Đơn xuất kho tương ứng #${detail.outboundOrderCode || detail.outboundOrderId} đã được tạo tự động và đang chờ Owner xem xét`}
-              </span>
-            </div>
-            {(isOwnerOrAdmin || (isSaleStaff && detail.status === 'PENDING_DISPATCH')) && (
-              <button
-                type="button"
-                className="outbound-button secondary small"
-                style={{ fontSize: '12px', padding: '4px 10px', height: 'auto', whiteSpace: 'nowrap' }}
-                onClick={() => {
-                  onClose();
-                  if (['PENDING_DISPATCH', 'DISPATCHED', 'DELIVERING', 'COMPLETED', 'RETURNED'].includes(detail.status)) {
-                    navigate(`/outbound-orders?tab=dispatch&orderId=${detail.outboundOrderId}`);
-                  } else {
-                    navigate(`/outbound-orders?tab=orders&highlight=${detail.outboundOrderId}`);
-                  }
-                }}
-              >
-                <ExternalLink size={13} style={{ marginRight: '4px' }} />
-                {isSaleStaff && detail.status === 'PENDING_DISPATCH'
-                  ? 'Tạo đơn xuất hàng'
-                  : (['PENDING_DISPATCH', 'DISPATCHED', 'DELIVERING', 'COMPLETED', 'RETURNED'].includes(detail.status) ? 'Xem đơn đang xuất' : 'Xem đơn xuất kho')}
-              </button>
-            )}
-          </div>
-        )}
-
-        <div className="outbound-detail-grid">
-          <div>
-            <span>Khách hàng</span>
+        <div className="outbound-detail-grid handover-detail-grid">
+          <div className="handover-detail-field">
+            <User size={17} /><span>Khách hàng</span>
             <strong>{detail?.customerName || '—'}</strong>
           </div>
-          <div>
-            <span>Số điện thoại</span>
+          <div className="handover-detail-field">
+            <Phone size={17} /><span>Số điện thoại</span>
             <strong>{detail?.customerPhone || '—'}</strong>
           </div>
-          <div>
-            <span>Kênh bán hàng</span>
+          <div className="handover-detail-field">
+            <ShoppingBag size={17} /><span>Kênh bán hàng</span>
             <strong>{detail?.salesChannel || 'Retail'}</strong>
           </div>
-          <div>
-            <span>Địa chỉ giao hàng</span>
+          <div className="handover-detail-field handover-detail-field-wide">
+            <MapPin size={17} /><span>Địa chỉ giao hàng</span>
             <strong>{detail?.deliveryAddress || '—'}</strong>
           </div>
-          <div>
-            <span>Ngày giao dự kiến</span>
+          <div className="handover-detail-field">
+            <CalendarDays size={17} /><span>Ngày giao dự kiến</span>
             <strong>{formatDate(detail?.expectedDeliveryDate)}</strong>
           </div>
-          <div>
-            <span>Sale phụ trách</span>
-            <strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <User size={14} style={{ color: '#7c3aed' }} />
-              {detail?.saleStaffName || '—'}
+          <div className="handover-detail-field">
+            <User size={17} /><span>Sale phụ trách</span>
+            <strong>{detail?.saleStaffName || '—'}</strong>
+          </div>
+          <div className="handover-detail-field">
+            <User size={17} /><span>Nhân viên phụ trách</span>
+            <strong style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+              <span>Warehouse Staff: {detail?.assignedStaffName || 'Chưa phân công'}</span>
+              <span>Repair Technician: {detail?.repairTechnicianNames?.join(', ') || 'Chưa phân công'}</span>
             </strong>
           </div>
-          <div>
-            <span>Thời gian gửi bàn giao</span>
+          <div className="handover-detail-field">
+            <CalendarDays size={17} /><span>Thời gian gửi đơn</span>
             <strong>{formatDate(detail?.createdAt)}</strong>
           </div>
-          <div>
-            <span>Số lượng sản phẩm</span>
-            <strong>{detail?.items?.reduce((sum, item) => sum + Number(item.quantity || 1), 0) || 0} sản phẩm</strong>
-          </div>
-          <div>
-            <span>Tổng giá trị đơn hàng</span>
-            <strong style={{ color: '#059669' }}>{formatCurrency(detail?.totalAmount)}</strong>
+          <div className="handover-detail-field">
+            <Hash size={17} /><span>Số lượng sản phẩm</span>
+            <strong>{activeItems.reduce((sum, item) => sum + Number(item.quantity || 1), 0)} sản phẩm</strong>
           </div>
         </div>
 
@@ -230,7 +274,7 @@ export default function HandoverDetailModal({
         )}
 
         <div className="outbound-detail-items">
-          <h3>Danh sách sản phẩm bàn giao ({detail?.items?.length || 0})</h3>
+          <h3>Danh sách sản phẩm xuất hàng ({activeItems.length})</h3>
           <div className="outbound-table-wrap">
             <table className="outbound-table">
               <thead>
@@ -240,21 +284,20 @@ export default function HandoverDetailModal({
                   <th>Tên sản phẩm</th>
                   <th>Serial</th>
                   <th>Tình trạng</th>
-                  <th>Vị trí kho</th>
-                  <th style={{ textAlign: 'right' }}>Giá bán (Owner thiết lập)</th>
+                  <th>Tình trạng kiểm hàng</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="7" className="outbound-empty">Đang tải danh sách đàn...</td>
+                    <td colSpan="6" className="outbound-empty">Đang tải danh sách đàn...</td>
                   </tr>
-                ) : !detail?.items || detail.items.length === 0 ? (
+                ) : activeItems.length === 0 ? (
                   <tr>
-                    <td colSpan="7" className="outbound-empty">Chưa có danh sách đàn bàn giao.</td>
+                    <td colSpan="6" className="outbound-empty">Chưa có sản phẩm xuất hàng.</td>
                   </tr>
                 ) : (
-                  detail.items.map((item, idx) => {
+                  activeItems.map((item, idx) => {
                     const isAccessory = item.itemType === 'ACCESSORY' || item.accessoryId;
                     const cond = conditionTag(item.condition);
                     return (
@@ -271,9 +314,8 @@ export default function HandoverDetailModal({
                             {isAccessory ? 'Phụ kiện' : cond.label}
                           </span>
                         </td>
-                        <td>{isAccessory ? 'Kho phụ kiện' : (item.locationName || 'Chưa gán')}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: '#1e293b' }}>
-                          {formatCurrency(Number(item.salePrice || 0) * Number(item.quantity || 1))}
+                        <td>
+                          {formatInspectionStatus(item)}
                         </td>
                       </tr>
                     );
@@ -285,26 +327,22 @@ export default function HandoverDetailModal({
         </div>
 
         {/* Modal Action Buttons */}
-        <div
-          style={{
-            padding: '16px 24px',
-            borderTop: '1px solid #e4e7ec',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: '#f8fafc',
-          }}
-        >
-          <div>
-            {detail?.status === 'PENDING' && (
+        <div className="handover-detail-footer">
+          <div className="handover-detail-footer-actions">
+            {isSaleStaff && ['PENDING', 'WAITING_PICKING', 'PICKING', 'INSPECTED'].includes(detail?.status) && (
+              <button type="button" className="outbound-button secondary" onClick={() => onEdit?.({ ...detail, items: activeItems })}>
+                Chỉnh sửa đơn
+              </button>
+            )}
+            {['PENDING', 'WAITING_PICKING'].includes(detail?.status) && (
               <button
                 type="button"
                 className="outbound-button secondary"
                 style={{ color: '#dc2626', borderColor: '#fca5a5' }}
                 onClick={async () => {
                   const reason = await modal.prompt({
-                    title: 'Hủy đơn bàn giao',
-                    message: 'Vui lòng nhập lý do hủy đơn bàn giao:',
+                    title: 'Hủy đơn xuất hàng',
+                    message: 'Vui lòng nhập lý do hủy đơn xuất hàng:',
                     placeholder: 'Nhập lý do hủy...',
                     required: true,
                     variant: 'danger',
@@ -322,6 +360,11 @@ export default function HandoverDetailModal({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {isSaleStaff && canExport && (
+              <button type="button" className="outbound-button primary outbound-btn-success" onClick={handleExport} disabled={submittingOutbound}>
+                <Truck size={16} /> {submittingOutbound ? 'Đang xuất hàng...' : 'Xuất hàng'}
+              </button>
+            )}
             <button type="button" className="outbound-button secondary" onClick={onClose}>
               Đóng
             </button>
