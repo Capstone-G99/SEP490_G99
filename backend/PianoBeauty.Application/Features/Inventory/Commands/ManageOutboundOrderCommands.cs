@@ -42,6 +42,23 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             "assigned" => "Assigned", "picking" => "Picking", "inspected" => "Inspected",
             "completed" => "Completed", "cancelled" => "Cancelled", _ => request.Dto.Status.Trim()
         };
+        if (oldStatus == "PendingReview" && newStatus is "Picking" or "Inspected" or "Completed")
+            return Result<OutboundOrderSummaryDto>.Failure("Owner cần phân công phần hàng bổ sung trước khi nhân viên tiếp tục soạn hàng", 409);
+
+        // Older supplemental tasks only recorded the handover code in Notes.
+        // Restore their association before assigning or reviewing the order so
+        // a completed preparation is not replaced by another technician task.
+        if (_uow.OrderHandovers != null && order.Items.Any(item => !item.RepairOrderId.HasValue))
+        {
+            var handover = await _uow.OrderHandovers.GetByOutboundOrderIdAsync(order.OutboundOrderId, cancellationToken);
+            var repairs = await _uow.RepairOrders.GetByInstrumentIdsAsync(
+                order.Items.Select(item => item.InstrumentId).Distinct().ToList(), cancellationToken);
+            foreach (var item in order.Items.Where(item => !item.RepairOrderId.HasValue
+                && !item.ReplacedByItemId.HasValue
+                && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
+                item.RepairOrderId = GetOutboundOrderByIdQueryHandler.FindLinkedRepairOrder(
+                    order, item, repairs, handover?.HandoverCode)?.RepairOrderId;
+        }
 
         if (string.Equals(newStatus, "Assigned", StringComparison.OrdinalIgnoreCase))
         {
@@ -210,7 +227,10 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         order.OrderCode = code;
         order.OutboundDate = request.Dto.OutboundDate;
         order.Status = newStatus;
+        var savedDeliveryInfo = OrderHandoverDeliveryInfo.Read(order.Remarks);
         order.Remarks = request.Dto.Remarks?.Trim();
+        if (savedDeliveryInfo != null && OrderHandoverDeliveryInfo.Read(order.Remarks) == null)
+            order.Remarks = OrderHandoverDeliveryInfo.Write(order.Remarks, savedDeliveryInfo);
         order.Revision++;
 
         if (request.Dto.AssignedTo.HasValue && request.Dto.AssignedTo.Value > 0 && _users != null)
@@ -245,6 +265,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         }
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
+            await UpdateOrderHandoverCommandHandler.ReleaseRemovedPianosAsync(_uow, order, ct);
             foreach (var missingItem in newlyMissingItems)
             {
                 var instrument = missingItem.Instrument ?? await _uow.Instruments.GetByIdAsync(missingItem.InstrumentId);
@@ -375,14 +396,8 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     {
                         item.Status = "restock_pending";
                         item.Notes = string.IsNullOrWhiteSpace(item.Notes)
-                            ? "[REMOVED_FROM_HANDOVER]\nSản phẩm đã được soạn đạt và bị xóa khỏi đơn; chờ xếp lại vị trí cũ."
-                            : $"{item.Notes}\n[REMOVED_FROM_HANDOVER]\nSản phẩm đã được soạn đạt và bị xóa khỏi đơn; chờ xếp lại vị trí cũ.";
-                        if (instrument is not null)
-                        {
-                            instrument.Status = "AwaitingRestock";
-                            instrument.UpdatedAt = now;
-                            await _uow.Instruments.UpdateAsync(instrument, ct);
-                        }
+                            ? "[REMOVED_FROM_HANDOVER]"
+                            : $"{item.Notes}\n[REMOVED_FROM_HANDOVER]";
                         continue;
                     }
 
@@ -396,6 +411,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     }
                 }
 
+                await UpdateOrderHandoverCommandHandler.ReleaseRemovedPianosAsync(_uow, order, ct);
                 foreach (var instrument in instrumentsToAdd)
                 {
                     var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
@@ -432,7 +448,8 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
 
             if (string.Equals(newStatus, "Assigned", StringComparison.OrdinalIgnoreCase))
             {
-                foreach (var item in order.Items.Where(i => !i.ReplacedByItemId.HasValue && !itemsToRemove.Contains(i)))
+                foreach (var item in order.Items.Where(i => !i.ReplacedByItemId.HasValue && !itemsToRemove.Contains(i)
+                    && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
                 {
                     if (!item.RepairOrderId.HasValue)
                     {
@@ -463,7 +480,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     else if (targetTechnician != null)
                     {
                         var existingRo = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
-                        if (existingRo != null)
+                        if (existingRo?.Status == "PENDING")
                         {
                             existingRo.TechnicianId = targetTechnician.UserId;
                             existingRo.UpdatedAt = now;
@@ -475,6 +492,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 if (_uow.OrderHandovers != null)
                 {
                     var handover = await _uow.OrderHandovers.GetByOutboundOrderIdAsync(order.OutboundOrderId, ct);
+                    if (handover != null) UpdateOrderHandoverCommandHandler.SplitUncheckedAccessoryIncrease(handover);
                     if (handover != null && handover.Status != "WAITING_PICKING")
                     {
                         handover.Status = "WAITING_PICKING";

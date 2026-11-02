@@ -43,6 +43,7 @@ import { businessGet, businessPost, businessPut, businessError } from "../../api
 import {
   IssueOnSitePartsModal,
   StaffReportRepairModal,
+  OnSiteInstrumentReports,
   ConfirmReturnSurplusPartsModal,
   ReturnInspectionReportModal
 } from "../business/DispatchOrders";
@@ -115,6 +116,7 @@ export default function RepairTaskStaff() {
 
   const navigate = useNavigate();
   const currentUser = getCurrentUser();
+  const currentUserId = currentUser?.userId ?? currentUser?.id;
   const currentRole = (currentUser?.roleCode || currentUser?.roleName || currentUser?.role || '').trim().toUpperCase();
   const isRepairTechnician = ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'KY_THUAT_VIEN'].includes(currentRole);
 
@@ -208,12 +210,17 @@ export default function RepairTaskStaff() {
                 repair = typeof d.onSiteRepair === 'string' ? JSON.parse(d.onSiteRepair) : d.onSiteRepair;
               } catch {}
             }
-            return repair ? { ...d, parsedRepair: repair } : null;
+            return repair ? { ...d, parsedRepair: repair,
+              items: Array.isArray(repair.instrumentIds)
+                ? (d.items || []).filter(item => repair.instrumentIds.some(id => String(id) === String(item.instrumentId)))
+                : d.items
+            } : null;
           })
           .filter(Boolean)
           .filter(d => {
             if (isAdmin) return true;
-            return String(d.parsedRepair?.staffId) === String(currentUser?.userId);
+            return currentUserId != null && d.parsedRepair?.staffId != null
+              && String(d.parsedRepair.staffId) === String(currentUserId);
           });
         setOnSiteTasks(list);
         if (notify) window.dispatchEvent(new CustomEvent('repair-task-updated'));
@@ -238,7 +245,11 @@ export default function RepairTaskStaff() {
                 ret = typeof d.directReturn === 'string' ? JSON.parse(d.directReturn) : d.directReturn;
               } catch {}
             }
-            return ret ? { ...d, parsedReturn: ret } : null;
+            return ret ? { ...d, parsedReturn: ret,
+              items: Array.isArray(ret.inspectionItemIds)
+                ? (d.items || []).filter(item => ret.inspectionItemIds.some(id => String(id) === String(item.instrumentId)))
+                : d.items
+            } : null;
           })
           .filter(Boolean)
           .filter(d => {
@@ -246,7 +257,8 @@ export default function RepairTaskStaff() {
               return false;
             }
             if (isAdmin) return true;
-            return String(d.parsedReturn?.technicianId) === String(currentUser?.userId);
+            return currentUserId != null && d.parsedReturn?.technicianId != null
+              && String(d.parsedReturn.technicianId) === String(currentUserId);
           });
         setReturnInspectionTasks(list);
         if (notify) window.dispatchEvent(new CustomEvent('repair-task-updated'));
@@ -274,6 +286,13 @@ export default function RepairTaskStaff() {
 
   const handleInspectionReportSubmit = async (reportData) => {
     if (!selectedReturnTask) return;
+    if (reportData.inspectionResults) {
+      await businessPut(`dispatch-orders/${selectedReturnTask.dispatchOrderId}`, {
+        revision: selectedReturnTask.revision, returnInspectionResults: reportData.inspectionResults
+      });
+      await loadReturnInspectionTasks();
+      return true;
+    }
     setSubmitting(true);
     try {
       const isMatched = reportData.isProductMatched;
@@ -381,37 +400,22 @@ export default function RepairTaskStaff() {
   };
 
   const handleIssueOnSitePartsSubmit = async ({ parts, noPartsNeeded }) => {
-    if (!selectedOnSiteTask) return;
+    if (!selectedOnSiteTask || submitting) return;
     setSubmitting(true);
     try {
       const dispatchOrderId = selectedOnSiteTask.dispatchOrderId;
       const outboundOrderId = selectedOnSiteTask.outboundOrderId;
       const instrument = selectedOnSiteTask.items?.[0] || {};
-      const staffId = selectedOnSiteTask.parsedRepair?.staffId || currentUser?.userId;
+      const staffId = selectedOnSiteTask.parsedRepair?.staffId || currentUserId;
       const staffName = selectedOnSiteTask.parsedRepair?.staffName || currentUser?.fullName || 'Repair Technician';
-
-      let slip = null;
-      if (!noPartsNeeded && parts.length > 0) {
-        slip = repairOutboundService.createDispatchRepairOutbound({
-          dispatchOrderId,
-          outboundOrderId,
-          orderCode: selectedOnSiteTask.orderCode,
-          instrument,
-          staffId,
-          staffName,
-          approvedBy: 'Hệ thống (Tự động duyệt)',
-          parts,
-          remarks: `Xuất kho linh kiện sửa chữa tận nơi cho đơn ${selectedOnSiteTask.orderCode || dispatchOrderId}`
-        });
-      }
 
       const updatedRepair = {
         ...selectedOnSiteTask.parsedRepair,
         status: 'MaterialsIssued',
-        pickingSlipCode: slip ? slip.orderCode : `XK-LK-DSP-${dispatchOrderId}`,
+        pickingSlipCode: `XK-LK-DSP-${outboundOrderId}`,
         issuedAt: new Date().toISOString(),
         issuedBy: staffName,
-        issuedParts: parts.map((p) => ({
+        issuedParts: (noPartsNeeded ? [] : parts).map((p) => ({
           sparePartId: p.sparePartId,
           partName: p.partName,
           partCode: p.partCode || '',
@@ -422,10 +426,22 @@ export default function RepairTaskStaff() {
         noPartsNeeded: Boolean(noPartsNeeded)
       };
 
-      await businessPut(`dispatch-orders/${dispatchOrderId}`, {
+      const updated = await businessPut(`dispatch-orders/${dispatchOrderId}`, {
         revision: selectedOnSiteTask.revision,
+        issueOnSiteParts: true,
         onSiteRepair: JSON.stringify(updatedRepair)
       });
+      const issuedRepair = typeof updated.onSiteRepair === 'string' ? JSON.parse(updated.onSiteRepair) : updated.onSiteRepair;
+      if (!issuedRepair?.stockIssued) throw new Error('Backend chưa xác nhận trừ kho linh kiện. Vui lòng cập nhật backend và tải lại nhiệm vụ.');
+      let slip = null;
+      if (!noPartsNeeded) {
+        slip = repairOutboundService.createDispatchRepairOutbound({
+          dispatchOrderId, outboundOrderId, orderCode: selectedOnSiteTask.orderCode,
+          instrument, staffId, staffName, approvedBy: 'Hệ thống (Tự động duyệt)',
+          parts: issuedRepair.issuedParts,
+          remarks: `Xuất kho linh kiện sửa chữa tận nơi cho đơn ${selectedOnSiteTask.orderCode || dispatchOrderId}`
+        });
+      }
 
       await modal.alert(
         noPartsNeeded
@@ -436,6 +452,7 @@ export default function RepairTaskStaff() {
       );
       setShowIssuePartsModal(false);
       await loadOnSiteTasks();
+      await sparePartService.getAll().then(setSparePartsDb).catch(console.error);
     } catch (err) {
       await modal.alert(businessError(err, "Không thể tạo phiếu xuất kho linh kiện."), "Lỗi", { variant: "danger" });
     } finally {
@@ -454,8 +471,10 @@ export default function RepairTaskStaff() {
       await modal.alert("Đã lưu và duyệt kết quả sửa chữa tận nơi thành công (Mặc định tự động phê duyệt)!", "Thành công", { variant: "success" });
       setShowOnSiteReportModal(false);
       await loadOnSiteTasks();
+      return true;
     } catch (err) {
       await modal.alert(businessError(err, "Không thể gửi báo cáo sửa chữa tận nơi."), "Lỗi", { variant: "danger" });
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -483,6 +502,7 @@ export default function RepairTaskStaff() {
       await modal.alert("Xác nhận đã hoàn trả đầy đủ linh kiện xuất thừa vào kho thành công!", "Thành công", { variant: "success" });
       setShowReturnSurplusModal(false);
       await loadOnSiteTasks();
+      await sparePartService.getAll().then(setSparePartsDb).catch(console.error);
     } catch (err) {
       await modal.alert(businessError(err, "Không thể xác nhận hoàn trả linh kiện thừa."), "Lỗi", { variant: "danger" });
     } finally {
@@ -1274,7 +1294,7 @@ export default function RepairTaskStaff() {
                 )}
                 {ret.status === 'Completed' && (
                   <span className="repair-status-badge completed">
-                    <CheckCircle2 size={12} /> {ret.isRepairable ? 'Đã kiểm tra (Đàn có thể sửa)' : 'Đã kiểm tra (Chuyển thanh lý)'}
+                    <CheckCircle2 size={12} /> {ret.inspectionResults ? 'Đã kiểm tra và xếp kho' : ret.isRepairable ? 'Đã kiểm tra (Đàn có thể sửa)' : 'Đã kiểm tra (Chuyển thanh lý)'}
                   </span>
                 )}
                 {ret.status === 'Rejected' && (
@@ -1303,6 +1323,12 @@ export default function RepairTaskStaff() {
 
         <div className="repair-workspace-scrollable" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {/* Box 1: Thông tin hoàn trả từ khách hàng */}
+          {ret.inspectionItemIds?.length > 0 && <div>
+            <h4>Đàn mới nhận hoàn cần kiểm tra (đã chuyển đàn cũ)</h4>
+            <ul>{task.items.filter(instrument => ret.inspectionItemIds.includes(instrument.instrumentId)).map(instrument =>
+              <li key={instrument.instrumentId}>{instrument.brandName} {instrument.modelName} — Serial: {instrument.serialNumber}</li>)}</ul>
+            {ret.inspectionResults?.map(result => <p key={result.instrumentId}>Serial {result.serialNumber}: <strong>{result.decision === 'Resale' ? 'Đàn cũ — Nhập kho bán lại' : 'Chờ thanh lý'}</strong> — {result.locationName}. {result.notes}</p>)}
+          </div>}
           <div style={{ background: '#eff6ff', borderRadius: '10px', padding: '16px', border: '1px solid #bfdbfe' }}>
             <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#1e40af', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <RotateCcw size={16} /> Thông tin hoàn trả từ khách hàng
@@ -1346,7 +1372,7 @@ export default function RepairTaskStaff() {
           </div>
 
           {/* Box 3: Kết quả kiểm tra nếu đã hoàn tất */}
-          {ret.status === 'Completed' && (
+          {ret.status === 'Completed' && !ret.inspectionResults && (
             <div style={{ background: '#f0fdf4', borderRadius: '10px', padding: '16px', border: '1px solid #bbf7d0' }}>
               <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#166534', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <CheckCircle2 size={16} /> Kết quả kiểm tra sản phẩm hoàn
@@ -1726,7 +1752,7 @@ export default function RepairTaskStaff() {
                       return (
                         <div
                           key={task.dispatchOrderId}
-                          className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
+                          className={`repair-task-item-card onsite-task-list-card ${isSelected ? 'selected' : ''}`}
                           onClick={() => setSelectedOnSiteId(task.dispatchOrderId)}
                         >
                           <div className="repair-task-item-header">
@@ -1742,21 +1768,33 @@ export default function RepairTaskStaff() {
                             )}
                             {repair.status === 'Approved' && (
                               <span className={`repair-status-badge ${repair.repairResult === 'Repaired' ? 'completed' : 'rejected'}`}>
-                                <CheckCircle2 size={12} /> {repair.repairResult === 'Repaired' ? 'Đã sửa' : 'Không sửa được'}
+                                <CheckCircle2 size={12} /> {repair.instrumentReports?.length > 1
+                                  ? `Đã sửa ${repair.instrumentReports.filter(report => report.repairResult === 'Repaired').length}/${repair.instrumentReports.length} đàn`
+                                  : repair.repairResult === 'Repaired' ? 'Đã sửa' : 'Không sửa được'}
                               </span>
                             )}
                           </div>
 
                           <div className="repair-task-item-sub">
+                            <span>Tên khách: </span>
                             <strong style={{ color: '#0f172a' }}>{task.handoverInfo?.customerName || 'Khách hàng'}</strong>
-                            {task.handoverInfo?.customerPhone && (
-                              <span style={{ fontSize: '11px', color: '#64748b', marginLeft: '6px' }}>{task.handoverInfo.customerPhone}</span>
-                            )}
+                          </div>
+
+                          <div className="repair-task-item-sub">
+                            <span>Số điện thoại: </span>
+                            <span style={{ color: '#0f172a' }}>{task.handoverInfo?.customerPhone || 'Chưa có thông tin'}</span>
                           </div>
 
                           <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px' }}>
-                            {task.items?.map(i => `${i.brandName || ''} ${i.modelName || ''}`).join(', ') || 'Nhạc cụ'}
+                            <span>Tên đàn: </span>
+                            {task.items?.map(i => [i.brandName, i.modelName].filter(Boolean).join(' ')).filter(Boolean).join(', ') || 'Chưa có thông tin'}
                           </div>
+
+                          {repair.notes?.trim() && (
+                            <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                              <span>Ghi chú: </span>{repair.notes}
+                            </div>
+                          )}
 
                           <div className="repair-task-item-meta" style={{ marginTop: '6px' }}>
                             <span><Calendar size={13} /> Hạn: {repair.deadline || '—'}</span>
@@ -2358,7 +2396,9 @@ export default function RepairTaskStaff() {
                               )}
                               {isReported && (
                                 <span className={`repair-status-badge ${repair.repairResult === 'Repaired' ? 'completed' : 'rejected'}`}>
-                                  <CheckCircle2 size={12} /> {repair.repairResult === 'Repaired' ? 'Đã sửa xong (Tự động duyệt)' : 'Không thể sửa (Tự động duyệt)'}
+                                  <CheckCircle2 size={12} /> {repair.instrumentReports?.length > 1
+                                    ? `Đã sửa ${repair.instrumentReports.filter(report => report.repairResult === 'Repaired').length}/${repair.instrumentReports.length} đàn (Đã duyệt)`
+                                    : repair.repairResult === 'Repaired' ? 'Đã sửa xong (Tự động duyệt)' : 'Không thể sửa (Tự động duyệt)'}
                                 </span>
                               )}
                             </span>
@@ -2370,17 +2410,17 @@ export default function RepairTaskStaff() {
 
                         {/* Action buttons on header */}
                         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                          {!hasIssuedSlip && (
+                          {(!hasIssuedSlip || (repair.status === 'MaterialsIssued' && !repair.stockIssued)) && (
                             <button
                               type="button"
                               className="repair-task-btn primary"
                               style={{ fontSize: '13px', padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                               onClick={() => setShowIssuePartsModal(true)}
                             >
-                              <Package size={16} /> Tạo phiếu xuất linh kiện (Tự động duyệt)
+                              <Package size={16} /> {hasIssuedSlip ? 'Ghi nhận xuất kho linh kiện' : 'Tạo phiếu xuất linh kiện (Tự động duyệt)'}
                             </button>
                           )}
-                          {hasIssuedSlip && !isReported && (
+                          {hasIssuedSlip && !isReported && (repair.stockIssued || repair.noPartsNeeded) && (
                             <button
                               type="button"
                               className="repair-task-btn success"
@@ -2406,7 +2446,6 @@ export default function RepairTaskStaff() {
                       {/* 3-Step Modern Workflow Stepper */}
                       <div className="onsite-stepper-container" style={{
                         display: 'grid',
-                        gridTemplateColumns: 'repeat(3, 1fr)',
                         gap: '12px',
                         margin: '16px 0 20px',
                         padding: '14px',
@@ -2473,7 +2512,7 @@ export default function RepairTaskStaff() {
                             </strong>
                           </div>
                           <div style={{ fontSize: '11px', color: isReported ? '#047857' : hasIssuedSlip ? '#3b82f6' : '#64748b', marginLeft: '30px' }}>
-                            {isReported ? (repair.repairResult === 'Repaired' ? 'Đã sửa xong (Tự động duyệt)' : 'Không sửa được (Đã duyệt)') : 'Tự động duyệt khi gửi'}
+                            {isReported ? (repair.instrumentReports?.length > 1 ? 'Đã duyệt kết quả từng đàn' : repair.repairResult === 'Repaired' ? 'Đã sửa xong (Tự động duyệt)' : 'Không sửa được (Đã duyệt)') : 'Tự động duyệt khi gửi'}
                           </div>
                         </div>
 
@@ -2511,7 +2550,7 @@ export default function RepairTaskStaff() {
                       </div>
 
                       {/* Customer & Task Details Grid */}
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', margin: '20px 0' }}>
+                      <div className="onsite-customer-details">
                         <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
                           <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <User size={15} color="#475467" /> Thông tin khách hàng
@@ -2538,7 +2577,8 @@ export default function RepairTaskStaff() {
                       </div>
 
                       {/* Danh sách nhạc cụ */}
-                      <div style={{ marginBottom: '20px' }}>
+                      {isReported && <OnSiteInstrumentReports reports={repair.instrumentReports} />}
+                      {!(isReported && repair.instrumentReports?.length) && <div style={{ marginBottom: '20px' }}>
                         <h4 style={{ fontSize: '14px', margin: '0 0 8px', color: '#0f172a' }}>Nhạc cụ cần kiểm tra trong đơn ({selectedOnSiteTask.items?.length || 0})</h4>
                         <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
@@ -2566,7 +2606,7 @@ export default function RepairTaskStaff() {
                             </tbody>
                           </table>
                         </div>
-                      </div>
+                      </div>}
 
                     </div>
                   );
@@ -2601,6 +2641,7 @@ export default function RepairTaskStaff() {
               onSubmit={handleReportOnSiteSubmit}
               onSiteRepair={selectedOnSiteTask.parsedRepair}
               spareParts={sparePartsDb}
+              order={selectedOnSiteTask}
             />
           )}
 

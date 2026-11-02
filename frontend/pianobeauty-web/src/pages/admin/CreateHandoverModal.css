@@ -28,7 +28,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(1200px, 96vw);
+  width: min(1440px, 96vw);
   max-height: 94vh;
   background: #ffffff;
   border-radius: 20px;
@@ -147,7 +147,7 @@
 
 .handover-modal-body {
   display: grid;
-  grid-template-columns: 390px 1fr;
+  grid-template-columns: minmax(440px, 38%) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -194,9 +194,30 @@
 }
 
 .handover-input-grid {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 13px;
+}
+
+.handover-field-wide,
+.handover-form-group-heading {
+  grid-column: 1 / -1;
+}
+
+.handover-form-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+  color: #6d28d9;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .handover-input-grid { grid-template-columns: minmax(0, 1fr); }
+  .handover-col-left { padding: 16px; }
 }
 
 .handover-field-label {
@@ -726,9 +747,109 @@
 
 .handover-selected-list {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(300px, 34vh);
+  overflow-y: auto;
+  padding: 2px 4px 4px 0;
+}
+
+.handover-selected-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 4px;
+}
+
+.handover-accessory-card,
+.handover-selected-product {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.handover-accessory-card.selected {
+  border-color: #a78bfa;
+  background: #faf8ff;
+  box-shadow: 0 0 0 1px #ddd6fe;
+}
+
+.handover-accessory-grid { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+
+.handover-accessory-card-head,
+.handover-selected-product {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.handover-accessory-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #f3eefe;
+  color: #7c3aed;
+}
+
+.handover-selection-icon { flex-shrink: 0; color: #8b5cf6; }
+.handover-selection-info { flex: 1; min-width: 0; }
+.handover-selection-info strong { display: block; color: #1e293b; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.handover-selection-info small { display: block; margin-top: 3px; color: #64748b; font-size: 12px; overflow-wrap: anywhere; }
+
+.handover-accessory-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid #ddd6fe;
+  border-radius: 8px;
+  background: #fff;
+  color: #6d28d9;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.handover-accessory-add:hover { background: #ede9fe; }
+.handover-accessory-add.selected { background: #ede9fe; }
+.handover-accessory-stock { margin-top: 16px; font-size: 12px; color: #64748b; }
+.handover-accessory-stock strong { color: #047857; }
+.handover-selected-product { padding: 12px; align-self: start; background: #fafaff; }
+.handover-selected-product.accessory { display: block; }
+.handover-selected-product.invalid { border-color: #fca5a5; background: #fffafa; }
+.handover-accessory-quantity { margin-top: 12px; padding-top: 12px; border-top: 1px solid #ede9f5; }
+.handover-accessory-quantity-row { display: flex; align-items: center; gap: 10px; }
+.handover-accessory-quantity-row > label { margin: 0 auto 0 0; color: #475569; font-size: 12px; font-weight: 600; }
+.handover-quantity-unit { color: #64748b; font-size: 12px; max-width: 70px; overflow-wrap: anywhere; }
+.handover-quantity-stepper { display: inline-flex; flex-shrink: 0; height: 36px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; }
+.handover-quantity-stepper button { display: grid; place-items: center; width: 34px; padding: 0; border: 0; background: #f8fafc; color: #6d28d9; cursor: pointer; }
+.handover-quantity-stepper button:hover:not(:disabled) { background: #ede9fe; }
+.handover-quantity-stepper button:disabled { color: #cbd5e1; cursor: not-allowed; }
+.handover-quantity-stepper input { box-sizing: border-box; width: 54px; min-width: 0; padding: 0 4px; border: 0; border-left: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; border-radius: 0; background: #fff; color: #0f172a; text-align: center; font: inherit; font-size: 14px; font-weight: 700; appearance: textfield; -moz-appearance: textfield; }
+.handover-quantity-stepper input::-webkit-inner-spin-button,
+.handover-quantity-stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.handover-quantity-stepper:focus-within { outline: 2px solid #c4b5fd; outline-offset: 2px; border-color: #8b5cf6; }
+.handover-quantity-stepper.invalid { border-color: #ef4444; }
+.handover-quantity-hint,
+.handover-accessory-quantity .handover-quantity-error { display: block; margin-top: 7px; font-size: 11px; line-height: 1.4; }
+.handover-quantity-hint { color: #64748b; }
+.handover-modal-window .handover-pill-delete-btn { width: 32px; height: 32px; flex-shrink: 0; }
+.handover-accessory-add:focus-visible,
+.handover-pill-delete-btn:focus-visible,
+.handover-quantity-stepper button:focus-visible { outline: 2px solid #8b5cf6; outline-offset: -2px; }
+
+@media (max-width: 560px) {
+  .handover-selected-list { max-height: 240px; }
+  .handover-selected-group { grid-template-columns: minmax(0, 1fr); }
+  .handover-accessory-card { padding: 12px; }
+  .handover-accessory-card-head { gap: 8px; }
+  .handover-accessory-icon { flex-basis: 32px; height: 32px; }
 }
 
 .handover-selected-pill-item {

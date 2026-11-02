@@ -67,6 +67,7 @@ builder.Services.AddSingleton<PianoBeauty.API.Services.InventoryAuditStore>();
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHostedService<DispatchOrderAutoCompletionService>();
 
 // ============================================================
 // MVC / Web API Configuration
@@ -195,6 +196,7 @@ using (var schemaScope = app.Services.CreateScope())
 {
     var schemaDb = schemaScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
     await OrderHandoverAccessorySchema.EnsureAsync(schemaDb);
+    await OutboundOrderRemarksSchema.EnsureAsync(schemaDb);
 }
 
 // Seed only local development data. Production/staging data must be managed separately.

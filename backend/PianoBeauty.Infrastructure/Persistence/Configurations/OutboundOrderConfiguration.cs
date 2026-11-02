@@ -11,7 +11,8 @@ public class OutboundOrderConfiguration : IEntityTypeConfiguration<OutboundOrder
         builder.HasKey(x => x.OutboundOrderId);
         builder.Property(x => x.OrderCode).HasMaxLength(100).IsRequired();
         builder.Property(x => x.Status).HasMaxLength(30).IsRequired();
-        builder.Property(x => x.Remarks).HasMaxLength(4000);
+        // Delivery, repair reports and return history are stored together here.
+        builder.Property(x => x.Remarks).HasColumnType("longtext");
         builder.HasIndex(x => x.OrderCode).IsUnique();
         builder.HasIndex(x => x.OutboundDate);
         builder.HasOne(x => x.Creator).WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.Restrict);

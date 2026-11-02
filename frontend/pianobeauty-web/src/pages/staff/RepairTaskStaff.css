@@ -468,6 +468,28 @@
 }
 
 /* Detail Workspace */
+.onsite-workspace .onsite-stepper-container {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.onsite-workspace .onsite-customer-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+.onsite-workspace .repair-task-workspace-header h2 {
+  font-size: 18px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.onsite-workspace .repair-task-header-meta { gap: 8px 16px; line-height: 1.6; }
+.onsite-task-list-card .repair-task-item-header { flex-wrap: wrap; gap: 8px; }
+.onsite-task-list-card .repair-task-item-code { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .onsite-workspace .onsite-stepper-container,
+  .onsite-workspace .onsite-customer-details { grid-template-columns: minmax(0, 1fr); }
+  .onsite-workspace .repair-task-workspace-header { padding: 16px; flex-wrap: wrap; gap: 12px; }
+}
 .repair-task-workspace-card {
   flex: 1;
   min-width: 0;

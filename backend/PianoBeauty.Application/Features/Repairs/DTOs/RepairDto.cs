@@ -14,6 +14,7 @@ public class RepairOrderDto
     public string? SerialNumber { get; set; }
     public string? ModelName { get; set; }
     public string? MakerName { get; set; }
+    public string? InstrumentCondition { get; set; }
     public string? LocationCode { get; set; }
     public string? LocationName { get; set; }
     public string? LocationZone { get; set; }
@@ -169,6 +170,7 @@ public static class RepairMappings
             SerialNumber = order.Instrument?.SerialNumber,
             ModelName = order.Instrument?.Model?.ModelName,
             MakerName = order.Instrument?.Model?.Brand?.BrandName,
+            InstrumentCondition = order.Instrument?.Condition,
             LocationCode = order.Instrument?.Location?.LocationCode,
             LocationName = order.Instrument?.Location?.LocationName,
             LocationZone = order.Instrument?.Location?.Zone,

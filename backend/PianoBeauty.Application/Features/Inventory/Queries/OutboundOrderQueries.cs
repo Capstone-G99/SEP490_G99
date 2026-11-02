@@ -62,15 +62,34 @@ public sealed class GetOutboundOrderByIdQueryHandler
     private readonly IOutboundOrderRepository _repository;
     private readonly IRepairOrderRepository _repairOrderRepository;
     private readonly IRepairPartRepository? _repairPartRepository;
+    private readonly IOrderHandoverRepository? _orderHandoverRepository;
 
     public GetOutboundOrderByIdQueryHandler(
         IOutboundOrderRepository repository,
         IRepairOrderRepository repairOrderRepository,
-        IRepairPartRepository? repairPartRepository = null)
+        IRepairPartRepository? repairPartRepository = null,
+        IOrderHandoverRepository? orderHandoverRepository = null)
     {
         _repository = repository;
         _repairOrderRepository = repairOrderRepository;
         _repairPartRepository = repairPartRepository;
+        _orderHandoverRepository = orderHandoverRepository;
+    }
+
+    internal static RepairOrder? FindLinkedRepairOrder(OutboundOrder order, OutboundOrderItem item,
+        IReadOnlyList<RepairOrder> repairOrders, string? handoverCode)
+    {
+        static bool ContainsCode(string notes, string code) =>
+            System.Text.RegularExpressions.Regex.IsMatch(notes,
+                $@"(?<![\p{{L}}\p{{N}}_-]){System.Text.RegularExpressions.Regex.Escape(code)}(?![\p{{L}}\p{{N}}_-])");
+
+        var candidates = repairOrders.Where(repair => repair.InstrumentId == item.InstrumentId
+            && !string.Equals(repair.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase));
+        return candidates.FirstOrDefault(repair => repair.RepairOrderId == item.RepairOrderId)
+            ?? candidates.FirstOrDefault(repair => repair.Notes != null
+                && (ContainsCode(repair.Notes, order.OrderCode)
+                    || (!string.IsNullOrWhiteSpace(handoverCode)
+                        && ContainsCode(repair.Notes, $"Bổ sung từ đơn bàn giao {handoverCode}"))));
     }
 
     public async Task<Result<OutboundOrderDetailDto>> Handle(GetOutboundOrderByIdQuery request, CancellationToken cancellationToken)
@@ -80,6 +99,8 @@ public sealed class GetOutboundOrderByIdQueryHandler
 
         var instrumentIds = order.Items.Select(x => x.InstrumentId).Distinct().ToList();
         var repairOrders = await _repairOrderRepository.GetByInstrumentIdsAsync(instrumentIds, cancellationToken);
+        var handover = _orderHandoverRepository == null ? null
+            : await _orderHandoverRepository.GetByOutboundOrderIdAsync(order.OutboundOrderId, cancellationToken);
         var repairOrderIds = repairOrders.Select(x => x.RepairOrderId).ToHashSet();
         var repairParts = new List<RepairPart>();
         if (_repairPartRepository != null)
@@ -88,18 +109,7 @@ public sealed class GetOutboundOrderByIdQueryHandler
 
         var allDtos = order.Items.Select(item =>
         {
-            RepairOrder? ro = null;
-            if (item.RepairOrderId.HasValue)
-            {
-                ro = repairOrders.FirstOrDefault(r => r.RepairOrderId == item.RepairOrderId.Value);
-                if (string.Equals(ro?.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase)) ro = null;
-            }
-            if (ro == null)
-            {
-                ro = repairOrders.FirstOrDefault(r => r.InstrumentId == item.InstrumentId
-                    && !string.Equals(r.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase)
-                    && (r.Notes != null && r.Notes.Contains(order.OrderCode)));
-            }
+            var ro = FindLinkedRepairOrder(order, item, repairOrders, handover?.HandoverCode);
             if (ro == null)
             {
                 var cond = InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition);
@@ -171,7 +181,8 @@ public sealed class GetOutboundOrderByIdQueryHandler
             }
         }
 
-        var activeDtos = allDtos.Where(x => x.ReplacedByItemId == null).ToList();
+        var activeDtos = allDtos.Where(x => x.ReplacedByItemId == null
+            && (!x.RemovedFromHandover || order.Status == "Cancelled")).ToList();
 
         return Result<OutboundOrderDetailDto>.Success(new OutboundOrderDetailDto
         {
@@ -188,7 +199,7 @@ public sealed class GetOutboundOrderByIdQueryHandler
         IsLiquidation = order.IsLiquidation,
         Status = order.Status,
             Remarks = order.Remarks,
-            ItemCount = activeDtos.Count > 0 ? activeDtos.Count : order.Items.Count,
+            ItemCount = activeDtos.Count,
             CreatedBy = order.CreatedBy,
             CreatedAt = order.CreatedAt,
             UpdatedAt = order.UpdatedAt,

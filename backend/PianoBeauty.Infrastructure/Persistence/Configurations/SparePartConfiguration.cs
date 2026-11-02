@@ -13,6 +13,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.Property(e => e.PartName).HasMaxLength(200).IsRequired();
             builder.Property(e => e.Unit).HasMaxLength(50).IsRequired();
             builder.Property(e => e.Category).HasMaxLength(100);
+            builder.Property(e => e.StockQuantity).IsConcurrencyToken();
 
             builder.HasIndex(e => e.LocationId);
 

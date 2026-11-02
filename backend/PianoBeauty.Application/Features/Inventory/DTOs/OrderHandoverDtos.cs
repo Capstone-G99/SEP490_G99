@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 
 namespace PianoBeauty.Application.Features.Inventory.DTOs;
 
@@ -12,6 +13,7 @@ public class OrderHandoverSummaryDto
     public string CustomerName { get; set; } = null!;
     public string? CustomerPhone { get; set; }
     public string? DeliveryAddress { get; set; }
+    public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
     public string SalesChannel { get; set; } = "Retail";
     public DateTime? ExpectedDeliveryDate { get; set; }
     public string Status { get; set; } = "PENDING";
@@ -61,6 +63,7 @@ public class CreateOrderHandoverDto
     public string CustomerName { get; set; } = null!;
     public string? CustomerPhone { get; set; }
     public string? DeliveryAddress { get; set; }
+    public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
     public string SalesChannel { get; set; } = "Retail";
     public DateTime? ExpectedDeliveryDate { get; set; }
     public string? Notes { get; set; }
@@ -69,6 +72,60 @@ public class CreateOrderHandoverDto
 
 public class UpdateOrderHandoverDto : CreateOrderHandoverDto
 {
+}
+
+public class OrderHandoverDeliveryInfoDto
+{
+    public string? CarrierName { get; set; }
+    public string? RecipientName { get; set; }
+    public string? RecipientPhone { get; set; }
+    public string? RecipientAddress { get; set; }
+    public string? TaxOrCccd { get; set; }
+    public string? CompanyName { get; set; }
+    public string? RecipientEmail { get; set; }
+    public string? DeliveryNotes { get; set; }
+}
+
+public static class OrderHandoverDeliveryInfo
+{
+    private const string StartTag = "[DELIVERY_INFO:";
+    private const string EndTag = ":DELIVERY_INFO]";
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public static OrderHandoverDeliveryInfoDto? Read(string? remarks)
+    {
+        var start = remarks?.IndexOf(StartTag, StringComparison.Ordinal) ?? -1;
+        if (start < 0) return null;
+        start += StartTag.Length;
+        var end = remarks!.IndexOf(EndTag, start, StringComparison.Ordinal);
+        if (end < 0) return null;
+        try { return JsonSerializer.Deserialize<OrderHandoverDeliveryInfoDto>(remarks[start..end], JsonOptions); }
+        catch (JsonException) { return null; }
+    }
+
+    public static string Write(string? remarks, OrderHandoverDeliveryInfoDto info)
+    {
+        var text = remarks ?? string.Empty;
+        var start = text.IndexOf(StartTag, StringComparison.Ordinal);
+        var end = start < 0 ? -1 : text.IndexOf(EndTag, start, StringComparison.Ordinal);
+        if (end >= 0) text = text.Remove(start, end + EndTag.Length - start).Trim();
+        var block = $"{StartTag}{JsonSerializer.Serialize(info, JsonOptions)}{EndTag}";
+        return string.IsNullOrWhiteSpace(text) ? block : $"{text}\n{block}";
+    }
+
+    public static string Apply(string? remarks, CreateOrderHandoverDto dto)
+    {
+        var info = dto.DeliveryInfo ?? Read(remarks) ?? new();
+        info.RecipientName = dto.CustomerName.Trim();
+        info.RecipientPhone = dto.CustomerPhone?.Trim();
+        info.RecipientAddress = dto.DeliveryAddress?.Trim();
+        info.CarrierName = string.IsNullOrWhiteSpace(info.CarrierName) ? "Nhân viên giao nhận" : info.CarrierName.Trim();
+        info.TaxOrCccd = info.TaxOrCccd?.Trim();
+        info.CompanyName = info.CompanyName?.Trim();
+        info.RecipientEmail = info.RecipientEmail?.Trim();
+        info.DeliveryNotes = info.DeliveryNotes?.Trim();
+        return Write(remarks, info);
+    }
 }
 
 public class CreateOrderHandoverItemDto

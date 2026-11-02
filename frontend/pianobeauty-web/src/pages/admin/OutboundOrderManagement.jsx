@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { displayOutboundRemarks } from '../../utils/outboundRemarks';
 import {
   CheckCircle2,
   ChevronLeft,
@@ -1433,10 +1434,10 @@ export default function OutboundOrderManagement() {
                       </div>
                     </div>
 
-                    {detail.remarks && (
+                    {displayOutboundRemarks(detail.remarks) && (
                       <div className="outbound-detail-note">
                         <span>Ghi chú</span>
-                        <p>{detail.remarks}</p>
+                        <p>{displayOutboundRemarks(detail.remarks)}</p>
                       </div>
                     )}
 

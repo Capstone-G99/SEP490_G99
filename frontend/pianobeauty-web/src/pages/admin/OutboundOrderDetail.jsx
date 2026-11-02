@@ -27,6 +27,7 @@ import modal from '../../services/modalService';
 import { notificationService } from '../../services/notificationService';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime } from '../../utils/dateUtils';
+import { displayOutboundRemarks } from '../../utils/outboundRemarks';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
 import RepairDetailModal from './RepairDetailModal';
@@ -58,13 +59,51 @@ const REPAIR_STATUS_CONFIG = {
   CANCELLED: { label: 'Đã hủy sửa chữa (CANCELLED)', badgeClass: 'sbm-badge-red' },
 };
 
-const parseAccessoryInspection = (notes = '') => {
+const parseAccessoryInspection = (notes = '', quantity) => {
   const match = String(notes).match(/^\[OUTBOUND_PICKING:status=(pass|missing);available=(\d+)\](?:\r?\n)?/i);
+  if (match?.[1]?.toLowerCase() === 'pass' && Number(match[2]) < Number(quantity)) {
+    return { status: '', availableQuantity: match[2], reason: `Đã soạn ${match[2]}/${quantity}. Phần bổ sung chưa được kiểm hàng.` };
+  }
   return {
     status: match?.[1]?.toLowerCase() || '',
     availableQuantity: match?.[2] ?? '',
-    reason: match ? String(notes).slice(match[0].length) : (notes || ''),
+    reason: (match ? String(notes).slice(match[0].length) : (notes || ''))
+      .replace(/(?:\r?\n)?Đã soạn \d+\/\d+\. Phần bổ sung chưa được kiểm hàng\./g, '').trim(),
   };
+};
+
+const groupAccessoryInspectionRows = (items, inspections) => {
+  const groups = new Map();
+  items.forEach((item) => {
+    const key = isRemovedAccessory(item) ? `removed-${item.orderHandoverItemId}` : `accessory-${item.accessoryId}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  });
+  return [...groups.values()].map((rows) => {
+    const quantity = rows.reduce((sum, row) => sum + Number(row.quantity || 1), 0);
+    const reports = rows.map(row => parseAccessoryInspection(row.notes, row.quantity));
+    const available = reports.reduce((sum, report, index) => sum + (report.status === 'pass'
+      ? Number(rows[index].quantity || 1) : Number(report.availableQuantity || 0)), 0);
+    const pending = reports.some(report => !report.status);
+    const reasons = [...new Set(reports.map(report => report.reason).filter(Boolean))];
+    if (pending && available > 0) reasons.unshift(`Đã soạn ${available}/${quantity}. Phần bổ sung chưa được kiểm hàng.`);
+    const pendingRows = rows.filter((row, index) => !reports[index].status && !isRemovedAccessory(row));
+    const pendingQuantity = pendingRows.reduce((sum, row) => sum + Number(row.quantity || 1), 0);
+    const pendingReports = pendingRows.map(row => inspections?.[String(row.orderHandoverItemId || row.accessoryId)]
+      || parseAccessoryInspection(row.notes, row.quantity));
+    const pendingAvailable = pendingReports.every(report => report.status && report.availableQuantity !== '')
+      ? pendingReports.reduce((sum, report, index) => sum + (report.status === 'pass'
+        ? Number(pendingRows[index].quantity || 1) : Number(report.availableQuantity)), 0) : '';
+    const pickingInspection = pendingRows.length ? {
+      status: pendingReports.some(report => !report.status) ? '' : pendingReports.every(report => report.status === 'pass') ? 'pass' : 'missing',
+      availableQuantity: pendingAvailable,
+      reason: [...new Set(pendingReports.map(report => report.reason).filter(Boolean))].join('\n'),
+    } : null;
+    return { ...rows[0], quantity, pendingRows, pendingQuantity, pickingInspection, readonlyInspection: {
+      status: pending ? '' : reports.every(report => report.status === 'pass') ? 'pass' : 'missing',
+      availableQuantity: available, reason: reasons.join('\n'),
+    } };
+  });
 };
 
 const isSubmittedInspectionStatus = (status) => [
@@ -72,7 +111,33 @@ const isSubmittedInspectionStatus = (status) => [
 ].includes(String(status || '').trim().toLowerCase());
 
 const isRemovedAccessory = (item) => String(item?.notes || '').includes('[REMOVED_FROM_HANDOVER]');
+
 const isAccessoryRestockPending = (item) => String(item?.notes || '').includes('[RESTOCK_PENDING]');
+
+const updateGroupedAccessoryInspection = (previous, item, field, value) => {
+  const next = { ...previous };
+  let available = Number(value);
+  if (field === 'availableQuantity' && (value === '' || !Number.isInteger(available) || available < 0 || available >= item.pendingQuantity)) {
+    item.pendingRows.forEach(row => {
+      const key = String(row.orderHandoverItemId || row.accessoryId);
+      next[key] = { ...previous[key], status: 'missing', availableQuantity: '' };
+    });
+    return next;
+  }
+  item.pendingRows.forEach(row => {
+    const key = String(row.orderHandoverItemId || row.accessoryId);
+    const quantity = Number(row.quantity || 1);
+    if (field === 'availableQuantity') {
+      const allocated = Math.min(available, quantity);
+      next[key] = { ...previous[key], status: allocated === quantity ? 'pass' : 'missing', availableQuantity: allocated };
+      available -= allocated;
+    } else {
+      next[key] = { ...previous[key], [field]: value,
+        ...(field === 'status' ? { availableQuantity: value === 'pass' ? quantity : '' } : {}) };
+    }
+  });
+  return next;
+};
 
 const isPendingDisposal = (condition) => ['unrepairable', 'không thể sửa chữa', 'pendingdisposal', 'chờ thanh lý', 'chờ thanh lí']
   .includes(String(condition || '').trim().toLowerCase());
@@ -306,9 +371,7 @@ export default function OutboundOrderDetail() {
           const status = String(item.status || '').trim().toLowerCase();
           return ['pass', 'unrepairable', 'missing', 'lost', 'damaged', 'scratched'].includes(status);
         });
-        const accessoriesComplete = accessoryItems.every((item) =>
-          /^\[OUTBOUND_PICKING:status=(pass|missing);available=\d+\]/i.test(String(item.notes || '').trim())
-        );
+        const accessoriesComplete = accessoryItems.every((item) => Boolean(parseAccessoryInspection(item.notes, item.quantity).status));
         enrichedData = {
           ...enrichedData,
           status: instrumentsComplete && accessoriesComplete ? 'Inspected' : 'Picking',
@@ -343,7 +406,7 @@ export default function OutboundOrderDetail() {
       setItemInspections(initialMap);
       setAccessoryInspections(Object.fromEntries(accessoryItems.map((item, index) => [
         String(item.orderHandoverItemId || item.accessoryId || index),
-        parseAccessoryInspection(item.notes),
+        parseAccessoryInspection(item.notes, item.quantity),
       ])));
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể tải chi tiết đơn xuất kho.'));
@@ -378,13 +441,6 @@ export default function OutboundOrderDetail() {
     }));
   };
 
-  const handleAccessoryInspectionChange = (itemId, field, value) => {
-    setAccessoryInspections((prev) => ({
-      ...prev,
-      [String(itemId)]: { ...prev[String(itemId)], [field]: value },
-    }));
-  };
-
   const buildItemsPayload = () => {
     return Object.entries(itemInspections).map(([itemId, val]) => ({
       outboundOrderItemId: Number(itemId),
@@ -415,7 +471,7 @@ export default function OutboundOrderDetail() {
     const warehouseGroup = getReplacementGroup(item, true);
     return (warehouseGroup === 'New' || warehouseGroup === 'Unrepairable')
       && !isSubmittedInspectionStatus(item.status);
-  }) || accessoryItems.some((item) => !isRemovedAccessory(item) && !parseAccessoryInspection(item.notes).status);
+  }) || accessoryItems.some((item) => !isRemovedAccessory(item) && !parseAccessoryInspection(item.notes, item.quantity).status);
   const hasPendingRestock = Number(detail?.restockPendingCount) > 0
     || accessoryItems.some(isAccessoryRestockPending);
   const hasIssues = missingCount > 0 || damagedCount > 0 || accessoryMissingCount > 0;
@@ -480,9 +536,14 @@ export default function OutboundOrderDetail() {
       && ['REPAIR_TECHNICIAN', 'TECHNICIAN'].includes(user.roleCode)) || null;
   }, [detail?.items, allUsers]);
 
-  const needsAdditionalTechnicianAssignment = hasUsedUnrepaired && !assignedRepairTechnician;
+  const needsAdditionalWarehouseAssignment = hasUnsubmittedWarehouseItems && allUsers.length > 0 && !assignedWarehouseStaff;
+  const needsAdditionalTechnicianAssignment = hasUsedUnrepaired && (detail?.items || []).some(item =>
+    !item.removedFromHandover && !isSubmittedInspectionStatus(item.status)
+    && (getReplacementGroup(item, true) === 'Repaired'
+      || ['used', 'old', 'cũ', 'đã qua sử dụng', 'đàn cũ'].includes(String(item.condition || '').trim().toLowerCase()))
+    && !(Number(item.repairOrderId) > 0 && Number(item.repairTechnicianId) > 0));
   const canAssignOrderStaff = detail?.status === 'PendingReview'
-    || (needsAdditionalTechnicianAssignment && ['Assigned', 'Picking'].includes(detail?.status));
+    || ((needsAdditionalTechnicianAssignment || needsAdditionalWarehouseAssignment) && ['Assigned', 'Picking'].includes(detail?.status));
 
   const eligibleStaffMembers = useMemo(() => {
     if (hasUsedUnrepaired) {
@@ -598,7 +659,7 @@ export default function OutboundOrderDetail() {
         remarks: detail.remarks,
         assignedTo: primaryAssigneeId,
         technicianId: hasUsedUnrepaired ? Number(targetStaffId) : null,
-        instrumentIds: (detail.items || []).map((i) => i.instrumentId),
+        instrumentIds: (detail.items || []).filter(i => !i.removedFromHandover).map(i => i.instrumentId),
       });
 
       // Giữ bước Assigned để backend tạo/cập nhật nhiệm vụ sửa chữa, sau đó
@@ -621,7 +682,7 @@ export default function OutboundOrderDetail() {
       // 1. Gửi thông báo đến Repair Technician (hoặc Staff) được phân công
       try {
         notificationService.add({
-          dedupKey: `outbound_assigned_${detail.outboundOrderId}_${staff?.userId || Number(targetStaffId)}`,
+          dedupKey: `outbound_assigned_${detail.outboundOrderId}_${staff?.userId || Number(targetStaffId)}_${detail.updatedAt || ''}`,
           type: "OUTBOUND_ORDER_ASSIGNED",
           role: isTech ? "REPAIR_TECHNICIAN" : "WAREHOUSE_STAFF",
           targetUserId: staff?.userId || Number(targetStaffId),
@@ -645,7 +706,7 @@ export default function OutboundOrderDetail() {
       if (warehouseStaff && Number(warehouseStaff.userId) !== Number(targetStaffId)) {
         try {
           notificationService.add({
-            dedupKey: `outbound_warehouse_assigned_${detail.outboundOrderId}_${warehouseStaff.userId}`,
+            dedupKey: `outbound_warehouse_assigned_${detail.outboundOrderId}_${warehouseStaff.userId}_${detail.updatedAt || ''}`,
             type: 'OUTBOUND_ORDER_ASSIGNED',
             role: 'WAREHOUSE_STAFF',
             targetUserId: warehouseStaff.userId,
@@ -670,7 +731,7 @@ export default function OutboundOrderDetail() {
         const saleInfo = await findSaleStaffForDetail();
 
         if (saleInfo.saleStaffId) notificationService.add({
-          dedupKey: `order_handover_approved_${detail.outboundOrderId}`,
+          dedupKey: `order_handover_approved_${detail.outboundOrderId}_${detail.updatedAt || ''}`,
           type: "OUTBOUND_ORDER_APPROVED",
           role: "SALE_STAFF",
           targetUserId: saleInfo.saleStaffId,
@@ -1303,7 +1364,7 @@ export default function OutboundOrderDetail() {
                   <h4 style={{ color: '#b45309', margin: '0 0 4px', fontSize: '15px' }}>
                     {detail.status === 'PendingReview'
                       ? 'Đơn xuất kho từ Sale Staff đang chờ Owner phân công soạn hàng'
-                      : 'Đơn vừa được bổ sung đàn cần kiểm định — hãy phân công thêm Repair Technician'}
+                      : 'Đơn có hàng bổ sung chưa chuẩn bị — phân công nhân sự xử lý phần còn lại'}
                   </h4>
                 </div>
               </div>
@@ -1353,9 +1414,9 @@ export default function OutboundOrderDetail() {
                     <select
                       value={selectedWarehouseStaffId}
                       onChange={(e) => setSelectedWarehouseStaffId(e.target.value)}
-                      disabled={Boolean(assignedWarehouseStaff)}
-                      title={assignedWarehouseStaff ? 'Warehouse Staff đã được phân công trước đó và không thể thay đổi tại bước bổ sung Kỹ thuật viên.' : undefined}
-                      style={{ padding: '7px 12px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', minWidth: '260px', background: assignedWarehouseStaff ? '#f1f5f9' : '#fff' }}
+                      disabled={Boolean(assignedWarehouseStaff) && detail.status !== 'PendingReview' && !needsAdditionalWarehouseAssignment}
+                      title={assignedWarehouseStaff && detail.status !== 'PendingReview' && !needsAdditionalWarehouseAssignment ? 'Warehouse Staff đã được phân công trước đó và không thể thay đổi tại bước bổ sung Kỹ thuật viên.' : undefined}
+                      style={{ padding: '7px 12px', borderRadius: '6px', border: '1px solid #d1d5db', fontSize: '13px', minWidth: '260px', background: assignedWarehouseStaff && detail.status !== 'PendingReview' && !needsAdditionalWarehouseAssignment ? '#f1f5f9' : '#fff' }}
                     >
                       <option value="">-- Chọn Warehouse Staff nhặt hàng --</option>
                       {warehouseStaffMembers.map((u) => (
@@ -1372,7 +1433,7 @@ export default function OutboundOrderDetail() {
                   onClick={() => handleApproveAndAssign(selectedStaffId)}
                   disabled={updating || !selectedStaffId || (hasUsedUnrepaired && requiresWarehousePicking && !selectedWarehouseStaffId)}
                 >
-                  <CheckCircle2 size={16} /> {detail.status === 'PendingReview' ? 'Phân công' : 'Phân công thêm KTV'}
+                  <CheckCircle2 size={16} /> {detail.status === 'PendingReview' ? 'Phân công' : 'Phân công hàng bổ sung'}
                 </button>
               </div>
             </div>
@@ -1427,10 +1488,10 @@ export default function OutboundOrderDetail() {
                   </div>
                 </div>
 
-                {detail.remarks && (
+                {displayOutboundRemarks(detail.remarks) && (
                   <div className="outbound-detail-note">
                     <span>Ghi chú & Lịch sử báo cáo</span>
-                    <p style={{ whiteSpace: 'pre-line' }}>{cleanRemarks(detail.remarks)}</p>
+                    <p>{displayOutboundRemarks(cleanRemarks(detail.remarks))}</p>
                   </div>
                 )}
               </section>
@@ -1701,10 +1762,12 @@ export default function OutboundOrderDetail() {
                             </Fragment>
                           );
                         })}
-                        {accessoryItems.map((item, index) => {
+                        {groupAccessoryInspectionRows(accessoryItems, isPickingMode ? accessoryInspections : undefined).map((item, index) => {
                           const inspectionKey = String(item.orderHandoverItemId || item.accessoryId || index);
-                          const inspection = accessoryInspections[inspectionKey] || { status: '', reason: '' };
-                          const wasAccessoryInspectionSubmitted = Boolean(parseAccessoryInspection(item.notes).status);
+                          const inspection = (isPickingMode && item.pickingInspection) || item.readonlyInspection;
+                          const wasAccessoryInspectionSubmitted = item.pendingRows.length === 0;
+                          const inspectionQuantity = isPickingMode && !wasAccessoryInspectionSubmitted ? item.pendingQuantity : item.quantity;
+                          const changeGroupedInspection = (field, value) => setAccessoryInspections(previous => updateGroupedAccessoryInspection(previous, item, field, value));
                           return (
                           <tr
                             key={`accessory-${inspectionKey}`}
@@ -1717,6 +1780,9 @@ export default function OutboundOrderDetail() {
                               <div style={{ fontSize: '11px', color: '#667085', marginTop: '2px' }}>
                                 {item.accessoryName || 'Phụ kiện'} · SL: {Number(item.quantity || 1)} {item.unit || ''}
                               </div>
+                              {isPickingMode && !isRemovedAccessory(item) && <div style={{ fontSize: '11px', color: '#667085', marginTop: '4px' }}>
+                                Đã kiểm: {item.quantity - item.pendingQuantity} · Cần kiểm thêm: {item.pendingQuantity} {item.unit || ''}
+                              </div>}
                             </td>
                             <td>
                               <span className="sbm-badge sbm-badge-blue" style={{ fontSize: '12px', fontWeight: 600 }}>
@@ -1731,27 +1797,28 @@ export default function OutboundOrderDetail() {
                                   aria-label={`Trạng thái kiểm hàng phụ kiện ${item.accessoryName || inspectionKey}`}
                                   className={`outbound-inspection-select ${inspection.status || 'pending'}`}
                                   value={inspection.status}
-                                  onChange={(event) => handleAccessoryInspectionChange(inspectionKey, 'status', event.target.value)}
+                                  onChange={(event) => changeGroupedInspection('status', event.target.value)}
                                   disabled={detail.status !== 'Picking' || updating || !isWarehouseAccount || wasAccessoryInspectionSubmitted}
                                 >
                                   <option value="">-- Chưa kiểm tra --</option>
                                   <option value="pass">✓ Đạt (Đủ hàng)</option>
                                   <option value="missing">❌ Còn thiếu / Bị mất</option>
                                 </select>
+                                {!wasAccessoryInspectionSubmitted && <small style={{ display: 'block', marginTop: '4px', color: '#667085' }}>Kết quả cho {inspectionQuantity} {item.unit || 'cái'} cần kiểm thêm</small>}
                                 {inspection.status === 'missing' && (
                                   <label style={{ display: 'block', marginTop: '6px', fontSize: '11px', fontWeight: 600, color: '#b42318' }}>
-                                    Số lượng đang có
+                                    {wasAccessoryInspectionSubmitted ? 'Số lượng đang có' : 'Đang có trong phần cần kiểm thêm'}
                                     <input
                                       type="number"
                                       min="0"
-                                      max={Math.max(0, Number(item.quantity || 1) - 1)}
+                                      max={Math.max(0, Number(inspectionQuantity || 1) - 1)}
                                       step="1"
                                       required
                                       className="outbound-item-reason-input"
                                       style={{ marginTop: '4px' }}
-                                      placeholder={`0 - ${Math.max(0, Number(item.quantity || 1) - 1)}`}
+                                      placeholder={`0 - ${Math.max(0, Number(inspectionQuantity || 1) - 1)}`}
                                       value={inspection.availableQuantity}
-                                      onChange={(event) => handleAccessoryInspectionChange(inspectionKey, 'availableQuantity', event.target.value)}
+                                      onChange={(event) => changeGroupedInspection('availableQuantity', event.target.value)}
                                       disabled={detail.status !== 'Picking' || updating || !isWarehouseAccount || wasAccessoryInspectionSubmitted}
                                     />
                                   </label>
@@ -1784,7 +1851,7 @@ export default function OutboundOrderDetail() {
                                   className="outbound-item-reason-input"
                                   placeholder="Ghi chú kiểm hàng phụ kiện..."
                                   value={inspection.reason}
-                                  onChange={(event) => handleAccessoryInspectionChange(inspectionKey, 'reason', event.target.value)}
+                                  onChange={(event) => changeGroupedInspection('reason', event.target.value)}
                                   disabled={detail.status !== 'Picking' || updating || !isWarehouseAccount || wasAccessoryInspectionSubmitted}
                                 />
                               ) : (
