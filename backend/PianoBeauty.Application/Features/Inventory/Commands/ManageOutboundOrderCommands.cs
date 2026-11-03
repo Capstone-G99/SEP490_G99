@@ -99,7 +99,10 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                             && !canReviseOutboundReview && !canSyncCompletedRepair)
                             return Result<OutboundOrderSummaryDto>.Failure("Báo cáo kiểm định đã được gửi hoặc đang xử lý; không thể cập nhật kết quả tại đơn xuất.", 409);
 
-                        if (_repairParts != null && (await _repairParts.GetAllAsync(repairOrderId: item.RepairOrderId.Value, cancellationToken: cancellationToken)).Count > 0)
+                        // Picking a completed repair confirms warehouse readiness;
+                        // it does not revise the technician's report or its parts.
+                        if (!canSyncCompletedRepair && _repairParts != null
+                            && (await _repairParts.GetAllAsync(repairOrderId: item.RepairOrderId.Value, cancellationToken: cancellationToken)).Count > 0)
                             return Result<OutboundOrderSummaryDto>.Failure("Báo cáo kiểm định đã kèm linh kiện; không thể đổi trạng thái Đang kiểm định.", 409);
                     }
                     if (InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) == "Unrepairable"
@@ -183,7 +186,8 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             if (_uow.OrderHandovers != null)
             {
                 var handover = await _uow.OrderHandovers.GetByOutboundOrderIdAsync(order.OutboundOrderId, cancellationToken);
-                var accessoryItems = handover?.Items.Where(i => i.AccessoryId.HasValue).ToList() ?? [];
+                var accessoryItems = handover?.Items.Where(i => i.AccessoryId.HasValue
+                    && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true).ToList() ?? [];
                 var reportedAccessoryIds = (request.Dto.AccessoryItems ?? [])
                     .Where(i => i.Status?.Trim().ToLowerInvariant() is "pass" or "missing")
                     .Select(i => i.OrderHandoverItemId)

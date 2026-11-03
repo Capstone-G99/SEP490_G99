@@ -66,10 +66,29 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
             var reportParts = parts.Where(p => p.RepairDetailId == report.RepairDetailId).ToList();
             var partSummary = reportParts.Count == 0 ? "Không kèm linh kiện."
                 : "Linh kiện: " + string.Join("; ", reportParts.Select(p => $"{p.PartName} × {p.Quantity:0.##}"));
-            events.Add(new($"repair-report-{report.RepairDetailId}", report.CreatedAt, "Tạo báo cáo kiểm định",
+            events.Add(new($"repair-report-{report.RepairDetailId}", report.CreatedAt,
+                report.RepairType == "MATERIAL_SUPPLEMENT" ? "Lập phiếu đề xuất bổ sung" : "Tạo báo cáo kiểm định",
                 report.RepairOrder.Technician?.FullName,
                 $"Phiếu sửa chữa #{report.RepairOrderId} · Báo cáo #{report.RepairDetailId}",
                 $"{report.Description}\n{partSummary}\nTrạng thái báo cáo hiện tại: {StatusLabel(report.Status)}"));
+        }
+
+        var repairIds = reports.Select(r => r.RepairOrderId).Append(repairOrderId).Distinct().ToList();
+        var materialLogs = await db.BusinessAuditEntries.AsNoTracking()
+            .Where(a => a.EntityType == "RepairOrder" && repairIds.Contains(a.EntityId)
+                && (a.Action == "RepairMaterialUsage" || a.Action == "RepairMaterialSupplement"))
+            .ToListAsync(ct);
+        var performerIds = materialLogs.Select(a => a.PerformedBy).Distinct().ToList();
+        var performers = await db.Users.AsNoTracking().Where(u => performerIds.Contains(u.UserId))
+            .ToDictionaryAsync(u => u.UserId, u => u.FullName ?? u.Username, ct);
+        foreach (var log in materialLogs)
+        {
+            var value = JsonNode.Parse(log.AfterValue);
+            var action = log.Action == "RepairMaterialSupplement" ? "Đề xuất bổ sung linh kiện"
+                : (value?["ReturnedQuantity"]?.GetValue<int>() ?? 0) > 0 ? "Hoàn linh kiện dư về kho" : "Chốt thực dùng linh kiện";
+            events.Add(new($"repair-material-audit-{log.BusinessAuditEntryId}", log.OccurredAt, action,
+                performers.GetValueOrDefault(log.PerformedBy) ?? $"User #{log.PerformedBy}",
+                $"Phiếu sửa chữa #{log.EntityId}", value?["Note"]?.GetValue<string>()));
         }
 
         var outboundItems = await db.OutboundOrderItems.AsNoTracking()

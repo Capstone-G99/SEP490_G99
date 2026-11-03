@@ -53,6 +53,7 @@ public partial class BusinessOperationsTests
         (await catalog.GetPriceBranchesAsync([1]))[1].Sum(p => p.TotalQuantity).Should().Be(6);
         (await catalog.GetBoxCountsAsync([1]))[1].Should().Be(2);
         order.Status = "PENDING_QA"; await Save(db);
+        db.ChangeTracker.Clear(); // Completion is a separate HTTP request/context.
         (await new CompleteRepairCommandHandler(new RepairOrderRepository(db), new InstrumentRepository(db), new RepairDetailRepository(db), new OutboundOrderRepository(db), new OrderHandoverRepository(db))
             .Handle(new(1, new() { CompletionDate = DateTime.UtcNow }), default)).IsSuccess.Should().BeTrue();
         (await db.Instruments.SingleAsync()).CurrentCostPrice.Should().Be(120);
@@ -133,5 +134,82 @@ public partial class BusinessOperationsTests
         await issue.Should().ThrowAsync<BusinessRuleException>();
         (await db.SpareParts.AsNoTracking().SingleAsync()).StockQuantity.Should().Be(7);
         (await db.RepairMaterialAllocations.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SupplementaryRequestIssuesOnlyTwoExtraPartsAfterFiveWereReceived()
+    {
+        await using var db = Database(); await SeedRepairInventory(db);
+        (await db.RepairParts.SingleAsync()).Quantity = 5; await Save(db);
+        var technician = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        (await technician.IssueMaterials(1, default, new([new(1, 1, 5)]))).Should().BeOfType<OkResult>();
+        var order = await db.RepairOrders.SingleAsync(); order.Status = "IN_PROGRESS"; await Save(db);
+
+        (await technician.SupplementMaterials(1, new("Need seven total; request two more", [new(1, 2)]), default)).Should().BeOfType<OkObjectResult>();
+
+        order.Status.Should().Be("PENDING_REVIEW");
+        order.IsMaterialsIssued.Should().BeFalse();
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(2);
+        (await db.RepairMaterialAllocations.CountAsync()).Should().Be(1);
+        var extra = await db.RepairParts.Include(p => p.RepairDetail).SingleAsync(p => p.RepairPartId != 1);
+        extra.Quantity.Should().Be(2);
+        extra.RepairDetail.RepairType.Should().Be("MATERIAL_SUPPLEMENT");
+        (await technician.SupplementMaterials(1, new("duplicate", [new(1, 2)]), default)).Should().BeOfType<ConflictObjectResult>();
+        (await technician.IssueMaterials(1, default)).Should().BeOfType<ConflictObjectResult>();
+
+        db.ChangeTracker.Clear(); // Owner approval runs in a new request/context.
+        var approve = new UpdateRepairOrderCommandHandler(new RepairOrderRepository(db), new UserRepository(db),
+            new RepairPartRepository(db), new RepairDetailRepository(db), new SparePartRepository(db), new InstrumentRepository(db));
+        var approved = await approve.Handle(new(1, new() { TechnicianId = 1, Status = "APPROVED" }), default);
+        approved.IsSuccess.Should().BeTrue();
+        (await technician.IssueMaterials(1, default, new([new(extra.RepairPartId, 2, 2)]))).Should().BeOfType<OkResult>();
+        (await db.RepairMaterialAllocations.SumAsync(a => a.Quantity)).Should().Be(7);
+        (await db.RepairMaterialAllocations.CountAsync(a => a.RepairPartId == 1)).Should().Be(1);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(0);
+        (await db.BusinessAuditEntries.CountAsync(a => a.Action == "RepairMaterialSupplement")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task UsingTwoOfFiveReturnsThreeToOriginalLotAndRecordsOwnerHistoryOnce()
+    {
+        await using var db = Database(); await SeedRepairInventory(db);
+        (await db.RepairParts.SingleAsync()).Quantity = 5; await Save(db);
+        var technician = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        (await technician.IssueMaterials(1, default, new([new(1, 1, 5)]))).Should().BeOfType<OkResult>();
+        var order = await db.RepairOrders.SingleAsync(); order.Status = "IN_PROGRESS"; await Save(db);
+        var allocation = await db.RepairMaterialAllocations.SingleAsync();
+
+        (await technician.MaterialUsage(allocation.RepairMaterialAllocationId, new(2), default)).Should().BeOfType<OkResult>();
+        (await technician.MaterialUsage(allocation.RepairMaterialAllocationId, new(2), default)).Should().BeOfType<ConflictObjectResult>();
+
+        allocation.UsedQuantity.Should().Be(2); allocation.ReturnedQuantity.Should().Be(3);
+        (await db.SparePartLots.SingleAsync(l => l.SparePartLotId == 1)).RemainingQuantity.Should().Be(3);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(5);
+        var audit = await db.BusinessAuditEntries.SingleAsync(a => a.Action == "RepairMaterialUsage");
+        audit.PerformedBy.Should().Be(1);
+        audit.AfterValue.Should().Contain("\"ReturnedQuantity\":3");
+        var history = await new PianoBeauty.API.Services.RepairHistoryReader(db).Read(1, default);
+        history!.Events.Should().ContainSingle(e => e.Action == "Hoàn linh kiện dư về kho"
+            && e.Note!.Contains("thực dùng 2, hoàn kho 3") && e.Actor != null && e.At != null);
+    }
+
+    [Theory]
+    [InlineData(2, "IN_PROGRESS", 1, 2, "forbidden")]
+    [InlineData(1, "APPROVED", 1, 2, "conflict")]
+    [InlineData(1, "IN_PROGRESS", 1, 0, "badrequest")]
+    [InlineData(1, "IN_PROGRESS", 999, 2, "badrequest")]
+    public async Task InvalidSupplementDoesNotChangeStockOrExistingReports(long technicianId, string status, long partId, int quantity, string expected)
+    {
+        await using var db = Database(); await SeedRepairInventory(db);
+        var order = await db.RepairOrders.SingleAsync(); order.Status = status; await Save(db);
+        var technician = As(new BusinessInventoryController(db, new Actor(technicianId)), "REPAIR_TECHNICIAN");
+        var result = await technician.SupplementMaterials(1, new("More parts", [new(partId, quantity)]), default);
+        if (expected == "forbidden") result.Should().BeOfType<ForbidResult>();
+        else if (expected == "conflict") result.Should().BeOfType<ConflictObjectResult>();
+        else result.Should().BeOfType<BadRequestObjectResult>();
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(7);
+        (await db.RepairDetails.CountAsync()).Should().Be(1);
+        (await db.BusinessAuditEntries.CountAsync()).Should().Be(0);
+        order.Status.Should().Be(status);
     }
 }

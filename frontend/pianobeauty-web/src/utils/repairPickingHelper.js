@@ -236,6 +236,35 @@ export function findMatchingMaterial(item, materials, usedAllocationIds = new Se
   return null;
 }
 
+// Persisted allocations retain original issued quantities after RepairPart.quantity
+// is recalculated to actual usage, including for earlier repair rounds.
+export function materialAllocationsForPart(part, materials = []) {
+  if (!part?.repairPartId || !part?.repairDetailId) return [];
+  return materials.filter(material => Number(material.repairPartId) === Number(part.repairPartId)
+    && Number(material.repairDetailId) === Number(part.repairDetailId))
+    .map(material => ({
+      ...material,
+      pickedQty: Number(material.quantity) || 0,
+      boxCode: material.containerName,
+      isShortage: false,
+      isOutsidePo: Number(material.unitCost) === 0,
+    }));
+}
+
+export function calculateRepairCostSummary(lines = [], materials = [], cost = {}, completed = false) {
+  const partsCost = completed && cost?.repairOrderPartsCost != null
+    ? Number(cost.repairOrderPartsCost) || 0
+    : lines.length > 0
+      ? lines.filter(line => !line.isShortage).reduce((sum, line) => sum + (Number(line.totalCost) || 0), 0)
+      : Number(cost?.repairOrderPartsCost) || 0;
+  const currentCost = Number(cost?.currentCostPrice ?? cost?.purchasePrice) || 0;
+  // CurrentCostPrice already contains reported usage from this order. Replace
+  // that amount with the full order estimate rather than adding it twice.
+  const bookedOrderCost = cost?.currentCostPrice == null ? 0 : materials.reduce((sum, row) =>
+    sum + (Number(row.usedQuantity) || 0) * (Number(row.unitCost) || 0), 0);
+  return { partsCost, costAfterRepair: completed ? currentCost : currentCost - bookedOrderCost + partsCost };
+}
+
 export function issueMaterialsPayload(slip) {
   const items = slip?.items || [];
   if (!items.length) return {};

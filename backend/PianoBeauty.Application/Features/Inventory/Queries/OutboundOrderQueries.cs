@@ -16,6 +16,16 @@ public sealed class GetOutboundOrdersQueryHandler
     private readonly IOutboundOrderRepository _repository;
     public GetOutboundOrdersQueryHandler(IOutboundOrderRepository repository) => _repository = repository;
 
+    public static string? GetReturnStatus(OutboundOrder order)
+    {
+        if (order.Status == "Returning") return "Returning";
+        var shipped = order.Items.Where(item => !item.ReplacedByItemId.HasValue
+            && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
+            && item.WasIssued).ToList();
+        var receivedCount = shipped.Count(item => item.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) == true);
+        return receivedCount == 0 ? null : receivedCount < shipped.Count ? "PartiallyReturned" : "Returned";
+    }
+
     public async Task<Result<IReadOnlyList<OutboundOrderSummaryDto>>> Handle(GetOutboundOrdersQuery request, CancellationToken cancellationToken)
     {
         var orders = await _repository.GetAllAsync(cancellationToken);
@@ -36,6 +46,7 @@ public sealed class GetOutboundOrdersQueryHandler
         SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
         Status = order.Status,
+        ReturnStatus = GetReturnStatus(order),
         Remarks = order.Remarks,
         ItemCount = order.Items.Count,
         InstrumentIds = order.Items.Where(i => !i.ReplacedByItemId.HasValue).Select(i => i.InstrumentId).ToList(),
@@ -198,6 +209,7 @@ public sealed class GetOutboundOrderByIdQueryHandler
             SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
         Status = order.Status,
+        ReturnStatus = GetOutboundOrdersQueryHandler.GetReturnStatus(order),
             Remarks = order.Remarks,
             ItemCount = activeDtos.Count,
             CreatedBy = order.CreatedBy,

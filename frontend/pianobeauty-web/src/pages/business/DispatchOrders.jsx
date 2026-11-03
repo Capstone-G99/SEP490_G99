@@ -468,11 +468,19 @@ function ReceiveReturnIntoLiquidationModal({ isOpen, onClose, onSubmit, location
   const [accessoryLocationIds, setAccessoryLocationIds] = useState({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [locationOptions, setLocationOptions] = useState([]);
+  const [loadingLocations, setLoadingLocations] = useState(false);
   const accessories = getReturnAccessories(order, directReturn);
   const returnedItems = order.items.filter(item => item.canReturn && (!Array.isArray(directReturn?.instrumentIds)
     || directReturn.instrumentIds.some(id => String(id) === String(item.instrumentId))));
   const accessoryLocations = locations.filter(isAccessoryReturnLocation);
-  const disposalLocations = useMemo(() => locations.filter(location => {
+  const emptyInstrumentLocations = useMemo(() => {
+    const emptyIds = new Set(locationOptions.filter(location => location.isActive !== false
+      && location.locationType === 'INSTRUMENT' && location.instrumentCount != null
+      && Number(location.instrumentCount) === 0).map(location => String(location.locationId)));
+    return locations.filter(location => location.isActive !== false && emptyIds.has(String(location.locationId)));
+  }, [locations, locationOptions]);
+  const disposalLocations = useMemo(() => emptyInstrumentLocations.filter(location => {
     const zone = String(location.zone || '').toUpperCase();
     const description = String(location.description || '').toUpperCase();
     const code = String(location.locationCode || '').toUpperCase();
@@ -482,27 +490,45 @@ function ReceiveReturnIntoLiquidationModal({ isOpen, onClose, onSubmit, location
         || zone.includes('LIQUIDATION') || description.includes('THANH LÝ')
         || code.startsWith('TL-') || (!location.rack && code.startsWith('TL'))
         || aisle.includes('THANH LÝ'));
-  }), [locations]);
+  }), [emptyInstrumentLocations]);
   const newItems = accessoriesOnly ? [] : returnedItems.filter(item => item.condition === 'New');
   const needsDisposalLocation = !accessoriesOnly && returnedItems.some(item => item.condition !== 'New');
-  const inspectionLocations = locations.filter(location => location.isActive !== false && location.locationType === 'INSTRUMENT'
+  const inspectionLocations = emptyInstrumentLocations.filter(location => location.isActive !== false && location.locationType === 'INSTRUMENT'
     && !disposalLocations.some(disposal => disposal.locationId === location.locationId));
 
   useEffect(() => {
+    let active = true;
     if (isOpen) {
       setLocationId('');
       setInspectionLocationId('');
       setInspectionTechnicianId('');
       setAccessoryLocationIds({});
       setError('');
+      setLocationOptions([]);
+      if (!accessoriesOnly) {
+        setLoadingLocations(true);
+        warehouseLocationService.getOptions({ locationType: 'INSTRUMENT' })
+          .then(data => {
+            if (active) setLocationOptions(Array.isArray(data) ? data : (data?.items || []));
+          })
+          .catch(cause => {
+            if (active) setError(businessError(cause));
+          })
+          .finally(() => {
+            if (active) setLoadingLocations(false);
+          });
+      } else {
+        setLoadingLocations(false);
+      }
     }
-  }, [isOpen]);
+    return () => { active = false; };
+  }, [isOpen, accessoriesOnly]);
 
   if (!isOpen) return null;
   const close = () => { if (!saving) onClose(); };
   const handleSubmit = async event => {
     event.preventDefault();
-    if (saving) return;
+    if (saving || loadingLocations) return;
     if (needsDisposalLocation && !disposalLocations.some(location => String(location.locationId) === locationId)) {
       setError('Vui lòng chọn vị trí trong khu vực đàn thanh lý.');
       return;
@@ -559,8 +585,8 @@ function ReceiveReturnIntoLiquidationModal({ isOpen, onClose, onSubmit, location
             {needsDisposalLocation && <div className="dispatch-form-group">
               <label htmlFor={`return-location-${order.dispatchOrderId}`}>Vị trí xếp đàn trong khu thanh lý <span className="req">*</span></label>
               <select id={`return-location-${order.dispatchOrderId}`} required value={locationId}
-                onChange={event => setLocationId(event.target.value)} disabled={saving}>
-                <option value="">-- Chọn vị trí --</option>
+                onChange={event => setLocationId(event.target.value)} disabled={saving || loadingLocations}>
+                <option value="">{loadingLocations ? 'Đang tải vị trí trống...' : '-- Chọn vị trí --'}</option>
                 {disposalLocations.map(location => (
                   <option key={location.locationId} value={location.locationId}>
                     {[location.zone, location.aisle, location.rack, location.locationCode].filter(Boolean).join(' / ')}
@@ -568,16 +594,17 @@ function ReceiveReturnIntoLiquidationModal({ isOpen, onClose, onSubmit, location
                 ))}
               </select>
             </div>}
-            {needsDisposalLocation && !disposalLocations.length && <p className="dispatch-form-error">Chưa có vị trí nhạc cụ đang hoạt động trong khu thanh lý.</p>}
+            {needsDisposalLocation && !loadingLocations && !disposalLocations.length && <p className="dispatch-form-error">Không còn vị trí trống trong khu thanh lý.</p>}
             {newItems.length > 0 && <section>
               <h4>Đàn mới nhận hoàn — chuyển đàn cũ, chờ kiểm tra</h4>
               <ul>{newItems.map(item => <li key={item.instrumentId}>{item.brandName} {item.modelName} — Serial: {item.serialNumber}</li>)}</ul>
               <div className="dispatch-form-group">
                 <label>Vị trí cất đàn chờ kiểm tra <span className="req">*</span></label>
-                <select required disabled={saving} value={inspectionLocationId} onChange={event => setInspectionLocationId(event.target.value)}>
-                  <option value="">-- Chọn vị trí ngoài khu thanh lý --</option>
+                <select required disabled={saving || loadingLocations} value={inspectionLocationId} onChange={event => setInspectionLocationId(event.target.value)}>
+                  <option value="">{loadingLocations ? 'Đang tải vị trí trống...' : '-- Chọn vị trí ngoài khu thanh lý --'}</option>
                   {inspectionLocations.map(location => <option key={location.locationId} value={location.locationId}>{[location.zone, location.aisle, location.rack, location.locationCode].filter(Boolean).join(' / ')}</option>)}
                 </select>
+                {!loadingLocations && !inspectionLocations.length && <p className="dispatch-form-error">Không còn vị trí trống ngoài khu thanh lý.</p>}
               </div>
               <div className="dispatch-form-group">
                 <label>Kỹ thuật viên kiểm tra <span className="req">*</span></label>
@@ -617,7 +644,7 @@ function ReceiveReturnIntoLiquidationModal({ isOpen, onClose, onSubmit, location
           </div>
           <div className="dispatch-modal-footer">
             <button type="button" className="btn-secondary" onClick={close} disabled={saving}>Hủy</button>
-            <button type="submit" className="dispatch-btn primary" disabled={saving || (needsDisposalLocation && (!locationId || !disposalLocations.length))
+            <button type="submit" className="dispatch-btn primary" disabled={saving || loadingLocations || (needsDisposalLocation && (!locationId || !disposalLocations.length))
               || (newItems.length > 0 && (!inspectionLocationId || !inspectionTechnicianId))
               || (accessoriesOnly && !accessories.length) || accessories.some(item => !accessoryLocationIds[item.orderHandoverItemId])}>
               <PackageCheck size={16} /> {saving ? 'Đang lưu...' : accessoriesOnly ? 'Xác nhận nhập lại phụ kiện' : 'Xác nhận nhận hàng hoàn'}

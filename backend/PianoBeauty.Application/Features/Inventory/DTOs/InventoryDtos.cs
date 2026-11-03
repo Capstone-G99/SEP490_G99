@@ -66,6 +66,7 @@ public class OutboundOrderSummaryDto
     public DateTime OutboundDate { get; set; }
     public DateTime? IssuedAt { get; set; }
     public string Status { get; set; } = null!;
+    public string? ReturnStatus { get; set; }
     public string? Remarks { get; set; }
     public int ItemCount { get; set; }
     public List<long> InstrumentIds { get; set; } = [];

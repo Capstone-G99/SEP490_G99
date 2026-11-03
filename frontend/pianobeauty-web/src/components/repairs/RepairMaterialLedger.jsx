@@ -5,6 +5,8 @@ Boxes,
   CheckCircle2, 
   AlertCircle, 
   MapPin,
+  Minus,
+  Plus,
 Clock, 
 } from 'lucide-react';
 import { businessGet, businessPost, businessError, money } from '../../api/businessService';
@@ -88,11 +90,20 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
             <Boxes size={22} />
           </div>
           <div>
-            <h3>{embedded ? 'Đối chiếu & chốt linh kiện thực dùng' : 'Đối chiếu linh kiện và vị trí lấy hàng'}</h3>
-            {!embedded && <p>Kiểm tra số lượng thực nhận, ghi nhận thực dùng và tự động hoàn trả số dư về đúng thùng và vị trí kho.</p>}
+            <h3>Đối chiếu linh kiện</h3>
+            <p>Ghi nhận số lượng thực dùng. Phần dư được hoàn về đúng thùng và vị trí kho.</p>
           </div>
         </div>
-        
+        <span className={`rml-status-pill ${pendingVisibleRows.length ? 'warning' : 'success'}`}>
+          {pendingVisibleRows.length ? `${pendingVisibleRows.length} dòng chờ chốt` : 'Đã đối chiếu đầy đủ'}
+        </span>
+      </div>
+
+      <div className="rml-stats-grid">
+        <div className="rml-stat-item"><span className="rml-stat-label">Đã nhận</span><strong className="rml-stat-val primary">{visibleRows.reduce((sum, row) => sum + Number(row.quantity || 0), 0)} <small>cái</small></strong></div>
+        <div className="rml-stat-item"><span className="rml-stat-label">Thực dùng đã chốt</span><strong className="rml-stat-val info">{visibleRows.reduce((sum, row) => sum + Number(row.usedQuantity || 0), 0)} <small>cái</small></strong></div>
+        <div className="rml-stat-item"><span className="rml-stat-label">Đã hoàn kho</span><strong className="rml-stat-val success">{visibleRows.reduce((sum, row) => sum + Number(row.returnedQuantity || 0), 0)} <small>cái</small></strong></div>
+        <div className="rml-stat-item"><span className="rml-stat-label">Chi phí đã chốt</span><strong className="rml-stat-val primary">{money(visibleRows.reduce((sum, row) => sum + Number(row.usedQuantity || 0) * Number(row.unitCost || 0), 0))}</strong></div>
       </div>
 
       {error && (
@@ -102,20 +113,19 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
         </div>
       )}
 
-      <div className="rml-table-container">
+      <div className="rml-table-container" role="region" aria-label="Chi tiết đối chiếu linh kiện" tabIndex={0}>
         <table className="rml-table">
+          <colgroup><col style={{ width: '4%' }} /><col style={{ width: '16%' }} /><col style={{ width: '23%' }} /><col style={{ width: '8%' }} /><col style={{ width: '13%' }} /><col style={{ width: '9%' }} /><col style={{ width: '12%' }} /><col style={{ width: '15%' }} /></colgroup>
           <thead>
             <tr>
               <th style={{ width: '40px' }}>STT</th>
               <th>Linh kiện</th>
-              <th>Mã thùng</th>
-              <th>Vị trí kệ kho</th>
+              <th>Thùng &amp; vị trí kho</th>
               <th style={{ textAlign: 'center' }}>Đã nhận</th>
-              <th style={{ textAlign: 'center' }}>Thực dùng</th>
+              <th style={{ textAlign: 'center' }}>{canReport && pendingVisibleRows.length ? 'Nhập thực dùng' : 'Thực dùng'}</th>
               <th style={{ textAlign: 'center' }}>Hoàn dư</th>
-              <th style={{ textAlign: 'center' }}>Tồn trong thùng</th>
-              <th style={{ textAlign: 'right' }}>Chi phí thực dùng</th>
-              <th style={{ textAlign: 'center', minWidth: '220px' }}>Thao tác đối chiếu</th>
+              <th style={{ textAlign: 'right' }}>Thành tiền</th>
+              <th style={{ textAlign: 'center', minWidth: canReport && pendingVisibleRows.length ? '150px' : '130px' }}>Đối chiếu</th>
             </tr>
           </thead>
           <tbody>
@@ -123,7 +133,9 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
               const isReported = row.usedQuantity != null;
               const isOutsidePo = Number(row.unitCost) === 0;
               const currentInput = quantities[row.repairMaterialAllocationId] ?? '';
-              const calculatedReturned = currentInput !== '' ? Math.max(0, row.quantity - Number(currentInput)) : null;
+              const isValidInput = currentInput !== '' && Number.isInteger(Number(currentInput))
+                && Number(currentInput) >= 0 && Number(currentInput) <= Number(row.quantity);
+              const calculatedReturned = isValidInput ? Number(row.quantity) - Number(currentInput) : null;
 
               return (
                 <tr key={row.repairMaterialAllocationId} className={isReported ? 'rml-row-done' : 'rml-row-pending'}>
@@ -146,8 +158,7 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                     <span className="rml-box-chip">
                       📦 {row.containerName || 'Kệ chung'}
                     </span>
-                  </td>
-                  <td>
+                    <div className="rml-storage-location">
                     {row.locationId ? (
                       <Link 
                         to={`/warehouse-management/locations?tab=SPARE_PART&locationId=${row.locationId}`}
@@ -159,6 +170,8 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                     ) : (
                       <span className="rml-loc-muted">Chưa gán vị trí</span>
                     )}
+                    </div>
+                    <small className="rml-stock-caption">Tồn trong thùng: <strong>{row.remainingQuantity != null ? `${row.remainingQuantity} cái` : '—'}</strong></small>
                   </td>
                   <td style={{ textAlign: 'center' }}>
                     <span className="rml-qty-badge received">
@@ -170,6 +183,31 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                       <span className={`rml-qty-badge ${row.usedQuantity === 0 ? 'zero' : 'used'}`}>
                         {row.usedQuantity === 0 ? '0 cái' : `✓ ${row.usedQuantity} cái`}
                       </span>
+                    ) : canReport ? (
+                      <div className="rml-usage-field">
+                        <div className="rml-quantity-stepper" role="group" aria-label={`Số lượng thực dùng ${row.partName}`}>
+                          <button type="button" aria-label={`Giảm thực dùng ${row.partName}`}
+                            disabled={busy || currentInput === '' || Number(currentInput) <= 0}
+                            onClick={() => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: Math.max(0, Number(currentInput) - 1) }))}>
+                            <Minus size={14} />
+                          </button>
+                          <input
+                            aria-label={`Thực dùng ${row.partName} ${row.containerName}`}
+                            aria-invalid={currentInput !== '' && !isValidInput}
+                            type="number" min="0" max={row.quantity} step="1"
+                            disabled={busy} placeholder="—"
+                            value={currentInput}
+                            onChange={e => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: e.target.value }))}
+                            className="rml-stepper-input"
+                          />
+                          <button type="button" aria-label={`Tăng thực dùng ${row.partName}`}
+                            disabled={busy || Number(currentInput) >= Number(row.quantity)}
+                            onClick={() => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: Math.min(Number(row.quantity), Math.max(0, Number(currentInput) || 0) + 1) }))}>
+                            <Plus size={14} />
+                          </button>
+                        </div>
+                        <small className={currentInput !== '' && !isValidInput ? 'rml-input-error' : 'rml-input-hint'}>0–{row.quantity} cái</small>
+                      </div>
                     ) : (
                       <span className="rml-qty-badge pending">Chưa chốt</span>
                     )}
@@ -183,14 +221,11 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                       ) : (
                         <span className="rml-qty-muted">0</span>
                       )
+                    ) : calculatedReturned != null ? (
+                      <span className="rml-return-preview" title="Số lượng dự kiến hoàn sau khi chốt">{calculatedReturned} cái<small>Dự kiến</small></span>
                     ) : (
                       <span className="rml-qty-muted">—</span>
                     )}
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <span className="rml-qty-remaining">
-                      {row.remainingQuantity != null ? `${row.remainingQuantity} cái` : '—'}
-                    </span>
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <strong className={isReported ? (row.usedQuantity === 0 || isOutsidePo ? 'rml-cost-free' : 'rml-cost-active') : 'rml-cost-muted'}>
@@ -204,6 +239,7 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                           <button
                             type="button"
                             className="rml-quick-btn full"
+                            disabled={busy}
                             title={`Dùng trọn vẹn ${row.quantity} cái`}
                             onClick={() => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: row.quantity }))}
                           >
@@ -212,32 +248,13 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                           <button
                             type="button"
                             className="rml-quick-btn return"
-                            title="Không dùng, hoàn lại cả thùng"
+                            disabled={busy}
+                            title={`Không dùng, hoàn lại ${row.quantity} cái đã nhận`}
                             onClick={() => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: 0 }))}
                           >
                             Hoàn hết
                           </button>
                         </div>
-                        <div className="rml-input-row">
-                          <input
-                            aria-label={`Thực dùng ${row.partName} ${row.containerName}`}
-                            type="number"
-                            required
-                            min="0"
-                            max={row.quantity}
-                            step="1"
-                            disabled={busy}
-                            placeholder="SL"
-                            value={currentInput}
-                            onChange={e => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: e.target.value }))}
-                            className="rml-input-qty"
-                          />
-                        </div>
-                        {calculatedReturned != null && (
-                          <div className="rml-preview-tip">
-                            {calculatedReturned > 0 ? `↩ Hoàn ${calculatedReturned} về kho` : '✓ Dùng hết 100%'}
-                          </div>
-                        )}
                       </div>
                     ) : isReported ? (
                       <div className="rml-done-badge">
@@ -257,9 +274,10 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
       </div>
       {canReport && pendingVisibleRows.length > 0 && (
         <div className="rml-bulk-action">
-          <span>
-            Đã nhập {pendingVisibleRows.filter(row => quantities[row.repairMaterialAllocationId] !== undefined && quantities[row.repairMaterialAllocationId] !== '').length}/{pendingVisibleRows.length} dòng
-          </span>
+          <div className="rml-bulk-guidance">
+            <strong>Nhập thực dùng, sau đó chốt số lượng</strong>
+            <span>Đã nhập {pendingVisibleRows.filter(row => quantities[row.repairMaterialAllocationId] !== undefined && quantities[row.repairMaterialAllocationId] !== '').length}/{pendingVisibleRows.length} dòng · Ví dụ nhận 5, dùng 2: nhập 2 để hoàn 3 về kho. Owner xem log tại Lịch sử &amp; truy vết.</span>
+          </div>
           <button
             type="button"
             className="rml-btn-submit rml-btn-submit-all"

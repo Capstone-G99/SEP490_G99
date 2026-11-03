@@ -557,8 +557,8 @@
 
 /* Picking Slip Box (Green Theme) */
 .repair-picking-box {
-  background: #f0fdf4;
-  border: 1px solid #86efac;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
   border-radius: 10px;
   padding: 20px;
 }
@@ -568,7 +568,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .repair-picking-box-title {
@@ -578,7 +581,47 @@
   margin: 0;
   font-size: 16px;
   font-weight: 800;
-  color: #166534;
+  color: #0f172a;
+}
+
+.repair-picking-reference { color: #64748b; font-size: 12px; font-weight: 600; }
+.repair-material-header-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
+.repair-material-header-actions .repair-task-btn { min-height: 40px; font-size: 12px; }
+.repair-supplement-hint { padding: 12px 14px; margin: 0 0 16px; border: 1px solid #ddd6fe; border-radius: 8px; background: #f5f3ff; color: #5b21b6; font-size: 13px; line-height: 1.6; }
+.repair-workshop-header { flex-wrap: wrap; background: #fbfcff; }
+.repair-workshop-header > div:first-child { flex: 1 1 100%; min-width: 0; }
+.repair-workshop-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.repair-workshop-meta { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) minmax(220px, 1.5fr); gap: 16px; margin: 20px 0 16px; }
+.repair-workshop-meta > div { min-width: 0; padding-left: 16px; border-left: 1px solid #e2e8f0; }
+.repair-workshop-meta > div:first-child { padding-left: 0; border-left: 0; }
+.repair-workshop-meta dt { color: #64748b; font-size: 12px; margin-bottom: 6px; }
+.repair-workshop-meta dd { display: flex; align-items: baseline; gap: 6px; margin: 0; color: #0f172a; font-size: 13px; font-weight: 650; line-height: 1.6; overflow-wrap: anywhere; }
+.repair-workshop-meta dd svg { flex-shrink: 0; align-self: center; color: #7c3aed; }
+.repair-workshop-dates { display: flex; flex-wrap: wrap; gap: 8px 24px; color: #64748b; font-size: 12px; }
+.repair-workshop-dates > span { display: inline-flex; align-items: center; gap: 6px; }
+.repair-picking-history { border-top: 1px solid #e2e8f0; padding-top: 4px; }
+.repair-picking-history > summary { display: flex; align-items: center; gap: 8px; padding: 14px 0; font-size: 13px; font-weight: 650; color: #475569; cursor: pointer; list-style: none; }
+.repair-picking-history > summary::-webkit-details-marker { display: none; }
+.repair-picking-history > summary::after { content: '+'; margin-left: auto; font-size: 20px; font-weight: 400; }
+.repair-picking-history[open] > summary::after { content: '−'; }
+.repair-picking-history > summary:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; border-radius: 6px; }
+.repair-picking-history-count { padding: 3px 8px; border-radius: 6px; background: #f1f5f9; color: #64748b; font-size: 11px; white-space: nowrap; }
+.repair-picking-history .repair-picking-table { min-width: 740px; }
+.repair-picking-history .repair-picking-table th { white-space: nowrap; text-transform: none; background: #f8fafc; color: #475569; border-bottom-color: #e2e8f0; font-size: 12px; }
+.repair-picking-history .repair-picking-table td { line-height: 1.6; vertical-align: middle; }
+.repair-picking-history-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; margin-top: 12px; }
+.repair-picking-history-table-wrap:focus-visible { outline: 2px solid #7c3aed; outline-offset: 3px; }
+.repair-picking-history-table td:first-child { min-width: 155px; }
+.repair-picking-history-table td:nth-child(5) { min-width: 190px; max-width: 260px; }
+.repair-picking-history-table td:nth-child(5) .repair-location-tag { margin-top: 8px; }
+.repair-picking-history-table td:last-child { min-width: 130px; }
+.repair-history-part { display: grid; gap: 5px; }
+.repair-history-part strong { color: #0f172a; font-size: 13px; }
+.repair-history-part code { color: #64748b; font-size: 11px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .repair-workshop-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .repair-workshop-meta .repair-workshop-location { grid-column: 1 / -1; padding-left: 0; border-left: 0; }
+  .repair-picking-box { padding: 16px; }
 }
 
 .repair-picking-box-sub {

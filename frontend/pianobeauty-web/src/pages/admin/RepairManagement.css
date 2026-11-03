@@ -828,13 +828,15 @@
 .repair-detail-hero {
   padding: 24px;
   border-radius: 16px;
-  background: linear-gradient(135deg, #172033 0%, #283650 100%);
-  color: #ffffff;
+  background: linear-gradient(120deg, #ddd1fa 0%, #e9e0fc 58%, #f1ecff 100%);
+  color: #1e293b;
+  border: 1px solid #c4aff0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 4px 16px rgba(76, 29, 149, 0.08);
+  flex-wrap: wrap;
 }
 
 .repair-detail-title {
@@ -848,14 +850,14 @@
   height: 54px;
   flex: 0 0 54px;
   border-radius: 14px;
-  background: rgba(167, 139, 250, 0.18);
-  color: #c4b5fd;
+  background: #cbb6f3;
+  color: #5b21b6;
   display: grid;
   place-items: center;
 }
 
-.repair-detail-title span {
-  color: #c4b5fd;
+.repair-detail-title > div > span {
+  color: #6d28d9;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.75px;
@@ -864,12 +866,68 @@
 .repair-detail-title h1 {
   margin: 3px 0;
   font-size: clamp(23px, 3vw, 31px);
+  color: #1e293b;
 }
 
 .repair-detail-title p {
   margin: 0;
-  color: #cbd5e1;
+  color: #64748b;
   font-size: 14px;
+}
+
+.repair-detail-title { flex: 1 1 340px; min-width: 0; }
+.repair-detail-title > div { min-width: 0; }
+.repair-detail-title p strong { color: #334155; overflow-wrap: anywhere; }
+.repair-detail-titleline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0; }
+.repair-detail-titleline h1 { line-height: 1.3; }
+.repair-detail-title .repair-detail-instrument-model { margin-top: 6px; font-size: 12px; }
+.repair-detail-hero-controls { flex: 0 1 auto; display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 10px; max-width: 680px; padding: 14px; background: rgba(255, 255, 255, .65); border: 1px solid #ebe7f5; border-radius: 12px; }
+.repair-detail-hero-controls > div { flex-wrap: wrap; }
+.repair-detail-hero-controls button { min-height: 40px; line-height: 1.4; }
+.repair-detail-hero-controls button:focus-visible, .repair-detail-nav a:focus-visible { outline: 3px solid #c4b5fd; outline-offset: 3px; }
+.repair-status-guidance { display: flex; align-items: flex-start; gap: 10px; padding: 14px 18px; margin-top: 16px; border: 1px solid #e2e8f0; border-radius: 10px; color: #475569; background: #fff; }
+.repair-status-guidance > svg { flex-shrink: 0; margin-top: 2px; }
+.repair-status-guidance strong { color: #334155; font-size: 13px; }
+.repair-status-guidance p { margin: 4px 0 0; font-size: 13px; line-height: 1.6; }
+.repair-status-guidance.needs-review { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.repair-status-guidance.needs-review strong { color: #92400e; }
+.repair-detail-nav { display: flex; align-items: center; gap: 8px; margin-top: 20px; padding: 8px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; position: sticky; top: 64px; z-index: 10; box-shadow: 0 3px 10px #0f172a08; overflow-x: auto; }
+.repair-detail-nav a { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 14px; color: #475569; text-decoration: none; border-radius: 8px; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.repair-detail-nav a:hover { color: #6d28d9; background: #f5f3ff; }
+.repair-detail-nav a > span { padding: 2px 6px; color: #6d28d9; background: #ede9fe; border-radius: 5px; font-size: 11px; }
+.repair-detail-page [id^="repair-"] { scroll-margin-top: 140px; }
+.repair-section-number { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; color: #6d28d9; background: #f5f3ff; font-size: 13px; font-weight: 750; }
+.repair-section-heading > div > div { min-width: 0; }
+.repair-section-heading p, .repair-picking-disclosure > summary p { margin: 5px 0 0; color: #64748b; font-size: 12px; line-height: 1.6; font-weight: 400; }
+.repair-section-heading > div { align-items: flex-start; }
+.repair-report-section .repair-work-card { background: #fff; }
+.repair-report-section .repair-work-card.is-latest { border-color: #c4b5fd; border-left: 3px solid #8b5cf6; background: #fcfaff; }
+.repair-report-section .repair-work-card.is-historical .repair-work-index { background: #f1f5f9; color: #64748b; }
+.repair-data-disclosure { padding-top: 4px; border-top: 1px solid #e2e8f0; }
+.repair-data-disclosure > summary, .repair-picking-disclosure > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; color: #334155; font-size: 13px; font-weight: 650; }
+.repair-data-disclosure > summary { padding: 12px 0; }
+.repair-data-disclosure > summary::after, .repair-picking-disclosure > summary::after { content: '+'; margin-left: auto; font-size: 20px; font-weight: 400; }
+.repair-data-disclosure[open] > summary::after, .repair-picking-disclosure[open] > summary::after { content: '−'; }
+.repair-data-disclosure > summary::-webkit-details-marker, .repair-picking-disclosure > summary::-webkit-details-marker { display: none; }
+.repair-data-disclosure > summary:focus-visible, .repair-picking-disclosure > summary:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 4px; border-radius: 4px; }
+.repair-picking-disclosure > summary strong { font-size: 17px; }
+.repair-picking-disclosure[open] > summary { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid #e2e8f0; }
+.repair-disclosure-count { margin-left: auto; padding: 5px 9px; background: #f1f5f9; border-radius: 6px; color: #64748b; font-size: 11px; white-space: nowrap; }
+.repair-picking-disclosure > summary::after { margin-left: 4px; }
+.repair-detail-page #repair-costs .repair-cost-summary { margin: 0; padding: 0; border: 0; }
+.repair-review-warning:has(section) { margin-top: 16px; }
+.repair-review-warning p { margin: 0; padding: 12px 16px; border: 1px solid #fde68a; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 13px; line-height: 1.6; }
+@media (max-width: 900px) {
+  .repair-detail-hero-controls { flex-basis: 100%; max-width: none; justify-content: flex-start; }
+}
+@media (max-width: 680px) {
+  .repair-detail-hero .repair-detail-title { flex-basis: auto; width: 100%; }
+  .repair-detail-hero-controls { width: 100%; }
+  .repair-detail-nav { top: 60px; gap: 4px; }
+  .repair-detail-nav a { padding: 9px 10px; font-size: 12px; }
+  .repair-picking-disclosure > summary { flex-wrap: wrap; }
+  .repair-picking-disclosure > summary > div { flex: 1; }
+  .repair-section-heading > div > div h2 { font-size: 16px; }
 }
 
 .repair-detail-status,
@@ -2235,6 +2293,13 @@
 .repair-alloc-stats .is-enough strong { color: #047857; }
 .repair-alloc-stats .is-shortage { background: #fef2f2; }
 .repair-alloc-stats .is-shortage strong { color: #dc2626; }
+.repair-alloc-stats .is-unallocated { background: #fffbeb; }
+.repair-alloc-stats .is-unallocated strong { color: #92400e; }
+.repair-alloc-part-card.needs-allocation { border-color: #fbbf24; }
+.repair-alloc-part-card.needs-allocation .repair-box-chip-shortage,
+.repair-alloc-part-card.needs-allocation .repair-deplete-badge-shortage { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.repair-allocation-warning { background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 12px 16px; margin-bottom: 14px; font-size: 13px; line-height: 1.6; color: #92400e; }
+.repair-allocation-warning > strong { display: flex; align-items: center; gap: 6px; font-size: 14px; margin-bottom: 4px; }
 .repair-alloc-table-wrap { overflow: visible; border-radius: 0 0 12px 12px; }
 
 .repair-alloc-sub-table {

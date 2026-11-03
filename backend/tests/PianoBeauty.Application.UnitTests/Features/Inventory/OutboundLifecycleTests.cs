@@ -227,6 +227,92 @@ public class OutboundLifecycleTests
     }
 
     [Theory]
+    [InlineData("COMPLETED", "pass", 200)]
+    [InlineData("COMPLETED", "unrepairable", 409)]
+    [InlineData("INSPECTING", "pass", 409)]
+    [InlineData("PENDING_REVIEW", "pass", 409)]
+    public async Task PickingCompletedRepairWithPartsDoesNotReviseTheRepairReport(
+        string repairStatus, string inspection, int expectedCode)
+    {
+        var order = Order("repair_inspecting");
+        order.Status = "Picking";
+        var item = order.Items.Single();
+        item.RepairOrderId = 10;
+        item.Instrument.Condition = "Used";
+        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var repair = new RepairOrder
+        {
+            RepairOrderId = 10, InstrumentId = item.InstrumentId, Status = repairStatus,
+            Notes = "Báo cáo kiểm định chuẩn bị xuất kho: Đạt (kèm linh kiện)."
+        };
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(x => x.GetByIdAsync(10, It.IsAny<CancellationToken>())).ReturnsAsync(repair);
+        uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
+        var parts = new Mock<IRepairPartRepository>();
+        parts.Setup(x => x.GetAllAsync(null, 10, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new RepairPart { RepairPartId = 20 } });
+        var command = new UpdateOutboundOrderCommand(1, new UpdateOutboundOrderDto
+        {
+            OrderCode = "OUT", Status = "Inspected",
+            Items = [new() { OutboundOrderItemId = item.OutboundOrderItemId, Status = inspection }]
+        });
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object, repairParts: parts.Object)
+            .Handle(command, default);
+
+        result.StatusCode.Should().Be(expectedCode);
+        order.Status.Should().Be(expectedCode == 200 ? "Inspected" : "Picking");
+        item.Status.Should().Be(expectedCode == 200 ? "pass" : "repair_inspecting");
+        repair.Status.Should().Be(repairStatus);
+        repair.Notes.Should().Be("Báo cáo kiểm định chuẩn bị xuất kho: Đạt (kèm linh kiện).");
+        repairs.Verify(x => x.UpdateAsync(It.IsAny<RepairOrder>(), It.IsAny<CancellationToken>()), Times.Never);
+        parts.Verify(x => x.UpdateAndRecalculateAsync(It.IsAny<RepairPart>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true, "Inspected")]
+    [InlineData(false, "Picking")]
+    public async Task InspectionCompletionOnlyRequiresActiveAccessoryRows(bool reportActiveAccessory, string expectedStatus)
+    {
+        var order = Order("pass");
+        order.Status = "Picking";
+        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var handover = new OrderHandover
+        {
+            OrderHandoverId = 1, OutboundOrderId = 1,
+            Items = [
+                new() { OrderHandoverItemId = 10, AccessoryId = 1, Quantity = 2 },
+                new() { OrderHandoverItemId = 11, AccessoryId = 1, Quantity = 1,
+                    Notes = "[OUTBOUND_PICKING:status=pass;available=1]\n[REMOVED_FROM_HANDOVER]\n[RESTOCK_PENDING]" },
+                new() { OrderHandoverItemId = 12, AccessoryId = 2, Quantity = 1,
+                    Notes = "[REMOVED_FROM_HANDOVER]" }
+            ]
+        };
+        var handovers = new Mock<IOrderHandoverRepository>();
+        handovers.Setup(x => x.GetByOutboundOrderIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(handover);
+        uow.Setup(x => x.OrderHandovers).Returns(handovers.Object);
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<RepairOrder>());
+        uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
+        var command = new UpdateOutboundOrderCommand(1, new UpdateOutboundOrderDto
+        {
+            OrderCode = "OUT", Status = "Inspected",
+            AccessoryItems = reportActiveAccessory
+                ? [new() { OrderHandoverItemId = 10, Status = "pass", AvailableQuantity = 2 }]
+                : []
+        });
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(command, default);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Data!.Status.Should().Be(expectedStatus);
+        order.Status.Should().Be(expectedStatus);
+        handover.Items.Single(i => i.OrderHandoverItemId == 11).Notes.Should().Contain("[RESTOCK_PENDING]");
+        handover.Items.Single(i => i.OrderHandoverItemId == 12).Notes.Should().Be("[REMOVED_FROM_HANDOVER]");
+    }
+
+    [Theory]
     [InlineData("Assigned")]
     [InlineData("Picking")]
     public async Task CannotReplaceAnInstrumentBeforeWarehouseSendsResults(string status)

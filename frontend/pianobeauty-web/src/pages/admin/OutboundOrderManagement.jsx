@@ -63,6 +63,7 @@ const STATUS_MAP = {
   Dispatched: { label: 'Đã xuất', class: 'picking' },
   Returning: { label: 'Đang hoàn hàng', class: 'pending_review' },
   Returned: { label: 'Đã hoàn hàng', class: 'cancelled' },
+  PartiallyReturned: { label: 'Đã hoàn một phần', class: 'completed' },
   Completed: { label: 'Hoàn thành', class: 'completed' },
   Failed: { label: 'Thất bại', class: 'cancelled' },
   Cancelled: { label: 'Đã hủy', class: 'cancelled' },
@@ -377,8 +378,8 @@ export default function OutboundOrderManagement() {
           const names = (outboundDetail?.items || [])
             .map((item) => item.repairTechnicianName)
             .filter(Boolean);
-          let effectiveStatus = order.status;
-          if (['Picking', 'Inspected'].includes(order.status) && outboundDetail) {
+          let effectiveStatus = order.returnStatus || order.status;
+          if (['Assigned', 'Picking', 'Inspected'].includes(order.status) && outboundDetail) {
             const instrumentsComplete = (outboundDetail.items || []).every((item) => isFinalInspectionStatus(item.status));
             const accessoryResult = accessoryDetailResults[index];
             const handoverDetail = accessoryResult.status === 'fulfilled' ? accessoryResult.value : null;
@@ -606,7 +607,7 @@ export default function OutboundOrderManagement() {
   useEffect(() => { setPage(1); }, [search, statusFilter, dateFrom, dateTo, activeTab]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
-  const statuses = ['Draft', 'PendingReview', 'Assigned', 'Picking', 'Inspected', 'PendingDispatch', 'Dispatched', 'Completed', 'Failed', 'Cancelled'];
+  const statuses = ['Draft', 'PendingReview', 'Assigned', 'Picking', 'Inspected', 'PendingDispatch', 'Dispatched', 'Completed', 'Returning', 'PartiallyReturned', 'Returned', 'Failed', 'Cancelled'];
   const hasFilters = Boolean(search || statusFilter || dateFrom || dateTo);
   const clearFilters = () => {
     setSearch('');
@@ -1416,7 +1417,7 @@ export default function OutboundOrderManagement() {
                       </div>
                       <div>
                         <span>Trạng thái</span>
-                        <div>{formatStatus(detail.status)}</div>
+                        <div>{formatStatus(detail.returnStatus || detail.status)}</div>
                       </div>
                       <div>
                         <span>Nhân viên nhặt hàng</span>

@@ -174,8 +174,13 @@ export default function HandoverDetailModal({
     && ['PICKING', 'INSPECTED'].includes(String(detail?.status || '').toUpperCase());
 
   const handleExport = async () => {
-    const outbound = detail?.outboundOrder;
-    if (!outbound?.outboundOrderId || !canExport || submittingOutbound) return;
+    if (loading || submittingOutbound) return;
+    if (!detail?.orderHandoverId || !canExport) {
+      const message = 'Đơn chưa sẵn sàng xuất hàng. Vui lòng tải lại chi tiết và kiểm tra kết quả kiểm hàng.';
+      setError(message);
+      await modal.alert(message, 'Không thể xuất hàng', { variant: 'danger' });
+      return;
+    }
     const confirmed = await modal.confirm({
       title: 'Xuất hàng',
       message: `Xác nhận xuất các sản phẩm đạt của đơn ${detail.handoverCode}? Hệ thống sẽ tạo đơn chờ giao hàng.`,
@@ -192,7 +197,9 @@ export default function HandoverDetailModal({
       await onUpdated?.();
       await modal.alert('Đã xuất hàng và tạo đơn chờ giao thành công.', 'Thành công', { variant: 'success' });
     } catch (cause) {
-      setError(apiErrorMessage(cause, cause?.message || 'Không thể xuất hàng.'));
+      const message = apiErrorMessage(cause, cause?.message || 'Không thể xuất hàng.');
+      setError(message);
+      await modal.alert(message, 'Không thể xuất hàng', { variant: 'danger' });
     } finally {
       setSubmittingOutbound(false);
     }
@@ -361,7 +368,7 @@ export default function HandoverDetailModal({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {isSaleStaff && canExport && (
-              <button type="button" className="outbound-button primary outbound-btn-success" onClick={handleExport} disabled={submittingOutbound}>
+              <button type="button" className="outbound-button primary outbound-btn-success" onClick={handleExport} disabled={loading || submittingOutbound}>
                 <Truck size={16} /> {submittingOutbound ? 'Đang xuất hàng...' : 'Xuất hàng'}
               </button>
             )}

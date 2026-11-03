@@ -42,6 +42,9 @@ const STATUS_MAP = {
   PendingDispatch: { label: 'Chờ xuất', class: 'assigned' },
   Dispatched: { label: 'Đã xuất', class: 'picking' },
   Completed: { label: 'Hoàn thành', class: 'completed' },
+  Returning: { label: 'Đang hoàn hàng', class: 'pending_review' },
+  PartiallyReturned: { label: 'Đã hoàn một phần', class: 'completed' },
+  Returned: { label: 'Đã hoàn hàng', class: 'cancelled' },
   Failed: { label: 'Thất bại', class: 'cancelled' },
   Cancelled: { label: 'Đã hủy', class: 'cancelled' },
 };
@@ -432,7 +435,7 @@ export default function OutboundOrderDetail() {
 
   useEffect(() => { load(); }, [load]);
 
-  const handleInspectionStatusChange = async (itemId, newStatus) => {
+  const handleInspectionStatusChange = (itemId, newStatus) => {
     const item = detail?.items?.find((i) => i.outboundOrderItemId === itemId);
     if (newStatus === 'damaged' && (isPendingDisposal(item?.condition) || isRepairedPiano(item))) {
       return;
@@ -444,37 +447,7 @@ export default function OutboundOrderDetail() {
         status: newStatus,
       },
     }));
-
-    // Nhân viên kho xác nhận từng đàn ngay tại thời điểm lấy khỏi vị trí kho.
-    // Backend sẽ giữ Picking nếu còn dòng chưa nhặt và tự chuyển Inspected khi
-    // dòng cuối cùng (kể cả phụ kiện) đã hoàn tất.
-    if (isWarehouseAccount && detail?.status === 'Picking' && newStatus === 'pass'
-      && !isSubmittedInspectionStatus(item?.status)) {
-      setUpdating(true);
-      setError('');
-      try {
-        const updated = await outboundOrderService.update(detail.outboundOrderId, {
-          orderCode: detail.orderCode,
-          outboundDate: detail.outboundDate,
-          status: 'Inspected',
-          remarks: detail.remarks,
-          assignedTo: detail.assignedTo || currentUser?.userId,
-          items: [{
-            outboundOrderItemId: Number(itemId),
-            status: 'pass',
-            notes: itemInspections[itemId]?.reason?.trim() || null,
-          }],
-        });
-        setSuccessMsg(updated?.status === 'Inspected'
-          ? 'Đã nhặt đàn cuối cùng. Đơn xuất đã chuyển sang trạng thái Đã soạn hàng.'
-          : 'Đã cập nhật trạng thái đàn: Đã nhặt.');
-        await load();
-      } catch (cause) {
-        setError(apiErrorMessage(cause, 'Không thể cập nhật trạng thái Đã nhặt cho đàn.'));
-      } finally {
-        setUpdating(false);
-      }
-    }
+    // Save all inspection changes together when the employee sends the report.
   };
 
   const handleReasonChange = (itemId, reason) => {
@@ -1326,7 +1299,7 @@ export default function OutboundOrderDetail() {
               <h1>{isPickingMode ? 'Soạn hàng xuất kho' : 'Chi tiết phiếu xuất'}</h1>
               <div className="outbound-detail-heading-meta">
                 <span className="outbound-detail-order-code">{detail?.orderCode || 'Đang tải mã phiếu...'}</span>
-                {detail && formatStatus(detail.status)}
+                {detail && formatStatus(detail.returnStatus || detail.status)}
                 {detail && (
                   <span className="outbound-detail-product-count">
                     {detail.items?.length || 0} đàn · {accessoryQuantity} phụ kiện
@@ -1419,7 +1392,7 @@ export default function OutboundOrderDetail() {
                 }}
               >
                 <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#374151', fontSize: '13px' }}>
-                  <span>Phân công kỹ thuật viên:</span>
+                  <span>Phân nhân viên:</span>
                   <select
                     value={selectedStaffId}
                     onChange={(e) => setSelectedStaffId(e.target.value)}
@@ -1492,7 +1465,7 @@ export default function OutboundOrderDetail() {
                   </div>
                   <div>
                     <span>Trạng thái</span>
-                    <div>{formatStatus(detail.status)}</div>
+                    <div>{formatStatus(detail.returnStatus || detail.status)}</div>
                   </div>
                   <div>
                     <span>Nhân viên phụ trách</span>

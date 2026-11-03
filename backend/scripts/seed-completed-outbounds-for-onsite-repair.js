@@ -9,7 +9,7 @@ async function main() {
     port: Number(process.env.PIANO_DB_PORT || 3306),
     user: process.env.PIANO_DB_USER,
     password: process.env.PIANO_DB_PASSWORD,
-    database: process.env.PIANO_DB_NAME || "PianoBeautyDb",
+    database: process.env.PIANO_DB_NAME || "pianobeauty",
   });
 
   try {

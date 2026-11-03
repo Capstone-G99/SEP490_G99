@@ -1,5 +1,4 @@
 import RepairReviewWarning from "../business/RepairReviewWarning";
-import RepairMaterialLedger from "../../components/repairs/RepairMaterialLedger";
 import RepairHistoryModal from "../../components/repairs/RepairHistoryModal";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -25,7 +24,7 @@ import repairService from "../../api/repairService";
 import sparePartService from "../../api/sparePartService";
 import { warehouseLocationService } from "../../api/masterDataService";
 import { getCurrentUser } from "../../api/authService";
-import { autoAllocateContainers, findMatchingMaterial, formatLocationFull, parsePickingSlip, savePickingSlip, serverPickingSlip } from "../../utils/repairPickingHelper";
+import { autoAllocateContainers, calculateRepairCostSummary, findMatchingMaterial, materialAllocationsForPart, formatLocationFull, parsePickingSlip, savePickingSlip, serverPickingSlip } from "../../utils/repairPickingHelper";
 import repairOutboundService from "../../api/repairOutboundService";
 import { notificationService } from "../../services/notificationService";
 import modal from "../../services/modalService";
@@ -50,10 +49,35 @@ const STATUS_LABELS = {
   CANCELLED: "Đã hủy"
 };
 
+const getAllocationSummary = (part) => {
+  const required = Number(part.requiredQty) || 0;
+  const allocated = (part.allocations || []).filter(row => !row.isShortage)
+    .reduce((sum, row) => sum + (Number(row.pickedQty) || 0), 0);
+  return {
+    allocated,
+    missing: Math.max(0, required - allocated),
+    excess: Math.max(0, allocated - required),
+    stockDeficit: Math.max(0, required - (Number(part.stockQuantity) || 0)),
+  };
+};
+
 const formatRepairType = (repairType, fallback = "Hạng mục sửa chữa") => {
   const value = String(repairType || '').trim();
   if (!value) return fallback;
+  if (value.toUpperCase() === 'MATERIAL_SUPPLEMENT') return 'Đề xuất bổ sung linh kiện';
   return value.toUpperCase() === 'INSPECTION_PASS' ? 'Báo cáo kiểm định' : value;
+};
+
+const STATUS_GUIDANCE = {
+  PENDING: 'Chờ kỹ thuật viên nhận và kiểm định đàn.',
+  INSPECTING: 'Kỹ thuật viên đang kiểm định. Kết quả và đề xuất linh kiện sẽ xuất hiện trong báo cáo.',
+  PENDING_REVIEW: 'Xem báo cáo mới nhất và kiểm tra linh kiện trước khi duyệt.',
+  APPROVED: 'Báo cáo đã được duyệt. Chờ bàn giao linh kiện cho kỹ thuật viên.',
+  IN_PROGRESS: 'Theo dõi số lượng thực dùng, hoàn dư và các đề xuất bổ sung trong quá trình sửa.',
+  PENDING_QA: 'Kỹ thuật viên đã gửi kết quả. Kiểm tra đối chiếu linh kiện trước khi nghiệm thu.',
+  COMPLETED: 'Đơn đã hoàn thành. Bạn có thể xem chi phí thực tế và lịch sử truy vết.',
+  CANCELLED: 'Đơn đã hủy. Xem lịch sử để kiểm tra lý do và các thay đổi đã ghi nhận.',
+  UNREPAIRABLE: 'Đàn được kết luận không thể sửa chữa. Xem báo cáo và lịch sử xử lý.',
 };
 
 const formatDate = (value) => formatDateTime(value, "Chưa cập nhật");
@@ -452,25 +476,10 @@ export default function RepairDetail() {
         partAllocs = autoAllocMap.get(part.repairPartId || part.partName) || [];
       }
 
-      // Hòa trộn với dữ liệu thực dùng từ repairMaterials nếu đã có
-      if (repairMaterials && repairMaterials.length > 0) {
-        const detailMaterials = repairMaterials.filter(mat =>
-          Number(mat.repairDetailId) === Number(part.repairDetailId));
-        const usedAllocIds = new Set();
-        partAllocs = partAllocs.map(alloc => {
-          const mat = findMatchingMaterial(alloc, detailMaterials, usedAllocIds);
-          if (mat) {
-            return {
-              ...alloc,
-              usedQuantity: mat.usedQuantity,
-              returnedQuantity: mat.returnedQuantity,
-              unitCost: mat.unitCost != null ? Number(mat.unitCost) : alloc.unitCost,
-              boxTotalQty: mat.quantity ?? alloc.boxTotalQty
-            };
-          }
-          return alloc;
-        });
-      }
+      // Every round uses its own persisted allocations, even when the current
+      // picking slip only contains the newest supplemental request.
+      const persistedAllocs = materialAllocationsForPart(part, repairMaterials);
+      if (persistedAllocs.length > 0) partAllocs = persistedAllocs;
 
       if (partAllocs.length === 0) {
         // Fallback: nếu không tìm thấy phân bổ thùng nào, hiển thị 1 dòng gốc
@@ -596,27 +605,10 @@ export default function RepairDetail() {
     return lines;
   }, [parts, pickingSlip, order, activeDetail, sparePartsDb, warehouseLocations, repairMaterials]);
 
-  // Chi phí phụ tùng đơn này tính theo đúng giá phân bổ thực tế (linh kiện ngoài PO = 0đ)
-  const effectivePartsCost = useMemo(() => {
-    if (order?.status === 'COMPLETED' && cost?.repairOrderPartsCost != null) {
-      return Number(cost.repairOrderPartsCost) || 0;
-    }
-    if (displayedPartLines.length > 0) {
-      return displayedPartLines
-        .filter(line => !line.isHistoricalPart && !line.isShortage)
-        .reduce((sum, line) => sum + Number(line.totalCost || 0), 0);
-    }
-    return Number(cost?.repairOrderPartsCost) || 0;
-  }, [displayedPartLines, order, cost]);
-
-  // Giá dự kiến sau sửa chữa: Giá vốn hiện tại/nhập đàn + Chi phí phụ tùng đơn này
-  const displayedCostAfterRepair = useMemo(() => {
-    if (order?.status === "COMPLETED") {
-      return Number(cost?.currentCostPrice) || 0;
-    }
-    const basePrice = Number(cost?.currentCostPrice) || Number(cost?.purchasePrice) || 0;
-    return basePrice + effectivePartsCost;
-  }, [order, cost, effectivePartsCost]);
+  // Sum every round; quantities and prices come from each part's own allocations.
+  const { partsCost: effectivePartsCost, costAfterRepair: displayedCostAfterRepair } = useMemo(() =>
+    calculateRepairCostSummary(displayedPartLines, repairMaterials, cost, order?.status === 'COMPLETED'),
+  [displayedPartLines, repairMaterials, cost, order?.status]);
 
   // Tổng số lượng linh kiện hoàn trả kho theo báo cáo thực dùng
   const totalPickingReturned = useMemo(() => {
@@ -675,9 +667,14 @@ export default function RepairDetail() {
       return false;
     }
     if (partsStockCheck.hasShortage) return true;
-    if (allocatedParts.some(p => p.hasShortage || p.allocations?.some(a => a.isShortage))) return true;
+    if (allocatedParts.some(p => getAllocationSummary(p).stockDeficit > 0)) return true;
     return false;
   }, [pickingSlip, order, partsStockCheck, allocatedParts]);
+
+  const hasIncompleteAllocation = allocatedParts.some(part => {
+    const summary = getAllocationSummary(part);
+    return summary.missing > 0 || summary.excess > 0;
+  });
 
   // Danh sách phiếu xuất kho đầy đủ theo tất cả các đợt kiểm định
   const allPickingSlips = useMemo(() => {
@@ -975,6 +972,10 @@ export default function RepairDetail() {
   const executeApproveInspectionWithLocations = async () => {
     if (hasStockShortage) {
       alert("Thiếu linh kiện tồn kho nên không thể duyệt đơn sửa chữa. Vui lòng nhập bổ sung linh kiện vào kho.");
+      return;
+    }
+    if (hasIncompleteAllocation) {
+      await modal.alert('Vui lòng phân bổ đúng số lượng KTV đề xuất từ các thùng trước khi duyệt. Tồn kho vẫn còn nhưng số lượng được chọn chưa khớp yêu cầu.', 'Chưa hoàn tất phân bổ', { variant: 'warning' });
       return;
     }
     setSubmitting(true);
@@ -1314,16 +1315,6 @@ export default function RepairDetail() {
           {loading && <div className="repair-detail-state">Đang tải chi tiết sửa chữa...</div>}
           {error && <div className="repair-detail-state repair-detail-state-error" role="alert">{error}</div>}
 
-          {order && !loading && <RepairReviewWarning order={order} />}
-          {order && !loading && <RepairMaterialLedger order={order} onSaved={async () => {
-            const [updatedCost, updatedParts, updatedLocations, updatedMats] = await Promise.all([
-              repairService.getCostByOrder(repairOrderId),
-              repairService.getParts({ repairOrderId }),
-              warehouseLocationService.getAll({ locationType: 'SPARE_PART' }),
-              businessGet('business-inventory/repair-materials', { repairOrderId }).catch(() => [])
-            ]);
-            setCost(updatedCost); setParts(updatedParts); setWarehouseLocations(updatedLocations); setRepairMaterials(updatedMats);
-          }} />}
 
 
           {order && !loading && (
@@ -1333,14 +1324,14 @@ export default function RepairDetail() {
                   <div className="repair-detail-icon"><Wrench size={26} /></div>
                   <div>
                     <span>CHI TIẾT ĐƠN SỬA CHỮA</span>
-                    <h1>Đơn #{order.repairOrderId}</h1>
+                    <div className="repair-detail-titleline"><h1>Đơn #{order.repairOrderId}</h1>
+                      <span className={`repair-detail-status repair-detail-status-${order.status?.toLowerCase()}`}>{STATUS_LABELS[order.status] || order.status}</span>
+                    </div>
                     <p>Serial: <strong>{order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`}</strong></p>
+                    <p className="repair-detail-instrument-model">{[order.modelName, order.makerName].filter(Boolean).join(' · ') || 'Chưa có thông tin model'}</p>
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                  <span className={`repair-detail-status repair-detail-status-${order.status?.toLowerCase()}`}>
-                    {STATUS_LABELS[order.status] || order.status}
-                  </span>
+                <div className="repair-detail-hero-controls" aria-label="Thao tác đơn sửa chữa">
                   {canViewHistory && <button type="button" className="repair-btn-secondary" onClick={() => setShowHistory(true)}>
                     <History size={16} /> Xem lịch sử truy vết
                   </button>}
@@ -1408,7 +1399,7 @@ export default function RepairDetail() {
                           fontSize: '13px'
                         }}
                       >
-                        <CheckCircle size={16} /> {isNoRepairNeededReport ? 'Duyệt hoàn thành' : 'Duyệt kiểm định để sửa chữa'}
+                        <CheckCircle size={16} /> {isNoRepairNeededReport ? 'Duyệt hoàn thành' : activeDetail?.repairType === 'MATERIAL_SUPPLEMENT' ? 'Duyệt cấp bổ sung linh kiện' : 'Duyệt kiểm định để sửa chữa'}
                       </button>
                     )
                   )}
@@ -1418,6 +1409,7 @@ export default function RepairDetail() {
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button 
                         onClick={handleApproveQA} 
+                        disabled={submitting}
                         style={{ 
                           padding: '8px 16px', 
                           background: '#10b981', 
@@ -1466,9 +1458,9 @@ export default function RepairDetail() {
                       title={isCancelDisabled ? "Không thể hủy đơn khi kỹ thuật viên đang sửa chữa" : undefined}
                       style={{ 
                         padding: '8px 16px', 
-                        background: isCancelDisabled ? '#94a3b8' : '#ef4444',
-                        color: '#fff', 
-                        border: 'none', 
+                        background: isCancelDisabled ? '#f1f5f9' : '#fff',
+                        color: isCancelDisabled ? '#94a3b8' : '#b91c1c',
+                        border: `1px solid ${isCancelDisabled ? '#e2e8f0' : '#fecaca'}`,
                         borderRadius: '6px', 
                         cursor: isCancelDisabled ? 'not-allowed' : 'pointer',
                         opacity: isCancelDisabled ? 0.7 : 1,
@@ -1488,13 +1480,25 @@ export default function RepairDetail() {
               <section className="repair-summary-grid">
                 <article><UserRound size={19} /><span>Kỹ thuật viên</span><strong>{order.technicianUsername || "Chưa phân công"}</strong></article>
                 <article><CalendarDays size={19} /><span>Ngày bắt đầu</span><strong>{formatDate(order.startDate)}</strong></article>
-                <article><CalendarDays size={19} /><span>Ngày hoàn thành</span><strong>{formatDate(order.completionDate)}</strong></article>
+                <article><CalendarDays size={19} /><span>{order.status === 'COMPLETED' ? 'Ngày hoàn thành' : 'Hạn hoàn thành dự kiến'}</span><strong>{formatDate(order.completionDate)}</strong></article>
                 <article><ClipboardList size={19} /><span>Số hạng mục</span><strong>{order.details?.length || 0}</strong></article>
               </section>
 
-              <section className="repair-detail-section">
+              <div className={`repair-status-guidance ${['PENDING_REVIEW', 'PENDING_QA'].includes(order.status) ? 'needs-review' : ''}`} role="status">
+                <ClipboardList size={18} /><div><strong>{['PENDING_REVIEW', 'PENDING_QA'].includes(order.status) ? 'Cần bạn xem xét' : 'Tiến độ xử lý'}</strong><p>{STATUS_GUIDANCE[order.status] || STATUS_LABELS[order.status]}</p></div>
+              </div>
+
+              <nav className="repair-detail-nav" aria-label="Các mục trong đơn sửa chữa">
+                <a href="#repair-reports"><ClipboardList size={16} /> Báo cáo <span>{order.details?.length || 0}</span></a>
+                {allPickingSlips.some(slip => slip.items?.length) && <a href="#repair-picking"><Truck size={16} /> Phiếu xuất</a>}
+                <a href="#repair-costs"><ClipboardList size={16} /> Chi phí</a>
+              </nav>
+
+              <div className="repair-review-warning"><RepairReviewWarning order={order} /></div>
+
+              <section className="repair-detail-section repair-report-section" id="repair-reports" aria-labelledby="repair-reports-title">
                 <div className="repair-section-heading">
-                  <div><ClipboardList size={20} /><h2>Nội dung sửa chữa</h2></div>
+                  <div><span className="repair-section-number">01</span><div><h2 id="repair-reports-title">Báo cáo &amp; hạng mục sửa chữa</h2><p>Nội dung kiểm định, đề xuất bổ sung và kết quả xử lý theo từng đợt.</p></div></div>
                   <span>{order.details?.length || 0} hạng mục</span>
                 </div>
 
@@ -1526,7 +1530,7 @@ export default function RepairDetail() {
                           ? 'Đã kiểm định'
                           : (STATUS_LABELS[detail.status] || detail.status);
                       return (
-                        <article className="repair-work-card" key={detail.repairDetailId}>
+                        <article className={`repair-work-card ${isLatestReport ? 'is-latest' : 'is-historical'}`} key={detail.repairDetailId}>
                           <div className="repair-work-index">{index + 1}</div>
                           <div className="repair-work-content">
                             <div className="repair-work-header">
@@ -1616,120 +1620,10 @@ export default function RepairDetail() {
                 )}
               </section>
 
-              <section className="repair-detail-section">
-                <div className="repair-section-heading">
-                  <div><Package size={20} /><h2>Danh sách phụ tùng thay thế</h2></div>
-                  <span>{displayedPartLines.length} dòng định mức ({parts.length} phụ tùng)</span>
-                </div>
-                {!displayedPartLines.length ? (
-                  <div className="repair-empty-state">Đơn sửa chữa này không có phụ tùng thay thế.</div>
-                ) : (
-                  <div className="repair-parts-table-wrap">
-                    <table className="repair-parts-table">
-                      <thead>
-                        <tr>
-                          <th>Phụ tùng &amp; Nguồn kho</th>
-                          <th>Hạng mục</th>
-                          <th>Số lượng</th>
-                          <th>Đơn giá</th>
-                          <th>Thành tiền</th>
-                          <th>Ghi chú</th>
-                        </tr>
-                      </thead>
-                      <tbody>{displayedPartLines.map((line) => {
-                        return (
-                          <tr key={line.key}>
-                            <td data-label="Phụ tùng">
-                              <strong>{line.partName}</strong>
-                              <div style={{ marginTop: '4px', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                                {line.isOutsidePo && (
-                                  <span className="repair-badge-free" title="Linh kiện ngoài PO hoặc thừa quota PO được tính giá vốn = 0 VNĐ">
-                                    🎁 Ngoài PO (0 ₫)
-                                  </span>
-                                )}
-                                {!line.isOutsidePo && !line.isShortage && (
-                                  <span className="repair-badge-po" title="Linh kiện nhập theo hợp đồng PO chuẩn">
-                                    📦 Trong PO
-                                  </span>
-                                )}
-                                {line.hasUsageReported && line.quantity === 0 && (
-                                  <span className="repair-badge-free" style={{ background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1' }} title="Linh kiện không sử dụng, đã hoàn dư về kho">
-                                    ↩ Đã hoàn dư (Thực dùng 0)
-                                  </span>
-                                )}
-                                {line.isHistoricalPart ? (
-                                  <span style={{ 
-                                    fontSize: '11px', 
-                                    color: '#047857', 
-                                    background: '#ecfdf5', 
-                                    padding: '2px 8px', 
-                                    borderRadius: '6px', 
-                                    fontWeight: 600 
-                                  }}>
-                                    ✓ Đã duyệt &amp; cấp LK ở lần trước
-                                  </span>
-                                ) : line.isShortage ? (
-                                  <span className="repair-badge-shortage">
-                                    <AlertTriangle size={12} /> Thiếu tồn kho
-                                  </span>
-                                ) : (
-                                  <span style={{ 
-                                    fontSize: '11px', 
-                                    color: '#047857', 
-                                    background: '#ecfdf5', 
-                                    padding: '2px 8px', 
-                                    borderRadius: '6px', 
-                                    fontWeight: 600 
-                                  }}>
-                                    Tồn kho: {line.stockInfo?.stock ?? "—"}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td data-label="Hạng mục">{line.repairType}</td>
-                            <td data-label="Số lượng" style={{ fontWeight: 'bold' }}>
-                              {line.hasUsageReported ? (
-                                line.quantity === 0 ? (
-                                  <div>
-                                    <span style={{ color: '#64748b', textDecoration: line.initialQuantity > 0 ? 'line-through' : 'none' }}>
-                                      {line.initialQuantity} cái
-                                    </span>
-                                    <div style={{ fontSize: '11px', color: '#059669', fontWeight: 600, marginTop: '2px' }}>
-                                      ↩ Hoàn kho {line.returnedQuantity} cái (Thực dùng: 0)
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div>
-                                    <span style={{ color: '#047857' }}>{Number(line.quantity).toLocaleString("vi-VN")} cái</span>
-                                    {line.returnedQuantity > 0 && (
-                                      <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 'normal', marginTop: '2px' }}>
-                                        (Đã xuất {line.initialQuantity}, hoàn {line.returnedQuantity})
-                                      </div>
-                                    )}
-                                  </div>
-                                )
-                              ) : (
-                                <span>{Number(line.quantity).toLocaleString("vi-VN")} cái</span>
-                              )}
-                            </td>
-                            <td data-label="Đơn giá" style={{ color: line.isOutsidePo ? '#047857' : 'inherit', fontWeight: line.isOutsidePo ? 700 : 'normal' }}>
-                              {formatCurrency(line.unitCost)}
-                            </td>
-                            <td data-label="Thành tiền" style={{ color: line.quantity === 0 ? '#64748b' : line.isOutsidePo ? '#047857' : 'inherit' }}>
-                              <strong>{formatCurrency(line.totalCost)}</strong>
-                            </td>
-                            <td data-label="Ghi chú">{line.notes || "—"}</td>
-                          </tr>
-                        );
-                      })}</tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-
               {/* ================= PHIẾU XUẤT KHO LINH KIỆN (PICKING SLIP) ================= */}
               {allPickingSlips.some(s => s.items && s.items.length > 0) && (
-                <div style={{ marginBottom: '24px' }}>
+                <details className="repair-detail-section repair-picking-disclosure" id="repair-picking">
+                  <summary><span className="repair-section-number">02</span><div><strong>Phiếu xuất &amp; lịch sử cấp linh kiện</strong><p>Xem thùng, vị trí lấy hàng và số lượng theo từng đợt.</p></div><span className="repair-disclosure-count">{allPickingSlips.length} phiếu</span></summary>
                   {allPickingSlips.length > 1 && (
                     <div style={{ display: 'flex', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' }}>
                       <button
@@ -1935,15 +1829,18 @@ export default function RepairDetail() {
                       </div>
                     </section>
                   ))}
-                </div>
+                </details>
               )}
 
-              <section className="repair-cost-summary">
+              <section className="repair-detail-section" id="repair-costs" aria-labelledby="repair-costs-title">
+                <div className="repair-section-heading"><div><span className="repair-section-number">03</span><div><h2 id="repair-costs-title">Tổng hợp chi phí</h2><p>Đối chiếu giá nhập và chi phí linh kiện của đơn sửa chữa.</p></div></div></div>
+                <div className="repair-cost-summary">
                 <div><span>Giá nhập đàn</span><strong>{formatCurrency(cost?.purchasePrice)}</strong></div>
                 <div><span>Chi phí phụ tùng đơn này</span><strong>{formatCurrency(effectivePartsCost)}</strong></div>
                 <div className="repair-cost-total">
                   <span>{order.status === "COMPLETED" ? "Giá trị đàn sau sửa chữa" : "Giá dự kiến sau sửa chữa"}</span>
                   <strong>{formatCurrency(displayedCostAfterRepair)}</strong>
+                </div>
                 </div>
               </section>
             </>
@@ -2074,9 +1971,20 @@ export default function RepairDetail() {
                     </div>
                   )}
 
+                  {!hasStockShortage && hasIncompleteAllocation && (
+                    <div className="repair-allocation-warning" role="alert">
+                      <strong><AlertTriangle size={17} /> Chưa hoàn tất phân bổ linh kiện</strong>
+                      Kho vẫn đủ hàng. Vui lòng điều chỉnh số lượng lấy từ các thùng để khớp đủ số lượng KTV đề xuất trước khi duyệt.
+                    </div>
+                  )}
+
                   <div className="repair-allocation-list">
-                    {allocatedParts.map((partItem, pIdx) => (
-                      <div key={partItem.partName} className={`repair-alloc-part-card ${partItem.hasShortage ? 'has-shortage' : ''}`}>
+                    {allocatedParts.map((partItem, pIdx) => {
+                      const summary = getAllocationSummary(partItem);
+                      const hasStockDeficit = summary.stockDeficit > 0;
+                      const needsAllocation = summary.missing > 0 || summary.excess > 0;
+                      return (
+                      <div key={partItem.partName} className={`repair-alloc-part-card ${hasStockDeficit ? 'has-shortage' : needsAllocation ? 'needs-allocation' : ''}`}>
                         <div className="repair-alloc-part-header">
                           <div className="repair-alloc-part-identity">
                             <span className="repair-alloc-part-icon"><Package size={18} /></span>
@@ -2086,11 +1994,12 @@ export default function RepairDetail() {
                             </div>
                           </div>
                           <div className="repair-alloc-stats">
-                            <span><small>Cần xuất</small><strong>{partItem.requiredQty}</strong></span>
+                            <span><small>KTV đề xuất</small><strong>{partItem.requiredQty}</strong></span>
+                            <span><small>Đã phân bổ</small><strong>{summary.allocated}</strong></span>
                             <span><small>Tồn kho</small><strong>{partItem.stockQuantity}</strong></span>
-                            <span className={partItem.hasShortage ? 'is-shortage' : 'is-enough'}>
+                            <span className={hasStockDeficit ? 'is-shortage' : needsAllocation ? 'is-unallocated' : 'is-enough'}>
                               <small>Trạng thái</small>
-                              <strong>{partItem.hasShortage ? `Thiếu ${Math.max(0, Number(partItem.requiredQty) - Number(partItem.stockQuantity))}` : 'Đủ hàng'}</strong>
+                              <strong>{hasStockDeficit ? `Thiếu tồn kho ${summary.stockDeficit}` : summary.missing > 0 ? `Chưa phân bổ đủ ${summary.missing}` : summary.excess > 0 ? `Phân bổ vượt ${summary.excess}` : 'Đã phân bổ đủ'}</strong>
                             </span>
                           </div>
                         </div>
@@ -2108,23 +2017,23 @@ export default function RepairDetail() {
                             {partItem.allocations.map((alloc, aIdx) => {
                               if (alloc.isShortage) {
                                 return (
-                                  <tr key={alloc.allocationId || `shortage-${aIdx}`} style={{ background: '#fef2f2' }}>
+                                  <tr key={alloc.allocationId || `shortage-${aIdx}`} style={{ background: hasStockDeficit ? '#fef2f2' : '#fffbeb' }}>
                                     <td>
                                       <span className="repair-box-chip repair-box-chip-shortage">
-                                        <AlertTriangle size={13} /> Số lượng còn thiếu
+                                        <AlertTriangle size={13} /> {hasStockDeficit ? 'Thiếu tồn kho' : 'Chưa phân bổ đủ'}
                                       </span>
                                     </td>
                                     <td>
-                                      <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>— (Chưa có trong kho)</span>
+                                      <span style={{ color: '#64748b', fontStyle: 'italic' }}>{hasStockDeficit ? 'Kho chưa đủ số lượng yêu cầu' : 'Chưa chọn đủ số lượng từ thùng'}</span>
                                     </td>
                                     <td>
-                                      <span style={{ color: '#dc2626', fontWeight: 'bold', fontSize: '13px', display: 'inline-block', padding: '4px 6px' }}>
+                                      <span style={{ color: hasStockDeficit ? '#dc2626' : '#92400e', fontWeight: 'bold', fontSize: '13px', display: 'inline-block', padding: '4px 6px' }}>
                                         {alloc.pickedQty}
                                       </span>
                                     </td>
                                     <td>
                                       <span className="repair-deplete-badge repair-deplete-badge-shortage">
-                                        ⚠️ Còn thiếu {alloc.pickedQty} cái
+                                        {hasStockDeficit ? `Còn thiếu tồn kho ${summary.stockDeficit} cái` : `Cần phân bổ thêm ${alloc.pickedQty} cái`}
                                       </span>
                                     </td>
                                   </tr>
@@ -2260,7 +2169,7 @@ export default function RepairDetail() {
                           </tbody>
                         </table></div>
                       </div>
-                    ))}
+                    ); })}
                   </div>
 
                   <div style={{ marginTop: '16px', background: '#ecfdf5', padding: '10px 14px', borderRadius: '8px', border: '1px solid #a7f3d0', fontSize: '13px', color: '#065f46' }}>
@@ -2280,19 +2189,21 @@ export default function RepairDetail() {
                     type="button" 
                     className="repair-btn-primary" 
                     style={{ 
-                      background: hasStockShortage ? '#94a3b8' : '#059669',
-                      borderColor: hasStockShortage ? '#94a3b8' : '#059669',
+                      background: hasStockShortage || hasIncompleteAllocation ? '#94a3b8' : '#059669',
+                      borderColor: hasStockShortage || hasIncompleteAllocation ? '#94a3b8' : '#059669',
                       color: '#ffffff',
-                      cursor: hasStockShortage ? 'not-allowed' : 'pointer'
+                      cursor: hasStockShortage || hasIncompleteAllocation ? 'not-allowed' : 'pointer'
                     }}
                     onClick={executeApproveInspectionWithLocations}
-                    disabled={submitting || hasStockShortage}
+                    disabled={submitting || hasStockShortage || hasIncompleteAllocation}
                   >
                     {submitting 
                       ? "Đang tạo phiếu xuất kho..." 
                       : hasStockShortage 
                         ? "Không thể duyệt (Thiếu linh kiện tồn kho)" 
-                        : "Xác nhận duyệt & Tạo phiếu xuất kho linh kiện"}
+                        : hasIncompleteAllocation
+                          ? 'Chưa phân bổ đúng số lượng'
+                          : "Xác nhận duyệt & Tạo phiếu xuất kho linh kiện"}
                   </button>
                 </div>
               </div>

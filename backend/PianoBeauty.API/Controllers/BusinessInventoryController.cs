@@ -24,6 +24,8 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     public record OrderPriceLine(long OutboundOrderItemId, decimal Price);
     public record OrderPricingInput(string SalesChannel, List<OrderPriceLine> Items);
     public record MaterialUsageInput(int UsedQuantity);
+    public record SupplementPartInput(long SparePartId, int Quantity);
+    public record SupplementMaterialsInput(string Reason, List<SupplementPartInput> Items);
     public record IssueMaterialsInput(List<RepairMaterialPick>? Picks = null);
     public record ReconcileLotInput(long SparePartId, long BatchItemId, string ContainerName, int Quantity, long LocationId, DateTime ReceivedAt);
 
@@ -92,6 +94,49 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         });
         return failure ?? Ok();
+    }
+
+    [HttpPost("repairs/{id:long}/supplement-materials")]
+    [Authorize(Roles = "REPAIR_TECHNICIAN,ADMIN")]
+    public async Task<IActionResult> SupplementMaterials(long id, SupplementMaterialsInput input, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 4000
+            || input.Items is not { Count: > 0 } || input.Items.Any(i => i.Quantity <= 0)
+            || input.Items.Select(i => i.SparePartId).Distinct().Count() != input.Items.Count)
+            return BadRequest("Nhập lý do và danh sách linh kiện bổ sung với số lượng nguyên dương; không lặp linh kiện.");
+        IActionResult? failure = null;
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var order = await db.RepairOrders.SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
+            if (order == null) { failure = NotFound(); return; }
+            if (!User.IsInRole("ADMIN") && order.TechnicianId != actor.UserId) { failure = Forbid(); return; }
+            if (order.Status != "IN_PROGRESS") { failure = Conflict("Chỉ đề xuất bổ sung khi đơn đang sửa chữa và chưa có đề xuất chờ duyệt."); return; }
+            var partIds = input.Items.Select(i => i.SparePartId).ToList();
+            var parts = await db.SpareParts.Where(p => partIds.Contains(p.SparePartId)).ToDictionaryAsync(p => p.SparePartId, ct);
+            if (parts.Count != partIds.Count) { failure = BadRequest("Linh kiện được chọn không còn tồn tại."); return; }
+            var now = DateTime.UtcNow;
+            var detail = new RepairDetail { RepairOrderId = id, RepairType = "MATERIAL_SUPPLEMENT",
+                Description = input.Reason.Trim(), Status = "PENDING_REVIEW", CreatedAt = now, UpdatedAt = now };
+            foreach (var line in input.Items)
+            {
+                var part = parts[line.SparePartId];
+                db.RepairParts.Add(new RepairPart { RepairDetail = detail, SparePartId = part.SparePartId,
+                    PartName = part.PartName, Quantity = line.Quantity, UnitCost = part.UnitPrice,
+                    TotalCost = line.Quantity * part.UnitPrice, CreatedAt = now, UpdatedAt = now });
+            }
+            order.Status = "PENDING_REVIEW";
+            order.IsMaterialsIssued = false;
+            order.UpdatedAt = now;
+            db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "RepairOrder", EntityId = id,
+                Action = "RepairMaterialSupplement", PerformedBy = actor.UserId ?? order.TechnicianId, OccurredAt = now,
+                BeforeValue = "IN_PROGRESS", AfterValue = System.Text.Json.JsonSerializer.Serialize(new {
+                    Note = $"Đề xuất cấp thêm: {string.Join("; ", input.Items.Select(i => $"{parts[i.SparePartId].PartName} × {i.Quantity}"))}. Lý do: {input.Reason.Trim()}",
+                    Items = input.Items }) });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        });
+        return failure ?? Ok(new { success = true });
     }
 
     [HttpGet("repairs/{id:long}/review")]
@@ -171,6 +216,8 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
             if (allocation.UsedQuantity != null || allocation.RepairPart.RepairDetail.RepairOrder.Status is not ("IN_PROGRESS" or "PENDING_QA"))
             { failure = Conflict("Đã chốt tiêu hao hoặc đơn không đang sửa."); return; }
             if (input.UsedQuantity < 0 || input.UsedQuantity > allocation.Quantity) { failure = BadRequest("Số lượng thực dùng vượt số bàn giao."); return; }
+            var before = System.Text.Json.JsonSerializer.Serialize(new { allocation.Quantity, allocation.UsedQuantity,
+                allocation.ReturnedQuantity, StockQuantity = allocation.Lot.SparePart.StockQuantity, allocation.Lot.RemainingQuantity });
             allocation.UsedQuantity = input.UsedQuantity; allocation.ReturnedQuantity = allocation.Quantity - input.UsedQuantity; allocation.Revision++;
             allocation.Lot.RemainingQuantity += allocation.ReturnedQuantity; allocation.Lot.Revision++;
             allocation.Lot.SparePart.StockQuantity += allocation.ReturnedQuantity; allocation.Lot.SparePart.UpdatedAt = DateTime.UtcNow;
@@ -182,6 +229,14 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
             allocation.RepairPart.TotalCost = totalCost;
             allocation.RepairPart.UnitCost = totalUsed > 0 ? Math.Round(totalCost / totalUsed, 2) : 0;
             allocation.RepairPart.UpdatedAt = DateTime.UtcNow;
+            db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "RepairOrder",
+                EntityId = allocation.RepairPart.RepairDetail.RepairOrderId, Action = "RepairMaterialUsage",
+                PerformedBy = actor.UserId ?? allocation.RepairPart.RepairDetail.RepairOrder.TechnicianId,
+                BeforeValue = before, AfterValue = System.Text.Json.JsonSerializer.Serialize(new {
+                    Note = $"{allocation.RepairPart.PartName}: đã nhận {allocation.Quantity}, thực dùng {allocation.UsedQuantity}, hoàn kho {allocation.ReturnedQuantity}. Thùng: {allocation.Lot.ContainerName}.",
+                    allocation.RepairMaterialAllocationId, allocation.RepairPartId, allocation.SparePartLotId,
+                    allocation.Lot.LocationId, allocation.Quantity, allocation.UsedQuantity, allocation.ReturnedQuantity,
+                    StockQuantity = allocation.Lot.SparePart.StockQuantity, allocation.Lot.RemainingQuantity }) });
             await db.SaveChangesAsync(ct);
             await InventoryValuation.RecalculateCostAsync(db, allocation.RepairPart.RepairDetail.RepairOrder.InstrumentId, ct);
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);

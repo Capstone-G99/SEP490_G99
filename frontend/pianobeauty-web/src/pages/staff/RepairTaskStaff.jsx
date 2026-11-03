@@ -68,6 +68,7 @@ const formatRepairType = (repairType) => {
   const value = String(repairType || '').trim();
   if (!value) return 'Báo cáo kiểm định';
   if (value.toUpperCase() === 'INSPECTION_PASS') return 'Không cần sửa chữa / tân trang';
+  if (value.toUpperCase() === 'MATERIAL_SUPPLEMENT') return 'Đề xuất bổ sung linh kiện';
   return value;
 };
 
@@ -1023,6 +1024,7 @@ export default function RepairTaskStaff() {
     || inspectionRequestHistory.initialRequest;
 
   const submitReport = async () => {
+    if (submitting) return;
     if (!reportNote.trim()) {
       await modal.alert(
         reportType === "UNREPAIRABLE"
@@ -1033,10 +1035,23 @@ export default function RepairTaskStaff() {
       );
       return;
     }
+    if (reportType === 'SUPPLEMENT' && (!reportParts.length || reportParts.some(p => !p.sparePartId
+      || !Number.isInteger(Number(p.quantity)) || Number(p.quantity) <= 0)
+      || new Set(reportParts.map(p => String(p.sparePartId))).size !== reportParts.length)) {
+      await modal.alert('Chọn linh kiện và nhập số lượng cần bổ sung (ví dụ cần tổng 7, đã nhận 5 thì đề xuất thêm 2). Mỗi linh kiện chỉ chọn một dòng.', 'Kiểm tra đề xuất', { variant: 'warning' });
+      return;
+    }
     setSubmitting(true);
     try {
       let submittedOrder = null;
-      if (reportType === "UNREPAIRABLE") {
+      if (reportType === 'SUPPLEMENT') {
+        await businessPost(`business-inventory/repairs/${selectedTaskId}/supplement-materials`, {
+          reason: reportNote.trim(),
+          items: reportParts.map(p => ({ sparePartId: Number(p.sparePartId), quantity: Number(p.quantity) })),
+        });
+        submittedOrder = await repairService.getOrderById(selectedTaskId);
+        await modal.alert('Đã gửi phiếu đề xuất bổ sung. Owner sẽ duyệt trước khi cấp thêm linh kiện.', 'Thành công', { variant: 'success' });
+      } else if (reportType === "UNREPAIRABLE") {
         await repairService.createDetail({
           repairOrderId: selectedTaskId,
           repairType: "Báo cáo không thể sửa chữa",
@@ -1126,8 +1141,8 @@ export default function RepairTaskStaff() {
           dedupKey: `repair_order_submitted_${selectedTaskId}_${submittedOrder?.updatedAt || new Date().toISOString()}`,
           type: 'REPAIR_ORDER_SUBMITTED',
           role: 'OWNER',
-          title: 'Báo cáo kiểm định đơn sửa chữa mới',
-          desc: `Kỹ thuật viên ${staffDisplayName} đã gửi báo cáo kiểm định cho đơn #${selectedTaskId} (${instName} - Serial: ${instSerial}) - ${reportType === 'UNREPAIRABLE' ? 'Không thể sửa chữa' : reportType === 'NO_REPAIR_NEEDED' ? 'Không cần sửa chữa hoặc tân trang' : 'Có hạng mục cần sửa chữa'}. Vui lòng xem xét duyệt.`,
+          title: reportType === 'SUPPLEMENT' ? 'Đề xuất bổ sung linh kiện sửa chữa' : 'Báo cáo kiểm định đơn sửa chữa mới',
+          desc: `Kỹ thuật viên ${staffDisplayName} đã gửi ${reportType === 'SUPPLEMENT' ? 'đề xuất bổ sung linh kiện' : 'báo cáo kiểm định'} cho đơn #${selectedTaskId} (${instName} - Serial: ${instSerial}). Vui lòng xem xét duyệt.`,
           time: 'Vừa xong',
           data: { repairOrderId: selectedTaskId, instrumentId: details.instrumentId, serialNumber: instSerial },
         });
@@ -1859,21 +1874,21 @@ export default function RepairTaskStaff() {
                 <>
                   {selectedTask ? (
                 <>
-                  <div className="repair-task-workspace-header">
+                  <div className="repair-task-workspace-header repair-workshop-header">
                     <div>
-                      <h2>Đơn sửa chữa #{details.repairOrderId}</h2>
-                      <div className="repair-task-header-meta">
-                        <span>Nhạc cụ: <strong style={{ color: '#0f172a' }}>{details.serialNumber || details.inventoryNumber || details.instrumentId}</strong></span>
-                        <span>Model - Maker: <strong style={{ color: '#0f172a' }}>{[details.modelName, details.makerName].filter(Boolean).join(' - ') || 'Chưa có thông tin'}</strong></span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                          <MapPin size={13} color="#64748b" /> Vị trí lưu trữ: <strong style={{ color: '#0f172a' }}>{details.storageLocation || 'Chưa xác định vị trí'}</strong>
-                        </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          Trạng thái: {getStatusBadge(details.status)}
-                        </span>
-                        <span>Ngày nhận: {formatDateTime(details.createdAt)}</span>
+                      <div className="repair-workshop-heading">
+                        <h2>Đơn sửa chữa #{details.repairOrderId}</h2>
+                        {getStatusBadge(details.status)}
+                      </div>
+                      <dl className="repair-workshop-meta">
+                        <div><dt>Serial / Mã nhạc cụ</dt><dd>{details.serialNumber || details.inventoryNumber || details.instrumentId}</dd></div>
+                        <div><dt>Model · Thương hiệu</dt><dd>{[details.modelName, details.makerName].filter(Boolean).join(' · ') || 'Chưa có thông tin'}</dd></div>
+                        <div className="repair-workshop-location"><dt>Vị trí lưu trữ</dt><dd><MapPin size={14} />{details.storageLocation || 'Chưa xác định vị trí'}</dd></div>
+                      </dl>
+                      <div className="repair-workshop-dates">
+                        <span><Calendar size={13} /> Ngày nhận: {formatDateTime(details.createdAt)}</span>
                         {details.completionDate && (
-                          <span>Hoàn thành: {formatDateTime(details.completionDate)}</span>
+                          <span><CheckCircle2 size={13} /> Hoàn thành: {formatDateTime(details.completionDate)}</span>
                         )}
                       </div>
                     </div>
@@ -2010,8 +2025,15 @@ export default function RepairTaskStaff() {
                         <div className="repair-picking-box-header">
                           <h3 className="repair-picking-box-title">
                             <Package size={20} color="#059669" />
-                            Phiếu Xuất Kho Linh Kiện {allPickingSlips.length > 1 ? `(${allPickingSlips.length} đợt)` : `#${allPickingSlips[0]?.slipCode || `XK-LK-${details.repairOrderId}`}`}
+                            Linh kiện sửa chữa
                           </h3>
+                          <div className="repair-material-header-actions">
+                            <span className="repair-picking-reference">{allPickingSlips.length > 1 ? `${allPickingSlips.length} đợt cấp linh kiện` : allPickingSlips[0]?.slipCode || `XK-LK-${details.repairOrderId}`}</span>
+                            {details.status === 'IN_PROGRESS' && <button type="button" className="repair-task-btn secondary" disabled={submitting}
+                              onClick={() => { setReportType('SUPPLEMENT'); setReportNote(''); setReportParts([]); setShowReportModal(true); }}>
+                              <Plus size={15} /> Đề xuất bổ sung linh kiện
+                            </button>}
+                          </div>
                         </div>
 
                         <RepairMaterialLedger
@@ -2074,6 +2096,8 @@ export default function RepairTaskStaff() {
                           </div>
                         )}
 
+                        <details className="repair-picking-history" key={`picking-history-${details.repairOrderId}`} open={visiblePickingSlips.some(slip => !slip.isPicked)}>
+                          <summary><Package size={16} /><span>Phiếu cấp &amp; lịch sử nhận linh kiện</span><span className="repair-picking-history-count">{visiblePickingSlips.length} phiếu</span></summary>
                         {visiblePickingSlips.length > 0 ? (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                             {visiblePickingSlips.map(slip => (
@@ -2131,18 +2155,15 @@ export default function RepairTaskStaff() {
                                 )}
 
                                 {slip.items && slip.items.length > 0 ? (
-                                  <div style={{ overflowX: 'auto' }}>
-                                    <table className="repair-picking-table">
+                                  <div className="repair-picking-history-table-wrap" role="region" aria-label={`Chi tiết phiếu ${slip.slipCode}`} tabIndex={0}>
+                                    <table className="repair-picking-table repair-picking-history-table">
                                       <thead>
                                         <tr>
-                                          <th style={{ width: '40px' }}>STT</th>
-                                          <th>Mã Phụ Tùng</th>
-                                          <th>Tên Linh Kiện</th>
-                                          <th style={{ textAlign: 'center' }}>Số Lượng Lấy</th>
+                                          <th>Linh kiện</th>
+                                          <th style={{ textAlign: 'center' }}>Đã nhận</th>
                                           <th style={{ textAlign: 'center' }}>Thực Dùng</th>
                                           <th style={{ textAlign: 'center' }}>Hoàn Trả Kho</th>
-                                          <th>Mã Thùng (Container)</th>
-                                          <th>Vị Trí Kệ Kho</th>
+                                          <th>Thùng &amp; vị trí kho</th>
                                           <th>Chỉ Dẫn &amp; Trạng Thái</th>
                                         </tr>
                                       </thead>
@@ -2159,13 +2180,9 @@ export default function RepairTaskStaff() {
 
                                           return (
                                             <tr key={idx}>
-                                              <td><strong>{idx + 1}</strong></td>
                                               <td>
-                                                <strong style={{ color: '#475569', fontSize: '12px', letterSpacing: '0.5px' }}>
-                                                  {partCodeDisplay}
-                                                </strong>
+                                                <div className="repair-history-part"><strong>{item.partName}</strong><code>{partCodeDisplay}</code></div>
                                               </td>
-                                              <td><strong style={{ color: '#0f172a' }}>{item.partName}</strong></td>
                                               <td style={{ textAlign: 'center' }}>
                                                 <strong style={{ color: '#334155' }}>{issuedQty} cái</strong>
                                               </td>
@@ -2204,8 +2221,6 @@ export default function RepairTaskStaff() {
                                                 <span className="repair-box-badge">
                                                   📦 {item.containerName || 'Kệ chung'}
                                                 </span>
-                                              </td>
-                                              <td>
                                                 <div className="repair-location-tag">
                                                   <strong>{item.locationCode || 'Chưa gán kệ'}</strong>
                                                   {item.locationFull && <small>{item.locationFull}</small>}
@@ -2254,6 +2269,7 @@ export default function RepairTaskStaff() {
                             Không yêu cầu phụ tùng thay thế.
                           </div>
                         )}
+                        </details>
                       </div>
                     )}
 
@@ -2721,7 +2737,7 @@ export default function RepairTaskStaff() {
               <div className="repair-task-modal" onMouseDown={(e) => e.stopPropagation()}>
                 <div className="repair-task-modal-header">
                   <h3>
-                    Tạo Báo Cáo Kiểm Định Nhạc Cụ #{selectedTaskId}
+                    {reportType === 'SUPPLEMENT' ? 'Đề xuất bổ sung linh kiện' : 'Tạo báo cáo kiểm định'} · Đơn #{selectedTaskId}
                     {details?.serialNumber && (
                       <span style={{ display: 'block', marginTop: '4px', fontSize: '13px', fontWeight: 600, color: '#64748b' }}>
                         Serial: {details.serialNumber}
@@ -2739,7 +2755,7 @@ export default function RepairTaskStaff() {
 
                 <div className="repair-task-modal-body">
                   {/* Lựa chọn kết luận kiểm định */}
-                  <div className="repair-task-form-group">
+                  {reportType === 'SUPPLEMENT' ? <p className="repair-supplement-hint">Chỉ nhập số lượng cần cấp thêm. Ví dụ đã nhận 5 nhưng cần tổng 7 thì đề xuất thêm 2. Linh kiện chỉ được xuất sau khi Owner duyệt phiếu này.</p> : <div className="repair-task-form-group">
                     <label style={{ marginBottom: '8px', display: 'block', fontWeight: 'bold' }}>
                       Kết luận kiểm định <span style={{ color: 'red' }}>*</span>
                     </label>
@@ -2814,17 +2830,17 @@ export default function RepairTaskStaff() {
                         </div>
                       </label>
                     </div>
-                  </div>
+                  </div>}
 
                   <div className="repair-task-form-group">
                     <label>
-                      {reportType === 'UNREPAIRABLE' ? 'Chi tiết lý do không thể sửa chữa' : 'Nội dung báo cáo chi tiết'} <span style={{ color: 'red' }}>*</span>
+                      {reportType === 'SUPPLEMENT' ? 'Lý do cần bổ sung' : reportType === 'UNREPAIRABLE' ? 'Chi tiết lý do không thể sửa chữa' : 'Nội dung báo cáo chi tiết'} <span style={{ color: 'red' }}>*</span>
                     </label>
                     <textarea
                       rows="4"
                       value={reportNote}
                       onChange={(e) => setReportNote(e.target.value)}
-                      placeholder={reportType === 'UNREPAIRABLE'
+                      placeholder={reportType === 'SUPPLEMENT' ? 'Mô tả hạng mục phát sinh và lý do số linh kiện đã nhận chưa đủ...' : reportType === 'UNREPAIRABLE'
                         ? "Mô tả chi tiết nguyên nhân không thể khắc phục (nứt gãy khung gang, soundboard vỡ vụn, biến dạng kết cấu thùng đàn...)"
                         : reportType === 'NO_REPAIR_NEEDED'
                           ? "Mô tả các hạng mục đã kiểm tra và căn cứ kết luận đàn ổn định, không cần sửa chữa hoặc tân trang..."
@@ -2832,10 +2848,10 @@ export default function RepairTaskStaff() {
                     />
                   </div>
 
-                  {reportType === 'REPAIRABLE' && (
+                  {['REPAIRABLE', 'SUPPLEMENT'].includes(reportType) && (
                     <div className="repair-task-form-group">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <label>Linh kiện cần thay thế (nếu có)</label>
+                        <label>{reportType === 'SUPPLEMENT' ? 'Linh kiện cần cấp thêm' : 'Linh kiện cần thay thế (nếu có)'}</label>
                         <button
                           type="button"
                           onClick={handleAddReportPart}
@@ -2857,7 +2873,7 @@ export default function RepairTaskStaff() {
 
                       {reportParts.length === 0 ? (
                         <div style={{ fontSize: '12px', color: '#94a3b8', fontStyle: 'italic', padding: '10px 0' }}>
-                          Không yêu cầu linh kiện thay thế (chỉ cần căn chỉnh hoặc xử lý kỹ thuật).
+                          {reportType === 'SUPPLEMENT' ? 'Bấm “Thêm linh kiện” để chọn loại và số lượng cần bổ sung.' : 'Không yêu cầu linh kiện thay thế (chỉ cần căn chỉnh hoặc xử lý kỹ thuật).'}
                         </div>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
@@ -2876,8 +2892,10 @@ export default function RepairTaskStaff() {
                                 ))}
                               </select>
                               <input
+                                aria-label={reportType === 'SUPPLEMENT' ? 'Số lượng cấp thêm' : 'Số lượng đề xuất'}
                                 type="number"
                                 min="1"
+                                step="1"
                                 value={p.quantity}
                                 onChange={(e) => handleReportPartChange(idx, "quantity", e.target.value)}
                                 style={{ width: '80px' }}
@@ -2916,7 +2934,9 @@ export default function RepairTaskStaff() {
                   >
                     {submitting
                       ? 'Đang gửi báo cáo...'
-                      : reportType === 'UNREPAIRABLE'
+                      : reportType === 'SUPPLEMENT'
+                        ? 'Gửi đề xuất bổ sung'
+                        : reportType === 'UNREPAIRABLE'
                         ? 'Gửi Báo Cáo Không Thể Sửa Chữa'
                         : reportType === 'NO_REPAIR_NEEDED'
                           ? 'Gửi Kết Luận Không Cần Sửa Chữa'
