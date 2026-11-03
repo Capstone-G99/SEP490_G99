@@ -30,6 +30,13 @@ export function extractBoxCode(notes, fallback = '') {
   return match ? match[1].trim() : fallback;
 }
 
+function getBasePartCode(partCode) {
+  const code = String(partCode || '').trim().toLowerCase();
+  if (!code) return '';
+  const lastDashIndex = code.lastIndexOf('-');
+  return lastDashIndex > 0 ? code.slice(0, lastDashIndex).trim() : code;
+}
+
 export function getPartStockContainers(location) {
   if (!Array.isArray(location?.partStock)) return location?.containers || [];
   return location.partStock.map(stock => {
@@ -53,6 +60,8 @@ export function getPartStockContainers(location) {
       containerName = boxCode ? `${boxCode}${stock.partCode && !boxCode.includes(stock.partCode) ? ` (${stock.partCode})` : ''}` : `Kệ ${location.locationCode || 'Chưa gán'}`;
     }
 
+    const sparePartLotId = stock.sparePartLotId || original?.sparePartLotId || null;
+
     return {
       ...original,
       ...stock,
@@ -61,7 +70,8 @@ export function getPartStockContainers(location) {
       partCode: stock.partCode || original?.partCode || '',
       itemName: stock.partName,
       unitCost: Number(stock.unitCost) || 0,
-      boxId: stock.sparePartLotId ? `lot-${stock.sparePartLotId}` : `legacy-${stock.sparePartId}-${location.locationId}`,
+      sparePartLotId,
+      boxId: sparePartLotId ? `lot-${sparePartLotId}` : `legacy-${stock.sparePartId}-${location.locationId}`,
       quantity: stock.remainingQuantity,
       receivedQuantity: stock.receivedQuantity,
       stockLedger: true,
@@ -74,7 +84,7 @@ export function serverPickingSlip(order, locations, repairDetailId = null) {
   const items = (locations || []).flatMap(location => getPartStockContainers(location).flatMap(box =>
     (box.withdrawals || []).filter(w => {
       if (Number(w.repairOrderId) !== Number(order.repairOrderId)) return false;
-      if (repairDetailId && w.repairDetailId && Number(w.repairDetailId) !== Number(repairDetailId)) return false;
+      if (repairDetailId && Number(w.repairDetailId) !== Number(repairDetailId)) return false;
       return true;
     }).map(w => {
       const unitCost = w.unitCost != null ? Number(w.unitCost) : Number(box.unitCost) || 0;
@@ -407,23 +417,25 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
   (parts || []).forEach(part => {
     const partNameLower = (part.partName || '').trim().toLowerCase();
     const cleanPartName = partNameLower.replace(/\s*\([^)]*\)\s*$/, '').trim();
-    const spCode = (part.partCode || '').trim().toLowerCase();
-    const spCodePrefix = spCode.split('-')[0].trim();
-
-    // Tìm spare part tương ứng theo sparePartId hoặc tên
-    let sp = (sparePartsDb || []).find(s =>
-      (part.sparePartId && Number(s.sparePartId) === Number(part.sparePartId)) ||
-      (s.partName && s.partName.trim().toLowerCase() === partNameLower)
-    );
+    // Luôn ưu tiên tuyệt đối SparePartId. Không gộp với điều kiện tên trong cùng
+    // một find(), vì một linh kiện trùng tên nhưng khác ID có thể đứng trước ID thật.
+    let sp = part.sparePartId
+      ? (sparePartsDb || []).find(s => Number(s.sparePartId) === Number(part.sparePartId))
+      : null;
+    if (!sp && partNameLower) {
+      sp = (sparePartsDb || []).find(s =>
+        (s.partName || '').trim().toLowerCase() === partNameLower
+      );
+    }
     if (!sp && cleanPartName) {
       sp = (sparePartsDb || []).find(s => {
-        const sName = (s.partName || '').trim().toLowerCase();
-        return sName === cleanPartName || sName.includes(cleanPartName) || cleanPartName.includes(sName);
+        const sName = (s.partName || '').trim().toLowerCase().replace(/\s*\([^)]*\)\s*$/, '').trim();
+        return sName === cleanPartName;
       });
     }
 
     const currentSpCode = (sp?.partCode || part.partCode || '').trim().toLowerCase();
-    const currentSpCodePrefix = currentSpCode.split('-')[0].trim();
+    const currentBaseCode = getBasePartCode(currentSpCode);
 
     const requiredQty = Number(part.quantity) || 0;
     let remainingNeed = requiredQty;
@@ -437,21 +449,26 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
         return true;
       }
 
-      // 2. Khớp theo mã linh kiện hoặc tiền tố mã (Ví dụ: BD-01, BD-02, BD-03 cùng gốc BD)
+      // 2. Khớp theo mã linh kiện hoặc mã gốc (bỏ đúng hậu tố sau dấu gạch cuối),
+      // đồng bộ với quy tắc kiểm tra của backend để không chọn nhầm các mã chỉ cùng tiền tố.
       const boxPartCode = (box.partCode || '').trim().toLowerCase();
-      if (boxPartCode && currentSpCode && (boxPartCode === currentSpCode || (currentSpCodePrefix && boxPartCode.startsWith(currentSpCodePrefix)))) {
+      const boxBaseCode = getBasePartCode(boxPartCode);
+      if (boxPartCode && currentSpCode && (
+        boxPartCode === currentSpCode ||
+        (currentBaseCode && boxBaseCode === currentBaseCode)
+      )) {
         return true;
       }
 
       // 3. Khớp theo tên linh kiện sạch
       const boxItemLower = (box.itemName || '').trim().toLowerCase();
       const cleanBoxItem = boxItemLower.replace(/\s*\([^)]*\)\s*$/, '').trim();
-      if (cleanBoxItem && cleanPartName && (cleanBoxItem === cleanPartName || cleanBoxItem.includes(cleanPartName) || cleanPartName.includes(cleanBoxItem))) {
+      if (cleanBoxItem && cleanPartName && cleanBoxItem === cleanPartName) {
         return true;
       }
 
       // 4. Khớp fallback theo tên gốc
-      if (boxItemLower && (boxItemLower === partNameLower || boxItemLower.includes(partNameLower) || partNameLower.includes(boxItemLower))) {
+      if (boxItemLower && boxItemLower === partNameLower) {
         return true;
       }
 
@@ -511,7 +528,7 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
         isOutsidePo,
         note: isOutsidePo
           ? (isDepleted ? `Dùng hết trọn thùng (Ngoài PO - 0 ₫)` : `Lấy ${take}/${b.quantity} (Ngoài PO - 0 ₫)`)
-          : (isDepleted ? 'Dùng hết trọn thùng (100%)' : `Lấy ${take}/${b.quantity} từ thùng`)
+          : (isDepleted ? 'Dùng hết trọn thùng (100%)' : `Đủ hàng · Lấy ${take}/${b.quantity} · Còn ${b.quantity - take}`)
       });
 
       remainingNeed -= take;

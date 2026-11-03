@@ -56,9 +56,9 @@ const hasFinalAccessoryInspection = (notes) =>
 const STATUS_MAP = {
   Draft: { label: 'Bản nháp', class: 'draft' },
   PendingReview: { label: 'Chờ soạn hàng', class: 'assigned' },
-  Assigned: { label: 'Đang soạn hàng', class: 'picking' },
+  Assigned: { label: 'Chờ KTV hoàn tất', class: 'assigned' },
   Picking: { label: 'Đang soạn hàng', class: 'picking' },
-  Inspected: { label: 'Đã kiểm hàng', class: 'inspected' },
+  Inspected: { label: 'Đã soạn hàng', class: 'inspected' },
   PendingDispatch: { label: 'Chờ xuất', class: 'assigned' },
   Dispatched: { label: 'Đã xuất', class: 'picking' },
   Returning: { label: 'Đang hoàn hàng', class: 'pending_review' },
@@ -378,7 +378,7 @@ export default function OutboundOrderManagement() {
             .map((item) => item.repairTechnicianName)
             .filter(Boolean);
           let effectiveStatus = order.status;
-          if (['Assigned', 'Picking', 'Inspected'].includes(order.status) && outboundDetail) {
+          if (['Picking', 'Inspected'].includes(order.status) && outboundDetail) {
             const instrumentsComplete = (outboundDetail.items || []).every((item) => isFinalInspectionStatus(item.status));
             const accessoryResult = accessoryDetailResults[index];
             const handoverDetail = accessoryResult.status === 'fulfilled' ? accessoryResult.value : null;
@@ -432,7 +432,7 @@ export default function OutboundOrderManagement() {
     try {
       const data = await outboundOrderService.getById(orderId);
       let normalized = data;
-      if (['Assigned', 'Picking', 'Inspected'].includes(data?.status)) {
+      if (['Picking', 'Inspected'].includes(data?.status)) {
         const handovers = await orderHandoverService.getAll().catch(() => []);
         const handover = (Array.isArray(handovers) ? handovers : [])
           .find((item) => Number(item.outboundOrderId) === Number(orderId));
@@ -1121,7 +1121,7 @@ export default function OutboundOrderManagement() {
                         )}
                         {(item.status === 'WAITING_PICKING' || item.status === 'OUTBOUND_CREATED') && (
                           <span className="outbound-status assigned">
-                            Chờ soạn hàng {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
+                            Chờ soạn hàng
                           </span>
                         )}
                         {item.status === 'PICKING' && (
@@ -1237,15 +1237,17 @@ export default function OutboundOrderManagement() {
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
                           <span className="outbound-staff-badge">
                             <User size={13} />
-                            Warehouse Staff: {item.assignedStaffName || 'Chưa phân công'}
+                            Nhân viên kho: {item.assignedStaffName || 'Chưa phân công'}
                           </span>
                           <span className="outbound-staff-badge">
                             <Wrench size={13} />
-                            Repair Technician: {(item.repairTechnicianNames || []).join(', ') || 'Chưa phân công'}
+                            Kỹ thuật viên: {(item.repairTechnicianNames || []).join(', ') || 'Chưa phân công'}
                           </span>
                         </div>
                       </td>
-                      <td data-label="Ngày xuất">{item.issuedAt ? formatDate(item.issuedAt) : 'Chưa xuất kho'}</td>
+                      <td className="outbound-issued-date" data-label="Ngày xuất">
+                        {item.issuedAt ? formatDate(item.issuedAt) : '—'}
+                      </td>
                       <td data-label="Trạng thái">
                         {formatStatus(item.status)}
                       </td>

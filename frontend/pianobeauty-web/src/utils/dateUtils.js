@@ -24,35 +24,39 @@ export const parseApiDate = (value) => {
 };
 
 /**
- * Formats a date value with both date and time (e.g. "11:45 27/10/2026").
+ * Formats every business timestamp consistently as "HH:mm:ss dd/MM/yyyy".
  */
 export const formatDateTime = (value, fallback = '—') => {
   const d = parseApiDate(value);
   if (!d) return fallback;
   try {
-    return new Intl.DateTimeFormat('vi-VN', {
+    const date = new Intl.DateTimeFormat('vi-VN', {
       timeZone: 'Asia/Ho_Chi_Minh',
-      dateStyle: 'short',
-      timeStyle: 'short',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
     }).format(d);
+    const time = new Intl.DateTimeFormat('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(d);
+    return `${time} ${date}`;
   } catch {
     return fallback;
   }
 };
 
 /**
- * Formats a date value with date only (e.g. "27/10/2026").
+ * Business screens require full time even where the old helper was date-only.
  */
 export const formatDate = (value, fallback = '—') => {
   const d = parseApiDate(value);
   if (!d) return fallback;
   try {
-    return new Intl.DateTimeFormat('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    }).format(d);
+    return formatDateTime(d, fallback);
   } catch {
     return fallback;
   }
@@ -69,6 +73,8 @@ export const formatTime = (value, fallback = '—') => {
       timeZone: 'Asia/Ho_Chi_Minh',
       hour: '2-digit',
       minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
     }).format(d);
   } catch {
     return fallback;

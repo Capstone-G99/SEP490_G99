@@ -372,10 +372,25 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         var handoverMap = handovers.ToDictionary(h => h.OutboundOrderId!.Value);
 
         var instrumentIds = dispatches.SelectMany(d => d.OutboundOrder.Items).Select(i => i.InstrumentId).Distinct().ToList();
-        var repairCostMap = new Dictionary<long, decimal>();
-        foreach (var instId in instrumentIds)
+        var repairCostMap = instrumentIds.ToDictionary(id => id, _ => 0m);
+        if (instrumentIds.Count > 0)
         {
-            repairCostMap[instId] = await InventoryValuation.SpentRepairCostAsync(db, instId, ct);
+            // Calculate all costs in two grouped queries. The previous loop ran
+            // two SQL queries per instrument and made the list increasingly slow.
+            var materialCosts = await db.RepairMaterialAllocations.AsNoTracking()
+                .Where(a => instrumentIds.Contains(a.RepairPart.RepairDetail.RepairOrder.InstrumentId))
+                .GroupBy(a => a.RepairPart.RepairDetail.RepairOrder.InstrumentId)
+                .Select(group => new { InstrumentId = group.Key, Cost = group.Sum(a => (a.UsedQuantity ?? 0) * a.UnitCost) })
+                .ToListAsync(ct);
+            var legacyCosts = await db.RepairParts.AsNoTracking()
+                .Where(p => instrumentIds.Contains(p.RepairDetail.RepairOrder.InstrumentId)
+                    && p.RepairDetail.RepairOrder.Status == "COMPLETED"
+                    && !db.RepairMaterialAllocations.Any(a => a.RepairPartId == p.RepairPartId))
+                .GroupBy(p => p.RepairDetail.RepairOrder.InstrumentId)
+                .Select(group => new { InstrumentId = group.Key, Cost = group.Sum(p => p.TotalCost) })
+                .ToListAsync(ct);
+            foreach (var cost in materialCosts) repairCostMap[cost.InstrumentId] += cost.Cost;
+            foreach (var cost in legacyCosts) repairCostMap[cost.InstrumentId] += cost.Cost;
         }
 
         return Ok(dispatches.Select(d => View(d, handoverMap.GetValueOrDefault(d.OutboundOrderId), repairCostMap)));

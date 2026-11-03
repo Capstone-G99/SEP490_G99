@@ -50,13 +50,19 @@ export function Header() {
           const orderId = order.outboundOrderId;
           if (orderId == null) continue;
           notificationService.add({
-            dedupKey: `outbound_assigned_${orderId}_${userId}`,
+            // Assigned và Picking là hai thông báo khác nhau: được phân công
+            // trước, sau đó mới được báo sẵn sàng nhặt khi KTV hoàn tất.
+            dedupKey: `outbound_assigned_${orderId}_${userId}_${order.status}`,
             type: "OUTBOUND_ORDER_ASSIGNED",
             role: "WAREHOUSE_STAFF",
             targetUserId: userId,
             targetUsername: user?.username || null,
-            title: "Nhiệm vụ soạn hàng xuất kho mới",
-            desc: `Bạn được phân công phụ trách đơn xuất kho #${order.orderCode} (${order.itemCount || 0} sản phẩm). Vui lòng kiểm tra và xử lý.`,
+            title: order.status === "Picking"
+              ? "Đơn đã sẵn sàng để nhặt hàng"
+              : "Bạn được phân công đơn xuất kho mới",
+            desc: order.status === "Picking"
+              ? `Toàn bộ đàn cần kiểm định/sửa chữa của đơn #${order.orderCode} đã hoàn tất. Vui lòng tiến hành nhặt ${order.itemCount || 0} sản phẩm.`
+              : `Bạn được phân công phụ trách đơn xuất kho #${order.orderCode} (${order.itemCount || 0} sản phẩm). Hãy chờ thông báo sẵn sàng nhặt hàng nếu đơn có đàn cần sửa chữa.`,
             time: "Vừa xong",
             createdAt: order.updatedAt || order.createdAt || new Date().toISOString(),
             data: {

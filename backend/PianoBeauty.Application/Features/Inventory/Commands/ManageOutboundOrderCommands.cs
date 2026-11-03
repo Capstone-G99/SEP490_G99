@@ -172,13 +172,9 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
             {
                 if (HasFinalInspection(item.Status)) continue;
-
-                var condition = InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition);
-                if (condition is "Used" or "Repaired" && item.RepairOrderId.HasValue)
-                {
-                    var repairOrder = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, cancellationToken);
-                    if (repairOrder?.Status is "COMPLETED" or "UNREPAIRABLE") continue;
-                }
+                // RepairOrder COMPLETED chỉ có nghĩa đàn đã sẵn sàng để kho
+                // nhặt. Không được coi đó là kết quả soạn hàng; từng dòng vẫn
+                // phải được Warehouse Staff xác nhận pass/Đã nhặt.
                 allInstrumentResultsCompleted = false;
                 break;
             }

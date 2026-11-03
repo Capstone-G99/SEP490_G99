@@ -21,6 +21,7 @@ public class RepairOrderDto
     public string? LocationAisle { get; set; }
     public string? LocationRack { get; set; }
     public long TechnicianId { get; set; }
+    public string TechnicianName { get; set; } = string.Empty;
     public string TechnicianUsername { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public bool IsMaterialsIssued { get; set; }
@@ -177,6 +178,7 @@ public static class RepairMappings
             LocationAisle = order.Instrument?.Location?.Aisle,
             LocationRack = order.Instrument?.Location?.Rack,
             TechnicianId = order.TechnicianId,
+            TechnicianName = order.Technician?.FullName ?? string.Empty,
             TechnicianUsername = order.Technician?.Username ?? string.Empty,
             Status = order.Status == "CANCELLED"
                 && (order.Notes?.Contains("Owner đã duyệt", StringComparison.OrdinalIgnoreCase) == true)

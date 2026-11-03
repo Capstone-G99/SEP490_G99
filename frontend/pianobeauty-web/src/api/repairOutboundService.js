@@ -12,7 +12,16 @@
  *           cộng hoàn lại đúng số lượng vào thùng và vị trí kho ban đầu.
  */
 
-const STORAGE_KEY = 'pb_repair_outbound_orders';
+// Version the browser cache so stale repair-picking slips from a reset database
+// cannot reappear in the outbound list. The old key is removed once on load.
+const LEGACY_STORAGE_KEYS = ['pb_repair_outbound_orders'];
+const STORAGE_KEY = 'pb_repair_outbound_orders_v2';
+
+const clearLegacyStorage = () => {
+  LEGACY_STORAGE_KEYS.forEach((key) => {
+    if (key !== STORAGE_KEY) localStorage.removeItem(key);
+  });
+};
 
 export const REPAIR_OUTBOUND_STATUSES = {
   WAITING_TECHNICIAN_PICKUP: {
@@ -185,10 +194,16 @@ const repairOutboundService = {
 
   getAll() {
     try {
+      clearLegacyStorage();
       const raw = localStorage.getItem(STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
+      const storedValue = raw ? JSON.parse(raw) : [];
+      // Old/reset browser data may contain the literal JSON value `null` (or an
+      // object from an earlier schema). Normalize it before reading `.length`.
+      const parsed = Array.isArray(storedValue) ? storedValue : [];
       const cleaned = this.cleanAndDeduplicate(parsed);
-      if (raw && (cleaned.length !== parsed.length || JSON.stringify(cleaned) !== raw)) {
+      if (raw && (!Array.isArray(storedValue)
+        || cleaned.length !== parsed.length
+        || JSON.stringify(cleaned) !== raw)) {
         this.saveAll(cleaned);
       }
       return cleaned;

@@ -11,6 +11,7 @@ import sparePartService from "../../api/sparePartService";
 import userService from "../../api/userService";
 import { notificationService } from "../../services/notificationService";
 import modal from "../../services/modalService";
+import { formatDateTime } from "../../utils/dateUtils";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
 
@@ -813,7 +814,7 @@ export default function ReceivingRecordDetail() {
     return { ...prev, [key]: next };
   });
 
-  const formatDate = (value) => value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
+  const formatDate = (value) => formatDateTime(value);
   const isEditable = !isWarehouseStaff && ["Draft", "Inspecting"].includes(detail?.status);
   const allMatched = Boolean(detail?.quantityComparisons?.length) && detail.quantityComparisons.every((item) => item.status === "Matched");
 

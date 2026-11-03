@@ -457,6 +457,24 @@
   cursor: not-allowed;
 }
 
+.rml-bulk-action {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rml-btn-submit-all {
+  padding: 9px 18px;
+  font-size: 13px;
+}
+
 .rml-preview-tip {
   font-size: 10.5px;
   color: #059669;

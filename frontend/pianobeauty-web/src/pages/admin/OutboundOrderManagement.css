@@ -581,6 +581,10 @@
   vertical-align: middle;
 }
 
+.outbound-issued-date {
+  white-space: nowrap;
+}
+
 .outbound-table tbody tr {
   transition: background-color 0.15s ease;
 }
@@ -625,6 +629,7 @@
 .outbound-count-pill {
   display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 6px;
   padding: 4px 10px;
   border-radius: 8px;
@@ -633,6 +638,11 @@
   border: 1px solid #e2e8f0;
   font-size: 12.5px;
   font-weight: 500;
+  white-space: nowrap;
+}
+
+.outbound-count-pill svg {
+  flex: 0 0 auto;
 }
 
 .outbound-count-pill strong {
@@ -934,7 +944,7 @@
   padding: 22px 24px;
 }
 
-.outbound-detail-grid div {
+.outbound-detail-grid > div {
   display: grid;
   gap: 5px;
   padding: 14px;

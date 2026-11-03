@@ -100,9 +100,9 @@ public sealed class CompleteRepairCommandHandler
             await _instrumentRepository.UpdateAsync(instrument, cancellationToken);
         }
 
-        // The outbound order may have remained Picking while this piano was
-        // waiting for its technician. Re-evaluate the entire order as soon as
-        // the last repair inspection is completed.
+        // Đơn xuất có đàn cần kiểm định/sửa chữa phải giữ ở Assigned trong khi
+        // KTV xử lý. Chỉ mở bước Picking cho nhân viên kho sau khi toàn bộ đàn
+        // có RepairOrder trong cùng đơn đã hoàn tất.
         var linkedSummary = (await _outboundOrderRepository.GetAllAsync(cancellationToken))
             .FirstOrDefault(order => order.Items.Any(item => item.RepairOrderId == repairOrder.RepairOrderId));
         if (linkedSummary != null && linkedSummary.Status is "Assigned" or "Picking")
@@ -111,24 +111,36 @@ public sealed class CompleteRepairCommandHandler
             var handover = await _orderHandoverRepository.GetByOutboundOrderIdAsync(linkedSummary.OutboundOrderId, cancellationToken);
             if (outbound != null && handover != null)
             {
-                static bool IsFinalResult(string? status) => status?.Trim().ToLowerInvariant()
-                    is "pass" or "unrepairable" or "missing" or "lost" or "damaged" or "scratched";
                 var activeInstrumentItems = outbound.Items.Where(item => !item.ReplacedByItemId.HasValue
                     && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true).ToList();
-                var instrumentsComplete = activeInstrumentItems.All(item => IsFinalResult(item.Status));
-                var activeAccessories = handover.Items.Where(item => item.AccessoryId.HasValue
-                    && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true).ToList();
-                var accessoriesComplete = activeAccessories.All(item =>
-                    item.Notes?.StartsWith("[OUTBOUND_PICKING:status=pass;", StringComparison.OrdinalIgnoreCase) == true
-                    || item.Notes?.StartsWith("[OUTBOUND_PICKING:status=missing;", StringComparison.OrdinalIgnoreCase) == true);
+                // Hoàn tất sửa chữa chỉ xác nhận tình trạng kỹ thuật của đàn. Đây không phải
+                // kết quả nhặt/kiểm hàng của kho, vì vậy luôn để nhân viên kho tự xác nhận lại.
+                var completedRepairItem = activeInstrumentItems.FirstOrDefault(item =>
+                    item.RepairOrderId == repairOrder.RepairOrderId);
+                if (completedRepairItem != null)
+                {
+                    completedRepairItem.Status = null;
+                }
+                var repairItems = activeInstrumentItems.Where(item => item.RepairOrderId.HasValue).ToList();
+                var allRepairsComplete = repairItems.Count > 0;
+                foreach (var repairItem in repairItems)
+                {
+                    var linkedRepair = await _repairOrderRepository.GetByIdAsync(
+                        repairItem.RepairOrderId!.Value, cancellationToken);
+                    if (linkedRepair?.Status is not ("COMPLETED" or "UNREPAIRABLE"))
+                    {
+                        allRepairsComplete = false;
+                        break;
+                    }
+                }
 
-                if (instrumentsComplete && accessoriesComplete)
+                if (allRepairsComplete)
                 {
                     var now = DateTime.UtcNow;
-                    outbound.Status = "Inspected";
+                    outbound.Status = "Picking";
                     outbound.UpdatedAt = now;
                     outbound.Revision++;
-                    handover.Status = "INSPECTED";
+                    handover.Status = "PICKING";
                     handover.UpdatedAt = now;
                     await _outboundOrderRepository.UpdateAsync(outbound, cancellationToken);
                     await _orderHandoverRepository.UpdateAsync(handover, cancellationToken);

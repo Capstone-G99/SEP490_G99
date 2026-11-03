@@ -2,6 +2,7 @@ import RepairReviewWarning from "../business/RepairReviewWarning";
 import RepairMaterialLedger from "../../components/repairs/RepairMaterialLedger";
 import RepairHistoryModal from "../../components/repairs/RepairHistoryModal";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -24,11 +25,12 @@ import repairService from "../../api/repairService";
 import sparePartService from "../../api/sparePartService";
 import { warehouseLocationService } from "../../api/masterDataService";
 import { getCurrentUser } from "../../api/authService";
-import { autoAllocateContainers, findMatchingMaterial, parsePickingSlip, savePickingSlip, serverPickingSlip } from "../../utils/repairPickingHelper";
+import { autoAllocateContainers, findMatchingMaterial, formatLocationFull, parsePickingSlip, savePickingSlip, serverPickingSlip } from "../../utils/repairPickingHelper";
 import repairOutboundService from "../../api/repairOutboundService";
 import { notificationService } from "../../services/notificationService";
 import modal from "../../services/modalService";
 import { apiErrorMessage } from "../../api/apiError";
+import { formatDateTime } from "../../utils/dateUtils";
 import { businessGet, businessPost, businessError } from "../../api/businessService";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
@@ -48,11 +50,33 @@ const STATUS_LABELS = {
   CANCELLED: "Đã hủy"
 };
 
-const formatDate = (value) => value
-  ? new Date(value).toLocaleDateString("vi-VN")
-  : "Chưa cập nhật";
+const formatRepairType = (repairType, fallback = "Hạng mục sửa chữa") => {
+  const value = String(repairType || '').trim();
+  if (!value) return fallback;
+  return value.toUpperCase() === 'INSPECTION_PASS' ? 'Báo cáo kiểm định' : value;
+};
+
+const formatDate = (value) => formatDateTime(value, "Chưa cập nhật");
 
 const formatCurrency = (value) => `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
+
+const getStorageLocationLabel = (allocation) => {
+  const structuredLocation = formatLocationFull({
+    zone: allocation?.zone,
+    aisle: allocation?.aisle,
+    rack: allocation?.rack,
+  });
+  if (structuredLocation) return structuredLocation;
+
+  const boxValues = new Set(
+    [allocation?.boxCode, allocation?.containerName]
+      .map(value => String(value || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  return [allocation?.locationFull, allocation?.locationName, allocation?.locationCode]
+    .map(value => String(value || '').trim())
+    .find(value => value && !boxValues.has(value.toLowerCase())) || 'Chưa gán vị trí lưu kho';
+};
 
 export default function RepairDetail() {
   const { repairOrderId } = useParams();
@@ -79,13 +103,15 @@ export default function RepairDetail() {
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [allocatedParts, setAllocatedParts] = useState([]);
   const [openDropdownId, setOpenDropdownId] = useState(null);
+  const [boxPopoverPosition, setBoxPopoverPosition] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!openDropdownId) return;
     const handleClickOutside = (e) => {
-      if (!e.target.closest('.repair-box-picker-wrap')) {
+      if (!e.target.closest('.repair-box-picker-wrap') && !e.target.closest('.repair-box-popover')) {
         setOpenDropdownId(null);
+        setBoxPopoverPosition(null);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -220,7 +246,7 @@ export default function RepairDetail() {
   const handleRejectUnrepairableOrder = async () => {
     const reason = await modal.prompt({
       title: "Từ chối báo cáo - Yêu cầu kiểm định lại",
-      message: "Nhập lý do từ chối để Repair Technician thực hiện kiểm định lại:",
+      message: "Nhập lý do từ chối để Kỹ thuật viên thực hiện kiểm định lại:",
       placeholder: "Nhập lý do và nội dung cần kiểm định lại...",
       required: true,
       variant: "warning",
@@ -258,7 +284,7 @@ export default function RepairDetail() {
         },
       });
       await modal.alert(
-        "Đã gửi yêu cầu kiểm định lại tới Repair Technician.",
+        "Đã gửi yêu cầu kiểm định lại tới Kỹ thuật viên.",
         "Gửi yêu cầu thành công",
         { variant: "success" }
       );
@@ -428,9 +454,11 @@ export default function RepairDetail() {
 
       // Hòa trộn với dữ liệu thực dùng từ repairMaterials nếu đã có
       if (repairMaterials && repairMaterials.length > 0) {
+        const detailMaterials = repairMaterials.filter(mat =>
+          Number(mat.repairDetailId) === Number(part.repairDetailId));
         const usedAllocIds = new Set();
         partAllocs = partAllocs.map(alloc => {
-          const mat = findMatchingMaterial(alloc, repairMaterials, usedAllocIds);
+          const mat = findMatchingMaterial(alloc, detailMaterials, usedAllocIds);
           if (mat) {
             return {
               ...alloc,
@@ -729,12 +757,12 @@ export default function RepairDetail() {
       }
 
       if (!slipItems.length && isCurrentActive && !order.isMaterialsIssued && !isDetailUnapproved) {
-        const parsed = parsePickingSlip(order);
-        if (parsed?.items?.length) {
-          slipItems = parsed.items;
-        } else if (order.status === 'APPROVED' && activeParts.length > 0) {
+        if (order.status === 'APPROVED' && activeParts.length > 0) {
           const alloc = autoAllocateContainers(activeParts, sparePartsDb, warehouseLocations);
           slipItems = alloc.flatMap(p => p.allocations);
+        } else {
+          const parsed = parsePickingSlip(order);
+          if (parsed?.items?.length) slipItems = parsed.items;
         }
       }
 
@@ -743,10 +771,10 @@ export default function RepairDetail() {
         return null;
       }
 
-      if (allMaterials.length > 0 && slipItems.length > 0) {
+      if (roundMats.length > 0 && slipItems.length > 0) {
         const usedAllocIds = new Set();
         slipItems = slipItems.map(item => {
-          const mat = findMatchingMaterial(item, allMaterials, usedAllocIds);
+          const mat = findMatchingMaterial(item, roundMats, usedAllocIds);
           if (mat) {
             return {
               ...item,
@@ -1147,30 +1175,42 @@ export default function RepairDetail() {
   };
 
   const handleApproveQA = async () => {
+    // QA chỉ được duyệt sau khi KTV đã chủ động chốt tiêu hao của đúng đợt
+    // sửa hiện tại. Không tự động lấy số cấp phát làm số thực dùng vì điều đó
+    // sẽ chốt nhầm linh kiện vừa cấp thêm cho đợt sửa lại.
+    try {
+      const mats = await businessGet('business-inventory/repair-materials', { repairOrderId: order.repairOrderId });
+      const currentDetailId = Number(activeDetail?.repairDetailId);
+      const currentRoundMats = Array.isArray(mats)
+        ? mats.filter(m => !currentDetailId || Number(m.repairDetailId) === currentDetailId)
+        : [];
+      if (currentRoundMats.some(m => m.usedQuantity == null)) {
+        await modal.alert(
+          'Kỹ thuật viên chưa chốt số lượng thực dùng của linh kiện trong đợt sửa hiện tại.',
+          'Chưa chốt linh kiện thực dùng',
+          { variant: 'warning' }
+        );
+        return;
+      }
+    } catch (matErr) {
+      console.warn('Could not validate material usage before QA approve', matErr);
+      await modal.alert(
+        'Không thể kiểm tra số lượng linh kiện thực dùng. Vui lòng thử lại.',
+        'Không thể duyệt QA',
+        { variant: 'danger' }
+      );
+      return;
+    }
+
     const confirmed = await modal.confirm({
       title: "Xác nhận duyệt sửa chữa hoàn thành",
-      message: "Bạn có chắc chắn muốn duyệt báo cáo chất lượng và xác nhận sửa chữa hoàn thành? Các linh kiện chưa chốt thực dùng sẽ mặc định tính sử dụng tối đa. Sau khi xác nhận, đơn sửa chữa sẽ chuyển sang trạng thái “Hoàn thành” và Repair Technician sẽ nhận được thông báo.",
+      message: "Bạn có chắc chắn muốn duyệt báo cáo chất lượng và xác nhận sửa chữa hoàn thành? Số lượng linh kiện thực dùng đã chốt của từng đợt sẽ được giữ nguyên. Sau khi xác nhận, đơn sửa chữa sẽ chuyển sang trạng thái “Hoàn thành” và Kỹ thuật viên sẽ nhận được thông báo.",
       variant: "success",
       confirmText: "Duyệt hoàn thành",
       cancelText: "Quay lại",
     });
     if (!confirmed) return;
     try {
-      // Đảm bảo mọi phân bổ vật tư chưa chốt đều được chốt mức sử dụng tối đa
-      try {
-        const mats = await businessGet('business-inventory/repair-materials', { repairOrderId: order.repairOrderId });
-        if (Array.isArray(mats)) {
-          const unfinalized = mats.filter(m => m.usedQuantity == null);
-          for (const m of unfinalized) {
-            await businessPost(`business-inventory/repair-materials/${m.repairMaterialAllocationId}/usage`, {
-              usedQuantity: Number(m.quantity) || 0
-            });
-          }
-        }
-      } catch (matErr) {
-        console.warn("Auto-finalize material usage on QA approve", matErr);
-      }
-
       await repairService.completeOrder(order.repairOrderId, {
         completionDate: new Date().toISOString(),
         notes: order.notes
@@ -1478,7 +1518,7 @@ export default function RepairDetail() {
                         || (isActiveDetail && order.status === 'PENDING_REVIEW')
                         || (isLatestReport && order.status === 'UNREPAIRABLE');
                       const requestNote = index === 0
-                        ? inspectionRequestHistory.initialRequest
+                        ? (inspectionRequestHistory.initialRequest || detail.notes || '')
                         : (inspectionRequestHistory.rejectionReasons[index - 1] || order.details[index - 1]?.notes || '');
                       const displayedDetailStatus = rejectedByOwner
                         ? 'Đã từ chối (Yêu cầu kiểm định lại)'
@@ -1492,7 +1532,7 @@ export default function RepairDetail() {
                             <div className="repair-work-header">
                               <div>
                                 <span style={detail.repairType?.toLowerCase().includes("không thể sửa") ? { color: '#dc2626', fontWeight: 'bold' } : {}}>
-                                  {detail.repairType || "Hạng mục sửa chữa"}
+                                  {formatRepairType(detail.repairType)}
                                 </span>
                                 {rejectedByOwner ? (
                                   <span style={{ fontSize: '11px', background: '#fee2e2', color: '#b91c1c', padding: '2px 8px', borderRadius: '4px', fontWeight: 'bold', marginLeft: 8 }}>
@@ -1801,9 +1841,11 @@ export default function RepairDetail() {
                           </thead>
                           <tbody>
                             {(() => {
+                              const slipMaterials = repairMaterials.filter(material =>
+                                Number(material.repairDetailId) === Number(slip.repairDetailId));
                               const slipUsedAllocIds = new Set();
                               return (slip.items || []).map((item, idx) => {
-                                const mat = findMatchingMaterial(item, repairMaterials, slipUsedAllocIds);
+                                const mat = findMatchingMaterial(item, slipMaterials, slipUsedAllocIds);
                                 const partCodeDisplay = item.partCode || (sparePartsDb || []).find(s =>
                                   (item.sparePartId && Number(s.sparePartId) === Number(item.sparePartId)) ||
                                   (s.partName && item.partName && s.partName.trim().toLowerCase() === item.partName.trim().toLowerCase())
@@ -1979,7 +2021,7 @@ export default function RepairDetail() {
                 </div>
                 <div className="repair-modal-body">
                   <p style={{ margin: 0 }}>
-                    Xác nhận duyệt báo cáo kiểm định cho đơn sửa chữa #{order.repairOrderId}? Hệ thống sẽ chuyển trạng thái đơn sang <strong>ĐÃ DUYỆT (APPROVED)</strong> để kỹ thuật viên bắt đầu tiến hành sửa chữa.
+                    Xác nhận duyệt báo cáo kiểm định cho đơn sửa chữa #{order.repairOrderId}? Hệ thống sẽ chuyển trạng thái đơn sang <strong>ĐÃ DUYỆT</strong> để kỹ thuật viên bắt đầu tiến hành sửa chữa.
                   </p>
                 </div>
                 <div className="repair-modal-footer">
@@ -2099,15 +2141,34 @@ export default function RepairDetail() {
                                       <button
                                         type="button"
                                         className="repair-box-chip repair-box-chip-clickable"
-                                        onClick={() => setOpenDropdownId(isDropdownOpen ? null : dropdownKey)}
+                                        onClick={(event) => {
+                                          if (isDropdownOpen) {
+                                            setOpenDropdownId(null);
+                                            setBoxPopoverPosition(null);
+                                            return;
+                                          }
+                                          const rect = event.currentTarget.getBoundingClientRect();
+                                          const width = Math.min(380, window.innerWidth - 16);
+                                          const estimatedHeight = 280;
+                                          const openUpward = window.innerHeight - rect.bottom < estimatedHeight && rect.top > estimatedHeight;
+                                          setBoxPopoverPosition({
+                                            left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+                                            top: openUpward ? Math.max(8, rect.top - estimatedHeight - 4) : rect.bottom + 4,
+                                            width,
+                                          });
+                                          setOpenDropdownId(dropdownKey);
+                                        }}
                                         title="Nhấp để hiển thị danh sách thùng / vị trí kệ khác"
                                       >
                                         📦 {alloc.boxCode || alloc.containerName || 'Chưa chọn thùng'}
+                                        {alloc.boxTotalQty != null && (
+                                          <span className="repair-box-stock">Tồn: {alloc.boxTotalQty}</span>
+                                        )}
                                         <ChevronDown size={13} className="repair-box-chip-arrow" />
                                       </button>
 
-                                      {isDropdownOpen && (
-                                        <div className="repair-box-popover">
+                                      {isDropdownOpen && boxPopoverPosition && createPortal(
+                                        <div className="repair-box-popover" style={boxPopoverPosition}>
                                           <div className="repair-box-popover-header">
                                             <span>Chọn thùng / kệ xuất kho:</span>
                                             <button
@@ -2116,6 +2177,7 @@ export default function RepairDetail() {
                                               onClick={(e) => {
                                                 e.stopPropagation();
                                                 setOpenDropdownId(null);
+                                                setBoxPopoverPosition(null);
                                               }}
                                             >
                                               <X size={12} />
@@ -2134,6 +2196,7 @@ export default function RepairDetail() {
                                                     e.stopPropagation();
                                                     handleContainerChange(pIdx, aIdx, opt.containerName, opt.boxId);
                                                     setOpenDropdownId(null);
+                                                    setBoxPopoverPosition(null);
                                                   }}
                                                 >
                                                   <div className="repair-box-popover-item-main">
@@ -2158,55 +2221,17 @@ export default function RepairDetail() {
                                               </div>
                                             )}
                                           </div>
-                                        </div>
+                                        </div>,
+                                        document.body
                                       )}
                                     </div>
                                   </td>
                                   <td>
-                                    {partItem.candidateOptions && partItem.candidateOptions.length > 1 ? (
-                                      <div>
-                                        <select
-                                          className="repair-shelf-select"
-                                          value={alloc.boxId || alloc.locationId || ''}
-                                          onChange={(e) => {
-                                            const val = e.target.value;
-                                            const selectedBox = (partItem.candidateOptions || []).find(b =>
-                                              String(b.boxId) === val || String(b.locationId) === val
-                                            );
-                                            if (selectedBox) {
-                                              handleContainerChange(pIdx, aIdx, selectedBox.containerName, selectedBox.boxId);
-                                            }
-                                          }}
-                                          style={{
-                                            padding: '6px 10px',
-                                            borderRadius: '6px',
-                                            border: '1px solid #cbd5e1',
-                                            fontWeight: 600,
-                                            color: '#0f172a',
-                                            backgroundColor: '#f8fafc',
-                                            cursor: 'pointer',
-                                            fontSize: '13px'
-                                          }}
-                                          title="Chọn kệ lưu trữ cho thùng linh kiện"
-                                        >
-                                          {partItem.candidateOptions.map(opt => (
-                                            <option key={opt.boxId || `${opt.locationId}_${opt.containerName}`} value={opt.boxId || opt.locationId}>
-                                              {opt.locationCode || `Kệ #${opt.locationId}`} ({opt.boxCode || opt.containerName} - Tồn: {opt.quantity})
-                                            </option>
-                                          ))}
-                                        </select>
-                                        {alloc.locationFull && (
-                                          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                                            {alloc.locationFull}
-                                          </div>
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <div>
-                                        <span style={{ fontWeight: 600, color: '#047857' }}>{alloc.locationCode || 'Chưa gán'}</span>
-                                        {alloc.locationFull && <div style={{ fontSize: '11px', color: '#64748b' }}>{alloc.locationFull}</div>}
-                                      </div>
-                                    )}
+                                    <div>
+                                      <span style={{ fontWeight: 600, color: '#047857' }}>
+                                        {getStorageLocationLabel(alloc)}
+                                      </span>
+                                    </div>
                                   </td>
                                   <td>
                                     <input

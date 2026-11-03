@@ -37,6 +37,7 @@ import modal from "../../services/modalService";
 import { warehouseLocationService } from "../../api/masterDataService.js";
 import sparePartService from "../../api/sparePartService.js";
 import { getInventoryInspectionProgress } from "../../services/inventoryInspectionProgress";
+import { formatDateTime } from "../../utils/dateUtils";
 import { changeInspectionStatus, changeInspectionQuantity, getExpectedQuantity, isInspectionResultValid,
   getInspectionUnit, getInspectionInstrumentDetails, groupInspectionLocations } from "../../services/inventoryInspectionRules.js";
 import "./InventoryTaskStaff.css";
@@ -940,7 +941,7 @@ export default function InventoryTaskStaff() {
                           </span>
                           <span className="staff-task-meta-item">
                             <CalendarDays size={14} />
-                            <span><small>Hạn hoàn thành</small><strong>{task.deadline ? new Date(task.deadline).toLocaleDateString("vi-VN") : "—"}</strong></span>
+                            <span><small>Hạn hoàn thành</small><strong>{formatDateTime(task.deadline)}</strong></span>
                           </span>
                         </span>
                       </button>
@@ -970,7 +971,7 @@ export default function InventoryTaskStaff() {
                       <h2>{selectedTask.title}</h2>
                       <div className="staff-task-facts">
                         <span><User size={14} /> {selectedTask.createdByName || "Owner"}</span>
-                        <span><CalendarDays size={14} /> Hạn: {selectedTask.deadline ? new Date(selectedTask.deadline).toLocaleDateString("vi-VN") : "—"}</span>
+                        <span><CalendarDays size={14} /> Hạn: {formatDateTime(selectedTask.deadline)}</span>
                       </div>
                       {selectedTask.note && <p className="banner-notes">{selectedTask.note}</p>}
                     </div>
@@ -1006,7 +1007,7 @@ export default function InventoryTaskStaff() {
                       <ShieldCheck size={18} />
                       <div>
                         <strong>Đợt kiểm kê đã được Quản lý phê duyệt & Hoàn thành</strong>
-                        <p>Người duyệt: <strong>{selectedTask.approvedBy || "Quản lý"}</strong> lúc {new Date(selectedTask.approvedAt).toLocaleString("vi-VN")}.</p>
+                        <p>Người duyệt: <strong>{selectedTask.approvedBy || "Quản lý"}</strong> lúc {formatDateTime(selectedTask.approvedAt)}.</p>
                         {selectedTask.managerNotes && <p>Ghi chú duyệt: <em>"{selectedTask.managerNotes}"</em></p>}
                       </div>
                     </div>

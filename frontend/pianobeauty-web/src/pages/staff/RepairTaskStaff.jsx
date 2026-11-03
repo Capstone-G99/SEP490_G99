@@ -39,6 +39,7 @@ import { brandService, instrumentModelService, warehouseLocationService } from "
 import { getCurrentUser } from "../../api/authService";
 import { parsePickingSlip, autoAllocateContainers, serverPickingSlip, issueMaterialsPayload, findMatchingMaterial } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
+import { formatDateTime } from "../../utils/dateUtils";
 import { businessGet, businessPost, businessPut, businessError } from "../../api/businessService";
 import {
   IssueOnSitePartsModal,
@@ -62,6 +63,13 @@ const STATUS_FILTERS = [
   { value: "UNREPAIRABLE", label: "Không thể sửa chữa" },
   { value: "RETURN_INSPECTION", label: "Kiểm tra hàng hoàn" }
 ];
+
+const formatRepairType = (repairType) => {
+  const value = String(repairType || '').trim();
+  if (!value) return 'Báo cáo kiểm định';
+  if (value.toUpperCase() === 'INSPECTION_PASS') return 'Không cần sửa chữa / tân trang';
+  return value;
+};
 
 const formatInstrumentLocation = (location) => {
   if (!location) return "Chưa xác định vị trí";
@@ -108,7 +116,7 @@ export default function RepairTaskStaff() {
 
   // Report Modal states
   const [showReportModal, setShowReportModal] = useState(false);
-  const [reportType, setReportType] = useState("REPAIRABLE"); // "REPAIRABLE" | "UNREPAIRABLE"
+  const [reportType, setReportType] = useState("REPAIRABLE"); // "REPAIRABLE" | "NO_REPAIR_NEEDED" | "UNREPAIRABLE"
   const [sparePartsDb, setSparePartsDb] = useState([]);
   const [reportNote, setReportNote] = useState("");
   const [reportParts, setReportParts] = useState([]);
@@ -149,8 +157,20 @@ export default function RepairTaskStaff() {
       if (!isAdmin) {
         params.technicianId = currentUser?.userId ?? currentUser?.id;
       }
-      const data = await repairService.getOrders(params);
+      const [data, allRepairParts] = await Promise.all([
+        repairService.getOrders(params),
+        repairService.getParts().catch(() => []),
+      ]);
       let enrichedTasks = Array.isArray(data) ? data : [];
+      const orderIdsWithRequestedParts = new Set(
+        (Array.isArray(allRepairParts) ? allRepairParts : [])
+          .filter(part => part.sparePartId != null && Number(part.quantity) > 0)
+          .map(part => Number(part.repairOrderId))
+      );
+      enrichedTasks = enrichedTasks.map(task => ({
+        ...task,
+        hasRequestedParts: orderIdsWithRequestedParts.has(Number(task.repairOrderId)),
+      }));
 
       if (enrichedTasks.some((task) => !task.sourceHandoverCode)) {
         try {
@@ -407,7 +427,7 @@ export default function RepairTaskStaff() {
       const outboundOrderId = selectedOnSiteTask.outboundOrderId;
       const instrument = selectedOnSiteTask.items?.[0] || {};
       const staffId = selectedOnSiteTask.parsedRepair?.staffId || currentUserId;
-      const staffName = selectedOnSiteTask.parsedRepair?.staffName || currentUser?.fullName || 'Repair Technician';
+      const staffName = selectedOnSiteTask.parsedRepair?.staffName || currentUser?.fullName || 'Kỹ thuật viên';
 
       const updatedRepair = {
         ...selectedOnSiteTask.parsedRepair,
@@ -452,7 +472,9 @@ export default function RepairTaskStaff() {
       );
       setShowIssuePartsModal(false);
       await loadOnSiteTasks();
-      await sparePartService.getAll().then(setSparePartsDb).catch(console.error);
+      await sparePartService.getAll()
+        .then(data => setSparePartsDb(Array.isArray(data) ? data : (data?.items || [])))
+        .catch(console.error);
     } catch (err) {
       await modal.alert(businessError(err, "Không thể tạo phiếu xuất kho linh kiện."), "Lỗi", { variant: "danger" });
     } finally {
@@ -488,7 +510,7 @@ export default function RepairTaskStaff() {
         ...selectedOnSiteTask.parsedRepair,
         sparePartsReturned: true,
         partsReturnedAt: new Date().toISOString(),
-        partsReturnedBy: currentUser?.fullName || 'Repair Technician',
+        partsReturnedBy: currentUser?.fullName || 'Kỹ thuật viên',
         returnLocationId: returnData.returnLocationId,
         returnLocationName: returnData.returnLocationName,
         returnNotes: returnData.returnNotes
@@ -514,8 +536,12 @@ export default function RepairTaskStaff() {
     if (currentRole && !isRepairTechnician) return;
     loadTasks();
     loadDispatchTasks();
-    sparePartService.getAll().then(setSparePartsDb).catch(console.error);
-    warehouseLocationService.getAll().then(setWarehouseLocations).catch(console.error);
+    sparePartService.getAll()
+      .then(data => setSparePartsDb(Array.isArray(data) ? data : (data?.items || [])))
+      .catch(console.error);
+    warehouseLocationService.getAll()
+      .then(data => setWarehouseLocations(Array.isArray(data) ? data : (data?.items || [])))
+      .catch(console.error);
   }, [currentRole, isRepairTechnician]);
 
   useEffect(() => {
@@ -599,7 +625,6 @@ export default function RepairTaskStaff() {
   const selectedTask = tasks.find(t => t.repairOrderId === selectedTaskId);
   const details = taskDetails[selectedTaskId] || selectedTask;
   const currentTaskMaterials = taskMaterials[details?.repairOrderId] || [];
-  const hasUnfinalizedMaterialUsage = currentTaskMaterials.some(material => material.usedQuantity == null);
 
   // Báo cáo kiểm định của đợt hiện tại
   const activeDetail = useMemo(() => {
@@ -610,6 +635,13 @@ export default function RepairTaskStaff() {
     if (pendingOrInspecting.length > 0) return pendingOrInspecting[0];
     return [...details.details].sort((a, b) => b.repairDetailId - a.repairDetailId)[0];
   }, [details]);
+
+  const currentRoundMaterials = useMemo(() => {
+    if (!activeDetail) return currentTaskMaterials;
+    return currentTaskMaterials.filter(material =>
+      Number(material.repairDetailId) === Number(activeDetail.repairDetailId));
+  }, [currentTaskMaterials, activeDetail]);
+  const hasUnfinalizedMaterialUsage = currentRoundMaterials.some(material => material.usedQuantity == null);
 
   // Phụ tùng thuộc về đợt kiểm định hiện tại
   const activeParts = useMemo(() => {
@@ -699,12 +731,12 @@ export default function RepairTaskStaff() {
 
       // Nếu là đợt hiện tại, chưa xuất kho và có autoAllocateContainers
       if (!slipItems.length && isCurrentActive && !details.isMaterialsIssued && !isDetailUnapproved) {
-        const parsed = parsePickingSlip(details);
-        if (parsed?.items?.length) {
-          slipItems = parsed.items;
-        } else if (details.status === 'APPROVED' && activeParts.length > 0) {
+        if (details.status === 'APPROVED' && activeParts.length > 0) {
           const alloc = autoAllocateContainers(activeParts, sparePartsDb, warehouseLocations);
           slipItems = alloc.flatMap(p => p.allocations);
+        } else {
+          const parsed = parsePickingSlip(details);
+          if (parsed?.items?.length) slipItems = parsed.items;
         }
       }
 
@@ -713,10 +745,10 @@ export default function RepairTaskStaff() {
       }
 
       // Đồng bộ thông tin used / returned từ allMaterials vào slipItems
-      if (allMaterials.length > 0 && slipItems.length > 0) {
+      if (roundMats.length > 0 && slipItems.length > 0) {
         const usedAllocIds = new Set();
         slipItems = slipItems.map(item => {
-          const mat = findMatchingMaterial(item, allMaterials, usedAllocIds);
+          const mat = findMatchingMaterial(item, roundMats, usedAllocIds);
           if (mat) {
             return {
               ...item,
@@ -773,7 +805,8 @@ export default function RepairTaskStaff() {
 
   const refreshMaterialStock = async () => {
     const [parts, locations] = await Promise.all([sparePartService.getAll(), warehouseLocationService.getAll({ locationType: 'SPARE_PART' })]);
-    setSparePartsDb(parts); setWarehouseLocations(locations);
+    setSparePartsDb(Array.isArray(parts) ? parts : (parts?.items || []));
+    setWarehouseLocations(Array.isArray(locations) ? locations : (locations?.items || []));
   };
 
   const handleUpdateStatus = async (newStatus) => {
@@ -797,7 +830,11 @@ export default function RepairTaskStaff() {
         }
 
         const mats = await businessGet('business-inventory/repair-materials', { repairOrderId: selectedTaskId });
-        if (Array.isArray(mats) && mats.some(material => material.usedQuantity == null)) {
+        const currentDetailId = Number(activeDetail?.repairDetailId);
+        const pendingCurrentRound = Array.isArray(mats) && mats.some(material =>
+          (!currentDetailId || Number(material.repairDetailId) === currentDetailId)
+          && material.usedQuantity == null);
+        if (pendingCurrentRound) {
           await modal.alert(
             "Vui lòng nhập và chốt số lượng thực dùng cho tất cả linh kiện trước khi gửi báo cáo QC.",
             "Chưa chốt linh kiện thực dùng",
@@ -1036,6 +1073,22 @@ export default function RepairTaskStaff() {
         });
 
         await modal.alert("Đã gửi báo cáo không thể sửa chữa lên Owner xem xét thành công!", "Thành công", { variant: "success" });
+      } else if (reportType === "NO_REPAIR_NEEDED") {
+        await repairService.createDetail({
+          repairOrderId: selectedTaskId,
+          repairType: "INSPECTION_PASS",
+          description: reportNote.trim(),
+          notes: "Kết luận kiểm định: Đàn ổn định, không cần sửa chữa hoặc tân trang.",
+        });
+
+        const conclusion = `[KẾT LUẬN KIỂM ĐỊNH: KHÔNG CẦN SỬA CHỮA HOẶC TÂN TRANG]\n${reportNote.trim()}`;
+        submittedOrder = await repairService.updateOrder(selectedTaskId, {
+          technicianId: details.technicianId,
+          status: "PENDING_REVIEW",
+          notes: details.notes ? `${details.notes}\n\n${conclusion}` : conclusion,
+        });
+
+        await modal.alert("Đã gửi kết luận không cần sửa chữa hoặc tân trang lên Owner xem xét!", "Thành công", { variant: "success" });
       } else {
         const detail = await repairService.createDetail({
           repairOrderId: selectedTaskId,
@@ -1074,7 +1127,7 @@ export default function RepairTaskStaff() {
           type: 'REPAIR_ORDER_SUBMITTED',
           role: 'OWNER',
           title: 'Báo cáo kiểm định đơn sửa chữa mới',
-          desc: `Kỹ thuật viên ${staffDisplayName} đã gửi báo cáo kiểm định cho đơn #${selectedTaskId} (${instName} - Serial: ${instSerial}) - ${reportType === 'UNREPAIRABLE' ? 'Không thể sửa chữa' : 'Có linh kiện đề xuất thay thế'}. Vui lòng xem xét duyệt.`,
+          desc: `Kỹ thuật viên ${staffDisplayName} đã gửi báo cáo kiểm định cho đơn #${selectedTaskId} (${instName} - Serial: ${instSerial}) - ${reportType === 'UNREPAIRABLE' ? 'Không thể sửa chữa' : reportType === 'NO_REPAIR_NEEDED' ? 'Không cần sửa chữa hoặc tân trang' : 'Có hạng mục cần sửa chữa'}. Vui lòng xem xét duyệt.`,
           time: 'Vừa xong',
           data: { repairOrderId: selectedTaskId, instrumentId: details.instrumentId, serialNumber: instSerial },
         });
@@ -1336,7 +1389,7 @@ export default function RepairTaskStaff() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '13px' }}>
               <div>Lý do khách hàng hoàn: <strong style={{ color: '#0f172a' }}>"{ret.reason || 'Khách không ưng ý / lỗi kỹ thuật'}"</strong></div>
               <div>Yêu cầu hoàn tiền: <strong style={{ color: ret.refund ? '#b45309' : '#059669' }}>{ret.refund ? 'Có hoàn tiền cho khách' : 'Không yêu cầu hoàn tiền'}</strong></div>
-              <div>Hàng về xưởng lúc: <strong>{ret.arrivedAt ? new Date(ret.arrivedAt).toLocaleString('vi-VN') : '—'}</strong></div>
+              <div>Hàng về xưởng lúc: <strong>{formatDateTime(ret.arrivedAt)}</strong></div>
               <div>Người nhận hoàn tại kho: <strong>{ret.arrivedBy || 'Nhân viên kho'}</strong></div>
             </div>
             {ret.instructions && (
@@ -1390,7 +1443,7 @@ export default function RepairTaskStaff() {
                 )}
                 {ret.notes && <div style={{ marginTop: '8px' }}>Ghi chú KTV: <em>{ret.notes}</em></div>}
                 <div style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>
-                  Kiểm tra bởi: <strong>{ret.inspectedBy || 'Kỹ thuật viên'}</strong> lúc {ret.inspectedAt ? new Date(ret.inspectedAt).toLocaleString('vi-VN') : '—'}
+                  Kiểm tra bởi: <strong>{ret.inspectedBy || 'Kỹ thuật viên'}</strong> lúc {formatDateTime(ret.inspectedAt)}
                 </div>
               </div>
             </div>
@@ -1406,7 +1459,7 @@ export default function RepairTaskStaff() {
                 <div>Xử lý: Đàn đã được phân loại vào <strong>Khu vực thanh lý</strong> và từ chối hoàn tiền.</div>
                 {ret.notes && <div style={{ marginTop: '8px' }}>Ghi chú KTV: <em>{ret.notes}</em></div>}
                 <div style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>
-                  Kiểm tra bởi: <strong>{ret.inspectedBy || 'Kỹ thuật viên'}</strong> lúc {ret.inspectedAt ? new Date(ret.inspectedAt).toLocaleString('vi-VN') : '—'}
+                  Kiểm tra bởi: <strong>{ret.inspectedBy || 'Kỹ thuật viên'}</strong> lúc {formatDateTime(ret.inspectedAt)}
                 </div>
               </div>
             </div>
@@ -1658,7 +1711,7 @@ export default function RepairTaskStaff() {
                           </div>
 
                           <div className="repair-task-item-meta" style={{ marginTop: '6px' }}>
-                            <span><Clock3 size={13} /> {ret.arrivedAt ? new Date(ret.arrivedAt).toLocaleDateString('vi-VN') : 'Vừa về xưởng'}</span>
+                            <span><Clock3 size={13} /> {formatDateTime(ret.arrivedAt, 'Vừa về xưởng')}</span>
                             <span style={{ color: '#7e22ce', fontWeight: 600 }}>📦 Hàng hoàn tại xưởng</span>
                           </div>
                         </div>
@@ -1682,7 +1735,7 @@ export default function RepairTaskStaff() {
                           <div className="repair-task-group-items">
                             {group.tasks.map((task) => {
                               const isSelected = selectedTaskId === task.repairOrderId && !selectedReturnTaskId;
-                              const hasSlip = ['APPROVED', 'IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(task.status);
+                              const hasSlip = task.hasRequestedParts === true;
                               const normalizedCondition = String(task.instrumentCondition || '').trim().toLowerCase();
                               const isRepairedInstrument = ['repaired', 'đã sửa chữa'].includes(normalizedCondition);
                               const conditionLabel = isRepairedInstrument ? 'Đàn đã sửa chữa' : 'Đàn cũ';
@@ -1713,21 +1766,8 @@ export default function RepairTaskStaff() {
                                     <span className={`repair-instrument-condition-tag ${isRepairedInstrument ? 'repaired' : 'used'}`}>{conditionLabel}</span>
                                     {hasSlip && <span className="repair-task-parts-tag">📦 Có phiếu LK</span>}
                                   </div>
-                                  {isRepairedInstrument && task.status === 'PENDING' && (
-                                    <button
-                                      type="button"
-                                      className="repair-no-repeat-button"
-                                      disabled={submitting}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        handleReportNoRepairNeeded(task);
-                                      }}
-                                    >
-                                      <CheckCircle2 size={13} /> Báo cáo không cần sửa chữa lại
-                                    </button>
-                                  )}
                                   <div className="repair-task-item-meta">
-                                    <span><Clock3 size={13} /> {new Date(task.createdAt).toLocaleDateString('vi-VN')}</span>
+                                    <span><Clock3 size={13} /> {formatDateTime(task.createdAt)}</span>
                                     {isAdmin && <span><User size={13} /> {task.technicianUsername || 'Chưa phân công'}</span>}
                                   </div>
                                 </div>
@@ -1831,9 +1871,9 @@ export default function RepairTaskStaff() {
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                           Trạng thái: {getStatusBadge(details.status)}
                         </span>
-                        <span>Ngày nhận: {new Date(details.createdAt).toLocaleDateString('vi-VN')}</span>
+                        <span>Ngày nhận: {formatDateTime(details.createdAt)}</span>
                         {details.completionDate && (
-                          <span>Hoàn thành: {new Date(details.completionDate).toLocaleDateString('vi-VN')}</span>
+                          <span>Hoàn thành: {formatDateTime(details.completionDate)}</span>
                         )}
                       </div>
                     </div>
@@ -2186,7 +2226,8 @@ export default function RepairTaskStaff() {
                                                   </span>
                                                 ) : item.containerName && item.containerName !== 'Kệ lưu trữ chung' ? (
                                                   <span style={{ background: '#eff6ff', color: '#1e40af', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #bfdbfe' }}>
-                                                    {item.note || `Lấy ${item.pickedQty}/${item.boxTotalQty || item.pickedQty}`}
+                                                    ✓ Đủ hàng · Lấy {issuedQty}/{Number(item.boxTotalQty) || issuedQty}
+                                                    {Number(item.boxTotalQty) > 0 && ` · Còn ${Math.max(0, Number(item.boxTotalQty) - issuedQty)}`}
                                                   </span>
                                                 ) : (
                                                   <span style={{ background: '#f8fafc', color: '#475569', padding: '3px 8px', borderRadius: '4px', fontSize: '11px' }}>
@@ -2259,7 +2300,7 @@ export default function RepairTaskStaff() {
                                     gap: '6px'
                                   }}>
                                     {isUnrepairableDetail && <AlertTriangle size={16} color="#dc2626" />}
-                                    {i + 1}. {d.repairType || 'Báo cáo kiểm định'}
+                                    {i + 1}. {formatRepairType(d.repairType)}
                                   </strong>
                                   {wasRejectedForReinspection ? (
                                     <span style={{ fontSize: '11px', color: '#b91c1c', background: '#fee2e2', padding: '2px 8px', borderRadius: '4px', fontWeight: 'bold' }}>
@@ -2297,9 +2338,11 @@ export default function RepairTaskStaff() {
                                     </div>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                                       {detailParts.map(p => {
-                                        const pMats = (taskMaterials[details.repairOrderId] || []).filter(m => 
-                                          (p.repairPartId && Number(m.repairPartId) === Number(p.repairPartId)) ||
-                                          m.partName?.trim().toLowerCase() === p.partName?.trim().toLowerCase()
+                                        const pMats = (taskMaterials[details.repairOrderId] || []).filter(m =>
+                                          Number(m.repairDetailId) === Number(d.repairDetailId) && (
+                                            (p.repairPartId && Number(m.repairPartId) === Number(p.repairPartId)) ||
+                                            m.partName?.trim().toLowerCase() === p.partName?.trim().toLowerCase()
+                                          )
                                         );
                                         const hasReport = pMats.some(m => m.usedQuantity != null);
                                         const totalUsed = hasReport ? pMats.reduce((s, m) => s + (m.usedQuantity ?? 0), 0) : Number(p.quantity);
@@ -2329,8 +2372,12 @@ export default function RepairTaskStaff() {
                                                   {totalUsed} cái {totalReturned > 0 ? `(Hoàn ${totalReturned})` : ''}
                                                 </span>
                                               )
-                                            ) : (
+                                            ) : pMats.length > 0 ? (
                                               <span style={{ color: '#047857', fontWeight: 'bold' }}>{p.quantity} cái</span>
+                                            ) : (
+                                              <span style={{ color: '#b45309', fontWeight: 'bold' }}>
+                                                Yêu cầu {p.quantity} cái · Chưa cấp
+                                              </span>
                                             )}
                                           </span>
                                         );
@@ -2673,7 +2720,14 @@ export default function RepairTaskStaff() {
             <div className="repair-task-modal-backdrop" onMouseDown={() => setShowReportModal(false)}>
               <div className="repair-task-modal" onMouseDown={(e) => e.stopPropagation()}>
                 <div className="repair-task-modal-header">
-                  <h3>Tạo Báo Cáo Kiểm Định Nhạc Cụ #{selectedTaskId} {details?.serialNumber ? `(Serial: ${details.serialNumber})` : ''}</h3>
+                  <h3>
+                    Tạo Báo Cáo Kiểm Định Nhạc Cụ #{selectedTaskId}
+                    {details?.serialNumber && (
+                      <span style={{ display: 'block', marginTop: '4px', fontSize: '13px', fontWeight: 600, color: '#64748b' }}>
+                        Serial: {details.serialNumber}
+                      </span>
+                    )}
+                  </h3>
                   <button
                     type="button"
                     onClick={() => setShowReportModal(false)}
@@ -2689,7 +2743,7 @@ export default function RepairTaskStaff() {
                     <label style={{ marginBottom: '8px', display: 'block', fontWeight: 'bold' }}>
                       Kết luận kiểm định <span style={{ color: 'red' }}>*</span>
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
                       <label style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -2710,6 +2764,31 @@ export default function RepairTaskStaff() {
                         <div>
                           <strong style={{ color: '#047857', display: 'block', fontSize: '13px' }}>Có thể sửa chữa</strong>
                           <span style={{ fontSize: '11px', color: '#64748b' }}>Cần linh kiện hoặc căn chỉnh kỹ thuật</span>
+                        </div>
+                      </label>
+                      <label style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '10px 14px',
+                        borderRadius: '8px',
+                        border: reportType === 'NO_REPAIR_NEEDED' ? '2px solid #3b82f6' : '1px solid #cbd5e1',
+                        background: reportType === 'NO_REPAIR_NEEDED' ? '#eff6ff' : '#fff',
+                        cursor: 'pointer'
+                      }}>
+                        <input
+                          type="radio"
+                          name="reportType"
+                          value="NO_REPAIR_NEEDED"
+                          checked={reportType === 'NO_REPAIR_NEEDED'}
+                          onChange={() => {
+                            setReportType('NO_REPAIR_NEEDED');
+                            setReportParts([]);
+                          }}
+                        />
+                        <div>
+                          <strong style={{ color: '#1d4ed8', display: 'block', fontSize: '13px' }}>Không cần sửa chữa / tân trang</strong>
+                          <span style={{ fontSize: '11px', color: '#64748b' }}>Đàn cũ hoặc đàn đã sửa vẫn ổn định, không phát hiện hỏng hóc</span>
                         </div>
                       </label>
                       <label style={{
@@ -2747,7 +2826,9 @@ export default function RepairTaskStaff() {
                       onChange={(e) => setReportNote(e.target.value)}
                       placeholder={reportType === 'UNREPAIRABLE'
                         ? "Mô tả chi tiết nguyên nhân không thể khắc phục (nứt gãy khung gang, soundboard vỡ vụn, biến dạng kết cấu thùng đàn...)"
-                        : "Mô tả cụ thể tình trạng phím đàn, âm thanh, búa đàn, vết trầy xước và các lỗi phát hiện..."}
+                        : reportType === 'NO_REPAIR_NEEDED'
+                          ? "Mô tả các hạng mục đã kiểm tra và căn cứ kết luận đàn ổn định, không cần sửa chữa hoặc tân trang..."
+                          : "Mô tả cụ thể tình trạng phím đàn, âm thanh, búa đàn, vết trầy xước và các lỗi phát hiện..."}
                     />
                   </div>
 
@@ -2837,7 +2918,9 @@ export default function RepairTaskStaff() {
                       ? 'Đang gửi báo cáo...'
                       : reportType === 'UNREPAIRABLE'
                         ? 'Gửi Báo Cáo Không Thể Sửa Chữa'
-                        : 'Gửi Báo Cáo Kiểm Định'}
+                        : reportType === 'NO_REPAIR_NEEDED'
+                          ? 'Gửi Kết Luận Không Cần Sửa Chữa'
+                          : 'Gửi Báo Cáo Kiểm Định'}
                   </button>
                 </div>
               </div>

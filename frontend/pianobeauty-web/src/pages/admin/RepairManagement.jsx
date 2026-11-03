@@ -27,6 +27,7 @@ import repairService from '../../api/repairService';
 import instrumentService from '../../api/instrumentService';
 import { brandService, instrumentModelService } from '../../api/masterDataService';
 import { apiErrorMessage } from '../../api/apiError';
+import { formatDateTime } from '../../utils/dateUtils';
 import { getRepairRequestNotes } from '../../services/repairOrderNotes';
 import './RepairManagement.css';
 
@@ -169,8 +170,7 @@ export default function RepairManagement() {
     loadLinkedOrder();
   }, [linkedRepairOrderId]);
 
-  const formatDate = (value) =>
-    value ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short' }).format(new Date(value)) : '—';
+  const formatDate = (value) => formatDateTime(value);
 
   const formatStatusPill = (status) => {
     const config = STATUS_CONFIG[status] || { label: status, class: 'pending', icon: Clock };
@@ -195,6 +195,7 @@ export default function RepairManagement() {
         String(r.makerName || '').toLowerCase().includes(keyword) ||
         String(r.inventoryNumber || '').toLowerCase().includes(keyword) ||
         String(r.instrumentId || '').includes(keyword) ||
+        String(r.technicianName || '').toLowerCase().includes(keyword) ||
         String(r.technicianUsername || '').toLowerCase().includes(keyword) ||
         String(r.sourceHandoverCode || '').toLowerCase().includes(keyword) ||
         String(r.sourceOutboundOrderCode || '').toLowerCase().includes(keyword) ||
@@ -374,7 +375,7 @@ export default function RepairManagement() {
                     </div>
                     <div>
                       <span>Kỹ thuật viên phụ trách</span>
-                      <strong>{linkedOrder.technicianUsername || 'Chưa phân công'}</strong>
+                      <strong>{linkedOrder.technicianName || linkedOrder.technicianUsername || 'Chưa phân công'}</strong>
                     </div>
                     <div>
                       <span>Trạng thái đơn</span>
@@ -584,7 +585,7 @@ export default function RepairManagement() {
                               <td>
                                 <span className="repair-staff-badge">
                                   <User size={13} color="#64748b" />
-                                  {r.technicianUsername || 'Chưa phân công'}
+                                  {r.technicianName || r.technicianUsername || 'Chưa phân công'}
                                 </span>
                               </td>
                               <td>

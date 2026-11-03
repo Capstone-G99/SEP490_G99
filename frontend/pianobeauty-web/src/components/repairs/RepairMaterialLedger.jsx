@@ -48,14 +48,16 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
   const canReport = (role === 'ADMIN' || (isTechnicianRole && Number(currentUserId) === Number(order.technicianId)))
     && ['IN_PROGRESS', 'PENDING_QA'].includes(order.status);
 
-  const save = async (event, row) => {
-    event.preventDefault();
+  const saveAll = async () => {
     setBusy(true);
     setError('');
     try {
-      const val = quantities[row.repairMaterialAllocationId];
-      const usedQty = val !== undefined && val !== '' ? Number(val) : 0;
-      await businessPost(`business-inventory/repair-materials/${row.repairMaterialAllocationId}/usage`, { usedQuantity: usedQty });
+      const pendingRows = visibleRows.filter(row => row.usedQuantity == null);
+      for (const row of pendingRows) {
+        const usedQty = Number(quantities[row.repairMaterialAllocationId]);
+        await businessPost(`business-inventory/repair-materials/${row.repairMaterialAllocationId}/usage`, { usedQuantity: usedQty });
+      }
+      setQuantities({});
       await load();
       await onSaved?.();
     } catch (cause) {
@@ -70,6 +72,13 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
   const visibleRows = selectedRepairDetailId === 'ALL'
     ? rows
     : rows.filter(row => Number(row.repairDetailId) === Number(selectedRepairDetailId));
+  const pendingVisibleRows = visibleRows.filter(row => row.usedQuantity == null);
+  const allPendingQuantitiesEntered = pendingVisibleRows.length > 0 && pendingVisibleRows.every(row => {
+    const value = quantities[row.repairMaterialAllocationId];
+    const numberValue = Number(value);
+    return value !== undefined && value !== '' && Number.isInteger(numberValue)
+      && numberValue >= 0 && numberValue <= Number(row.quantity);
+  });
 
   return (
     <section className={`repair-material-ledger-card ${embedded ? 'is-embedded' : ''}`}>
@@ -190,13 +199,13 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                   </td>
                   <td style={{ textAlign: 'center' }}>
                     {canReport && !isReported ? (
-                      <form className="rml-action-form" onSubmit={e => save(e, row)}>
+                      <div className="rml-action-form">
                         <div className="rml-quick-buttons">
                           <button
                             type="button"
                             className="rml-quick-btn full"
                             title={`Dùng trọn vẹn ${row.quantity} cái`}
-                            onClick={() => setQuantities({ ...quantities, [row.repairMaterialAllocationId]: row.quantity })}
+                            onClick={() => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: row.quantity }))}
                           >
                             Dùng hết
                           </button>
@@ -204,7 +213,7 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                             type="button"
                             className="rml-quick-btn return"
                             title="Không dùng, hoàn lại cả thùng"
-                            onClick={() => setQuantities({ ...quantities, [row.repairMaterialAllocationId]: 0 })}
+                            onClick={() => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: 0 }))}
                           >
                             Hoàn hết
                           </button>
@@ -220,19 +229,16 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                             disabled={busy}
                             placeholder="SL"
                             value={currentInput}
-                            onChange={e => setQuantities({ ...quantities, [row.repairMaterialAllocationId]: e.target.value })}
+                            onChange={e => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: e.target.value }))}
                             className="rml-input-qty"
                           />
-                          <button type="submit" disabled={busy || currentInput === ''} className="rml-btn-submit">
-                            {busy ? '...' : 'Chốt'}
-                          </button>
                         </div>
                         {calculatedReturned != null && (
                           <div className="rml-preview-tip">
                             {calculatedReturned > 0 ? `↩ Hoàn ${calculatedReturned} về kho` : '✓ Dùng hết 100%'}
                           </div>
                         )}
-                      </form>
+                      </div>
                     ) : isReported ? (
                       <div className="rml-done-badge">
                         <CheckCircle2 size={14} /> Đã đối chiếu
@@ -249,6 +255,21 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
           </tbody>
         </table>
       </div>
+      {canReport && pendingVisibleRows.length > 0 && (
+        <div className="rml-bulk-action">
+          <span>
+            Đã nhập {pendingVisibleRows.filter(row => quantities[row.repairMaterialAllocationId] !== undefined && quantities[row.repairMaterialAllocationId] !== '').length}/{pendingVisibleRows.length} dòng
+          </span>
+          <button
+            type="button"
+            className="rml-btn-submit rml-btn-submit-all"
+            disabled={busy || !allPendingQuantitiesEntered}
+            onClick={saveAll}
+          >
+            {busy ? 'Đang chốt...' : 'Chốt số lượng thực tế'}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

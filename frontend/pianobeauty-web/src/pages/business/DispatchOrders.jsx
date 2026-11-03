@@ -1009,7 +1009,7 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
     e.preventDefault();
     if (saving) return;
     if (!selectedStaffId) {
-      setError('Vui lòng chọn Repair Technician phụ trách.');
+      setError('Vui lòng chọn Kỹ thuật viên phụ trách.');
       return;
     }
     const staff = technicianUsers.find(u => String(u.userId || u.id) === String(selectedStaffId));
@@ -1674,16 +1674,17 @@ export function StaffReportRepairModal(props) {
   return items.length > 1 ? <MultiInstrumentRepairReportModal {...props} items={items} /> : <SingleInstrumentRepairReportModal {...props} />;
 }
 
-export function OnSiteInstrumentReports({ reports = [] }) {
-  if (!reports.length) return null;
-  const repairedCount = reports.filter(report => report.repairResult === 'Repaired').length;
+export function OnSiteInstrumentReports({ reports }) {
+  const reportList = Array.isArray(reports) ? reports : [];
+  if (!reportList.length) return null;
+  const repairedCount = reportList.filter(report => report.repairResult === 'Repaired').length;
   return <section className="onsite-instrument-reports" aria-label="Kết quả sửa chữa từng đàn">
     <header className="onsite-results-header">
       <div><h3>Kết quả sửa chữa từng đàn</h3><p>Chi tiết công việc và linh kiện thực dùng theo serial.</p></div>
       <div className="onsite-results-counts"><span>{repairedCount}/{reports.length} đàn đã sửa</span>
         {repairedCount < reports.length && <span className="onsite-results-unrepaired">{reports.length - repairedCount} đàn không sửa được</span>}</div>
     </header>
-    <div className="onsite-results-grid">{reports.map((report, index) => {
+    <div className="onsite-results-grid">{reportList.map((report, index) => {
       const usedParts = (report.parts || []).filter(part => Number(part.usedQuantity) > 0);
       const repaired = report.repairResult === 'Repaired';
       return <article className={`onsite-result-card ${repaired ? 'is-repaired' : 'is-unrepaired'}`} key={report.instrumentId}>
@@ -2229,7 +2230,7 @@ function OwnerReviewRepairModal({ isOpen, onClose, onApproveRepaired, onApproveU
           <div className="report-summary-box">
             <div className="summary-item">
               <small>Nhân viên báo cáo:</small>
-              <strong>{onSiteRepair?.staffName || 'Repair Technician'}</strong>
+              <strong>{onSiteRepair?.staffName || 'Kỹ thuật viên'}</strong>
             </div>
             <div className="summary-item">
               <small>Thời gian báo cáo:</small>
@@ -2900,7 +2901,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
               <div className="repair-title-text">
                 <strong>Sửa chữa tận nơi</strong>
                 <span className="repair-staff-sub">
-                  Kỹ thuật viên: <b>{onSiteRepair.staffName || 'Repair Technician'}</b>
+                  Kỹ thuật viên: <b>{onSiteRepair.staffName || 'Kỹ thuật viên'}</b>
                   {onSiteRepair.deadline && <span> · Hạn xử lý: <b>{onSiteRepair.deadline}</b></span>}
                 </span>
               </div>
@@ -3316,7 +3317,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                 title={
                   isReturnInProgress
                     ? "Đang trong quy trình hoàn hàng trực tiếp — Không thể giao việc sửa chữa tận nơi"
-                    : "Giao việc cho Repair Technician đi sửa cho khách"
+                    : "Giao việc cho Kỹ thuật viên đi sửa cho khách"
                 }
               >
                 <Wrench size={16} /> Giao việc đi sửa chữa
@@ -3358,7 +3359,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
             directReturn.status === 'ReturnRequested' ? 'Đang chuyển hoàn về kho' :
             directReturn.status === 'ArrivedAtWarehouse' ? 'Hàng đã về kho, chờ chọn vị trí trong khu thanh lý' :
             'Kỹ thuật viên đang kiểm tra sản phẩm hoàn'
-          }). Các nút <strong>Xác nhận Đã giao</strong> và <strong>Giao việc Repair Technician</strong> tạm thời bị vô hiệu hóa.
+          }). Các nút <strong>Xác nhận Đã giao</strong> và <strong>Giao việc Kỹ thuật viên</strong> tạm thời bị vô hiệu hóa.
         </div>
       )}
 
@@ -3489,8 +3490,16 @@ export default function DispatchOrders({ embedded = false }) {
   const userRole = currentRole();
 
   const state = useBusinessLoad(async () => {
-    const [orders, locations, users, spareParts, handovers] = await Promise.all([
-      businessGet('dispatch-orders'),
+    // The order list is the only data required to decide whether this page has
+    // anything to render. Do not keep an empty page waiting for four unrelated
+    // master-data endpoints (one slow endpoint previously kept busy=true forever).
+    const orders = await businessGet('dispatch-orders');
+    const orderList = Array.isArray(orders) ? orders : [];
+    if (orderList.length === 0) {
+      return { orders: [], locations: [], users: [], spareParts: [], handovers: [] };
+    }
+
+    const [locations, users, spareParts, handovers] = await Promise.all([
       warehouseLocationService.getAll().catch(() => []),
       userService.getEveryUser().catch(() => ({ items: [] })),
       sparePartService.getAll().catch(() => []),
@@ -3500,7 +3509,7 @@ export default function DispatchOrders({ embedded = false }) {
     const handoverList = Array.isArray(handovers) ? handovers : (handovers?.items || []);
 
     return {
-      orders: Array.isArray(orders) ? orders : [],
+      orders: orderList,
       locations: Array.isArray(locations) ? locations : (locations?.items || []),
       users: users?.items || (Array.isArray(users) ? users : []),
       spareParts: Array.isArray(spareParts) ? spareParts : (spareParts?.items || []),

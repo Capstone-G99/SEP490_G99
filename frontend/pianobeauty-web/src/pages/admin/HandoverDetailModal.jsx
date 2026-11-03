@@ -252,8 +252,8 @@ export default function HandoverDetailModal({
           <div className="handover-detail-field">
             <User size={17} /><span>Nhân viên phụ trách</span>
             <strong style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <span>Warehouse Staff: {detail?.assignedStaffName || 'Chưa phân công'}</span>
-              <span>Repair Technician: {detail?.repairTechnicianNames?.join(', ') || 'Chưa phân công'}</span>
+              <span>Nhân viên kho: {detail?.assignedStaffName || 'Chưa phân công'}</span>
+              <span>Kỹ thuật viên: {detail?.repairTechnicianNames?.join(', ') || 'Chưa phân công'}</span>
             </strong>
           </div>
           <div className="handover-detail-field">

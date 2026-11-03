@@ -10,17 +10,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<long>(
-                name: "AssignedTechnicianId",
-                table: "ReceivingRecords",
-                type: "bigint",
-                nullable: true);
-
-            migrationBuilder.AddColumn<bool>(
-                name: "IsRepairable",
-                table: "ReceivingInstruments",
-                type: "tinyint(1)",
-                nullable: true);
+            // Some legacy/restored databases already contain part of this schema but
+            // do not have this migration in __EFMigrationsHistory. Keep the migration
+            // safe to run against both those databases and a clean database.
+            AddColumnIfMissing(migrationBuilder, "ReceivingRecords", "AssignedTechnicianId", "bigint NULL");
+            AddColumnIfMissing(migrationBuilder, "ReceivingInstruments", "IsRepairable", "tinyint(1) NULL");
 
             migrationBuilder.AlterColumn<string>(
                 name: "Remarks",
@@ -35,38 +29,48 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                 .Annotation("MySql:CharSet", "utf8mb4")
                 .OldAnnotation("MySql:CharSet", "utf8mb4");
 
-            migrationBuilder.AddColumn<long>(
-                name: "ReplacedByItemId",
-                table: "OutboundOrderItems",
-                type: "bigint",
-                nullable: true);
+            AddColumnIfMissing(migrationBuilder, "OutboundOrderItems", "ReplacedByItemId", "bigint NULL");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_ReceivingRecords_AssignedTechnicianId",
-                table: "ReceivingRecords",
-                column: "AssignedTechnicianId");
+            AddIndexIfMissing(migrationBuilder, "ReceivingRecords", "IX_ReceivingRecords_AssignedTechnicianId", "AssignedTechnicianId");
+            AddIndexIfMissing(migrationBuilder, "OutboundOrderItems", "IX_OutboundOrderItems_ReplacedByItemId", "ReplacedByItemId");
 
-            migrationBuilder.CreateIndex(
-                name: "IX_OutboundOrderItems_ReplacedByItemId",
-                table: "OutboundOrderItems",
-                column: "ReplacedByItemId");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_OutboundOrderItems_OutboundOrderItems_ReplacedByItemId",
-                table: "OutboundOrderItems",
-                column: "ReplacedByItemId",
-                principalTable: "OutboundOrderItems",
-                principalColumn: "OutboundOrderItemId",
-                onDelete: ReferentialAction.SetNull);
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_ReceivingRecords_Users_AssignedTechnicianId",
-                table: "ReceivingRecords",
-                column: "AssignedTechnicianId",
-                principalTable: "Users",
-                principalColumn: "UserId",
-                onDelete: ReferentialAction.SetNull);
+            AddForeignKeyIfMissing(migrationBuilder, "OutboundOrderItems",
+                "FK_OutboundOrderItems_OutboundOrderItems_ReplacedByItemId",
+                "ReplacedByItemId", "OutboundOrderItems", "OutboundOrderItemId");
+            AddForeignKeyIfMissing(migrationBuilder, "ReceivingRecords",
+                "FK_ReceivingRecords_Users_AssignedTechnicianId",
+                "AssignedTechnicianId", "Users", "UserId");
         }
+
+        private static void AddColumnIfMissing(
+            MigrationBuilder migrationBuilder, string table, string column, string definition)
+            => ExecuteIfMissing(
+                migrationBuilder,
+                $"SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{table}' AND COLUMN_NAME = '{column}'",
+                $"ALTER TABLE `{table}` ADD COLUMN `{column}` {definition}");
+
+        private static void AddIndexIfMissing(
+            MigrationBuilder migrationBuilder, string table, string index, string column)
+            => ExecuteIfMissing(
+                migrationBuilder,
+                $"SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{table}' AND INDEX_NAME = '{index}'",
+                $"CREATE INDEX `{index}` ON `{table}` (`{column}`)");
+
+        private static void AddForeignKeyIfMissing(
+            MigrationBuilder migrationBuilder, string table, string constraint, string column,
+            string principalTable, string principalColumn)
+            => ExecuteIfMissing(
+                migrationBuilder,
+                $"SELECT 1 FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = '{table}' AND CONSTRAINT_NAME = '{constraint}' AND CONSTRAINT_TYPE = 'FOREIGN KEY'",
+                $"ALTER TABLE `{table}` ADD CONSTRAINT `{constraint}` FOREIGN KEY (`{column}`) REFERENCES `{principalTable}` (`{principalColumn}`) ON DELETE SET NULL");
+
+        private static void ExecuteIfMissing(MigrationBuilder migrationBuilder, string existenceQuery, string command)
+            => migrationBuilder.Sql($"""
+                SET @migration_sql = IF(EXISTS({existenceQuery}), 'SELECT 1', '{command}');
+                PREPARE migration_stmt FROM @migration_sql;
+                EXECUTE migration_stmt;
+                DEALLOCATE PREPARE migration_stmt;
+                """);
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)

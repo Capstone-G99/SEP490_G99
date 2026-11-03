@@ -19,6 +19,7 @@ import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import { getCurrentUser } from "../../api/authStorage.js";
 import warehouseTransferService, { isTaskAssignedToUser } from "../../services/warehouseTransferService";
+import { formatDateTime } from "../../utils/dateUtils";
 import "./WarehouseTransferTasks.css";
 
 export default function WarehouseTransferTasks() {
@@ -324,7 +325,7 @@ export default function WarehouseTransferTasks() {
                         <td>
                           <strong>{task.assignedBy || "Owner"}</strong>
                           <div style={{ fontSize: "11px", color: "#64748b" }}>
-                            {new Date(task.assignedAt).toLocaleDateString("vi-VN")}
+                            {formatDateTime(task.assignedAt)}
                           </div>
                         </td>
                         <td>
@@ -362,12 +363,12 @@ export default function WarehouseTransferTasks() {
                           ) : task.status === "Cancelled" ? (
                             <div style={{ fontSize: "11px", color: "#b91c1c", fontWeight: 600 }}>
                               <div>Đã hủy bởi: {task.cancelledBy || "Owner"}</div>
-                              <div>{task.cancelledAt ? new Date(task.cancelledAt).toLocaleDateString("vi-VN") : ""}</div>
+                              <div>{formatDateTime(task.cancelledAt, "")}</div>
                             </div>
                           ) : (
                             <div style={{ fontSize: "11px", color: "#059669", fontWeight: 600 }}>
                               <div>Hoàn thành bởi: {task.completedBy || "Staff"}</div>
-                              <div>{new Date(task.completedAt).toLocaleDateString("vi-VN")}</div>
+                              <div>{formatDateTime(task.completedAt)}</div>
                             </div>
                           )}
                         </td>

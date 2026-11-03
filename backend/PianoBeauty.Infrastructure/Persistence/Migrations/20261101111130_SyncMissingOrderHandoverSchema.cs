@@ -12,198 +12,96 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<long>(
-                name: "RepairOrderId",
-                table: "OutboundOrderItems",
-                type: "bigint",
-                nullable: true);
+            AddColumnIfMissing(migrationBuilder, "OutboundOrderItems", "RepairOrderId", "bigint NULL");
 
-            migrationBuilder.AddColumn<string>(
-                name: "compensation_note",
-                table: "commercial_invoices",
-                type: "longtext",
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
+            AddColumnIfMissing(migrationBuilder, "commercial_invoices", "compensation_note", "longtext CHARACTER SET utf8mb4 NULL");
+            AddColumnIfMissing(migrationBuilder, "commercial_invoices", "compensation_status", "varchar(50) CHARACTER SET utf8mb4 NULL");
+            AddColumnIfMissing(migrationBuilder, "commercial_invoices", "exchange_rate", "decimal(18,4) NULL");
+            AddColumnIfMissing(migrationBuilder, "commercial_invoices", "final_total_amount", "decimal(18,2) NULL");
+            AddColumnIfMissing(migrationBuilder, "commercial_invoices", "receiving_code", "varchar(100) CHARACTER SET utf8mb4 NULL");
+            AddColumnIfMissing(migrationBuilder, "commercial_invoices", "receiving_record_id", "bigint NULL");
+            AddColumnIfMissing(migrationBuilder, "commercial_invoices", "receiving_record_json", "longtext CHARACTER SET utf8mb4 NULL");
+            AddColumnIfMissing(migrationBuilder, "commercial_invoices", "shortage_deducted_amount", "decimal(18,2) NULL");
+            AddColumnIfMissing(migrationBuilder, "commercial_invoices", "shortage_resolution", "varchar(50) CHARACTER SET utf8mb4 NULL");
 
-            migrationBuilder.AddColumn<string>(
-                name: "compensation_status",
-                table: "commercial_invoices",
-                type: "varchar(50)",
-                maxLength: 50,
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
+            migrationBuilder.Sql("""
+                CREATE TABLE IF NOT EXISTS `orderhandovers` (
+                    `OrderHandoverId` bigint NOT NULL AUTO_INCREMENT,
+                    `HandoverCode` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
+                    `SaleStaffId` bigint NOT NULL,
+                    `CustomerName` varchar(255) CHARACTER SET utf8mb4 NOT NULL,
+                    `CustomerPhone` varchar(50) CHARACTER SET utf8mb4 NULL,
+                    `DeliveryAddress` varchar(500) CHARACTER SET utf8mb4 NULL,
+                    `SalesChannel` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
+                    `ExpectedDeliveryDate` datetime(6) NULL,
+                    `Status` varchar(50) CHARACTER SET utf8mb4 NOT NULL,
+                    `Notes` longtext CHARACTER SET utf8mb4 NULL,
+                    `OutboundOrderId` bigint NULL,
+                    `CreatedAt` datetime(6) NOT NULL,
+                    `UpdatedAt` datetime(6) NOT NULL,
+                    CONSTRAINT `PK_orderhandovers` PRIMARY KEY (`OrderHandoverId`),
+                    CONSTRAINT `FK_orderhandovers_OutboundOrders_OutboundOrderId` FOREIGN KEY (`OutboundOrderId`) REFERENCES `OutboundOrders` (`OutboundOrderId`) ON DELETE SET NULL,
+                    CONSTRAINT `FK_orderhandovers_Users_SaleStaffId` FOREIGN KEY (`SaleStaffId`) REFERENCES `Users` (`UserId`) ON DELETE RESTRICT
+                ) CHARACTER SET=utf8mb4;
+                """);
 
-            migrationBuilder.AddColumn<decimal>(
-                name: "exchange_rate",
-                table: "commercial_invoices",
-                type: "decimal(18,4)",
-                precision: 18,
-                scale: 4,
-                nullable: true);
+            migrationBuilder.Sql("""
+                CREATE TABLE IF NOT EXISTS `orderhandoveritems` (
+                    `OrderHandoverItemId` bigint NOT NULL AUTO_INCREMENT,
+                    `OrderHandoverId` bigint NOT NULL,
+                    `InstrumentId` bigint NOT NULL,
+                    `SalePrice` decimal(18,2) NULL,
+                    `Notes` varchar(500) CHARACTER SET utf8mb4 NULL,
+                    CONSTRAINT `PK_orderhandoveritems` PRIMARY KEY (`OrderHandoverItemId`),
+                    CONSTRAINT `FK_orderhandoveritems_Instruments_InstrumentId` FOREIGN KEY (`InstrumentId`) REFERENCES `Instruments` (`InstrumentId`) ON DELETE RESTRICT,
+                    CONSTRAINT `FK_orderhandoveritems_orderhandovers_OrderHandoverId` FOREIGN KEY (`OrderHandoverId`) REFERENCES `orderhandovers` (`OrderHandoverId`) ON DELETE CASCADE
+                ) CHARACTER SET=utf8mb4;
+                """);
 
-            migrationBuilder.AddColumn<decimal>(
-                name: "final_total_amount",
-                table: "commercial_invoices",
-                type: "decimal(18,2)",
-                precision: 18,
-                scale: 2,
-                nullable: true);
+            AddIndexIfMissing(migrationBuilder, "OutboundOrderItems",
+                "IX_OutboundOrderItems_RepairOrderId", "RepairOrderId");
 
-            migrationBuilder.AddColumn<string>(
-                name: "receiving_code",
-                table: "commercial_invoices",
-                type: "varchar(100)",
-                maxLength: 100,
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
+            AddIndexIfMissing(migrationBuilder, "orderhandoveritems", "IX_orderhandoveritems_InstrumentId", "InstrumentId");
+            AddIndexIfMissing(migrationBuilder, "orderhandoveritems", "IX_orderhandoveritems_OrderHandoverId", "OrderHandoverId");
+            AddIndexIfMissing(migrationBuilder, "orderhandovers", "IX_orderhandovers_HandoverCode", "HandoverCode", unique: true);
+            AddIndexIfMissing(migrationBuilder, "orderhandovers", "IX_orderhandovers_OutboundOrderId", "OutboundOrderId");
+            AddIndexIfMissing(migrationBuilder, "orderhandovers", "IX_orderhandovers_SaleStaffId", "SaleStaffId");
+            AddIndexIfMissing(migrationBuilder, "orderhandovers", "IX_orderhandovers_Status", "Status");
 
-            migrationBuilder.AddColumn<long>(
-                name: "receiving_record_id",
-                table: "commercial_invoices",
-                type: "bigint",
-                nullable: true);
-
-            migrationBuilder.AddColumn<string>(
-                name: "receiving_record_json",
-                table: "commercial_invoices",
-                type: "longtext",
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
-
-            migrationBuilder.AddColumn<decimal>(
-                name: "shortage_deducted_amount",
-                table: "commercial_invoices",
-                type: "decimal(18,2)",
-                precision: 18,
-                scale: 2,
-                nullable: true);
-
-            migrationBuilder.AddColumn<string>(
-                name: "shortage_resolution",
-                table: "commercial_invoices",
-                type: "varchar(50)",
-                maxLength: 50,
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
-
-            migrationBuilder.CreateTable(
-                name: "orderhandovers",
-                columns: table => new
-                {
-                    OrderHandoverId = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("MySql:ValueGenerationStrategy", MySqlValueGenerationStrategy.IdentityColumn),
-                    HandoverCode = table.Column<string>(type: "varchar(100)", maxLength: 100, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    SaleStaffId = table.Column<long>(type: "bigint", nullable: false),
-                    CustomerName = table.Column<string>(type: "varchar(255)", maxLength: 255, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    CustomerPhone = table.Column<string>(type: "varchar(50)", maxLength: 50, nullable: true)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    DeliveryAddress = table.Column<string>(type: "varchar(500)", maxLength: 500, nullable: true)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    SalesChannel = table.Column<string>(type: "varchar(100)", maxLength: 100, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    ExpectedDeliveryDate = table.Column<DateTime>(type: "datetime(6)", nullable: true),
-                    Status = table.Column<string>(type: "varchar(50)", maxLength: 50, nullable: false)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    Notes = table.Column<string>(type: "longtext", nullable: true)
-                        .Annotation("MySql:CharSet", "utf8mb4"),
-                    OutboundOrderId = table.Column<long>(type: "bigint", nullable: true),
-                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
-                    UpdatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_orderhandovers", x => x.OrderHandoverId);
-                    table.ForeignKey(
-                        name: "FK_orderhandovers_OutboundOrders_OutboundOrderId",
-                        column: x => x.OutboundOrderId,
-                        principalTable: "OutboundOrders",
-                        principalColumn: "OutboundOrderId",
-                        onDelete: ReferentialAction.SetNull);
-                    table.ForeignKey(
-                        name: "FK_orderhandovers_Users_SaleStaffId",
-                        column: x => x.SaleStaffId,
-                        principalTable: "Users",
-                        principalColumn: "UserId",
-                        onDelete: ReferentialAction.Restrict);
-                })
-                .Annotation("MySql:CharSet", "utf8mb4");
-
-            migrationBuilder.CreateTable(
-                name: "orderhandoveritems",
-                columns: table => new
-                {
-                    OrderHandoverItemId = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("MySql:ValueGenerationStrategy", MySqlValueGenerationStrategy.IdentityColumn),
-                    OrderHandoverId = table.Column<long>(type: "bigint", nullable: false),
-                    InstrumentId = table.Column<long>(type: "bigint", nullable: false),
-                    SalePrice = table.Column<decimal>(type: "decimal(18,2)", precision: 18, scale: 2, nullable: true),
-                    Notes = table.Column<string>(type: "varchar(500)", maxLength: 500, nullable: true)
-                        .Annotation("MySql:CharSet", "utf8mb4")
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_orderhandoveritems", x => x.OrderHandoverItemId);
-                    table.ForeignKey(
-                        name: "FK_orderhandoveritems_Instruments_InstrumentId",
-                        column: x => x.InstrumentId,
-                        principalTable: "Instruments",
-                        principalColumn: "InstrumentId",
-                        onDelete: ReferentialAction.Restrict);
-                    table.ForeignKey(
-                        name: "FK_orderhandoveritems_orderhandovers_OrderHandoverId",
-                        column: x => x.OrderHandoverId,
-                        principalTable: "orderhandovers",
-                        principalColumn: "OrderHandoverId",
-                        onDelete: ReferentialAction.Cascade);
-                })
-                .Annotation("MySql:CharSet", "utf8mb4");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_OutboundOrderItems_RepairOrderId",
-                table: "OutboundOrderItems",
-                column: "RepairOrderId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_orderhandoveritems_InstrumentId",
-                table: "orderhandoveritems",
-                column: "InstrumentId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_orderhandoveritems_OrderHandoverId",
-                table: "orderhandoveritems",
-                column: "OrderHandoverId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_orderhandovers_HandoverCode",
-                table: "orderhandovers",
-                column: "HandoverCode",
-                unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_orderhandovers_OutboundOrderId",
-                table: "orderhandovers",
-                column: "OutboundOrderId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_orderhandovers_SaleStaffId",
-                table: "orderhandovers",
-                column: "SaleStaffId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_orderhandovers_Status",
-                table: "orderhandovers",
-                column: "Status");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_OutboundOrderItems_RepairOrders_RepairOrderId",
-                table: "OutboundOrderItems",
-                column: "RepairOrderId",
-                principalTable: "RepairOrders",
-                principalColumn: "RepairOrderId",
-                onDelete: ReferentialAction.SetNull);
+            AddForeignKeyIfMissing(migrationBuilder, "OutboundOrderItems",
+                "FK_OutboundOrderItems_RepairOrders_RepairOrderId",
+                "RepairOrderId", "RepairOrders", "RepairOrderId");
         }
+
+        private static void AddColumnIfMissing(
+            MigrationBuilder migrationBuilder, string table, string column, string definition)
+            => ExecuteIfMissing(
+                migrationBuilder,
+                $"SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{table}' AND COLUMN_NAME = '{column}'",
+                $"ALTER TABLE `{table}` ADD COLUMN `{column}` {definition}");
+
+        private static void AddIndexIfMissing(
+            MigrationBuilder migrationBuilder, string table, string index, string column, bool unique = false)
+            => ExecuteIfMissing(
+                migrationBuilder,
+                $"SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{table}' AND INDEX_NAME = '{index}'",
+                $"CREATE {(unique ? "UNIQUE " : string.Empty)}INDEX `{index}` ON `{table}` (`{column}`)");
+
+        private static void AddForeignKeyIfMissing(
+            MigrationBuilder migrationBuilder, string table, string constraint, string column,
+            string principalTable, string principalColumn)
+            => ExecuteIfMissing(
+                migrationBuilder,
+                $"SELECT 1 FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = '{table}' AND CONSTRAINT_NAME = '{constraint}' AND CONSTRAINT_TYPE = 'FOREIGN KEY'",
+                $"ALTER TABLE `{table}` ADD CONSTRAINT `{constraint}` FOREIGN KEY (`{column}`) REFERENCES `{principalTable}` (`{principalColumn}`) ON DELETE SET NULL");
+
+        private static void ExecuteIfMissing(MigrationBuilder migrationBuilder, string existenceQuery, string command)
+            => migrationBuilder.Sql($"""
+                SET @migration_sql = IF(EXISTS({existenceQuery}), 'SELECT 1', '{command}');
+                PREPARE migration_stmt FROM @migration_sql;
+                EXECUTE migration_stmt;
+                DEALLOCATE PREPARE migration_stmt;
+                """);
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)

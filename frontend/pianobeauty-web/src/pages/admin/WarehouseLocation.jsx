@@ -29,6 +29,7 @@ export const getInstrumentZoneName = (loc) => {
     if (z.toLowerCase() === 'mới' || z.toUpperCase() === 'NEW') return 'Khu vực Đàn Mới';
     if (z.toLowerCase() === 'cũ' || z.toUpperCase() === 'USED') return 'Khu vực Đàn Cũ';
     if (z.toLowerCase() === 'thanh lý' || z.toUpperCase() === 'LIQUIDATION') return 'Khu vực Đàn Thanh Lý';
+    if (z.toLowerCase() === 'đã sửa chữa' || z.toUpperCase() === 'REPAIRED') return 'Khu vực Đàn Đã Sửa Chữa';
     if (z.toLowerCase() === 'phụ kiện' || z.toUpperCase() === 'ACCESSORY') return 'Khu vực Phụ Kiện';
     return z;
   }
@@ -109,7 +110,17 @@ export const CATEGORY_CONFIG = {
     bgColor: '#fffbeb',
     borderColor: '#fde68a',
     icon: '🏷️',
-    hasCells: false,
+    hasCells: true,
+  },
+  REPAIRED: {
+    key: 'REPAIRED',
+    label: 'Đã Sửa Chữa',
+    fullLabel: 'Đàn Đã Sửa Chữa',
+    color: '#0891b2',
+    bgColor: '#ecfeff',
+    borderColor: '#a5f3fc',
+    icon: '🛠️',
+    hasCells: true,
   },
   ACCESSORY: {
     key: 'ACCESSORY',
@@ -119,7 +130,7 @@ export const CATEGORY_CONFIG = {
     bgColor: '#f0f9ff',
     borderColor: '#bae6fd',
     icon: '📦',
-    hasCells: false,
+    hasCells: true,
   },
 };
 
@@ -132,6 +143,9 @@ export const getCategoryKey = (loc) => {
   if (d.includes('[CAT:LIQUIDATION]') || z.includes('THANH') || z.includes('LIQUIDATION') || d.includes('THANH LÝ') || c.startsWith('TL-') || (!loc?.rack && c.startsWith('TL'))) {
     return 'LIQUIDATION';
   }
+  if (d.includes('[CAT:REPAIRED]') || z.includes('ĐÃ SỬA') || z.includes('DA SUA') || z.includes('REPAIRED') || c.startsWith('REP-')) {
+    return 'REPAIRED';
+  }
   if (d.includes('[CAT:ACCESSORY]') || z.includes('PHỤ KIỆN') || z.includes('PHU KIEN') || z.includes('ACCESSORY') || d.includes('PHỤ KIỆN') || c.startsWith('PK-') || (!loc?.rack && c.startsWith('PK'))) {
     return 'ACCESSORY';
   }
@@ -142,6 +156,7 @@ export const getCategoryKey = (loc) => {
     return 'NEW';
   }
   if (a.includes('THANH LÝ')) return 'LIQUIDATION';
+  if (a.includes('ĐÃ SỬA') || a.includes('DA SUA')) return 'REPAIRED';
   if (a.includes('PHỤ KIỆN')) return 'ACCESSORY';
   if (a.includes('CŨ')) return 'USED';
   return 'NEW';

@@ -9,12 +9,15 @@ export default function GlobalModal() {
   const [inputError, setInputError] = useState('');
 
   const inputRef = useRef(null);
+  const inputValueRef = useRef('');
   const confirmBtnRef = useRef(null);
 
   useEffect(() => {
     const unregister = registerModalHandler((data) => {
       setModalData(data);
-      setInputValue(data.defaultValue || '');
+      const defaultValue = data.defaultValue || '';
+      inputValueRef.current = defaultValue;
+      setInputValue(defaultValue);
       setInputError('');
     });
     return unregister;
@@ -57,7 +60,7 @@ export default function GlobalModal() {
       clearTimeout(timer);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [modalData, inputValue]);
+  }, [modalData]);
 
   if (!modalData) return null;
 
@@ -77,7 +80,7 @@ export default function GlobalModal() {
     const { resolve, type, required } = modalData;
 
     if (type === 'prompt') {
-      const val = inputValue.trim();
+      const val = inputValueRef.current.trim();
       if (required && !val) {
         setInputError('Vui lòng nhập nội dung trước khi xác nhận.');
         return;
@@ -159,6 +162,7 @@ export default function GlobalModal() {
                   value={inputValue}
                   placeholder={modalData.placeholder}
                   onChange={(e) => {
+                    inputValueRef.current = e.target.value;
                     setInputValue(e.target.value);
                     if (inputError) setInputError('');
                   }}
@@ -171,6 +175,7 @@ export default function GlobalModal() {
                   value={inputValue}
                   placeholder={modalData.placeholder}
                   onChange={(e) => {
+                    inputValueRef.current = e.target.value;
                     setInputValue(e.target.value);
                     if (inputError) setInputError('');
                   }}

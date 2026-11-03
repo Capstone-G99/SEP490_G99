@@ -43,6 +43,7 @@ import { warehouseLocationService } from "../../api/masterDataService.js";
 import instrumentService from "../../api/instrumentService.js";
 import sparePartService from "../../api/sparePartService.js";
 import accessoryService from "../../api/accessoryService.js";
+import { formatDateTime } from "../../utils/dateUtils";
 import userService from "../../api/userService.js";
 import { getCurrentUser } from "../../api/authStorage.js";
 import { notificationService } from "../../services/notificationService";
@@ -795,7 +796,7 @@ export default function InventoryTaskAssignment() {
     // Tự động gửi thông báo đến tài khoản của Nhân viên kho phụ trách (Warehouse Staff)
     try {
       const deadlineText = createdTask.deadline
-        ? new Date(createdTask.deadline).toLocaleDateString("vi-VN")
+        ? formatDateTime(createdTask.deadline)
         : "Sớm nhất";
       notificationService.add({
         dedupKey: `audit_assigned_${createdTask.id}`,
@@ -1258,7 +1259,7 @@ export default function InventoryTaskAssignment() {
                         <td>
                           <span className="task-id-code">{task.id}</span>
                           <div className="task-created-time">
-                            {new Date(task.createdAt).toLocaleDateString("vi-VN")}
+                            {formatDateTime(task.createdAt)}
                           </div>
                         </td>
                         <td>
@@ -1287,7 +1288,7 @@ export default function InventoryTaskAssignment() {
                         <td>
                           <div className={`deadline-cell ${overdue ? "text-danger" : ""}`}>
                             <Clock size={13} />
-                            <span>{task.deadline ? new Date(task.deadline).toLocaleDateString("vi-VN") : "—"}</span>
+                            <span>{formatDateTime(task.deadline)}</span>
                           </div>
                         </td>
                         <td>{getStatusBadge(task.status, task)}</td>
@@ -1799,8 +1800,8 @@ export default function InventoryTaskAssignment() {
                 <h2>{reviewTask.title}</h2>
                 <p>
                   Nhân viên: <strong>{reviewTask.staffName}</strong> • Giao lúc:{" "}
-                  {new Date(reviewTask.createdAt).toLocaleDateString("vi-VN")} • Hạn:{" "}
-                  {reviewTask.deadline ? new Date(reviewTask.deadline).toLocaleDateString("vi-VN") : "—"}
+                  {formatDateTime(reviewTask.createdAt)} • Hạn:{" "}
+                  {formatDateTime(reviewTask.deadline)}
                 </p>
               </div>
               <button
@@ -2131,7 +2132,7 @@ export default function InventoryTaskAssignment() {
                   <ShieldCheck size={20} className="text-success" />
                   <div>
                     <strong>Đã phê duyệt bởi: {reviewTask.approvedBy || "Quản lý kho"}</strong>
-                    <p>Thời gian: {new Date(reviewTask.approvedAt).toLocaleString("vi-VN")}</p>
+                    <p>Thời gian: {formatDateTime(reviewTask.approvedAt)}</p>
                     {reviewTask.managerNotes && (
                       <p className="mt-1">Ý kiến chỉ đạo: <em>{reviewTask.managerNotes}</em></p>
                     )}

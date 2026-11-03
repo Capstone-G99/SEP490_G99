@@ -22,6 +22,7 @@ import { sparePartReceiptToReceivingRecord } from "../../services/sparePartRecei
 import { groupSpareParts } from "../../services/sparePartGrouping";
 import { invoiceService, isBenchItem } from "../../services/invoiceService";
 import { resolveReceivingMasterData } from "../../services/receivingMasterData";
+import { formatDateTime } from "../../utils/dateUtils";
 import { getReceivingCondition, getReceivingLocation, formatReceivingLocation, snapshotReceivingLocation } from "../../services/receivingSnapshot";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
@@ -3920,9 +3921,7 @@ export default function SupplierBatchManagement() {
     ...purchaseProposals.flatMap((proposal) => proposal.items || []).map((item) => item.instrumentName),
     ...Object.values(batchDetails).flatMap((batch) => batch.batchItems || []).map((item) => item.instrumentName),
   ].filter(Boolean))];
-  const formatDate = (value) => value
-    ? new Intl.DateTimeFormat("vi-VN").format(new Date(value))
-    : "-";
+  const formatDate = (value) => formatDateTime(value, "-");
 
   // Ngày nhận là ngày tạo phiếu nhập kho chứ không phải ngày trên Invoice
   const getRecordReceivedDate = (record) => {
