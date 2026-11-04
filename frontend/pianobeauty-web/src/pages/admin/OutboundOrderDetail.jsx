@@ -22,6 +22,8 @@ import { isOwner } from '../business/businessHooks';
 import outboundOrderService from '../../api/outboundOrderService';
 import instrumentService from '../../api/instrumentService';
 import orderHandoverService from '../../api/orderHandoverService';
+import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
+import { getHandoverCancellationReason } from '../../utils/handoverCancellation';
 import userService from '../../api/userService';
 import modal from '../../services/modalService';
 import { notificationService } from '../../services/notificationService';
@@ -378,6 +380,7 @@ export default function OutboundOrderDetail() {
       enrichedData = {
         ...enrichedData,
         accessoryItems,
+        cancellationReason: getHandoverCancellationReason(linkedHandover),
         expectedDeliveryDate: linkedHandover
           ? (linkedHandover.expectedDeliveryDate || null)
           : undefined,
@@ -1498,6 +1501,12 @@ export default function OutboundOrderDetail() {
                   </div>
                 </div>
 
+                {detail.status === 'Cancelled' && (
+                  <div className="outbound-detail-note">
+                    <span>Lý do hủy</span>
+                    <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{detail.cancellationReason || 'Không có lý do được ghi nhận'}</p>
+                  </div>
+                )}
                 {displayOutboundRemarks(detail.remarks) && (
                   <div className="outbound-detail-note">
                     <span>Ghi chú & Lịch sử báo cáo</span>
@@ -1559,7 +1568,7 @@ export default function OutboundOrderDetail() {
                             <Fragment key={item.outboundOrderItemId || index}>
                               <tr
                                 style={item.removedFromHandover ? { opacity: 0.55, textDecoration: 'line-through' } : undefined}
-                                title={item.removedFromHandover ? 'Sản phẩm đã bị Sale Staff xóa khỏi đơn; chờ xác nhận xếp lại kho.' : undefined}
+                                title={item.removedFromHandover ? 'Sản phẩm đã bị Sale Staff xóa khỏi đơn; không cần soạn để xuất hàng.' : undefined}
                               >
                                 <td><strong>{index + 1}</strong></td>
                                 <td className="outbound-serial-cell">
@@ -1886,6 +1895,7 @@ export default function OutboundOrderDetail() {
                   </table>
                 </div>
               </section>
+              {canManage && <RemovedOrderInstruments items={detail.allItems || []} />}
             </>
           )}
 

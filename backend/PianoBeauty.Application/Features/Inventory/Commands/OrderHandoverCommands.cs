@@ -362,8 +362,11 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
 
-    public UpdateOrderHandoverCommandHandler(IUnitOfWork uow, ICurrentUserService currentUser)
+    private readonly IRepairPartRepository? _repairParts;
+
+    public UpdateOrderHandoverCommandHandler(IUnitOfWork uow, ICurrentUserService currentUser, IRepairPartRepository? repairParts = null)
     {
+        _repairParts = repairParts;
         _uow = uow;
         _currentUser = currentUser;
     }
@@ -485,13 +488,10 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
                 if (item.RepairOrderId.HasValue)
                 {
                     var repairOrder = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
-                    if (repairOrder != null && repairOrder.Status is not ("COMPLETED" or "CANCELLED" or "UNREPAIRABLE"))
+                    if (repairOrder != null)
                     {
-                        var continuationNote = $"Tiếp tục kiểm định độc lập sau khi Sale xóa đàn khỏi đơn bàn giao {handover.HandoverCode}.";
-                        if (!string.Equals(repairOrder.Notes, continuationNote, StringComparison.Ordinal))
-                            repairOrder.Notes = string.IsNullOrWhiteSpace(repairOrder.Notes)
-                                ? continuationNote : $"{repairOrder.Notes}\n{continuationNote}";
-                        repairOrder.UpdatedAt = now;
+                        await RepairCancellation.ApplyAsync(repairOrder,
+                            $"Sale bỏ sản phẩm khỏi đơn bàn giao {handover.HandoverCode}.", _repairParts, ct);
                         await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
                     }
                 }
@@ -541,7 +541,9 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
                     continue;
                 }
 
-                outbound.Items.Remove(item);
+                // Retain both new and used pianos for Sale/Owner removal history.
+                item.Status = null;
+                item.Notes = $"{item.Notes}\n[REMOVED_FROM_HANDOVER]\n[RELEASED_FROM_HANDOVER]";
                 if (instrument != null)
                 {
                     var condition = InventoryLifecycle.NormalizeCondition(instrument.Condition);
@@ -739,6 +741,16 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
                 handover.Status = "PENDING";
             }
             else if (outbound.Status == "Inspected") outbound.Status = "Picking";
+            if (outbound.Status == "Assigned")
+            {
+                var remainingRepairs = await _uow.RepairOrders.GetByInstrumentIdsAsync(
+                    outbound.Items.Select(item => item.InstrumentId).Distinct().ToList(), ct);
+                if (OutboundRepairReadiness.IsReady(outbound, remainingRepairs))
+                {
+                    outbound.Status = "Picking";
+                    handover.Status = "PICKING";
+                }
+            }
             outbound.UpdatedAt = now;
             await _uow.OutboundOrders.UpdateAsync(outbound, ct);
             await _uow.OrderHandovers.UpdateAsync(handover, ct);
@@ -768,9 +780,12 @@ public sealed class CancelOrderHandoverCommandHandler : IRequestHandler<CancelOr
     private readonly IUserRepository? _users;
     private readonly IRepairDetailRepository? _repairDetails;
 
+    private readonly IRepairPartRepository? _repairParts;
+
     public CancelOrderHandoverCommandHandler(IUnitOfWork uow, ICurrentUserService currentUser, IUserRepository? users = null,
-        IRepairDetailRepository? repairDetails = null)
+        IRepairDetailRepository? repairDetails = null, IRepairPartRepository? repairParts = null)
     {
+        _repairParts = repairParts;
         _uow = uow;
         _currentUser = currentUser;
         _users = users;
@@ -850,29 +865,12 @@ public sealed class CancelOrderHandoverCommandHandler : IRequestHandler<CancelOr
                     if (item.RepairOrderId.HasValue)
                     {
                         var repairOrder = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
-                        var hasInspectionReport = repairOrder?.Status is "PENDING_REVIEW" or "APPROVED" or "IN_PROGRESS" or "PENDING_QA";
-                        if (!hasInspectionReport && repairOrder != null && _repairDetails != null)
+                        if (repairOrder != null)
                         {
-                            var reports = await _repairDetails.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: ct);
-                            hasInspectionReport = reports.Any(detail => detail.Status is "PENDING_REVIEW" or "APPROVED" or "IN_PROGRESS" or "COMPLETED");
-                        }
-                        if (!hasInspectionReport && repairOrder != null && repairOrder.Status is not ("COMPLETED" or "CANCELLED" or "UNREPAIRABLE"))
-                        {
-                            repairOrder.Status = "CANCELLED";
-                            repairOrder.Notes = string.IsNullOrWhiteSpace(repairOrder.Notes)
-                                ? $"Hủy do đơn bàn giao {handover.HandoverCode} đã bị Owner hủy."
-                                : $"{repairOrder.Notes}\nHủy do đơn bàn giao {handover.HandoverCode} đã bị Owner hủy.";
-                            repairOrder.UpdatedAt = now;
+                            await RepairCancellation.ApplyAsync(repairOrder,
+                                $"Đơn bàn giao {handover.HandoverCode} đã hủy.", _repairParts, ct);
                             await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
-                        }
-                        else if (hasInspectionReport && repairOrder != null)
-                        {
-                            var continuationNote = $"Tiếp tục xử lý báo cáo kiểm định đã tạo dù đơn bàn giao {handover.HandoverCode} đã hủy.";
-                            repairOrder.Notes = string.IsNullOrWhiteSpace(repairOrder.Notes)
-                                ? continuationNote : $"{repairOrder.Notes}\n{continuationNote}";
-                            repairOrder.UpdatedAt = now;
-                            await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
-                            if (instrument != null)
+                            if (instrument != null && repairOrder.Status is not ("COMPLETED" or "CANCELLED" or "UNREPAIRABLE"))
                             {
                                 instrument.Status = "Out-for-repair";
                                 instrument.UpdatedAt = now;

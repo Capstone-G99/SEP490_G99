@@ -183,6 +183,17 @@ export default function RepairManagement() {
     );
   };
 
+  const formatRepairStatus = (repair) => (
+    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6 }}>
+      {repair.isSourceCancelled && repair.status !== 'CANCELLED' && formatStatusPill('CANCELLED')}
+      {formatStatusPill(repair.status)}
+      {repair.isSourceCancelled && repair.canContinueAfterCancellation
+        && !['COMPLETED', 'CANCELLED', 'UNREPAIRABLE'].includes(repair.status) && (
+          <span className="repair-status-pill in_progress"><Wrench size={12} /> Tiếp tục sửa</span>
+        )}
+    </span>
+  );
+
   // Filter logic
   const keyword = search.trim().toLowerCase();
   const filteredRepairs = useMemo(() => {
@@ -379,7 +390,7 @@ export default function RepairManagement() {
                     </div>
                     <div>
                       <span>Trạng thái đơn</span>
-                      <div>{formatStatusPill(linkedOrder.status)}</div>
+                      <div>{formatRepairStatus(linkedOrder)}</div>
                     </div>
                     <div>
                       <span>Ngày tiếp nhận</span>
@@ -609,7 +620,7 @@ export default function RepairManagement() {
                                   {requestNotes || '—'}
                                 </span>
                               </td>
-                              <td>{formatStatusPill(r.status)}</td>
+                              <td>{formatRepairStatus(r)}</td>
                               <td style={{ textAlign: 'center' }}>
                                 <div className="repair-row-actions" style={{ justifyContent: 'center' }}>
                                   <button

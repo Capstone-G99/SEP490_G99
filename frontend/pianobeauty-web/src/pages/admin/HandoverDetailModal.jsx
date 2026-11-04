@@ -5,6 +5,8 @@ import outboundOrderService from '../../api/outboundOrderService';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime as formatDate } from '../../utils/dateUtils';
 import modal from '../../services/modalService';
+import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
+import { getHandoverCancellationReason, getHandoverSaleNotes } from '../../utils/handoverCancellation';
 
 const parseAccessoryInspection = (notes = '') => {
   const match = String(notes).match(/^\[OUTBOUND_PICKING:status=(pass|missing);available=(\d+)\](?:\r?\n)?/i);
@@ -28,6 +30,8 @@ export default function HandoverDetailModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [submittingOutbound, setSubmittingOutbound] = useState(false);
+  const saleNotes = getHandoverSaleNotes(detail);
+  const cancellationReason = getHandoverCancellationReason(detail);
 
   useEffect(() => {
     if (!handoverSummary?.orderHandoverId) return;
@@ -67,6 +71,7 @@ export default function HandoverDetailModal({
                 ...(outbound?.items || []).map((item) => item.repairTechnicianName),
               ].filter(Boolean))),
               outboundOrder: outbound,
+              removedInstrumentItems: outbound?.allItems || outbound?.items || [],
               items: (data.items || []).map((item) => {
                 if (item.itemType === 'ACCESSORY' || item.accessoryId) {
                   return { ...item, accessoryInspection: parseAccessoryInspection(item.notes) };
@@ -273,10 +278,16 @@ export default function HandoverDetailModal({
           </div>
         </div>
 
-        {detail?.notes && (
+        {(detail?.status === 'CANCELLED' || cancellationReason) && (
+          <div className="outbound-detail-note" style={{ margin: '0 24px 16px' }}>
+            <span>Lý do hủy</span>
+            <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{cancellationReason || 'Không có lý do được ghi nhận'}</p>
+          </div>
+        )}
+        {saleNotes && (
           <div className="outbound-detail-note" style={{ margin: '0 24px 16px' }}>
             <span>Ghi chú từ Sale Staff</span>
-            <p>{detail.notes}</p>
+            <p style={{ whiteSpace: 'pre-wrap' }}>{saleNotes}</p>
           </div>
         )}
 
@@ -332,6 +343,8 @@ export default function HandoverDetailModal({
             </table>
           </div>
         </div>
+
+        <RemovedOrderInstruments items={detail?.removedInstrumentItems || []} />
 
         {/* Modal Action Buttons */}
         <div className="handover-detail-footer">

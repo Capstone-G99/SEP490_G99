@@ -33,6 +33,37 @@ public class OutboundLifecycleTests
         { OrderCode = "OUT", OutboundDate = DateTime.UtcNow, Status = status });
 
     [Theory]
+    [InlineData(true, false, "CANCELLED")]
+    [InlineData(true, true, "APPROVED")]
+    [InlineData(false, false, "APPROVED")]
+    public async Task RemovingAnInstrumentViaOutboundUpdateAppliesRepairCancellation(bool needsParts, bool received, string expected)
+    {
+        var order = Order("", "");
+        order.Status = "Assigned";
+        order.AssignedTo = 5;
+        order.Items.Last().RepairOrderId = 9;
+        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var repair = new RepairOrder { RepairOrderId = 9, Status = "APPROVED", IsMaterialsIssued = received };
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(x => x.GetByIdAsync(9, It.IsAny<CancellationToken>())).ReturnsAsync(repair);
+        repairs.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<RepairOrder> { repair });
+        uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
+        var parts = new Mock<IRepairPartRepository>();
+        parts.Setup(x => x.GetAllAsync(null, 9, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(needsParts ? new List<RepairPart> { new() } : new List<RepairPart>());
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object, repairParts: parts.Object)
+            .Handle(new(1, new UpdateOutboundOrderDto { OrderCode = "OUT", Status = "Assigned", InstrumentIds = [1] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        repair.Status.Should().Be(expected);
+        var removed = order.Items.Single(item => item.InstrumentId == 2);
+        removed.RepairOrderId.Should().Be(9);
+        removed.Notes.Should().Contain("[REMOVED_FROM_HANDOVER]");
+    }
+
+    [Theory]
     [InlineData("Completed")]
     [InlineData("completed")]
     public async Task CannotCompleteAnOrderContainingOnlyIncidents(string status)

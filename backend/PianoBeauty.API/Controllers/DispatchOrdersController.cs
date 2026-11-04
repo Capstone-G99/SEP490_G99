@@ -26,6 +26,70 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         long? InspectionLocationId = null, long? ReturnInspectionTechnicianId = null,
         IReadOnlyList<ReturnInspectionInput>? ReturnInspectionResults = null, bool IssueOnSiteParts = false);
 
+    public record RefundItemsInput(int Revision, IReadOnlyList<long> InstrumentIds);
+
+    private static JsonObject? ItemRefund(DispatchOrder dispatch, long instrumentId) =>
+        (DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.Remarks, "REFUND_CONFIRMATION")?["items"] as JsonArray)?
+            .OfType<JsonObject>().FirstOrDefault(item => JsonInteger(item["instrumentId"]) == instrumentId);
+
+    [HttpPost("{id:long}/refund-items")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,ACCOUNTANT,SALE_STAFF,SALE")]
+    public async Task<IActionResult> ConfirmRefundItems(long id, RefundItemsInput input, CancellationToken ct)
+    {
+        if (actor.UserId == null) return Unauthorized();
+        if (!new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT", "SALE_STAFF", "SALE" }.Any(User.IsInRole)) return Forbid();
+        if (input.InstrumentIds == null || input.InstrumentIds.Count == 0 || input.InstrumentIds.Distinct().Count() != input.InstrumentIds.Count)
+            return BadRequest("Chọn các đàn cần xác nhận hoàn tiền, không chọn trùng.");
+        IActionResult? failure = null;
+        DispatchOrder? dispatch = null;
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            db.ChangeTracker.Clear(); failure = null;
+            dispatch = await Query().SingleOrDefaultAsync(d => d.DispatchOrderId == id, ct);
+            if (dispatch == null) { failure = NotFound(); return; }
+            if (dispatch.Revision != input.Revision) { failure = Conflict("Đơn đã thay đổi. Vui lòng tải lại."); return; }
+            if (dispatch.Status is not ("Returned" or "Returning") || dispatch.PaymentStatus is not ("Paid" or "Deposit"))
+            { failure = Conflict("Chỉ xác nhận hoàn tiền cho đàn đã nhận hoàn của đơn đã thu tiền/cọc."); return; }
+            var shipped = dispatch.OutboundOrder.Items.Where(item => !item.ReplacedByItemId.HasValue
+                && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
+                && (item.WasIssued || item.Status == "pass")).ToList();
+            var selected = shipped.Where(item => input.InstrumentIds.Contains(item.InstrumentId)).ToList();
+            if (selected.Count != input.InstrumentIds.Count) { failure = BadRequest("Đàn không thuộc đơn xuất này."); return; }
+            var rowIds = selected.Select(item => item.OutboundOrderItemId).ToList();
+            var returns = await db.CustomerReturns.Where(row => rowIds.Contains(row.OutboundOrderItemId)).ToListAsync(ct);
+            foreach (var item in selected)
+            {
+                var received = returns.FirstOrDefault(row => row.OutboundOrderItemId == item.OutboundOrderItemId);
+                var original = InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument.Condition);
+                if (original == "Unrepairable" || item.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) != true
+                    || received?.ReceivedAt == null || item.Instrument.Status == "PendingInspection"
+                    || (original == "New" && received.Status != "Inspected"))
+                { failure = Conflict("Đàn chưa nhận hoàn/kiểm tra xong hoặc là hàng thanh lý bán ra."); return; }
+                if (ItemRefund(dispatch, item.InstrumentId) != null)
+                { failure = Conflict("Đàn đã được xác nhận hoàn tiền trước đó."); return; }
+            }
+            var now = DateTime.UtcNow;
+            var name = await db.Users.Where(user => user.UserId == actor.UserId).Select(user => user.FullName ?? user.Username).FirstOrDefaultAsync(ct);
+            var confirmation = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.Remarks, "REFUND_CONFIRMATION") ?? new JsonObject();
+            var records = confirmation["items"] as JsonArray ?? new JsonArray();
+            if (confirmation["items"] == null) confirmation["items"] = records;
+            foreach (var item in selected) records.Add(new JsonObject { ["instrumentId"] = item.InstrumentId,
+                ["outboundOrderItemId"] = item.OutboundOrderItemId, ["serialNumber"] = item.Instrument.SerialNumber,
+                ["refundConfirmedAt"] = now, ["refundConfirmedByUserId"] = actor.UserId.Value, ["refundConfirmedBy"] = name });
+            var allRefunded = shipped.All(item => records.Any(record => JsonInteger(record?["instrumentId"]) == item.InstrumentId));
+            confirmation["status"] = allRefunded ? "Refunded" : "PartiallyRefunded";
+            dispatch.OutboundOrder.Remarks = UpsertSection(dispatch.OutboundOrder.Remarks, "REFUND_CONFIRMATION", confirmation.ToJsonString());
+            if (allRefunded) dispatch.PaymentStatus = "Refunded";
+            dispatch.UpdatedAt = now; dispatch.Revision++;
+            dispatch.OutboundOrder.UpdatedAt = now; dispatch.OutboundOrder.Revision++;
+            db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "DispatchOrder", EntityId = id,
+                Action = "ConfirmItemRefund", BeforeValue = "Unconfirmed", AfterValue = string.Join(",", input.InstrumentIds), PerformedBy = actor.UserId.Value });
+            await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
+        });
+        return failure ?? Ok(View(dispatch!));
+    }
+
     private static long? JsonInteger(JsonNode? node) => node is JsonValue value && value.TryGetValue<long>(out var number) ? number : null;
 
     private IActionResult? NormalizeInstrumentRepairReports(DispatchOrder dispatch, JsonObject previous, JsonObject repair)
@@ -323,6 +387,9 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
         },
         OnSiteRepair = ExtractSection(d.OutboundOrder.Remarks, "ON_SITE_REPAIR"),
         DirectReturn = ExtractSection(d.OutboundOrder.Remarks, "DIRECT_RETURN"),
+        RefundConfirmation = ExtractSection(d.OutboundOrder.Remarks, "REFUND_CONFIRMATION"),
+        RefundStatus = d.PaymentStatus == "Refunded" ? "Refunded"
+            : DispatchOrderCompletionPolicy.ReadSection(d.OutboundOrder.Remarks, "REFUND_CONFIRMATION")?["status"]?.ToString(),
         Accessories = handover?.Items
             .Where(i => i.AccessoryId.HasValue
                 && (i.Notes == null || !i.Notes.Contains("[REMOVED_FROM_HANDOVER]")))
@@ -354,6 +421,8 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             PurchasePrice = i.Instrument.PurchasePrice,
             PriorRepairCost = repairCosts != null && repairCosts.TryGetValue(i.InstrumentId, out var cost) ? cost : 0m,
             ReturnedToWarehouse = i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) == true,
+            RefundConfirmed = d.PaymentStatus == "Refunded" || ItemRefund(d, i.InstrumentId) != null,
+            ItemRefundConfirmation = ItemRefund(d, i.InstrumentId),
             CanReturn = InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) != "Unrepairable"
                 && i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) != true
         })
@@ -663,6 +732,22 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             { failure = Conflict("Đơn hoàn hàng chỉ có thể cập nhật Đã hoàn tiền."); return; }
             if (nextPayment == "Refunded" && (nextStatus != "Returned" || dispatch.PaymentStatus == "Unpaid"))
             { failure = BadRequest("Chỉ ghi nhận hoàn tiền cho đơn hoàn hàng đã thu tiền hoặc nhận cọc."); return; }
+            if (input.PaymentStatus == "Refunded" && dispatch.PaymentStatus != "Refunded"
+                && DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.Remarks, "REFUND_CONFIRMATION")?["items"] is JsonArray recordedRefunds
+                && recordedRefunds.Count > 0)
+            { failure = Conflict("Đơn đang hoàn tiền theo từng đàn. Vui lòng xác nhận các đàn còn lại tại mục Hoàn tiền cho khách."); return; }
+            if (nextPayment == "Refunded" && dispatch.PaymentStatus != "Refunded"
+                && storedReturn != null && storedReturn["status"]?.ToString() is not ("Completed" or "Cancelled"))
+            { failure = Conflict("Chỉ xác nhận hoàn tiền sau khi đã hoàn tất kiểm tra và cất hàng hoàn vào kho."); return; }
+            if (nextPayment == "Refunded" && dispatch.PaymentStatus != "Refunded"
+                && dispatch.Status == "Returned" && !dispatch.ReturnReceivingRecordId.HasValue)
+            { failure = Conflict("Cần có phiếu nhập hoàn kho trước khi xác nhận hoàn tiền."); return; }
+            if (nextPayment == "Refunded" && dispatch.PaymentStatus != "Refunded"
+                && !dispatch.OutboundOrder.Items.Any(item => !item.ReplacedByItemId.HasValue
+                    && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
+                    && (item.WasIssued || item.Status == "pass")
+                    && InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument.Condition) != "Unrepairable"))
+            { failure = Conflict("Hàng thanh lý bán ra không được hoàn hàng hoặc hoàn tiền."); return; }
             if (nextPayment == "Refunded" && existingReturn?["isPartial"]?.ToString() == "true" && dispatch.OutboundOrder.Items.Any(i => !i.ReplacedByItemId.HasValue
                 && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
                 && (i.WasIssued || i.Status == "pass")
@@ -705,8 +790,15 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             }
             var returning = issued.Where(i => SelectedForReturn(i.InstrumentId)
                 && InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) != "Unrepairable").ToList();
+            var previousOnsite = DispatchOrderCompletionPolicy.ReadSection(order.Remarks, "ON_SITE_REPAIR");
+            var reviewedOnsite = onSiteRepairUpdate == null ? null
+                : DispatchOrderCompletionPolicy.ReadSection($"[ON_SITE_REPAIR:{onSiteRepairUpdate}:ON_SITE_REPAIR]", "ON_SITE_REPAIR");
+            var approvedOnsiteFailure = input.OnSiteRepair != null
+                && new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(User.IsInRole)
+                && previousOnsite?["status"]?.ToString() == "Reported" && previousOnsite["repairResult"]?.ToString() == "Unrepairable"
+                && reviewedOnsite?["status"]?.ToString() == "Approved" && reviewedOnsite["repairResult"]?.ToString() == "Unrepairable";
             if (nextStatus == "Returned" && dispatch.Status is "Delivering" or "Returning" && !input.ReceiveIntoLiquidation
-                && returning.Any(i => InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) == "New"))
+                && !approvedOnsiteFailure && returning.Any(i => InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) == "New"))
             { failure = Conflict("Đàn mới nhận hoàn phải chọn vị trí chờ kiểm tra và kỹ thuật viên phụ trách."); return; }
             var inspectionDecisions = new List<(OutboundOrderItem Item, ReturnInspectionInput Result, WarehouseLocation Location)>();
             if (input.ReturnInspectionResults != null)
@@ -1041,6 +1133,20 @@ public class DispatchOrdersController(PianoBeautyDbContext db, ICurrentUserServi
             if (input.PaymentStatus != null)
             {
                 order.Remarks = UpsertSection(order.Remarks, "PAYMENT_CONFIRMED", "true");
+                if (nextPayment == "Refunded" && dispatch.PaymentStatus != "Refunded")
+                {
+                    var confirmer = await db.Users.Where(user => user.UserId == actor.UserId)
+                        .Select(user => user.FullName ?? user.Username).FirstOrDefaultAsync(ct);
+                    var confirmation = new JsonObject { ["refund"] = true, ["refundConfirmedAt"] = now,
+                        ["refundConfirmedByUserId"] = actor.UserId.Value, ["refundConfirmedBy"] = confirmer };
+                    order.Remarks = UpsertSection(order.Remarks, "REFUND_CONFIRMATION", confirmation.ToJsonString());
+                    if (storedReturn?["status"]?.ToString() == "Completed")
+                    {
+                        var refundReturn = JsonNode.Parse(directReturnUpdate ?? storedReturn.ToJsonString())!.AsObject();
+                        foreach (var field in confirmation) refundReturn[field.Key] = field.Value?.DeepClone();
+                        directReturnUpdate = refundReturn.ToJsonString();
+                    }
+                }
             }
             if (input.OnSiteRepair != null)
             {

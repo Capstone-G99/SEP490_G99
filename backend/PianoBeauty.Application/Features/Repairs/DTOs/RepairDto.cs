@@ -5,6 +5,8 @@ namespace PianoBeauty.Application.Features.Repairs.DTOs;
 
 public class RepairOrderDto
 {
+    public bool IsSourceCancelled => Notes?.Contains(RepairCancellation.CancelledMarker, StringComparison.Ordinal) == true;
+    public bool CanContinueAfterCancellation => Notes?.Contains(RepairCancellation.ContinueMarker, StringComparison.Ordinal) == true;
     public long RepairOrderId { get; set; }
     public long? SourceOutboundOrderId { get; set; }
     public string? SourceOutboundOrderCode { get; set; }

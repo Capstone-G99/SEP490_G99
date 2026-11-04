@@ -197,6 +197,14 @@ using (var schemaScope = app.Services.CreateScope())
     var schemaDb = schemaScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
     await OrderHandoverAccessorySchema.EnsureAsync(schemaDb);
     await OutboundOrderRemarksSchema.EnsureAsync(schemaDb);
+    var recoveredRepairs = await new DetachedRepairRecovery(schemaDb,
+        schemaScope.ServiceProvider.GetRequiredService<PianoBeauty.Application.Common.Interfaces.IRepairPartRepository>())
+        .RunAsync();
+    if (recoveredRepairs > 0)
+        app.Logger.LogInformation("Recovered {Count} repair orders detached by Sale removal", recoveredRepairs);
+    var recoveredPicking = await new OutboundPickingRecovery(schemaDb, app.Logger).RunAsync();
+    if (recoveredPicking > 0)
+        app.Logger.LogInformation("Released {Count} outbound orders blocked by removed repairs", recoveredPicking);
 }
 
 // Seed only local development data. Production/staging data must be managed separately.

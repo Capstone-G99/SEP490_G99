@@ -48,8 +48,10 @@ public sealed class GetOutboundOrdersQueryHandler
         Status = order.Status,
         ReturnStatus = GetReturnStatus(order),
         Remarks = order.Remarks,
-        ItemCount = order.Items.Count,
-        InstrumentIds = order.Items.Where(i => !i.ReplacedByItemId.HasValue).Select(i => i.InstrumentId).ToList(),
+        ItemCount = order.Items.Count(i => !i.ReplacedByItemId.HasValue
+            && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true),
+        InstrumentIds = order.Items.Where(i => !i.ReplacedByItemId.HasValue
+            && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true).Select(i => i.InstrumentId).ToList(),
         CreatedAt = order.CreatedAt,
         UpdatedAt = order.UpdatedAt,
         AssignedTo = order.AssignedTo,

@@ -28,8 +28,9 @@ import {
   Sparkles
 } from 'lucide-react';
 import BusinessLayout from './BusinessLayout';
+import DispatchRefundPanel from './DispatchRefundPanel';
 import { currentRole, useBusinessLoad } from './businessHooks';
-import { businessGet, businessPut, businessError, businessDate, conditionLabel, inventoryStatusLabel, money } from '../../api/businessService';
+import { businessGet, businessPost, businessPut, businessError, businessDate, conditionLabel, inventoryStatusLabel, money } from '../../api/businessService';
 import { warehouseLocationService } from '../../api/masterDataService';
 import userService from '../../api/userService';
 import sparePartService from '../../api/sparePartService';
@@ -37,6 +38,8 @@ import repairOutboundService from '../../api/repairOutboundService';
 import orderHandoverService from '../../api/orderHandoverService';
 import { notificationService } from '../../services/notificationService';
 import { getCurrentUser } from '../../api/authStorage';
+import modal from '../../services/modalService';
+import { getReturnRefundState } from '../../services/returnRefundRules';
 import './Business.css';
 import './DispatchOrders.css';
 
@@ -417,7 +420,7 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
                     checked={refund}
                     onChange={(e) => setRefund(e.target.checked)}
                   />
-                  Ghi nhận hoàn tiền/trả cọc cho khách khi hoàn hàng thành công
+                  Khách có yêu cầu hoàn tiền/trả cọc sau khi hoàn hàng
                 </label>
               </div>
             )}
@@ -2409,6 +2412,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   const [showCancelReturnModal, setShowCancelReturnModal] = useState(false);
   const [cancellingReturn, setCancellingReturn] = useState(false);
   const [cancelReturnError, setCancelReturnError] = useState('');
+  const [confirmingRefund, setConfirmingRefund] = useState(false);
   const [showInspectionReportModal, setShowInspectionReportModal] = useState(false);
   const [showOwnerReviewModal, setShowOwnerReviewModal] = useState(false);
 
@@ -2557,6 +2561,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
 
   // Quyền hạn
   const canAssignRepair = ['BUSINESS_OWNER', 'OWNER', 'SALE_STAFF', 'SALE', 'ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(userRole);
+  const returnRefund = getReturnRefundState(order, directReturn, onSiteRepair);
   const canReportRepair = ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'WAREHOUSE_STAFF', 'STAFF', 'BUSINESS_OWNER', 'OWNER', 'ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(userRole);
   const canReviewRepair = ['BUSINESS_OWNER', 'OWNER', 'ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(userRole);
 
@@ -2747,7 +2752,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
           )}
           <span className={`dispatch-badge payment-${order.paymentStatus}`}>
             <CreditCard size={13} />
-            {paymentLabels[order.paymentStatus]}
+            {returnRefund.refundedCount > 0 && order.paymentStatus !== 'Refunded' ? 'Đã hoàn tiền một phần' : paymentLabels[order.paymentStatus]}
           </span>
         </div>
       </div>
@@ -3051,7 +3056,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
 
       {/* Banner Quy trình Hoàn hàng trực tiếp */}
       {directReturn && (
-        <details open={!['Completed', 'Cancelled'].includes(directReturn.status) || getReturnAccessories(order, directReturn).length > 0} className={`dispatch-repair-banner dispatch-workflow-details dispatch-return-history return-status-${directReturn.status?.toLowerCase()}`}>
+        <details open={!['Completed', 'Cancelled'].includes(directReturn.status) || (directReturn.status === 'Completed' && refundable) || getReturnAccessories(order, directReturn).length > 0} className={`dispatch-repair-banner dispatch-workflow-details dispatch-return-history return-status-${directReturn.status?.toLowerCase()}`}>
           <summary className="repair-banner-header">
             <div className="repair-banner-title">
               <div className="repair-title-icon" style={{ background: directReturn.status === 'Rejected' ? '#fef2f2' : '#eff6ff', color: directReturn.status === 'Rejected' ? '#dc2626' : '#2563eb' }}>
@@ -3215,7 +3220,17 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
       )}
 
       {/* Cấu hình thanh toán */}
-      {canManagePayment && canUpdatePayment && !(order.status === 'Delivered' && order.paymentStatus === 'Paid') && order.paymentStatus !== 'Refunded' && (
+      <DispatchRefundPanel state={returnRefund} canManage={canManagePayment} busy={confirmingRefund}
+        onConfirm={async item => {
+                const confirmed = await modal.confirm({ title: 'Xác nhận đã hoàn tiền',
+                  message: `Bạn đã hoàn tiền cho đàn ${item.serialNumber || `#${item.instrumentId}`} của đơn ${order.orderCode}?`,
+                  confirmText: 'Đã hoàn tiền cho khách' });
+                if (!confirmed) return;
+                setConfirmingRefund(true);
+                try { await onUpdate(order, { confirmRefundInstrumentIds: [item.instrumentId] }); }
+                finally { setConfirmingRefund(false); }
+        }} />
+      {canManagePayment && canUpdatePayment && !isReturnInProgress && order.status !== 'Returned' && !(order.status === 'Delivered' && order.paymentStatus === 'Paid') && order.paymentStatus !== 'Refunded' && (
         <details className="dispatch-info-details dispatch-payment-details" open={order.paymentStatus !== 'Paid'}>
         <summary><span><CreditCard size={16} /> Thanh toán</span><span className="dispatch-details-caption">{paymentLabels[order.paymentStatus]} <ChevronDown size={16} /></span></summary>
         <form
@@ -4050,6 +4065,11 @@ export default function DispatchOrders({ embedded = false }) {
               }
 
               if (returnRequestSaved) { await state.load(); return true; }
+              if (changes.confirmRefundInstrumentIds) return state.run(() =>
+                businessPost(`dispatch-orders/${item.dispatchOrderId}/refund-items`, {
+                  revision: item.revision, instrumentIds: changes.confirmRefundInstrumentIds,
+                })
+              );
               return state.run(() =>
                 businessPut(`dispatch-orders/${item.dispatchOrderId}`, {
                   revision: item.revision,

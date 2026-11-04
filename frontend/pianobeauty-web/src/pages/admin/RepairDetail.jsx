@@ -1326,6 +1326,10 @@ export default function RepairDetail() {
                     <span>CHI TIẾT ĐƠN SỬA CHỮA</span>
                     <div className="repair-detail-titleline"><h1>Đơn #{order.repairOrderId}</h1>
                       <span className={`repair-detail-status repair-detail-status-${order.status?.toLowerCase()}`}>{STATUS_LABELS[order.status] || order.status}</span>
+                      {order.isSourceCancelled && order.status !== 'CANCELLED' && <span className="repair-detail-status repair-detail-status-cancelled">Đã hủy</span>}
+                      {order.isSourceCancelled && order.canContinueAfterCancellation
+                        && !['COMPLETED', 'CANCELLED', 'UNREPAIRABLE'].includes(order.status)
+                        && <span className="repair-detail-status repair-detail-status-in_progress">Tiếp tục sửa</span>}
                     </div>
                     <p>Serial: <strong>{order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`}</strong></p>
                     <p className="repair-detail-instrument-model">{[order.modelName, order.makerName].filter(Boolean).join(' · ') || 'Chưa có thông tin model'}</p>

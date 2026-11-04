@@ -75,7 +75,12 @@ public sealed class CompleteRepairCommandHandler
         repairOrder.Status = "COMPLETED";
         repairOrder.StartDate = startDate;
         repairOrder.CompletionDate = completionDate;
+        var cancellationMarkers = new[] { RepairCancellation.CancelledMarker, RepairCancellation.ContinueMarker }
+            .Where(marker => repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) == true).ToList();
         repairOrder.Notes = request.Dto.Notes?.Trim() ?? repairOrder.Notes;
+        foreach (var marker in cancellationMarkers)
+            if (repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) != true)
+                repairOrder.Notes = $"{repairOrder.Notes}\n{marker}";
 
         await _repairOrderRepository.UpdateAndRecalculateCostAsync(
             repairOrder,
@@ -122,7 +127,7 @@ public sealed class CompleteRepairCommandHandler
                     completedRepairItem.Status = null;
                 }
                 var repairItems = activeInstrumentItems.Where(item => item.RepairOrderId.HasValue).ToList();
-                var allRepairsComplete = repairItems.Count > 0;
+                var allRepairsComplete = true;
                 foreach (var repairItem in repairItems)
                 {
                     var linkedRepair = await _repairOrderRepository.GetByIdAsync(

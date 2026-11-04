@@ -164,7 +164,12 @@ public sealed class UpdateRepairOrderCommandHandler
         repairOrder.Status = nextStatus;
         repairOrder.StartDate = startDate;
         repairOrder.CompletionDate = completionDate; // Used as Deadline if APPROVED
-        repairOrder.Notes = request.Dto.Notes?.Trim();
+        var cancellationMarkers = new[] { RepairCancellation.CancelledMarker, RepairCancellation.ContinueMarker }
+            .Where(marker => repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) == true).ToList();
+        repairOrder.Notes = request.Dto.Notes?.Trim() ?? repairOrder.Notes;
+        foreach (var marker in cancellationMarkers)
+            if (repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) != true)
+                repairOrder.Notes = $"{repairOrder.Notes}\n{marker}";
 
         if (nextStatus == "NOT_FOUND" && repairOrder.Notes?.Contains("[KHÔNG TÌM THẤY ĐÀN]", StringComparison.Ordinal) != true)
         {

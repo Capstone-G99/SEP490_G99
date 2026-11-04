@@ -922,7 +922,8 @@ export default function RepairTaskStaff() {
   };
 
   const handleReportNoRepairNeeded = async (task) => {
-    if (!task?.repairOrderId || task.status !== 'PENDING' || submitting) return;
+    if (!task?.repairOrderId || task.status !== 'PENDING' || task.isSourceCancelled || submitting
+      || !['repaired', 'đã sửa chữa'].includes(String(task.instrumentCondition || '').trim().toLowerCase())) return;
     const confirmed = await modal.confirm({
       title: 'Báo cáo không cần sửa chữa lại',
       message: `Xác nhận đàn ${task.serialNumber || task.inventoryNumber || `#${task.instrumentId}`} đã sửa chữa và không cần sửa chữa lại? Báo cáo sẽ được gửi Owner xem xét.`,
@@ -1007,6 +1008,7 @@ export default function RepairTaskStaff() {
     return details.notes
       .replace(/\[PHIẾU XUẤT KHO LINH KIỆN[\s\S]*?(?:<!--PICKING_SLIP_JSON:[\s\S]*?-->|$)/gi, "")
       .replace(/<!--PICKING_SLIP_JSON:[\s\S]*?-->/gi, "")
+      .replace(/\[REPAIR_(?:SOURCE_CANCELLED|CONTINUE_AFTER_CANCELLATION)\]/g, "")
       .trim();
   }, [details?.notes]);
 
@@ -1307,6 +1309,15 @@ export default function RepairTaskStaff() {
     return [...groups.values()];
   }, [filteredTasks]);
 
+  const getTaskStatusBadge = (task) => (
+    <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+      {(task.isSourceCancelled || task.status === 'CANCELLED') && getStatusBadge('CANCELLED')}
+      {task.isSourceCancelled && task.canContinueAfterCancellation && !['COMPLETED', 'UNREPAIRABLE'].includes(task.status)
+        ? <span className="repair-status-badge in_progress"><Wrench size={12} /> Tiếp tục sửa</span>
+        : task.status !== 'CANCELLED' && getStatusBadge(task.status)}
+    </span>
+  );
+
   const getStatusBadge = (status) => {
     switch (status) {
       case "PENDING":
@@ -1341,6 +1352,11 @@ export default function RepairTaskStaff() {
     const task = selectedReturnTask;
     const ret = task.parsedReturn || {};
     const item = task.items?.[0] || {};
+    const inspectionLocation = warehouseLocations.find(location =>
+      String(location.locationId) === String(ret.inspectionLocationId));
+    const inspectionLocationLabel = inspectionLocation
+      ? [...new Set([formatInstrumentLocation(inspectionLocation), inspectionLocation.locationCode].filter(Boolean))].join(' · ')
+      : ret.inspectionLocationName || (ret.inspectionLocationId ? `Vị trí #${ret.inspectionLocationId}` : 'Chưa xác định vị trí');
     const purchasePrice = Number(item.purchasePrice || 0);
     const priorRepairCost = Number(item.priorRepairCost || 0);
 
@@ -1390,6 +1406,14 @@ export default function RepairTaskStaff() {
         </div>
 
         <div className="repair-workspace-scrollable" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {(ret.inspectionLocationId || ret.inspectionItemIds?.length > 0) && (
+            <div style={{ background: '#f5f3ff', borderRadius: 10, padding: 16, border: '1px solid #ddd6fe' }}>
+              <h4 style={{ margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 8, color: '#6d28d9' }}>
+                <MapPin size={17} /> Vị trí chờ kiểm tra
+              </h4>
+              <strong>{inspectionLocationLabel}</strong>
+            </div>
+          )}
           {/* Box 1: Thông tin hoàn trả từ khách hàng */}
           {ret.inspectionItemIds?.length > 0 && <div>
             <h4>Đàn mới nhận hoàn cần kiểm tra (đã chuyển đàn cũ)</h4>
@@ -1750,6 +1774,7 @@ export default function RepairTaskStaff() {
                           <div className="repair-task-group-items">
                             {group.tasks.map((task) => {
                               const isSelected = selectedTaskId === task.repairOrderId && !selectedReturnTaskId;
+                              const disabled = task.status === 'CANCELLED';
                               const hasSlip = task.hasRequestedParts === true;
                               const normalizedCondition = String(task.instrumentCondition || '').trim().toLowerCase();
                               const isRepairedInstrument = ['repaired', 'đã sửa chữa'].includes(normalizedCondition);
@@ -1758,14 +1783,17 @@ export default function RepairTaskStaff() {
                                 <div
                                   key={task.repairOrderId}
                                   className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
+                                  aria-disabled={disabled}
+                                  style={disabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
                                   role="button"
-                                  tabIndex={0}
+                                  tabIndex={disabled ? -1 : 0}
                                   onClick={() => {
+                                    if (disabled) return;
                                     setSelectedTaskId(task.repairOrderId);
                                     setSelectedReturnTaskId(null);
                                   }}
                                   onKeyDown={(event) => {
-                                    if (event.key === 'Enter' || event.key === ' ') {
+                                    if (!disabled && (event.key === 'Enter' || event.key === ' ')) {
                                       event.preventDefault();
                                       setSelectedTaskId(task.repairOrderId);
                                       setSelectedReturnTaskId(null);
@@ -1774,7 +1802,7 @@ export default function RepairTaskStaff() {
                                 >
                                   <div className="repair-task-item-header">
                                     <span className="repair-task-item-code">#{task.repairOrderId}</span>
-                                    {getStatusBadge(task.status)}
+                                    {getTaskStatusBadge(task)}
                                   </div>
                                   <div className="repair-task-item-sub">
                                     <strong style={{ color: '#0f172a' }}>{task.serialNumber || task.inventoryNumber || `Đàn #${task.instrumentId}`}</strong>
@@ -1785,6 +1813,13 @@ export default function RepairTaskStaff() {
                                     <span><Clock3 size={13} /> {formatDateTime(task.createdAt)}</span>
                                     {isAdmin && <span><User size={13} /> {task.technicianUsername || 'Chưa phân công'}</span>}
                                   </div>
+                                  {isRepairedInstrument && task.status === 'PENDING' && !task.isSourceCancelled && (
+                                    <button type="button" className="repair-task-btn repair-task-skip-btn" disabled={submitting}
+                                      onKeyDown={event => event.stopPropagation()}
+                                      onClick={event => { event.stopPropagation(); handleReportNoRepairNeeded(task); }}>
+                                      <CheckCircle2 size={12} /> Bỏ qua kiểm tra
+                                    </button>
+                                  )}
                                 </div>
                               );
                             })}
@@ -1878,7 +1913,7 @@ export default function RepairTaskStaff() {
                     <div>
                       <div className="repair-workshop-heading">
                         <h2>Đơn sửa chữa #{details.repairOrderId}</h2>
-                        {getStatusBadge(details.status)}
+                        {getTaskStatusBadge(details)}
                       </div>
                       <dl className="repair-workshop-meta">
                         <div><dt>Serial / Mã nhạc cụ</dt><dd>{details.serialNumber || details.inventoryNumber || details.instrumentId}</dd></div>
@@ -1897,6 +1932,12 @@ export default function RepairTaskStaff() {
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                       {details.status === "PENDING" && (
                         <>
+                          {!details.isSourceCancelled && ['repaired', 'đã sửa chữa'].includes(String(details.instrumentCondition || '').trim().toLowerCase()) && (
+                            <button type="button" className="repair-task-btn secondary" disabled={submitting}
+                              onClick={() => handleReportNoRepairNeeded(details)}>
+                              <CheckCircle2 size={15} /> Bỏ qua kiểm tra
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="repair-task-btn info"

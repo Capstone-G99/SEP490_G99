@@ -1,5 +1,6 @@
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Features.Inventory.Commands;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Application.Features.Inventory.Queries;
 using PianoBeauty.Domain.Entities;
 
@@ -111,6 +112,33 @@ public class CancelOrderHandoverTests
     }
 
     [Theory]
+    [InlineData(true, false, "CANCELLED")]
+    [InlineData(true, true, "APPROVED")]
+    [InlineData(false, false, "APPROVED")]
+    public async Task SaleCancellationAppliesRepairMaterialRules(bool needsParts, bool received, string expected)
+    {
+        var repair = new RepairOrder { RepairOrderId = 9, InstrumentId = 4,
+            Status = "APPROVED", IsMaterialsIssued = received };
+        order.Items.Single().RepairOrderId = 9;
+        repairOrders.Setup(x => x.GetByIdAsync(9, It.IsAny<CancellationToken>())).ReturnsAsync(repair);
+        var parts = new Mock<IRepairPartRepository>();
+        parts.Setup(x => x.GetAllAsync(null, 9, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(needsParts ? new List<RepairPart> { new() } : new List<RepairPart>());
+        var result = await new CancelOrderHandoverCommandHandler(uow.Object,
+            Mock.Of<ICurrentUserService>(), repairParts: parts.Object).Handle(new(1), default);
+
+        result.IsSuccess.Should().BeTrue();
+        repair.Status.Should().Be(expected);
+        order.Status.Should().Be("Cancelled");
+        repair.Notes.Should().Contain("[REPAIR_SOURCE_CANCELLED]");
+        if (expected != "CANCELLED")
+        {
+            repair.Notes.Should().Contain("[REPAIR_CONTINUE_AFTER_CANCELLATION]");
+            order.Items.Single().Instrument.Status.Should().Be("Out-for-repair");
+        }
+    }
+
+    [Theory]
     [InlineData("PendingDispatch")]
     [InlineData("Dispatched")]
     [InlineData("Completed")]
@@ -125,6 +153,35 @@ public class CancelOrderHandoverTests
         uow.Verify(x => x.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(true, false, "CANCELLED")]
+    [InlineData(true, true, "APPROVED")]
+    [InlineData(false, false, "APPROVED")]
+    public async Task RemovingProductKeepsRepairHistoryAndExcludesItFromPicking(bool needsParts, bool received, string expected)
+    {
+        var repair = new RepairOrder { RepairOrderId = 9, InstrumentId = 4,
+            Status = "APPROVED", IsMaterialsIssued = received };
+        order.Items.Single().RepairOrderId = 9;
+        repairOrders.Setup(x => x.GetByIdAsync(9, It.IsAny<CancellationToken>())).ReturnsAsync(repair);
+        repairOrders.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<RepairOrder> { repair });
+        var parts = new Mock<IRepairPartRepository>();
+        parts.Setup(x => x.GetAllAsync(null, 9, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(needsParts ? new List<RepairPart> { new() } : new List<RepairPart>());
+        var actor = new Mock<ICurrentUserService>();
+        actor.SetupGet(x => x.UserId).Returns(12);
+        var result = await new UpdateOrderHandoverCommandHandler(uow.Object, actor.Object, parts.Object)
+            .Handle(new(1, new UpdateOrderHandoverDto { CustomerName = "Customer",
+                Items = [new() { AccessoryId = 3, Quantity = 2 }] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        repair.Status.Should().Be(expected);
+        order.Items.Should().ContainSingle().Which.RepairOrderId.Should().Be(9);
+        order.Items.Single().Notes.Should().Contain("[REMOVED_FROM_HANDOVER]");
+        order.Items.Single().Status.Should().BeNull();
+        handover.Items.Should().NotContain(item => item.InstrumentId == 4);
+    }
+
     [Fact]
     public async Task LegacyDeleteCannotHideAHandover()
     {
@@ -132,5 +189,60 @@ public class CancelOrderHandoverTests
         var result = await new DeleteOutboundOrderCommandHandler(uow.Object).Handle(new(2), default);
         result.StatusCode.Should().Be(409);
         order.Status.Should().Be("PendingReview");
+    }
+
+    [Fact]
+    public async Task RemovingNewPianoPreservesHistoryWithoutCountingItAsActiveStock()
+    {
+        repairOrders.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<RepairOrder>());
+        var actor = new Mock<ICurrentUserService>();
+        actor.SetupGet(x => x.UserId).Returns(12);
+        var result = await new UpdateOrderHandoverCommandHandler(uow.Object, actor.Object).Handle(new(1,
+            new UpdateOrderHandoverDto { CustomerName = "Customer", Items = [new() { AccessoryId = 3, Quantity = 2 }] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        order.Items.Should().ContainSingle().Which.Notes.Should().Contain("[REMOVED_FROM_HANDOVER]");
+        order.Items.Single().Instrument.Status.Should().Be("Available");
+        handover.Items.Should().NotContain(item => item.InstrumentId.HasValue);
+        GetOutboundOrdersQueryHandler.Map(order).ItemCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("COMPLETED", false, "Picking")]
+    [InlineData("IN_PROGRESS", false, "Picking")]
+    [InlineData("COMPLETED", true, "Assigned")]
+    public async Task RemovingUsedPianoReleasesNewPianoAndAccessoriesUnlessAnotherActiveRepairRemains(
+        string removedRepairStatus, bool anotherRepair, string expected)
+    {
+        handover.Status = "WAITING_PICKING";
+        order.Status = "Assigned";
+        orders.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<OutboundOrder> { order });
+        var removed = order.Items.Single();
+        removed.RepairOrderId = 9;
+        var remaining = new Instrument { InstrumentId = 5, Condition = anotherRepair ? "Used" : "New", Status = "Reserved" };
+        order.Items.Add(new() { InstrumentId = 5, Instrument = remaining, RepairOrderId = anotherRepair ? 10 : null });
+        handover.Items.Add(new() { InstrumentId = 4, Quantity = 1 });
+        handover.Items.Add(new() { InstrumentId = 5, Quantity = 1 });
+        instruments.Setup(x => x.GetByIdAsync(5)).ReturnsAsync(remaining);
+        var oldRepair = new RepairOrder { RepairOrderId = 9, InstrumentId = 4, Status = removedRepairStatus, IsMaterialsIssued = true };
+        var repairs = new List<RepairOrder> { oldRepair };
+        if (anotherRepair) repairs.Add(new() { RepairOrderId = 10, InstrumentId = 5, Status = "APPROVED" });
+        repairOrders.Setup(x => x.GetByIdAsync(9, It.IsAny<CancellationToken>())).ReturnsAsync(oldRepair);
+        repairOrders.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(repairs);
+        var actor = new Mock<ICurrentUserService>();
+        actor.SetupGet(x => x.UserId).Returns(12);
+
+        var result = await new UpdateOrderHandoverCommandHandler(uow.Object, actor.Object).Handle(new(1,
+            new UpdateOrderHandoverDto { CustomerName = "Customer", Items = [
+                new() { InstrumentId = 5, Quantity = 1 }, new() { AccessoryId = 3, Quantity = 2 }] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be(expected);
+        if (expected == "Picking") handover.Status.Should().Be("PICKING");
+        removed.Notes.Should().Contain("[REMOVED_FROM_HANDOVER]");
+        order.Items.Single(item => item.InstrumentId == 5).Status.Should().BeNull();
+        handover.Items.Single(item => item.AccessoryId == 3).Notes.Should().BeNull();
     }
 }
