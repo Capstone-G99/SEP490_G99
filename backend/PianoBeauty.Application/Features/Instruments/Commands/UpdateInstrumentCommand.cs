@@ -63,9 +63,10 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
 
             var occupied = await _instrumentRepository.GetOccupiedLocationIdsAsync(
                 [request.Dto.LocationId.Value], request.Id, cancellationToken);
-            var isLiquidation = InventoryLifecycle.NormalizeCondition(request.Dto.Condition) == "Unrepairable" ||
-                request.Dto.Status is "PendingDisposal" or "Chờ thanh lý";
-            if (!isLiquidation && occupied.Contains(request.Dto.LocationId.Value))
+            var options = await _locationRepository.GetWithCountAsync();
+            var ownCellCount = instrument.LocationId == request.Dto.LocationId ? 1 : 0;
+            var reserved = options?.Any(o => o.Location.LocationId == request.Dto.LocationId.Value && o.InstrumentCount > ownCellCount) == true;
+            if (occupied.Contains(request.Dto.LocationId.Value) || reserved)
             {
                 return Result<InstrumentDto>.Failure("Mỗi ô chỉ được chứa một cây đàn", 409);
             }

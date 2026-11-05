@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using PianoBeauty.API.Services;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
@@ -401,6 +402,9 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
                     }
                 }
                 assessment.Instrument.Condition = "Unrepairable"; assessment.Instrument.Status = "PendingDisposal";
+                if (assessment.RepairOrderId.HasValue && await db.RepairOrders.AnyAsync(r => r.RepairOrderId == assessment.RepairOrderId
+                    && r.Notes != null && r.Notes.Contains("[AFTER_SALES_RETURN:"), ct))
+                    assessment.Instrument.Status = "PendingStorage";
                 assessment.Instrument.IsUnrepairableReported = false; assessment.Instrument.UpdatedAt = DateTime.UtcNow;
                 await InventoryValuation.AssignVersionAsync(db, assessment.Instrument, ct);
             }
@@ -489,7 +493,7 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     [Authorize(Roles = "WAREHOUSE_STAFF,STAFF,ADMIN")]
     public async Task<IActionResult> ReceiveReturn(long id, ReceiveReturnInput input, CancellationToken ct)
     {
-        if (!await db.WarehouseLocations.AnyAsync(l => l.LocationId == input.LocationId && l.IsActive, ct)) return BadRequest("Vị trí không hợp lệ.");
+        if (!await db.WarehouseLocations.AnyAsync(l => l.LocationId == input.LocationId && l.IsActive && l.LocationType == "INSTRUMENT", ct)) return BadRequest("Vị trí không hợp lệ.");
         IActionResult? failure = null;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -498,6 +502,8 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
             if (record is null) { failure = NotFound(); return; }
             if (InventoryLifecycle.NormalizeCondition(record.Item.IssuedCondition ?? record.Item.Instrument.Condition) == "Unrepairable") { failure = Conflict("Hàng thanh lý không được hoàn."); return; }
             if (record.Status != "Requested" || record.Item.Instrument.Status is not ("Sold" or "Scrapped") || record.Item.OutboundOrder.IsBusinessCompleted) { failure = Conflict("Hàng đã nhận hoặc trạng thái đã thay đổi."); return; }
+            if (await InstrumentStorageAvailability.IsOccupied(db, input.LocationId, ct))
+            { failure = Conflict("Ô đã có đàn hoặc đang được giữ chỗ nhập hàng. Chọn ô trống khác."); return; }
             record.Status = "Received"; record.LocationId = input.LocationId; record.ReceivedAt = DateTime.UtcNow; record.ReceivedBy = actor.UserId;
             record.Item.Instrument.Status = "PendingInspection"; record.Item.Instrument.LocationId = input.LocationId; record.Item.Instrument.UpdatedAt = DateTime.UtcNow;
             var knownRepairCost = await InventoryValuation.SpentRepairCostAsync(db, record.Item.InstrumentId, ct);

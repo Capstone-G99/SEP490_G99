@@ -5,6 +5,7 @@ const statusLabels = {
   'Chờ điều chuyển thanh lý': 'CHỜ ĐIỀU CHUYỂN THANH LÝ',
   'CHỜ ĐIỀU CHUYỂN THANH LÝ': 'CHỜ ĐIỀU CHUYỂN THANH LÝ',
   PendingInspection: 'CHỜ KIỂM ĐỊNH',
+  PendingStorage: 'CHỜ STAFF CẤT HÀNG',
   Available: 'CÓ SẴN',
   'Có sẵn': 'CÓ SẴN',
   Reserved: 'CHỜ XUẤT',

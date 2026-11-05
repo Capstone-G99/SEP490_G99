@@ -198,7 +198,7 @@ export default function RepairTaskStaff() {
           });
           enrichedTasks = enrichedTasks.map((task) => ({
             ...task,
-            ...(task.sourceHandoverCode ? {} : sourceByRepairOrderId.get(String(task.repairOrderId))),
+            ...(task.sourceHandoverCode || task.notes?.includes('[AFTER_SALES_RETURN:') ? {} : sourceByRepairOrderId.get(String(task.repairOrderId))),
             instrumentCondition: task.instrumentCondition
               || sourceByRepairOrderId.get(String(task.repairOrderId))?.instrumentCondition,
           }));
@@ -336,7 +336,6 @@ export default function RepairTaskStaff() {
         status: 'Returned',
         returnLocationId: reportData.returnLocationId,
         returnCondition: isMatched && isRep ? 'Used' : 'Unrepairable',
-        paymentStatus: (isMatched && reportData.refund) ? 'Refunded' : selectedReturnTask.paymentStatus,
         directReturn: JSON.stringify(updated)
       });
 
@@ -540,7 +539,7 @@ export default function RepairTaskStaff() {
     sparePartService.getAll()
       .then(data => setSparePartsDb(Array.isArray(data) ? data : (data?.items || [])))
       .catch(console.error);
-    warehouseLocationService.getAll()
+    warehouseLocationService.getOptions()
       .then(data => setWarehouseLocations(Array.isArray(data) ? data : (data?.items || [])))
       .catch(console.error);
   }, [currentRole, isRepairTechnician]);
@@ -1427,7 +1426,6 @@ export default function RepairTaskStaff() {
             </h4>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '13px' }}>
               <div>Lý do khách hàng hoàn: <strong style={{ color: '#0f172a' }}>"{ret.reason || 'Khách không ưng ý / lỗi kỹ thuật'}"</strong></div>
-              <div>Yêu cầu hoàn tiền: <strong style={{ color: ret.refund ? '#b45309' : '#059669' }}>{ret.refund ? 'Có hoàn tiền cho khách' : 'Không yêu cầu hoàn tiền'}</strong></div>
               <div>Hàng về xưởng lúc: <strong>{formatDateTime(ret.arrivedAt)}</strong></div>
               <div>Người nhận hoàn tại kho: <strong>{ret.arrivedBy || 'Nhân viên kho'}</strong></div>
             </div>
@@ -1495,7 +1493,7 @@ export default function RepairTaskStaff() {
               </h4>
               <div style={{ fontSize: '13px', color: '#991b1b', lineHeight: '1.6' }}>
                 <div>Kết quả đối soát: <strong>Không đúng sản phẩm gửi đi ban đầu (Sai số serial hoặc sai đàn)</strong></div>
-                <div>Xử lý: Đàn đã được phân loại vào <strong>Khu vực thanh lý</strong> và từ chối hoàn tiền.</div>
+                <div>Xử lý: Đàn đã được phân loại vào <strong>Khu vực thanh lý</strong>.</div>
                 {ret.notes && <div style={{ marginTop: '8px' }}>Ghi chú KTV: <em>{ret.notes}</em></div>}
                 <div style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>
                   Kiểm tra bởi: <strong>{ret.inspectedBy || 'Kỹ thuật viên'}</strong> lúc {formatDateTime(ret.inspectedAt)}

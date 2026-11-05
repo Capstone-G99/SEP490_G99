@@ -84,7 +84,8 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     var wasMissing = InventoryLifecycle.IsLostReport(item.Status);
                     var requestedInspection = itemDto.Status?.Trim().ToLowerInvariant();
                     if (requestedInspection == "pass"
-                        && (!string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)
+                        && (!item.InventoryTransactionId.HasValue
+                            || !string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)
                             || !string.Equals(item.Instrument?.Status, "Reserved", StringComparison.OrdinalIgnoreCase)))
                         newlyPickedItems.Add(item);
                     var canSyncCompletedRepair = false;

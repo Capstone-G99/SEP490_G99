@@ -145,9 +145,16 @@ public sealed class GetOutboundOrderByIdQueryHandler
             {
                 if (string.Equals(ro.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (string.IsNullOrEmpty(effectiveStatus) || effectiveStatus.StartsWith("repair_", StringComparison.OrdinalIgnoreCase))
+                    var unconfirmedLegacyPass = order.Status is "Assigned" or "Picking"
+                        && !item.WasIssued && !item.InventoryTransactionId.HasValue
+                        && !removedAfterPassingInspection
+                        && string.Equals(effectiveStatus, "pass", StringComparison.OrdinalIgnoreCase);
+                    if (string.IsNullOrEmpty(effectiveStatus) || effectiveStatus.StartsWith("repair_", StringComparison.OrdinalIgnoreCase)
+                        || unconfirmedLegacyPass)
                     {
-                        effectiveStatus = "pass";
+                        // Repair completion makes the instrument ready for picking.
+                        // Only the warehouse report can confirm that it was picked.
+                        effectiveStatus = null;
                     }
                 }
                 else if (!string.Equals(effectiveStatus, "pass", StringComparison.OrdinalIgnoreCase)

@@ -8,6 +8,7 @@ import userService from "../../api/userService";
 import instrumentService from "../../api/instrumentService";
 import sparePartService from "../../api/sparePartService";
 import accessoryService from "../../api/accessoryService";
+import { isEmptyInstrumentLocation } from "../../utils/storageLocations";
 import { apiErrorMessage } from "../../api/apiError";
 import modal from "../../services/modalService";
 import { getCurrentUser } from "../../api/authService";
@@ -123,13 +124,6 @@ const formatWarehouseLocationOption = (loc) => {
     .join(' - ');
   const name = loc.locationName || position || 'Vị trí lưu kho';
   return `${name} (${loc.locationCode})`;
-};
-
-const isLiquidationPiano = (item) => {
-  const condition = String(item?.condition || "").trim().toLowerCase();
-  const status = String(item?.status || "").trim().toLowerCase();
-  return condition === "unrepairable" || condition.includes("không thể sửa") ||
-    status === "pendingdisposal" || status.includes("chờ thanh lý") || status.includes("thanh lý");
 };
 
 export const getLocationZoneInfo = (loc) => {
@@ -276,13 +270,14 @@ export const HierarchicalLocationPicker = ({
   const candidateLocations = useMemo(() => {
     if (!Array.isArray(availableLocations)) return [];
     return availableLocations.filter((l) => {
+      if (!isAccessory && (!isEmptyInstrumentLocation(l) || disabledLocationIds.has(Number(l.locationId)))) return false;
       const info = getLocationZoneInfo(l);
       if (isAccessory) {
         return info.key === "ACCESSORY";
       }
       return info.key === "PIANO_NEW" || info.key === "PIANO_USED";
     });
-  }, [availableLocations, isAccessory]);
+  }, [availableLocations, isAccessory, disabledLocationIds]);
 
   const zoneOptions = useMemo(() => {
     if (isAccessory) {
@@ -1677,15 +1672,14 @@ export default function SupplierBatchManagement() {
       if (cat === "SPARE_PART") {
         return sparePartLocationsList;
       }
-      if (cat === "PIANO" && !isLiquidationPiano(item)) {
+      if (cat === "PIANO") {
         return pianoAndAccessoryLocations.filter((location) => {
           const locationId = Number(location.locationId);
           const selectedByAnotherPiano = invoiceItemsWithLocation.some((other) =>
             other !== item && (other.category || detectItemCategory(other)) === "PIANO" &&
             Number(other.locationId) === locationId
           );
-          return Number(item?.locationId) === locationId ||
-            (Number(location.instrumentCount || 0) === 0 && !selectedByAnotherPiano);
+          return isEmptyInstrumentLocation(location) && !selectedByAnotherPiano;
         });
       }
       return pianoAndAccessoryLocations;
@@ -1697,7 +1691,7 @@ export default function SupplierBatchManagement() {
     const set = new Set();
     invoiceItemsWithLocation.forEach((it) => {
       const c = it.category || detectItemCategory(it);
-      if (c === "PIANO" && it.locationId && !isLiquidationPiano(it)) {
+      if (c === "PIANO" && it.locationId) {
         set.add(Number(it.locationId));
       }
     });
@@ -3127,11 +3121,11 @@ export default function SupplierBatchManagement() {
         return prev.map((it) => (it.id === itemId || it.no === itemId ? { ...it, locationId: null } : it));
       }
       const cat = current.category || detectItemCategory(current);
-      if (cat === "PIANO" && !isLiquidationPiano(current)) {
+      if (cat === "PIANO") {
         const location = availableLocationsList.find((loc) => Number(loc.locationId) === Number(newLocId));
         const alreadySelected = prev.some((it) => it !== current &&
           (it.category || detectItemCategory(it)) === "PIANO" && Number(it.locationId) === Number(newLocId));
-        if (!location || Number(location.instrumentCount || 0) > 0 || alreadySelected) {
+        if (!location || !isEmptyInstrumentLocation(location) || alreadySelected) {
           modal.alert("Đàn mới và đàn cũ còn sử dụng được phải được xếp riêng, mỗi ô chỉ một cây đàn.", "Thông báo", { variant: "warning" });
           return prev;
         }
@@ -3396,10 +3390,9 @@ export default function SupplierBatchManagement() {
     );
     const exclusiveLocationIds = new Set();
     const invalidPianoAllocation = pianosToStore.some((item) => {
-      if (isLiquidationPiano(item)) return false;
       const locationId = Number(item.locationId);
       const location = pianoAndAccessoryLocations.find((loc) => Number(loc.locationId) === locationId);
-      const invalid = Number(item.quantity || 1) > 1 || Number(location?.instrumentCount || 0) > 0 ||
+      const invalid = Number(item.quantity || 1) > 1 || !location || !isEmptyInstrumentLocation(location) ||
         exclusiveLocationIds.has(locationId);
       exclusiveLocationIds.add(locationId);
       return invalid;

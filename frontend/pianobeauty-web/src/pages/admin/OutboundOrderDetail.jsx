@@ -379,6 +379,15 @@ export default function OutboundOrderDetail() {
       }
       enrichedData = {
         ...enrichedData,
+        items: (enrichedData.items || []).map((item) => {
+          // Older APIs/data treated repair completion as a picking result.
+          // A real warehouse confirmation records an inventory transaction.
+          const unconfirmedRepair = item.repairStatus === 'COMPLETED'
+            && ['Assigned', 'Picking'].includes(enrichedData.status)
+            && !item.removedFromHandover && !item.wasIssued && !item.inventoryTransactionId
+            && String(item.status || '').toLowerCase() === 'pass';
+          return unconfirmedRepair ? { ...item, status: null } : item;
+        }),
         accessoryItems,
         cancellationReason: getHandoverCancellationReason(linkedHandover),
         expectedDeliveryDate: linkedHandover
@@ -407,7 +416,7 @@ export default function OutboundOrderDetail() {
           if (item.repairStatus === 'COMPLETED') {
             // KTV hoàn tất chỉ có nghĩa đàn đã sẵn sàng cho kho. Nhân viên kho
             // vẫn phải xác nhận "Đã nhặt" riêng; không tự đánh dấu pass ở đây.
-            st = isWarehouseAccount ? '' : 'pass';
+            if (st.startsWith('repair_')) st = '';
           } else if (st !== 'missing' && st !== 'damaged') {
             st = `repair_${item.repairStatus.toLowerCase()}`;
           }
@@ -1460,6 +1469,15 @@ export default function OutboundOrderDetail() {
 
           {!loading && detail && (
             <>
+              {isWarehouseAccount && ['Returning', 'Returned', 'Failed', 'PartiallyReturned'].includes(detail.status) && (
+                <section className="outbound-detail-page-card">
+                  <h2>Nhiệm vụ cất hàng hoàn</h2>
+                  <p>Kiểm tra kết quả sửa chữa, chọn vị trí và xác nhận cất hàng tại trang Cất hàng hoàn.</p>
+                  <button type="button" className="outbound-button primary" onClick={() => navigate(`/staff/return-storage?orderId=${detail.outboundOrderId}`)}>
+                    <PackageCheck size={16} /> Mở nhiệm vụ cất hàng
+                  </button>
+                </section>
+              )}
               <section className="outbound-detail-page-card">
                 <div className="outbound-detail-grid">
                   <div>
@@ -1592,7 +1610,7 @@ export default function OutboundOrderDetail() {
                                 </td>
                                 <td>
                                   {isPickingMode ? (
-                                    item.repairStatus && inspection.status !== 'pass' && inspection.status !== 'unrepairable' ? (
+                                    item.repairStatus && item.repairStatus !== 'COMPLETED' && inspection.status !== 'pass' && inspection.status !== 'unrepairable' ? (
                                       <div className="outbound-repair-picking-cell">
                                         <div style={{ marginBottom: '4px' }}>
                                           <span className={`sbm-badge ${REPAIR_STATUS_CONFIG[item.repairStatus]?.badgeClass || 'sbm-badge-orange'}`} style={{ fontSize: '11px', fontWeight: 600 }}>
@@ -1637,7 +1655,7 @@ export default function OutboundOrderDetail() {
                                       <div className="outbound-repair-picking-cell">
                                         <select
                                           aria-label={`Trạng thái kiểm hàng serial ${item.serialNumber || index + 1}`}
-                                          className={`outbound-inspection-select ${inspection.status || 'pass'}`}
+                                          className={`outbound-inspection-select ${inspection.status || 'pending'}`}
                                           value={inspection.status || ''}
                                           onChange={(e) => handleInspectionStatusChange(item.outboundOrderItemId, e.target.value)}
                                           disabled={detail.status !== 'Picking' || updating || !canEditInspection || wasInspectionSubmitted}

@@ -11,7 +11,7 @@ export const money = (value) => value == null ? 'Chưa cấu hình' : `${Number(
 export const channelLabel = (value) => ({ Wholesale: 'Bán sỉ', Retail: 'Bán lẻ', Unallocated: 'Chưa phân bổ', Unclassified: 'Chưa phân loại' }[value] || value);
 export const conditionLabel = value => ({ New: 'Mới', Used: 'Cũ', Repaired: 'Đã sửa chữa', Unrepairable: 'Không thể sửa chữa' }[value] || value);
 export const inventoryStatusLabel = value => ({ Available: 'Có sẵn', Reserved: 'Chờ xuất', Dispatching: 'Đang xuất', 'Out-for-repair': 'Chờ sửa chữa', 'Under-repair': 'Đang sửa chữa',
-  PendingDisposal: 'Chờ thanh lý', PendingInspection: 'Chờ kiểm định', Repaired: 'Đã sửa chữa', Lost: 'Mất', Sold: 'Đã bán', Scrapped: 'Đã thanh lý' }[value] || value);
+  PendingStorage: 'Chờ Staff cất hàng', PendingDisposal: 'Chờ thanh lý', PendingInspection: 'Chờ kiểm định', Repaired: 'Đã sửa chữa', Lost: 'Mất', Sold: 'Đã bán', Scrapped: 'Đã thanh lý' }[value] || value);
 export const businessDate = (value, withTime = false) => {
   if (!value) return '—';
   const text = String(value);

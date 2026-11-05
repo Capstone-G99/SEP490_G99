@@ -105,6 +105,7 @@ export default function OutboundOrderManagement() {
 
   const defaultTab = isSaleStaff ? 'handovers' : (isOwner ? 'orders' : 'tasks');
   const activeTab = useMemo(() => {
+    if (rawTab === 'dispatch' && ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(currentRole)) return 'dispatch';
     if (isSaleStaff) {
       return rawTab === 'dispatch' ? 'dispatch' : 'handovers';
     }
@@ -1265,6 +1266,11 @@ export default function OutboundOrderManagement() {
                             >
                               <Eye size={15} />
                               <span>Xem chi tiết trả kho</span>
+                            </button>
+                            ) : isWarehouseStaff && ['Returning', 'Returned', 'Failed', 'PartiallyReturned'].includes(item.status) ? (
+                            <button type="button" className="action-btn primary-action"
+                              onClick={() => navigate(`/staff/return-storage?orderId=${item.outboundOrderId}`)}>
+                              <PackageCheck size={15} /><span>Xem nhiệm vụ cất hàng</span>
                             </button>
                             ) : item.status === 'Cancelled' ? (
                             <span

@@ -309,4 +309,17 @@ public sealed class TransferInventoryCommandTests
         _uow.Verify(u => u.ExecuteInTransactionAsync(
             It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task Handle_TargetReservedByReceiving_Returns409WithoutMovingInstrument()
+    {
+        await SeedHappyPath();
+        _locations.Setup(l => l.GetWithCountAsync()).ReturnsAsync(
+            new List<(WarehouseLocation, int, int)> { (BuildTargetLocation(), 1, 0) });
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        { InstrumentId = 100, ToLocationId = ToLocationId }));
+        result.StatusCode.Should().Be(409);
+        _transactions.Verify(t => t.AddAsync(It.IsAny<InventoryTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
+        _instruments.Verify(i => i.UpdateAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

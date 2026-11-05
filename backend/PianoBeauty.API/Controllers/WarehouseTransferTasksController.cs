@@ -47,6 +47,9 @@ public sealed class WarehouseTransferTasksController(WarehouseTransferTaskStore 
                 return existing.AssignedStaffId == input.AssignedStaffId && existing.ToLocationId == input.ToLocationId
                     ? Ok(existing) : Error(409, "Đàn đã có nhiệm vụ điều chuyển đang chờ thực hiện.");
             var owner = await db.Users.SingleAsync(u => u.UserId == actor.UserId, ct);
+            if (await InstrumentStorageAvailability.IsOccupied(db, target.LocationId, ct)
+                || tasks.Any(t => t.Status == "Pending" && t.ToLocationId == target.LocationId))
+                return Error(409, "Ô đích đã có đàn hoặc đã được giao cho nhiệm vụ khác. Chọn ô trống khác.");
             var task = new WarehouseTransferTask
             {
                 TaskId = "TASK-TF-" + Guid.NewGuid().ToString("N"), InstrumentId = instrument.InstrumentId,

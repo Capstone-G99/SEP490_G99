@@ -91,6 +91,7 @@ public class WarehouseLocationDetailDto : WarehouseLocationDto
 /// </summary>
 public class WarehouseLocationOptionDto
 {
+    public string? Description { get; set; }
     public long LocationId { get; set; }
     public string LocationCode { get; set; } = null!;
     public string? LocationName { get; set; }

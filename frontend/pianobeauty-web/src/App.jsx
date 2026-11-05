@@ -28,20 +28,37 @@ import ManagerDashboard from "./pages/manager/ManagerDashboard";
 import ProfileManagement from "./pages/ProfileManagement";
 import PasswordResetRequests from "./pages/admin/PasswordResetRequests";
 import GlobalModal from "./components/common/GlobalModal";
-import { hasSession } from "./api/authService";
+import { hasSession, getCurrentUser } from "./api/authService";
 
 import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
 import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
 import WarehouseTransferTasks from "./pages/staff/WarehouseTransferTasks";
 import InventoryGroups from "./pages/business/InventoryGroups";
 import Accounting from "./pages/business/Accounting";
-import CustomerReturns from "./pages/business/CustomerReturns";
 import DispatchOrders from "./pages/business/DispatchOrders";
+import AfterSales from "./pages/business/AfterSales";
+import ReturnStorage from "./pages/staff/ReturnStorage";
+import CustomerReturns from "./pages/business/CustomerReturns";
 import SparePartManagement from "./pages/admin/SparePartManagement";
 import AccessoryManagement from "./pages/admin/AccessoryManagement";
 
 function RequireAuth() {
   return hasSession() ? <Outlet /> : <Navigate to="/login" replace />;
+}
+
+function AfterSalesEntry() {
+  const [params] = useSearchParams();
+  const user = getCurrentUser();
+  const role = String(user?.role || user?.roleCode || '').trim().toUpperCase();
+  if (['SALE_STAFF', 'SALE'].includes(role)) {
+    const orderId = params.get('orderId');
+    return <Navigate to={`/outbound-orders?tab=dispatch${orderId ? `&orderId=${encodeURIComponent(orderId)}` : ''}`} replace />;
+  }
+  if (['WAREHOUSE_STAFF', 'STAFF'].includes(role)) {
+    const query = params.toString();
+    return <Navigate to={`/staff/return-storage${query ? `?${query}` : ''}`} replace />;
+  }
+  return <AfterSales />;
 }
 
 function DispatchOrdersRedirect() {
@@ -97,6 +114,8 @@ export default function App() {
           <Route path="/accounting" element={<Accounting />} />
           <Route path="/employee-salaries" element={<Navigate to="/personnel-management" replace />} />
           <Route path="/customer-returns" element={<CustomerReturns />} />
+          <Route path="/after-sales" element={<AfterSalesEntry />} />
+          <Route path="/staff/return-storage" element={<ReturnStorage />} />
           <Route path="/repair-materials" element={<Navigate to="/repair" replace />} />
           <Route path="/instrument-assessments" element={<Navigate to="/repair" replace />} />
           <Route path="/repair" element={<RepairManagement />} />

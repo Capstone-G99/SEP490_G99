@@ -56,6 +56,10 @@ public sealed class GetAllRepairOrdersQueryHandler
 
         return Result<IReadOnlyList<RepairOrderDto>>.Success(orders.Select(order =>
         {
+            // Returned instruments use workshop repair and a separate storage task.
+            // They must not be grouped with preparation for their original sale.
+            if (order.Notes?.Contains("[AFTER_SALES_RETURN:", StringComparison.Ordinal) == true)
+                return RepairMappings.ToOrderDto(order);
             sources.TryGetValue(order.RepairOrderId, out var source);
             PianoBeauty.Domain.Entities.OrderHandover? handover = null;
             var isHandoverOrder = source != null

@@ -10,7 +10,7 @@ namespace PianoBeauty.Application.Features.WarehouseLocations.Queries;
 /// Sort tăng dần theo số lượng → gợi ý vị trí trống nhiều nhất lên đầu.
 /// Dùng cho dropdown chọn vị trí nhập hàng / chọn vị trí đặt đàn.
 /// </summary>
-public record GetWarehouseLocationOptionsQuery(string? LocationType = null, long? WarehouseId = null) : IRequest<Result<IReadOnlyList<WarehouseLocationOptionDto>>>;
+public record GetWarehouseLocationOptionsQuery(string? LocationType = null, long? WarehouseId = null, bool EmptyOnly = false) : IRequest<Result<IReadOnlyList<WarehouseLocationOptionDto>>>;
 
 public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWarehouseLocationOptionsQuery, Result<IReadOnlyList<WarehouseLocationOptionDto>>>
 {
@@ -27,7 +27,10 @@ public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWareho
     {
         var rows = await _repository.GetWithCountAsync();
 
-        var query = rows.AsEnumerable();
+        var query = rows.Where(r => r.Location.IsActive);
+        if (request.EmptyOnly)
+            query = query.Where(r => string.Equals(r.Location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase)
+                && r.InstrumentCount == 0);
         if (!string.IsNullOrWhiteSpace(request.LocationType))
         {
             query = query.Where(r => string.Equals(r.Location.LocationType, request.LocationType, StringComparison.OrdinalIgnoreCase));
@@ -42,6 +45,7 @@ public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWareho
             Zone = r.Location.Zone,
             Aisle = r.Location.Aisle,
             Rack = r.Location.Rack,
+            Description = r.Location.Description,
             QuantityBox = r.Location.QuantityBox,
             IsActive = r.Location.IsActive,
             InstrumentCount = r.InstrumentCount,

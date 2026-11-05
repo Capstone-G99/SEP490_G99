@@ -60,8 +60,9 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
 
             var occupied = await _instrumentRepository.GetOccupiedLocationIdsAsync(
                 [request.Dto.LocationId.Value], cancellationToken: cancellationToken);
-            var isLiquidation = InventoryLifecycle.NormalizeCondition(request.Dto.Condition) == "Unrepairable";
-            if (!isLiquidation && occupied.Contains(request.Dto.LocationId.Value))
+            var options = await _locationRepository.GetWithCountAsync();
+            var reserved = options?.Any(o => o.Location.LocationId == request.Dto.LocationId.Value && o.InstrumentCount > 0) == true;
+            if (occupied.Contains(request.Dto.LocationId.Value) || reserved)
             {
                 return Result<InstrumentDto>.Failure("Mỗi ô chỉ được chứa một cây đàn", 409);
             }

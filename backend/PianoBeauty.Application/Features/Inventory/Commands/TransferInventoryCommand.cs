@@ -154,7 +154,9 @@ public class TransferInventoryCommandHandler
                 new[] { targetLocation.LocationId },
                 instrument.InstrumentId,
                 ct);
-            if (occupiedLocationIds.Contains(targetLocation.LocationId))
+            var options = await _uow.WarehouseLocations.GetWithCountAsync();
+            if (occupiedLocationIds.Contains(targetLocation.LocationId)
+                || options?.Any(o => o.Location.LocationId == targetLocation.LocationId && o.InstrumentCount > 0) == true)
             {
                 targetOccupied = true;
                 return;

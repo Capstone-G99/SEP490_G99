@@ -14,7 +14,7 @@ const actionNames = {
 const statusNames = {
   Reserved: 'Đã giữ cho đơn xuất', Available: 'Có sẵn', 'Under-repair': 'Đang sửa chữa',
   'Out-for-repair': 'Chờ sửa chữa', Repaired: 'Đã sửa chữa', Lost: 'Bị mất', Sold: 'Đã bán',
-  Dispatching: 'Đang xuất', PendingDisposal: 'Chờ thanh lý', PendingInspection: 'Chờ kiểm định',
+  Dispatching: 'Đang xuất', PendingDisposal: 'Chờ thanh lý', PendingInspection: 'Chờ kiểm định', PendingStorage: 'Chờ Staff cất hàng',
   New: 'Mới', Used: 'Cũ', Unrepairable: 'Không thể sửa chữa',
   Assigned: 'Đã phân công', Picking: 'Đang soạn hàng', Inspected: 'Chờ duyệt kết quả',
   Completed: 'Đã duyệt xuất', Cancelled: 'Đã hủy', PendingDispatch: 'Chờ giao hàng',

@@ -6,6 +6,7 @@ import { Header } from "../../components/header/Header";
 import { receivingService, discrepancyService } from "../../api/supplyService";
 import { getCurrentUser } from "../../api/authService";
 import { instrumentModelService, instrumentTypeService, warehouseLocationService } from "../../api/masterDataService";
+import { isEmptyInstrumentLocation } from "../../utils/storageLocations";
 import { apiErrorMessage } from "../../api/apiError";
 import sparePartService from "../../api/sparePartService";
 import userService from "../../api/userService";
@@ -266,7 +267,7 @@ export default function ReceivingRecordDetail() {
 
   const instrumentLocations = useMemo(() => {
     return (warehouseLocations || []).filter(
-      (loc) => !loc.locationType || String(loc.locationType).toUpperCase() === "INSTRUMENT"
+      isEmptyInstrumentLocation
     );
   }, [warehouseLocations]);
 
@@ -366,7 +367,7 @@ export default function ReceivingRecordDetail() {
     } else {
       const isUsed = isUsedItem(product) || isUsedItem(entry);
       const currentInstruments = getEntryInstruments(entry, product, containerName);
-      const defaultLoc = entry.locationId || (instrumentLocations[0]?.locationId ?? "");
+      const defaultLoc = "";
       const items = currentInstruments.map((inst) => ({
         receivingInstrumentId: inst.receivingInstrumentId,
         serialNumber: inst.serialNumber || "",
@@ -428,7 +429,7 @@ export default function ReceivingRecordDetail() {
   const addModalItem = () => {
     setEditingEntryModal((current) => {
       if (!current || !current.items) return current;
-      const defaultLoc = current.items[0]?.locationId || current.entry.locationId || (instrumentLocations[0]?.locationId ?? "");
+      const defaultLoc = "";
       const nextItems = [
         ...current.items,
         {
@@ -2963,7 +2964,7 @@ export default function ReceivingRecordDetail() {
                             )}
                             <input className="sbm-input" type="number" placeholder="Năm" value={item.year || ""} onChange={(event) => patchContainerItem(item.localId, 'year', event.target.value)} />
                             <input className="sbm-input" type="text" placeholder="Xuất xứ" value={item.origin || ""} onChange={(event) => patchContainerItem(item.localId, 'origin', event.target.value)} />
-                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho"><option value="">Chọn vị trí đàn</option>{instrumentLocations.map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""}</option>)}</select>
+                            <select className="sbm-input sbm-product-location-select" required value={item.locationId || ""} onChange={(event) => patchContainerItem(item.localId, 'locationId', event.target.value)} aria-label="Vị trí lưu kho"><option value="">Chọn vị trí đàn</option>{instrumentLocations.filter(location => !containerDraft.items.some(other => other !== item && String(other.locationId) === String(location.locationId))).map((location) => <option key={location.locationId} value={location.locationId}>{location.locationCode}{location.locationName ? ` — ${location.locationName}` : ""}</option>)}</select>
                             <div style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%" }}>
                               <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => removeContainerItem(item.localId)} title="Bỏ sản phẩm khỏi container"><X size={16} /></button>
                             </div>
@@ -4010,7 +4011,7 @@ export default function ReceivingRecordDetail() {
                                 onChange={(e) => updateModalItem(idx, "locationId", e.target.value)}
                               >
                                 <option value="">Chọn vị trí đàn...</option>
-                                {instrumentLocations.map((loc) => (
+                                {instrumentLocations.filter(loc => !items.some((other, otherIndex) => otherIndex !== idx && String(other.locationId) === String(loc.locationId))).map((loc) => (
                                   <option key={loc.locationId} value={loc.locationId}>
                                     {loc.locationCode}{loc.locationName ? ` — ${loc.locationName}` : ""}
                                   </option>

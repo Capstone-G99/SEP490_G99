@@ -80,7 +80,7 @@ public sealed class DispatchOrderAutoCompletionService(
     public static async Task<int> CompleteDueOrdersAsync(PianoBeautyDbContext db, DateTime utcNow, CancellationToken ct)
     {
         var candidates = await db.DispatchOrders.AsNoTracking()
-            .Where(d => d.Status == "Delivering" && d.PaymentStatus == "Paid")
+            .Where(d => d.Status == "Delivering")
             .Select(d => new { d.DispatchOrderId, d.OutboundOrder.Remarks }).ToListAsync(ct);
         var completed = 0;
         foreach (var candidate in candidates)
@@ -95,7 +95,7 @@ public sealed class DispatchOrderAutoCompletionService(
                     var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder)
                         .ThenInclude(o => o.Items).ThenInclude(i => i.Instrument)
                         .SingleOrDefaultAsync(d => d.DispatchOrderId == candidate.DispatchOrderId, ct);
-                    if (dispatch is null || dispatch.Status != "Delivering" || dispatch.PaymentStatus != "Paid"
+                    if (dispatch is null || dispatch.Status != "Delivering"
                         || DispatchOrderCompletionPolicy.Deadline(dispatch.OutboundOrder.Remarks) is not { } currentDeadline
                         || currentDeadline > utcNow || DispatchOrderCompletionPolicy.HasBlockingAfterSales(dispatch.OutboundOrder.Remarks)) return;
                     var order = dispatch.OutboundOrder;
@@ -119,7 +119,7 @@ public sealed class DispatchOrderAutoCompletionService(
                     db.BusinessAuditEntries.Add(new BusinessAuditEntry
                     {
                         EntityType = "DispatchOrder", EntityId = dispatch.DispatchOrderId, Action = "AutoCompleteAfter7Days",
-                        BeforeValue = "Delivering; Paid", AfterValue = $"Delivered; Completed; receivedAt={receivedAt:O}; autoCompletedAt={utcNow:O}",
+                        BeforeValue = "Delivering", AfterValue = $"Delivered; Completed; receivedAt={receivedAt:O}; autoCompletedAt={utcNow:O}",
                         // The audit schema requires a user FK; identify the order creator and distinguish the system action explicitly.
                         PerformedBy = order.CreatedBy, OccurredAt = utcNow
                     });

@@ -183,6 +183,30 @@ public class CancelOrderHandoverTests
     }
 
     [Fact]
+    public async Task UpdatingHandoverDoesNotMarkCompletedRepairAsPicked()
+    {
+        order.Status = "Picking";
+        var item = order.Items.Single();
+        item.RepairOrderId = 9;
+        item.Status = "repair_pending_qa";
+        item.Instrument.Condition = "Repaired";
+        instruments.Setup(x => x.GetByIdAsync(4)).ReturnsAsync(item.Instrument);
+        handover.Items.Add(new() { InstrumentId = 4, Quantity = 1 });
+        repairOrders.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<RepairOrder> { new() { RepairOrderId = 9, InstrumentId = 4, Status = "COMPLETED" } });
+        var actor = new Mock<ICurrentUserService>();
+        actor.SetupGet(x => x.UserId).Returns(12);
+
+        var result = await new UpdateOrderHandoverCommandHandler(uow.Object, actor.Object).Handle(new(1,
+            new UpdateOrderHandoverDto { CustomerName = "Customer", Items = [
+                new() { InstrumentId = 4, Quantity = 1 }, new() { AccessoryId = 3, Quantity = 2 }] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        item.Status.Should().BeNull();
+        item.InventoryTransactionId.Should().BeNull();
+    }
+
+    [Fact]
     public async Task LegacyDeleteCannotHideAHandover()
     {
         handovers.Setup(x => x.GetByOutboundOrderIdAsync(2, It.IsAny<CancellationToken>())).ReturnsAsync(handover);

@@ -433,8 +433,8 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
                     outbound, item, preparationTasks, handover.HandoverCode);
                 if (preparation == null) continue;
                 item.RepairOrderId = preparation.RepairOrderId;
-                if (preparation.Status == "COMPLETED" && (string.IsNullOrEmpty(item.Status)
-                    || item.Status.StartsWith("repair_", StringComparison.OrdinalIgnoreCase))) item.Status = "pass";
+                if (preparation.Status == "COMPLETED" && item.Status?.StartsWith("repair_", StringComparison.OrdinalIgnoreCase) == true)
+                    item.Status = null;
             }
             // Reconcile legacy rows that were incorrectly sent through the
             // restock flow even though the persisted picking report says lost.

@@ -165,7 +165,8 @@ public sealed class UpdateRepairOrderCommandHandler
         repairOrder.StartDate = startDate;
         repairOrder.CompletionDate = completionDate; // Used as Deadline if APPROVED
         var cancellationMarkers = new[] { RepairCancellation.CancelledMarker, RepairCancellation.ContinueMarker }
-            .Where(marker => repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) == true).ToList();
+            .Where(marker => repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) == true)
+            .Concat(Regex.Matches(repairOrder.Notes ?? "", @"\[AFTER_SALES_RETURN:\d+\]").Select(match => match.Value)).ToList();
         repairOrder.Notes = request.Dto.Notes?.Trim() ?? repairOrder.Notes;
         foreach (var marker in cancellationMarkers)
             if (repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) != true)

@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   PanelsTopLeft,
   Package,
+  PackageCheck,
   Users,
   ClipboardList,
   ChevronDown,
@@ -65,6 +66,7 @@ const taskOutboundOrderChildren = [
 
 const ownerRepairChildren = [
   { label: "Quản lý đơn sửa chữa", path: "/repair" },
+  { label: "Xử lý sau bán hàng", path: "/after-sales" },
 ];
 
 const technicianRepairChildren = [
@@ -170,6 +172,11 @@ const menuByRole = {
       children: taskOutboundOrderChildren,
     },
     {
+      label: "Cất hàng hoàn",
+      path: "/staff/return-storage",
+      icon: PackageCheck,
+    },
+    {
       label: "Kiểm kê kho hàng",
       path: "/staff/inventory-stocktake",
       defaultPath: "/staff/inventory-stocktake",
@@ -225,44 +232,24 @@ function Sidebar() {
     return typeof window !== "undefined" && window.innerWidth <= 768;
   });
 
-  const [expandedSubmenus, setExpandedSubmenus] = useState(() => ({
-    "/supplier-batch-management": location.pathname.startsWith("/supplier-batch-management"),
-    "/warehouse-management": location.pathname.startsWith("/warehouse-management"),
-    "/outbound-orders": location.pathname.startsWith("/outbound-orders"),
-    "/repair": location.pathname.startsWith("/repair") || location.pathname.startsWith("/staff/repair-tasks"),
-    "/manager/inventory-task-assignment": location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit"),
-    "/staff/inventory-stocktake": location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit"),
-    "/staff/transfer-tasks": location.pathname.startsWith("/staff/transfer-tasks"),
-    "/user-management": location.pathname === "/personnel-management" || location.pathname.startsWith("/password-reset-requests"),
-  }));
+  const matchesMenuRoute = (item) => [item.path, ...(item.children || []).map(child => child.path)]
+    .some(path => {
+      const base = path.split('?')[0];
+      return location.pathname === base || location.pathname.startsWith(base + '/');
+    });
+  const [expandedSubmenus, setExpandedSubmenus] = useState(() => Object.fromEntries(
+    (menuByRole[role] || []).filter(item => item.children?.length).map(item => [item.path, matchesMenuRoute(item)])
+  ));
 
   useEffect(() => {
-    if (location.pathname.startsWith("/staff/transfer-tasks")) {
-      setExpandedSubmenus((prev) => ({ ...prev, "/staff/transfer-tasks": true }));
-    }
-    if (location.pathname.startsWith("/supplier-batch-management")) {
-      setExpandedSubmenus((prev) => ({ ...prev, "/supplier-batch-management": true }));
-    }
-    if (location.pathname.startsWith("/warehouse-management")) {
-      setExpandedSubmenus((prev) => ({ ...prev, "/warehouse-management": true }));
-    }
-    if (location.pathname.startsWith("/outbound-orders")) {
-      setExpandedSubmenus((prev) => ({ ...prev, "/outbound-orders": true }));
-    }
-    if (location.pathname.startsWith("/repair") || location.pathname.startsWith("/staff/repair-tasks")) {
-      setExpandedSubmenus((prev) => ({ ...prev, "/repair": true }));
-    }
-    if (location.pathname.startsWith("/manager/inventory-task-assignment") || location.pathname.startsWith("/staff/inventory-stocktake") || location.pathname.startsWith("/inventory-audit")) {
-      setExpandedSubmenus((prev) => ({ 
-        ...prev, 
-        "/manager/inventory-task-assignment": true,
-        "/staff/inventory-stocktake": true,
-      }));
-    }
-    if (location.pathname === "/personnel-management" || location.pathname.startsWith("/password-reset-requests")) {
-      setExpandedSubmenus((prev) => ({ ...prev, "/user-management": true }));
-    }
-  }, [location.pathname]);
+    const activeParents = (menuByRole[role] || []).filter(item => item.children?.length &&
+      [item.path, ...item.children.map(child => child.path)].some(path => {
+        const base = path.split('?')[0];
+        return location.pathname === base || location.pathname.startsWith(base + '/');
+      })).map(item => item.path);
+    setExpandedSubmenus(previous => activeParents.every(path => previous[path]) ? previous
+      : { ...previous, ...Object.fromEntries(activeParents.map(path => [path, true])) });
+  }, [location.pathname, role]);
 
   useEffect(() => {
     document.body.classList.toggle("sidebar-collapsed", isCollapsed);
@@ -709,7 +696,7 @@ function Sidebar() {
             {menuItems.map((item) => {
               const Icon = item.icon;
               const hasChildren = Boolean(item.children?.length);
-              const isParentActive = location.pathname.startsWith(item.path) || Boolean(item.children?.some(c => location.pathname.startsWith(c.path.split('?')[0])));
+              const isParentActive = matchesMenuRoute(item);
               const isOpen = Boolean(expandedSubmenus[item.path] ?? isParentActive);
 
               if (hasChildren) {

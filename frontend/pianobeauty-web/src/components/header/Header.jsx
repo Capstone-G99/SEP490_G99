@@ -9,6 +9,7 @@ import inventoryAuditService from "../../api/inventoryAuditService";
 import repairService from "../../api/repairService";
 import orderHandoverService from "../../api/orderHandoverService";
 import outboundOrderService from "../../api/outboundOrderService";
+import { businessGet } from "../../api/businessService";
 import {
   buildHandoverCancelledForOwnerNotification,
   buildHandoverCancelledNotification,
@@ -299,12 +300,31 @@ export function Header() {
         }
       };
 
+      const syncAfterSales = async () => {
+        if (!isOwnerAccount && !isWarehouseStaffAccount && !isRepairTechnicianAccount) return;
+        const parse = value => { try { return typeof value === 'string' ? JSON.parse(value) : value; } catch { return null; } };
+        const orders = await businessGet('dispatch-orders');
+        for (const order of Array.isArray(orders) ? orders : []) {
+          const returned = parse(order.directReturn); const repair = parse(order.onSiteRepair);
+          const ownerRequest = isOwnerAccount && (returned?.status === 'ArrivedAtWarehouse' || repair?.status === 'Requested');
+          const storageTask = isWarehouseStaffAccount && returned?.status === 'RepairAssigned' && Number(returned.warehouseStaffId) === Number(userId);
+          const onsiteTask = isRepairTechnicianAccount && repair?.status === 'Assigned' && Number(repair.staffId) === Number(userId);
+          if (!ownerRequest && !storageTask && !onsiteTask) continue;
+          notificationService.add({ dedupKey: `after_sales_${order.dispatchOrderId}_${orderRequestKey(returned, repair)}_${userId}`,
+            type: 'AFTER_SALES_TASK', role, targetUserId: userId,
+            title: ownerRequest ? 'Yêu cầu sau bán hàng chờ phân công' : storageTask ? 'Nhiệm vụ cất hàng hoàn sau sửa' : 'Nhiệm vụ sửa tại nhà khách',
+            desc: `Đơn ${order.orderCode}: ${ownerRequest ? 'Owner cần phân công người phụ trách.' : storageTask ? 'Chờ KTV sửa xong để xác nhận cất hàng.' : 'Owner đã phân công bạn sửa chữa.'}`,
+            data: { url: onsiteTask ? '/staff/repair-tasks?type=onsite' : storageTask ? '/staff/return-storage' : '/after-sales' } });
+        }
+      };
+      const orderRequestKey = (returned, repair) => `${returned?.status || ''}_${repair?.status || ''}`;
       const results = await Promise.allSettled([
         warehouseTransferService.syncWithBackend(),
         inventoryAuditService.syncWithBackend(),
         syncRepairOrders(),
         syncOrderHandovers(),
         syncOutboundAssignments(),
+        syncAfterSales(),
       ]);
       results.forEach(result => { if (result.status === "rejected") console.warn("Không thể đồng bộ nhiệm vụ kho:", result.reason); });
     };
@@ -392,6 +412,12 @@ export function Header() {
   const currentUsername = String(user?.username || "").toLowerCase();
 
   const handleNotificationClick = (n) => {
+    if (n.type === 'AFTER_SALES_TASK' || n.type === 'AFTER_SALES_ASSIGNED' || n.type === 'RETURN_ARRIVED' || n.type === 'AFTER_SALES_REPAIR_REQUESTED') {
+      notificationService.markAsRead(n.id);
+      setShowNotifications(false);
+      navigate(n.data?.url || '/after-sales');
+      return;
+    }
     notificationService.markAsRead(n.id);
     if (n.id === 1 || n.title?.includes("Lô hàng") || n.type === "BATCH_ARRIVED" || n.type === "BATCH_CREATED") {
       setShowNotifications(false);

@@ -4,6 +4,7 @@ import { getCurrentUser } from "../../api/authStorage";
 import instrumentService from "../../api/instrumentService";
 import repairService from "../../api/repairService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
+import { isEmptyInstrumentLocation } from "../../utils/storageLocations";
 import { salesContractService } from "../../services/salesContractService";
 import warehouseTransferService from "../../services/warehouseTransferService";
 import userService from "../../api/userService";
@@ -562,7 +563,8 @@ export default function InstrumentManagement() {
     const searchable = normalizeLocationText([getLocationZone(location), location.locationCode, location.locationName, location.description].join(" "));
     return searchable.includes("thanh ly") || searchable.includes("liquidation") || /^tl(?:-|$)/i.test(String(location.locationCode || ""));
   };
-  const selectableLocations = useMemo(() => catalogs.locations.filter((location) => location.isActive !== false), [catalogs.locations]);
+  const selectableLocations = useMemo(() => catalogs.locations.filter((location) => locationPickerPurpose === "filter"
+    ? location.isActive !== false : isEmptyInstrumentLocation(location)), [catalogs.locations, locationPickerPurpose]);
   const locationZones = useMemo(() => [...new Set(selectableLocations.map(getLocationZone))], [selectableLocations]);
   const liquidationLocationZones = useMemo(() => [...new Set(
     selectableLocations.filter(isLiquidationLocation).map(getLocationZone),
@@ -573,7 +575,14 @@ export default function InstrumentManagement() {
   const selectedZoneIsLiquidation = locationsInSelectedZone.some(isLiquidationLocation);
   const selectedFormLocation = catalogs.locations.find((location) => Number(location.locationId) === Number(formData.locationId));
   const selectedFilterLocation = catalogs.locations.find((location) => Number(location.locationId) === Number(filterLocation));
-  const openLocationPicker = (purpose = "form") => {
+  const openLocationPicker = async (purpose = "form") => {
+    try {
+      const locations = await warehouseLocationService.getOptions();
+      setCatalogs(current => ({ ...current, locations }));
+    } catch (cause) {
+      showToast(apiErrorMessage(cause), true);
+      return;
+    }
     const selectedId = purpose === "liquidation"
       ? selectedLiquidationLocationId
       : purpose === "filter"
@@ -632,7 +641,7 @@ export default function InstrumentManagement() {
         }),
         brandService.getAll(),
         instrumentModelService.getAll(),
-        warehouseLocationService.getAll(),
+        warehouseLocationService.getOptions(),
       ]);
       if (requestId !== loadRequestId.current) return;
       const nextCatalogs = { brands, models, locations };
@@ -807,7 +816,7 @@ export default function InstrumentManagement() {
     const targetLoc = catalogs.locations.find(
       (l) => Number(l.locationId) === Number(selectedLiquidationLocationId)
     );
-    if (!targetLoc || targetLoc.isActive === false) {
+    if (!targetLoc || !isEmptyInstrumentLocation(targetLoc)) {
       showToast("Vị trí đích không tồn tại hoặc đã ngừng sử dụng. Vui lòng chọn lại.", true);
       return;
     }
@@ -1592,6 +1601,7 @@ export default function InstrumentManagement() {
                         {!selectedLocationZone ? "Chọn khu vực thanh lý" : !selectedLocationAisle ? "Chọn dãy" : "Xác nhận vị trí"}
                       </p>
                       <div className="im-location-picker-options im-filter-location-options">
+                        {!liquidationLocationZones.length && <p role="status">Khu thanh lý không còn ô trống.</p>}
                         {!selectedLocationZone && liquidationLocationZones.map((zone) => (
                           <button key={zone} type="button" onClick={() => {
                             setSelectedLocationZone(zone);
@@ -1603,9 +1613,9 @@ export default function InstrumentManagement() {
                             <ArchiveX size={18} /><span>{aisle}</span><ArrowRight size={16} />
                           </button>
                         ))}
-                        {selectedLocationAisle && locationsInSelectedAisle.slice(0, 1).map((location) => (
+                        {selectedLocationAisle && locationsInSelectedAisle.map((location) => (
                           <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}>
-                            <CheckCircle2 size={18} /><span>{selectedLocationZone} › {selectedLocationAisle}</span><ArrowRight size={16} />
+                            <CheckCircle2 size={18} /><span>{selectedLocationZone} › {selectedLocationAisle} · {location.locationCode}</span><ArrowRight size={16} />
                           </button>
                         ))}
                       </div>
@@ -1830,6 +1840,7 @@ export default function InstrumentManagement() {
               </div>
               <p className="im-location-picker-label">{!selectedLocationZone ? "Chọn khu vực" : !selectedLocationAisle ? "Chọn dãy" : selectedZoneIsLiquidation && locationPickerPurpose !== "filter" ? "Xác nhận dãy thanh lý" : "Chọn ô"}</p>
               <div className="im-location-picker-options">
+                {!selectableLocations.length && <p role="status">Không còn ô trống để cất đàn.</p>}
                 {!selectedLocationZone && locationZones.map((zone) => <button key={zone} type="button" onClick={() => {
                   setSelectedLocationZone(zone);
                   setSelectedLocationAisle("");
@@ -1849,7 +1860,7 @@ export default function InstrumentManagement() {
                     loadData(1, search, { locationId: "", locationZone: selectedLocationZone, locationAisle: aisle });
                   }
                 }}><ArchiveX size={18} /><span>{aisle}</span><ArrowRight size={16} /></button>)}
-                {selectedLocationAisle && selectedZoneIsLiquidation && locationPickerPurpose !== "filter" && locationsInSelectedAisle.slice(0, 1).map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><CheckCircle2 size={18} /><span>{selectedLocationZone} › {selectedLocationAisle}</span><ArrowRight size={16} /></button>)}
+                {selectedLocationAisle && selectedZoneIsLiquidation && locationPickerPurpose !== "filter" && locationsInSelectedAisle.map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><CheckCircle2 size={18} /><span>{selectedLocationZone} › {selectedLocationAisle} · {location.locationCode}</span><ArrowRight size={16} /></button>)}
                 {selectedLocationAisle && (!selectedZoneIsLiquidation || locationPickerPurpose === "filter") && locationsInSelectedAisle.map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><MapPin size={18} /><span>{location.rack ? `Ô ${location.rack}` : (location.locationName || location.locationCode)}</span><small>{location.locationCode}</small></button>)}
               </div>
               <div className="im-location-picker-footer">

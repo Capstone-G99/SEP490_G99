@@ -76,7 +76,8 @@ public sealed class CompleteRepairCommandHandler
         repairOrder.StartDate = startDate;
         repairOrder.CompletionDate = completionDate;
         var cancellationMarkers = new[] { RepairCancellation.CancelledMarker, RepairCancellation.ContinueMarker }
-            .Where(marker => repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) == true).ToList();
+            .Where(marker => repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) == true)
+            .Concat(System.Text.RegularExpressions.Regex.Matches(repairOrder.Notes ?? "", @"\[AFTER_SALES_RETURN:\d+\]").Select(match => match.Value)).ToList();
         repairOrder.Notes = request.Dto.Notes?.Trim() ?? repairOrder.Notes;
         foreach (var marker in cancellationMarkers)
             if (repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) != true)
@@ -97,7 +98,11 @@ public sealed class CompleteRepairCommandHandler
         if (instrument != null)
         {
             instrument.Condition = "Repaired";
-            if (instrument.Status != "Reserved")
+            if (repairOrder.Notes?.Contains("[AFTER_SALES_RETURN:", StringComparison.Ordinal) == true)
+            {
+                instrument.Status = "PendingStorage";
+            }
+            else if (instrument.Status != "Reserved")
             {
                 instrument.Status = "Available";
             }
