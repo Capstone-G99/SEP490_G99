@@ -144,174 +144,229 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
         var context = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
         await context.Database.MigrateAsync();
 
-        // Idempotent seeding: the container is fresh per class, but a retried
-        // MigrateAsync must not duplicate rows.
-        if (await context.Permissions.AnyAsync())
+        // Idempotent seeding: the container is shared by every class in the
+        // collection, so each block below is guarded by its own existence check
+        // instead of one global "already seeded" flag. A global flag would make
+        // the seed depend on the order in which the test classes run.
+        if (!await context.Permissions.AnyAsync())
         {
-            return;
+            var inventoryRead = new Permission
+            {
+                PermissionCode = PermissionCodes.InventoryRead,
+                PermissionName = "Read inventory",
+                Description = "View receiving records and instruments"
+            };
+            var inventoryWrite = new Permission
+            {
+                PermissionCode = PermissionCodes.InventoryWrite,
+                PermissionName = "Write inventory",
+                Description = "Create receiving records and materialise instruments"
+            };
+            // Granted to the manager only — WAREHOUSE_STAFF must be refused by the
+            // approve/reject endpoints (UC-66, UC-67).
+            var inventoryAdjustApprove = new Permission
+            {
+                PermissionCode = PermissionCodes.InventoryAdjustApprove,
+                PermissionName = "Approve stock adjustments",
+                Description = "Approve or reject one-off stock adjustments"
+            };
+            context.Permissions.AddRange(inventoryRead, inventoryWrite, inventoryAdjustApprove);
+            await context.SaveChangesAsync();
         }
 
-        var inventoryRead = new Permission
-        {
-            PermissionCode = PermissionCodes.InventoryRead,
-            PermissionName = "Read inventory",
-            Description = "View receiving records and instruments"
-        };
-        var inventoryWrite = new Permission
-        {
-            PermissionCode = PermissionCodes.InventoryWrite,
-            PermissionName = "Write inventory",
-            Description = "Create receiving records and materialise instruments"
-        };
-        // Granted to the manager only — WAREHOUSE_STAFF must be refused by the
-        // approve/reject endpoints (UC-66, UC-67).
-        var inventoryAdjustApprove = new Permission
-        {
-            PermissionCode = PermissionCodes.InventoryAdjustApprove,
-            PermissionName = "Approve stock adjustments",
-            Description = "Approve or reject one-off stock adjustments"
-        };
-        context.Permissions.AddRange(inventoryRead, inventoryWrite, inventoryAdjustApprove);
-        await context.SaveChangesAsync();
+        var inventoryReadPermission = await context.Permissions
+            .SingleAsync(p => p.PermissionCode == PermissionCodes.InventoryRead);
+        var inventoryWritePermission = await context.Permissions
+            .SingleAsync(p => p.PermissionCode == PermissionCodes.InventoryWrite);
+        var inventoryAdjustApprovePermission = await context.Permissions
+            .SingleAsync(p => p.PermissionCode == PermissionCodes.InventoryAdjustApprove);
 
-        var managerRole = new Role { RoleCode = "WAREHOUSE_MANAGER", RoleName = "Warehouse Manager" };
-        var readOnlyRole = new Role { RoleCode = "WAREHOUSE_STAFF", RoleName = "Warehouse Staff" };
+        async Task<Role> EnsureRoleAsync(string roleCode, string roleName)
+        {
+            var role = await context.Roles.SingleOrDefaultAsync(r => r.RoleCode == roleCode);
+            if (role is null)
+            {
+                role = new Role { RoleCode = roleCode, RoleName = roleName };
+                context.Roles.Add(role);
+                await context.SaveChangesAsync();
+            }
+            return role;
+        }
+
+        async Task EnsureRolePermissionsAsync(Role role, params Permission[] permissions)
+        {
+            foreach (var permission in permissions)
+            {
+                var exists = await context.RolePermissions.AnyAsync(rp =>
+                    rp.RoleId == role.RoleId && rp.PermissionId == permission.PermissionId);
+                if (!exists)
+                {
+                    context.RolePermissions.Add(new RolePermission
+                    {
+                        RoleId = role.RoleId,
+                        PermissionId = permission.PermissionId
+                    });
+                }
+            }
+            await context.SaveChangesAsync();
+        }
+
+        var managerRole = await EnsureRoleAsync("WAREHOUSE_MANAGER", "Warehouse Manager");
+        var readOnlyRole = await EnsureRoleAsync("WAREHOUSE_STAFF", "Warehouse Staff");
         // Fixture-only role: stands in for the warehouse staff who may FILE an
         // adjustment (inventory.write) but still need a manager to approve it
         // (specs/user-roles.md §4 — "Stock Discrepancy / Approve Stock
         // Adjustment" is Full for WAREHOUSE_MANAGER only). It exists purely to
         // prove the approve gate is role-based, so it is not part of the
         // production role set in AGENT.md §3.
-        var adjusterRole = new Role { RoleCode = "WAREHOUSE_CLERK", RoleName = "Warehouse Clerk" };
-        context.Roles.AddRange(managerRole, readOnlyRole, adjusterRole);
+        var adjusterRole = await EnsureRoleAsync("WAREHOUSE_CLERK", "Warehouse Clerk");
+        // UC-58A fixture roles: the Business Owner who creates/assigns placement
+        // tasks, and a legacy STAFF member who executes them. The legacy code is
+        // used on purpose — the backend keeps accepting it during the role
+        // migration, and it keeps the seeded WAREHOUSE_STAFF role free of
+        // inventory.write (which InventoryEndpointsTests relies on).
+        var ownerRole = await EnsureRoleAsync("BUSINESS_OWNER", "Business Owner");
+        var placementStaffRole = await EnsureRoleAsync("STAFF", "Warehouse Staff (legacy)");
+
+        await EnsureRolePermissionsAsync(managerRole,
+            inventoryReadPermission, inventoryWritePermission, inventoryAdjustApprovePermission);
+        await EnsureRolePermissionsAsync(readOnlyRole, inventoryReadPermission);
+        // Clerk files adjustments but cannot approve them.
+        await EnsureRolePermissionsAsync(adjusterRole, inventoryReadPermission, inventoryWritePermission);
+        // The Business Owner creates and assigns placement tasks (UC-58A).
+        await EnsureRolePermissionsAsync(ownerRole, inventoryReadPermission, inventoryWritePermission);
+        // The assigned staff member starts, confirms and completes the task.
+        await EnsureRolePermissionsAsync(placementStaffRole, inventoryReadPermission, inventoryWritePermission);
+
+        async Task<User> EnsureUserAsync(string username, string email, string fullName, Role role)
+        {
+            var user = await context.Users.SingleOrDefaultAsync(u => u.Username == username);
+            if (user is null)
+            {
+                user = new User
+                {
+                    Username = username,
+                    Email = email,
+                    PasswordHash = "!not-a-real-hash-tests-sign-their-own-jwt!",
+                    FullName = fullName,
+                    RoleId = role.RoleId,
+                    IsActive = true
+                };
+                context.Users.Add(user);
+                await context.SaveChangesAsync();
+            }
+            return user;
+        }
+
+        var managerUser = await EnsureUserAsync(
+            "wh.manager", "wh.manager@pianobeauty.local", "Warehouse Manager", managerRole);
+        var readOnlyUser = await EnsureUserAsync(
+            "wh.staff", "wh.staff@pianobeauty.local", "Warehouse Staff", readOnlyRole);
+        var adjusterUser = await EnsureUserAsync(
+            "wh.clerk", "wh.clerk@pianobeauty.local", "Warehouse Clerk", adjusterRole);
+        var ownerUser = await EnsureUserAsync(
+            "business.owner", "business.owner@pianobeauty.local", "Business Owner", ownerRole);
+        var placementStaffUser = await EnsureUserAsync(
+            "placement.staff", "placement.staff@pianobeauty.local", "Placement Staff", placementStaffRole);
+
+        var supplier = await context.Suppliers.SingleOrDefaultAsync(s => s.SupplierCode == "SUP-TEST");
+        if (supplier is null)
+        {
+            supplier = new Supplier
+            {
+                SupplierCode = "SUP-TEST",
+                SupplierName = "Test Supplier",
+                Status = "Active"
+            };
+            context.Suppliers.Add(supplier);
+        }
+
+        var instrumentType = await context.InstrumentTypes.SingleOrDefaultAsync(t => t.TypeName == "Grand Piano");
+        if (instrumentType is null)
+        {
+            instrumentType = new InstrumentType
+            {
+                TypeName = "Grand Piano",
+                IsActive = true
+            };
+            context.InstrumentTypes.Add(instrumentType);
+        }
+
+        var brand = await context.Brands.SingleOrDefaultAsync(b => b.BrandName == "Test Brand");
+        if (brand is null)
+        {
+            brand = new Brand
+            {
+                BrandName = "Test Brand",
+                IsActive = true
+            };
+            context.Brands.Add(brand);
+        }
         await context.SaveChangesAsync();
 
-        context.RolePermissions.AddRange(
-            new RolePermission
+        var model = await context.InstrumentModels
+            .SingleOrDefaultAsync(m => m.ModelName == "Test Model C1");
+        if (model is null)
+        {
+            model = new InstrumentModel
             {
-                RoleId = managerRole.RoleId,
-                PermissionId = inventoryRead.PermissionId
-            },
-            new RolePermission
-            {
-                RoleId = managerRole.RoleId,
-                PermissionId = inventoryWrite.PermissionId
-            },
-            new RolePermission
-            {
-                RoleId = managerRole.RoleId,
-                PermissionId = inventoryAdjustApprove.PermissionId
-            },
-            new RolePermission
-            {
-                RoleId = readOnlyRole.RoleId,
-                PermissionId = inventoryRead.PermissionId
-            },
-            // Clerk files adjustments but cannot approve them.
-            new RolePermission
-            {
-                RoleId = adjusterRole.RoleId,
-                PermissionId = inventoryRead.PermissionId
-            },
-            new RolePermission
-            {
-                RoleId = adjusterRole.RoleId,
-                PermissionId = inventoryWrite.PermissionId
-            });
+                ModelName = "Test Model C1",
+                InstrumentTypeId = instrumentType.InstrumentTypeId,
+                BrandId = brand.BrandId,
+                IsActive = true
+            };
+            context.InstrumentModels.Add(model);
+        }
         await context.SaveChangesAsync();
 
-        var managerUser = new User
+        var originLocation = await context.WarehouseLocations
+            .SingleOrDefaultAsync(l => l.LocationCode == "A-01");
+        if (originLocation is null)
         {
-            Username = "wh.manager",
-            Email = "wh.manager@pianobeauty.local",
-            PasswordHash = "!not-a-real-hash-tests-sign-their-own-jwt!",
-            FullName = "Warehouse Manager",
-            RoleId = managerRole.RoleId,
-            IsActive = true
-        };
-        var readOnlyUser = new User
-        {
-            Username = "wh.staff",
-            Email = "wh.staff@pianobeauty.local",
-            PasswordHash = "!not-a-real-hash-tests-sign-their-own-jwt!",
-            FullName = "Warehouse Staff",
-            RoleId = readOnlyRole.RoleId,
-            IsActive = true
-        };
-        var adjusterUser = new User
-        {
-            Username = "wh.clerk",
-            Email = "wh.clerk@pianobeauty.local",
-            PasswordHash = "!not-a-real-hash-tests-sign-their-own-jwt!",
-            FullName = "Warehouse Clerk",
-            RoleId = adjusterRole.RoleId,
-            IsActive = true
-        };
-        context.Users.AddRange(managerUser, readOnlyUser, adjusterUser);
-        await context.SaveChangesAsync();
+            originLocation = new WarehouseLocation
+            {
+                LocationCode = "A-01",
+                LocationName = "Main warehouse aisle A",
+                IsActive = true
+            };
+            context.WarehouseLocations.Add(originLocation);
+        }
 
-        var supplier = new Supplier
+        var targetLocation = await context.WarehouseLocations
+            .SingleOrDefaultAsync(l => l.LocationCode == "S-01");
+        if (targetLocation is null)
         {
-            SupplierCode = "SUP-TEST",
-            SupplierName = "Test Supplier",
-            Status = "Active"
-        };
-        var instrumentType = new InstrumentType
-        {
-            TypeName = "Grand Piano",
-            IsActive = true
-        };
-        var brand = new Brand
-        {
-            BrandName = "Test Brand",
-            IsActive = true
-        };
-        context.Suppliers.Add(supplier);
-        context.InstrumentTypes.Add(instrumentType);
-        context.Brands.Add(brand);
-        await context.SaveChangesAsync();
-
-        var model = new InstrumentModel
-        {
-            ModelName = "Test Model C1",
-            InstrumentTypeId = instrumentType.InstrumentTypeId,
-            BrandId = brand.BrandId,
-            IsActive = true
-        };
-        context.InstrumentModels.Add(model);
-        await context.SaveChangesAsync();
-
-        var originLocation = new WarehouseLocation
-        {
-            LocationCode = "A-01",
-            LocationName = "Main warehouse aisle A",
-            IsActive = true
-        };
-        var targetLocation = new WarehouseLocation
-        {
-            LocationCode = "S-01",
-            LocationName = "Service floor staging",
-            IsActive = true
-        };
-        context.WarehouseLocations.AddRange(originLocation, targetLocation);
+            targetLocation = new WarehouseLocation
+            {
+                LocationCode = "S-01",
+                LocationName = "Service floor staging",
+                IsActive = true
+            };
+            context.WarehouseLocations.Add(targetLocation);
+        }
         await context.SaveChangesAsync();
 
         // A free instrument parked at the origin location: the transfer test moves
         // it, and the adjustment tests operate on it. Each test resets its status
         // so ordering inside the class does not matter.
-        var instrument = new Instrument
+        var instrument = await context.Instruments
+            .SingleOrDefaultAsync(i => i.InventoryNumber == "INS-TEST-0001");
+        if (instrument is null)
         {
-            InventoryNumber = "INS-TEST-0001",
-            InstrumentTypeId = instrumentType.InstrumentTypeId,
-            ModelId = model.ModelId,
-            SerialNumber = "SN-TEST-0001",
-            Condition = "Used",
-            Status = "Available",
-            LocationId = originLocation.LocationId,
-            PurchasePrice = 1000.00m,
-            CurrentCostPrice = 1000.00m
-        };
-        context.Instruments.Add(instrument);
+            instrument = new Instrument
+            {
+                InventoryNumber = "INS-TEST-0001",
+                InstrumentTypeId = instrumentType.InstrumentTypeId,
+                ModelId = model.ModelId,
+                SerialNumber = "SN-TEST-0001",
+                Condition = "Used",
+                Status = "Available",
+                LocationId = originLocation.LocationId,
+                PurchasePrice = 1000.00m,
+                CurrentCostPrice = 1000.00m
+            };
+            context.Instruments.Add(instrument);
+        }
         await context.SaveChangesAsync();
 
         Seeded = new SeededIds
@@ -319,6 +374,8 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
             ManagerUserId = managerUser.UserId,
             ReadOnlyUserId = readOnlyUser.UserId,
             AdjusterUserId = adjusterUser.UserId,
+            OwnerUserId = ownerUser.UserId,
+            PlacementStaffUserId = placementStaffUser.UserId,
             SupplierId = supplier.SupplierId,
             InstrumentTypeId = instrumentType.InstrumentTypeId,
             ModelId = model.ModelId,
@@ -412,6 +469,13 @@ public sealed class SeededIds
     public long ManagerUserId { get; init; }
     public long ReadOnlyUserId { get; init; }
     public long AdjusterUserId { get; init; }
+
+    /// <summary>Business Owner — the only role that may create placement tasks.</summary>
+    public long OwnerUserId { get; init; }
+
+    /// <summary>Warehouse Staff (legacy <c>STAFF</c>) — executes placement tasks.</summary>
+    public long PlacementStaffUserId { get; init; }
+
     public long SupplierId { get; init; }
     public long InstrumentTypeId { get; init; }
     public long ModelId { get; init; }

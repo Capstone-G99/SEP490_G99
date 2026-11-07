@@ -23,6 +23,7 @@ public class UnitOfWork : IUnitOfWork
     private IReceivingInstrumentRepository? _receivingInstruments;
     private IReceivingQuantityEntryRepository? _receivingQuantityEntries;
     private IReceivingInspectionRepository? _receivingInspections;
+    private IWarehousePlacementTaskRepository? _warehousePlacementTasks;
     private IInventoryTransactionRepository? _inventoryTransactions;
     private IStockAdjustmentRepository? _stockAdjustments;
     private ISparePartRepository? _spareParts;
@@ -47,6 +48,7 @@ public class UnitOfWork : IUnitOfWork
     public IReceivingInstrumentRepository ReceivingInstruments => _receivingInstruments ??= new ReceivingInstrumentRepository(_context);
     public IReceivingQuantityEntryRepository ReceivingQuantityEntries => _receivingQuantityEntries ??= new ReceivingQuantityEntryRepository(_context);
     public IReceivingInspectionRepository ReceivingInspections => _receivingInspections ??= new ReceivingInspectionRepository(_context);
+    public IWarehousePlacementTaskRepository WarehousePlacementTasks => _warehousePlacementTasks ??= new WarehousePlacementTaskRepository(_context);
     public IInventoryTransactionRepository InventoryTransactions => _inventoryTransactions ??= new InventoryTransactionRepository(_context);
     public IStockAdjustmentRepository StockAdjustments => _stockAdjustments ??= new StockAdjustmentRepository(_context);
     public ISparePartRepository SpareParts => _spareParts ??= new SparePartRepository(_context);

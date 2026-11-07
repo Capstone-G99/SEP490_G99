@@ -9,6 +9,8 @@ using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Receiving.DTOs;
+using PianoBeauty.Application.Features.Receiving.PlacementTasks;
+using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Receiving.Commands;
@@ -87,9 +89,18 @@ public class InspectReceivingRecordCommandHandler
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
         }
 
+        if (ReceivingRecordStatus.IsLockedForLineEdits(record.Status))
+        {
+            return Result<ReceivingRecordDto>.Failure(
+                record.Status == ReceivingRecordStatus.InTransitToWarehouse
+                    ? "Phiếu nhập đang trong lúc chuyển vào kho, đàn chỉ được ghi nhận kho khi nhân viên kho hoàn thành phiếu xếp kho"
+                    : "Phiếu nhập đã vào kho và đang chờ Business Owner xác nhận", 409);
+        }
+
         if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal) &&
             !string.Equals(record.Status, "Inspecting", StringComparison.Ordinal) &&
-            !string.Equals(record.Status, "AwaitingManager", StringComparison.Ordinal))
+            !string.Equals(record.Status, "AwaitingManager", StringComparison.Ordinal) &&
+            !ReceivingRecordStatus.IsPendingPlacement(record.Status))
         {
             return Result<ReceivingRecordDto>.Failure(
                 "Phiếu nhập đã được kiểm tra trước đó", 409);
@@ -216,112 +227,67 @@ public class InspectReceivingRecordCommandHandler
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
             var now = DateTime.UtcNow;
-            var todayCount = await _uow.Instruments.CountForDateAsync(
-                DateOnly.FromDateTime(now), ct);
-            var nextSeq = todayCount;
 
-            static string NormalizePoCondition(string? cond)
+            if (request.Dto.SkipMaterialisation)
             {
-                var normalized = PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(cond);
-                return normalized == "Unrepairable" ? "Used" : normalized;
+                // Chế độ "Chờ xếp kho" (UC-58A): Owner đã xác nhận đủ số lượng
+                // thực tế nhưng đàn CHƯA được ghi vào kho. Chỉ ghi nhận kết quả
+                // kiểm tra cho từng dòng; đàn sẽ được materialize khi nhân viên kho
+                // hoàn thành phiếu xếp kho (CompleteWarehousePlacementTaskCommand).
+                foreach (var line in lines)
+                {
+                    var v = verdictByLine[line.ReceivingInstrumentId];
+                    if (string.Equals(v.Result, "Passed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        line.InspectionResult = "Passed";
+                        line.DiscrepancyReason = null;
+                    }
+                    else
+                    {
+                        line.InspectionResult = "Failed";
+                        line.DiscrepancyReason = string.IsNullOrWhiteSpace(v.DiscrepancyReason)
+                            ? "Không đạt kiểm tra"
+                            : v.DiscrepancyReason.Trim();
+                    }
+                    await _uow.ReceivingInstruments.UpdateAsync(line, ct);
+                }
+
+                var deferredHasFailure = lines.Any(l => l.InspectionResult == "Failed");
+                inspection = new ReceivingInspection
+                {
+                    ReceivingRecordId = record.ReceivingRecordId,
+                    InspectorId = _currentUser.UserId.Value,
+                    Result = deferredHasFailure ? "Discrepancy" : "Passed",
+                    InspectionDate = now,
+                    DiscrepancySummary = deferredHasFailure
+                        ? (request.Dto.DiscrepancySummary?.Trim()
+                           ?? string.Join("; ", lines
+                               .Where(l => l.InspectionResult == "Failed")
+                               .Select(l => $"#{l.ReceivingInstrumentId}:{l.DiscrepancyReason}")))
+                        : null,
+                    Notes = request.Dto.Notes?.Trim()
+                };
+                await _uow.ReceivingInspections.AddAsync(inspection, ct);
+
+                record.Status = deferredHasFailure
+                    ? ReceivingRecordStatus.Discrepancy
+                    : ReceivingRecordStatus.PendingPlacement;
+                record.UpdatedAt = now;
+                await _uow.ReceivingRecords.UpdateAsync(record, ct);
+
+                // PO batch chưa được đóng: chờ đàn vào kho + Owner xác nhận nhập kho.
+                await _uow.SaveChangesAsync(ct);
+                return;
             }
 
-            var createdInstruments = new Dictionary<long, Instrument>();
-            var sourceRecords = record.BatchId.HasValue ? await _uow.ReceivingRecords.GetByBatchIdAsync(record.BatchId.Value, ct) : [];
-            var originalConditions = (sourceRecords ?? []).SelectMany(r => r.Instruments)
-                .Where(i => i.MaterialisedInstrumentId.HasValue).GroupBy(i => i.MaterialisedInstrumentId!.Value)
-                .ToDictionary(g => g.Key, g => g.First().Condition);
-            var alreadyReceived = (await _uow.Instruments.GetAllAsync() ?? [])
-                .Where(i => i.BatchId == record.BatchId && !i.IsSurplus)
-                .GroupBy(i => (i.ModelId, NormalizePoCondition(originalConditions.GetValueOrDefault(i.InstrumentId) ?? i.Condition)))
-                .ToDictionary(g => g.Key, g => g.Count());
-            foreach (var line in passedLines)
-            {
-                nextSeq++;
-                var inventoryNumber = $"INS-{now:yyyyMMdd}-{nextSeq:D4}";
-
-                var isUsed = (!string.IsNullOrWhiteSpace(line.Condition) &&
-                    !string.Equals(line.Condition.Trim(), "New", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(line.Condition.Trim(), "Mới", StringComparison.OrdinalIgnoreCase)) ||
-                    line.IsRepairable.HasValue;
-
-                var isUnrepairable = isUsed && (line.IsRepairable == false ||
-                    string.Equals(line.Condition?.Trim(), "Unrepairable", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(line.Condition?.Trim(), "Không thể sửa chữa", StringComparison.OrdinalIgnoreCase));
-
-                var normalizedCondition = PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(line.Condition);
-                var targetCondition = isUnrepairable ? "Unrepairable" : normalizedCondition;
-                var poCondition = isUnrepairable ? "Used" : normalizedCondition;
-
-                var key = (line.ModelId, poCondition);
-                var poItems = record.Batch?.BatchItems.Where(i => !i.IsSparePart && i.ModelId == line.ModelId
-                    && (PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition) == targetCondition
-                        || PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition) == poCondition)).ToList();
-                var orderedQuantity = poItems?.Sum(i => i.Quantity) ?? 0;
-                var receivedCount = alreadyReceived.GetValueOrDefault(key);
-                var isSurplus = receivedCount >= orderedQuantity;
-                var price = isSurplus ? 0 : (poItems?.FirstOrDefault()?.ProposedPurchasePrice ?? 0);
-                alreadyReceived[key] = receivedCount + 1;
-                line.PurchasePrice = price;
-                line.CurrentCostPrice = price;
-                if (isUnrepairable)
-                {
-                    line.Condition = "Unrepairable";
-                }
-                if (isSurplus) line.Notes = string.IsNullOrWhiteSpace(line.Notes) ? "Nhập dư PO: giá nhập 0 VNĐ" : $"{line.Notes}\nNhập dư PO: giá nhập 0 VNĐ";
-                var instrument = new Instrument
-                {
-                    InventoryNumber = inventoryNumber,
-                    BatchId = record.BatchId,
-                    InstrumentTypeId = line.InstrumentTypeId,
-                    ModelId = line.ModelId,
-                    SerialNumber = line.SerialNumber,
-                    Color = line.Color,
-                    Size = line.Size,
-                    Condition = isUnrepairable ? "Unrepairable" : line.Condition,
-                    PurchasePrice = price,
-                    CurrentCostPrice = price,
-                    IsSurplus = isSurplus,
-                    IsUnrepairableReported = isUnrepairable,
-                    UnrepairableReportedBy = record.AssignedTechnicianId ?? _currentUser.UserId,
-                    ReceivedAt = record.ReceivedDate,
-                    Status = isUnrepairable ? "PendingDisposal" : (isUsed ? "Out-for-repair" : "Available"),
-                    LocationId = line.LocationId,
-                    Year = line.Year,
-                    Origin = line.Origin,
-                    Notes = line.Notes
-                };
-                var created = await _uow.Instruments.AddAsync(instrument, ct);
-
-                var transaction = new InventoryTransaction
-                {
-                    InstrumentId = created.InstrumentId,
-                    TransactionType = "Receipt",
-                    FromLocationId = null,
-                    ToLocationId = line.LocationId,
-                    ReferenceType = "ReceivingRecord",
-                    ReferenceId = record.ReceivingRecordId,
-                    PerformedBy = _currentUser.UserId.Value,
-                    TransactionDate = now,
-                    Notes = $"Receipt from receiving record {record.ReceivingCode}"
-                };
-                await _uow.InventoryTransactions.AddAsync(transaction, ct);
-
-                line.MaterialisedInstrumentId = created.InstrumentId;
-                line.MaterialisedInstrument = created;
-                line.InspectionResult = "Passed";
-                if (line.DiscrepancyReason is null)
-                {
-                    line.DiscrepancyReason = null;
-                }
-                await _uow.ReceivingInstruments.UpdateAsync(line, ct);
-
-                createdInstruments[line.ReceivingInstrumentId] = created;
-            }
+            // Materialise đàn + ledger Receipt cho mọi dòng đạt (dùng chung với
+            // luồng UC-58A để hai lệnh ghi vào kho theo cùng một quy tắc).
+            await ReceivingMaterialisation.MaterialiseAsync(
+                _uow, record, passedLines, null, _currentUser.UserId.Value, ct);
 
             foreach (var line in lines)
             {
-                if (createdInstruments.ContainsKey(line.ReceivingInstrumentId))
+                if (passedLines.Any(p => p.ReceivingInstrumentId == line.ReceivingInstrumentId))
                 {
                     continue;
                 }
@@ -333,55 +299,7 @@ public class InspectReceivingRecordCommandHandler
                 await _uow.ReceivingInstruments.UpdateAsync(line, ct);
             }
 
-            var spareItems = record.Batch?.BatchItems.Where(i => i.IsSparePart && i.SparePartId.HasValue).ToList() ?? [];
-            foreach (var item in spareItems)
-            {
-                var quantity = record.QuantityEntries.Where(e => e.BatchItemId == item.BatchItemId).Sum(e => e.Quantity);
-                if (quantity == 0) continue;
-                var part = await _uow.SpareParts.GetByIdAsync(item.SparePartId!.Value, ct)
-                    ?? throw new PianoBeauty.Domain.BusinessRuleException("Linh kiện trong PO không còn tồn tại");
-                part.StockQuantity += quantity; part.UpdatedAt = now;
-                await _uow.SpareParts.UpdateAsync(part, ct);
-            }
-
-            // Cập nhật tồn kho cho các linh kiện ngoài PO (nếu có)
-            var outsidePoPartEntries = new List<ReceivingQuantityEntry>();
-            if (_uow.SpareParts != null)
-            {
-                var allParts = await _uow.SpareParts.GetAllAsync(cancellationToken: ct);
-                var allPartsList = (allParts ?? Enumerable.Empty<SparePart>()).ToList();
-                outsidePoPartEntries = (record.QuantityEntries != null ? record.QuantityEntries : Enumerable.Empty<ReceivingQuantityEntry>())
-                    .Where(qe => !qe.BatchItemId.HasValue && (
-                        (qe.Notes != null && (qe.Notes.Contains("linh kiện", StringComparison.OrdinalIgnoreCase) || qe.Notes.Contains("spare part", StringComparison.OrdinalIgnoreCase))) ||
-                        (qe.InstrumentName != null && allPartsList.Any(p => string.Equals(p.PartName, qe.InstrumentName, StringComparison.OrdinalIgnoreCase) || string.Equals(p.PartCode, qe.InstrumentName, StringComparison.OrdinalIgnoreCase)))
-                    ))
-                    .ToList();
-
-                foreach (var unexpEntry in outsidePoPartEntries)
-                {
-                    var matchingPart = allPartsList.FirstOrDefault(p =>
-                        string.Equals(p.PartName, unexpEntry.InstrumentName, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(p.PartCode, unexpEntry.InstrumentName, StringComparison.OrdinalIgnoreCase) ||
-                        (unexpEntry.Notes != null && (
-                            unexpEntry.Notes.Contains(p.PartName, StringComparison.OrdinalIgnoreCase) ||
-                            Regex.IsMatch(unexpEntry.Notes, $@"\b{Regex.Escape(p.PartCode)}\b", RegexOptions.IgnoreCase)
-                        )));
-
-                    if (matchingPart != null)
-                    {
-                        matchingPart.StockQuantity += unexpEntry.Quantity;
-                        if (unexpEntry.LocationId.HasValue)
-                        {
-                            matchingPart.LocationId = unexpEntry.LocationId.Value;
-                        }
-                        matchingPart.UpdatedAt = now;
-                        await _uow.SpareParts.UpdateAsync(matchingPart, ct);
-                    }
-                }
-            }
-
-            if (spareItems.Count > 0 || outsidePoPartEntries.Count > 0)
-                await _uow.RecordSparePartLotsAsync(record, ct);
+            await ReceivingSparePartStock.ApplyAsync(_uow, record, ct);
 
             var hasFailure = lines.Any(l => l.InspectionResult == "Failed");
             inspection = new ReceivingInspection

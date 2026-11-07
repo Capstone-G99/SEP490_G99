@@ -74,6 +74,29 @@ public sealed class ReceivingController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
+    /// <summary>
+    /// UC-57 (rollback) — xoá phiếu nhập còn ở trạng thái <c>Draft</c>.
+    ///
+    /// Dùng khi quá trình ghi nhận dòng nhập bị lỗi giữa chừng: header phiếu nhập
+    /// đã tạo nhưng chỉ một phần dòng nhập được ghi thành công. Endpoint này dọn
+    /// sạch phiếu nhập + toàn bộ dòng nhập của nó để Owner có thể tạo lại từ đầu
+    /// mà không bị vướng dữ liệu dang dở.
+    /// </summary>
+    [HttpDelete("{id:long}")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(long id)
+    {
+        var result = await _mediator.Send(new DeleteReceivingRecordCommand(id));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
     /// <summary>UC-58 — records one instrument line inside the receiving record.</summary>
     [HttpPost("{id:long}/instruments")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]
@@ -241,6 +264,50 @@ public sealed class ReceivingController : ControllerBase
         [FromBody] InspectReceivingRecordDto dto)
     {
         var result = await _mediator.Send(new InspectReceivingRecordCommand(id, dto));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
+    /// UC-58A — creates and assigns a warehouse-placement task for this receiving
+    /// record. Every received instrument must already have an active target
+    /// <c>INSTRUMENT</c> location; the placement items are generated server-side.
+    /// </summary>
+    [HttpPost("{id:long}/placement-tasks")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(WarehousePlacementTaskDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CreatePlacementTask(
+        long id,
+        [FromBody] CreateWarehousePlacementTaskDto dto)
+    {
+        var result = await _mediator.Send(new CreateWarehousePlacementTaskCommand(id, dto));
+
+        return result.IsSuccess
+            ? StatusCode(result.StatusCode, result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
+    /// UC-58A — Business Owner confirms the instruments physically entered the
+    /// warehouse. The receiving record moves to <c>Completed</c> and the linked
+    /// PO batch is closed.
+    /// </summary>
+    [HttpPost("{id:long}/confirm-warehouse-receipt")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ConfirmWarehouseReceipt(long id)
+    {
+        var result = await _mediator.Send(new ConfirmWarehouseReceiptCommand(id));
 
         return result.IsSuccess
             ? Ok(result.Data)

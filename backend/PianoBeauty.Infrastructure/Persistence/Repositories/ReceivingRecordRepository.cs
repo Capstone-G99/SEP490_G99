@@ -100,6 +100,9 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
             .Include(r => r.Instruments)
                 .ThenInclude(i => i.Model)
             .Include(r => r.Instruments)
+                .ThenInclude(i => i.Model)
+                    .ThenInclude(m => m!.Brand)
+            .Include(r => r.Instruments)
                 .ThenInclude(i => i.MaterialisedInstrument)
             .Include(r => r.Instruments)
                 .ThenInclude(i => i.Location)
@@ -145,6 +148,14 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
     {
         record.UpdatedAt = DateTime.UtcNow;
         _context.ReceivingRecords.Update(record);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task RemoveAsync(
+        ReceivingRecord record,
+        CancellationToken cancellationToken = default)
+    {
+        _context.ReceivingRecords.Remove(record);
         await _context.SaveChangesAsync(cancellationToken);
     }
 

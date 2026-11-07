@@ -41,6 +41,8 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<ReceivingInstrument> ReceivingInstruments { get; set; } = null!;
         public DbSet<ReceivingQuantityEntry> ReceivingQuantityEntries { get; set; } = null!;
         public DbSet<ReceivingInspection> ReceivingInspections { get; set; } = null!;
+        public DbSet<WarehousePlacementTask> WarehousePlacementTasks { get; set; } = null!;
+        public DbSet<WarehousePlacementTaskItem> WarehousePlacementTaskItems { get; set; } = null!;
         public DbSet<StockAdjustment> StockAdjustments { get; set; } = null!;
         public DbSet<OutboundOrder> OutboundOrders { get; set; } = null!;
         public DbSet<DispatchOrder> DispatchOrders => Set<DispatchOrder>();

@@ -58,4 +58,12 @@ public sealed class ReceivingQuantityEntryRepository : IReceivingQuantityEntryRe
         _context.ReceivingQuantityEntries.Remove(entry);
         await _context.SaveChangesAsync(cancellationToken);
     }
+
+    public async Task RemoveRangeAsync(
+        IEnumerable<ReceivingQuantityEntry> entries,
+        CancellationToken cancellationToken = default)
+    {
+        _context.ReceivingQuantityEntries.RemoveRange(entries);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
 }

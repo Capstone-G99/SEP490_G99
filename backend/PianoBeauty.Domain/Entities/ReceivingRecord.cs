@@ -23,6 +23,16 @@ namespace PianoBeauty.Domain.Entities
         public long? BatchId { get; set; }
 
         /// <summary>
+        /// Mã Commercial Invoice mà phiếu nhập này phát sinh từ (UC-57A).
+        /// Phiếu nhập từ hóa đơn thương mại không gắn với PO (Batch) nên cần
+        /// tham chiếu ngược để tra cứu hợp đồng/hóa đơn gốc.
+        /// </summary>
+        public string? InvoiceNo { get; set; }
+
+        /// <summary>Số hợp đồng mua bán liên quan tới phiếu nhập (luồng hóa đơn thương mại).</summary>
+        public string? ContractNo { get; set; }
+
+        /// <summary>
         /// Free-form business note. For used instruments, the lifecycle hint
         /// (e.g. "Used - lifecycle: Received") is captured here in v1
         /// (see <c>AGENT.md</c> §6.1 BE1 plan, Risk #1).

@@ -502,6 +502,17 @@ export function Header() {
       }
       return;
     }
+    if (n.type === "WAREHOUSE_PLACEMENT_COMPLETED") {
+      setShowNotifications(false);
+      const receivingRecordId = n.data?.receivingRecordId;
+      navigate(
+        receivingRecordId
+          ? `/supplier-batch-management/receiving/${receivingRecordId}`
+          : "/supplier-batch-management?tab=receiving",
+        { state: { receivingRecordId } },
+      );
+      return;
+    }
     if (n.type?.startsWith("DISPATCH_")) {
       setShowNotifications(false);
       if (isTechnician) {

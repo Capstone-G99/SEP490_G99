@@ -3,6 +3,7 @@ using Moq;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Features.Receiving.Commands;
 using PianoBeauty.Application.Features.Receiving.DTOs;
+using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.UnitTests.Features.Receiving;
@@ -611,5 +612,94 @@ public sealed class InspectReceivingRecordCommandTests
         created!.Condition.Should().Be("Used");
         created.Status.Should().Be("Out-for-repair");
         created.IsUnrepairableReported.Should().BeFalse();
+    }
+
+    // ---------------------------------------------------------------------
+    // UC-58A — chế độ "Chờ xếp kho" (SkipMaterialisation)
+    // ---------------------------------------------------------------------
+
+    private static InspectReceivingRecordCommand DeferredCommand(
+        params (long Id, string Result, string? Reason)[] lineResults) =>
+        new(1, new InspectReceivingRecordDto
+        {
+            Result = "Passed",
+            SkipMaterialisation = true,
+            LineResults = lineResults
+                .Select(r => new ReceivingLineInspectionItemDto
+                {
+                    ReceivingInstrumentId = r.Id,
+                    Result = r.Result,
+                    DiscrepancyReason = r.Reason
+                })
+                .ToList()
+        });
+
+    [Fact]
+    public async Task Handle_SkipsMaterialisation_AndMovesRecordToPendingPlacement()
+    {
+        SetupInspectorExists();
+        var line1 = BuildLine(11, "SN-1");
+        var line2 = BuildLine(12, "SN-2");
+        var record = BuildRecord("Draft", line1, line2);
+        SetupRecord(record);
+
+        var result = await _sut.Handle(
+            DeferredCommand((11, "Passed", null), (12, "Passed", null)), CancellationToken.None);
+
+        result.StatusCode.Should().Be(200);
+        result.IsSuccess.Should().BeTrue();
+
+        // Đàn CHƯA được ghi vào kho.
+        _instruments.Verify(
+            i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _inventoryTransactions.Verify(
+            t => t.AddAsync(It.IsAny<InventoryTransaction>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        line1.MaterialisedInstrumentId.Should().BeNull();
+        line2.MaterialisedInstrumentId.Should().BeNull();
+
+        // Dòng vẫn được đánh dấu đã đạt kiểm tra.
+        line1.InspectionResult.Should().Be("Passed");
+        line2.InspectionResult.Should().Be("Passed");
+
+        // Phiếu chuyển sang "Chờ xếp kho", KHÔNG hoàn thành.
+        record.Status.Should().Be(ReceivingRecordStatus.PendingPlacement);
+        result.Data!.Status.Should().Be(ReceivingRecordStatus.PendingPlacement);
+        result.Data.LatestInspection!.Result.Should().Be("Passed");
+    }
+
+    [Fact]
+    public async Task Handle_SkipsMaterialisation_AndMarksDiscrepancy_WhenALineFails()
+    {
+        SetupInspectorExists();
+        var passed = BuildLine(11, "SN-1");
+        var failed = BuildLine(12, "SN-2");
+        var record = BuildRecord("Draft", passed, failed);
+        SetupRecord(record);
+
+        var result = await _sut.Handle(
+            DeferredCommand((11, "Passed", null), (12, "Failed", "Vỡ kính")), CancellationToken.None);
+
+        result.StatusCode.Should().Be(200);
+        _instruments.Verify(
+            i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        failed.InspectionResult.Should().Be("Failed");
+        failed.DiscrepancyReason.Should().Be("Vỡ kính");
+        record.Status.Should().Be(ReceivingRecordStatus.Discrepancy);
+    }
+
+    [Fact]
+    public async Task Handle_DoesNotCloseThePoBatch_WhenMaterialisationIsSkipped()
+    {
+        SetupInspectorExists();
+        var record = BuildRecord("Draft", BuildLine(11, "SN-1"));
+        SetupRecord(record);
+
+        await _sut.Handle(DeferredCommand((11, "Passed", null)), CancellationToken.None);
+
+        // PO batch chưa được đóng: chờ đàn vào kho + Owner xác nhận nhập kho.
+        _uow.Verify(u => u.Batches.GetByIdAsync(It.IsAny<long>()), Times.Never);
     }
 }

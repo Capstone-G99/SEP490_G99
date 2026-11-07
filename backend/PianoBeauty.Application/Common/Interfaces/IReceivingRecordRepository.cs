@@ -40,6 +40,9 @@ public interface IReceivingRecordRepository
     /// <summary>Updates mutable fields on the header (notes, status).</summary>
     Task UpdateAsync(ReceivingRecord record, CancellationToken cancellationToken = default);
 
+    /// <summary>Removes a receiving record header (used when rolling back an intake).</summary>
+    Task RemoveAsync(ReceivingRecord record, CancellationToken cancellationToken = default);
+
     Task<bool> ExistsAsync(long receivingRecordId, CancellationToken cancellationToken = default);
 
     Task<bool> SupplierExistsAsync(long supplierId, CancellationToken cancellationToken = default);
