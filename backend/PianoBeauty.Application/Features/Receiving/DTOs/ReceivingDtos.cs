@@ -7,6 +7,16 @@ public class CreateReceivingRecordDto
 {
     public long? SupplierId { get; set; }
     public long? BatchId { get; set; }
+
+    /// <summary>
+    /// Mã Commercial Invoice phát sinh phiếu nhập này (nullable). Dùng cho luồng
+    /// nhập kho từ hóa đơn thương mại, nơi không có PO (Batch) đi kèm.
+    /// </summary>
+    public string? InvoiceNo { get; set; }
+
+    /// <summary>Số hợp đồng mua bán liên quan (lấy từ hóa đơn thương mại).</summary>
+    public string? ContractNo { get; set; }
+
     public string? Notes { get; set; }
     public DateTime? ReceivedDate { get; set; }
     public long? AssignedTechnicianId { get; set; }
@@ -25,6 +35,19 @@ public class AddReceivingInstrumentDto
     public decimal CurrentCostPrice { get; set; }
     public string? Notes { get; set; }
     public bool? IsRepairable { get; set; }
+
+    /// <summary>
+    /// Ô lưu kho đích của dòng nhạc cụ. Bắt buộc phải có (và là location
+    /// active, <c>LocationType = INSTRUMENT</c>) trước khi Business Owner tạo
+    /// được phiếu xếp kho (UC-58A).
+    /// </summary>
+    public long? LocationId { get; set; }
+
+    /// <summary>Năm sản xuất (nullable).</summary>
+    public int? Year { get; set; }
+
+    /// <summary>Xuất xứ (nullable).</summary>
+    public string? Origin { get; set; }
 }
 
 public class ReceivingItemDetailDto 
@@ -55,6 +78,13 @@ public class AddReceivingQuantityEntryDto
     public long? SparePartId { get; set; }
     public string? PartName { get; set; }
     public string? Condition { get; set; }
+
+    /// <summary>
+    /// Đơn giá nhập (VNĐ) cho dòng đợt nhận. Chỉ dùng khi phiếu nhập KHÔNG gắn
+    /// PO (luồng hóa đơn thương mại) — khi đó không có bảng giá PO để đối chiếu
+    /// nên giá khai trên hóa đơn là nguồn duy nhất.
+    /// </summary>
+    public decimal? PurchaseUnitPrice { get; set; }
 }
 
 public class UpdateReceivingQuantityEntryDto
@@ -77,6 +107,10 @@ public class ReceivingRecordDto
     public string? SupplierName { get; set; }
     public long? BatchId { get; set; }
     public string? BatchCode { get; set; }
+    /// <summary>Mã Commercial Invoice phát sinh phiếu nhập (luồng hóa đơn thương mại).</summary>
+    public string? InvoiceNo { get; set; }
+    /// <summary>Số hợp đồng mua bán liên quan (lấy từ hóa đơn thương mại).</summary>
+    public string? ContractNo { get; set; }
     public long? ParentBatchId { get; set; }
     public string? ParentBatchCode { get; set; }
     public string? Notes { get; set; }
@@ -171,6 +205,8 @@ public class ReceivingRecordSummaryDto
     public long? SupplierId { get; set; }
     public long? BatchId { get; set; }
     public string? BatchCode { get; set; }
+    public string? InvoiceNo { get; set; }
+    public string? ContractNo { get; set; }
     public long? ParentBatchId { get; set; }
     public string? ParentBatchCode { get; set; }
     public string? Notes { get; set; }

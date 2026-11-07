@@ -69,6 +69,8 @@ public class GetReceivingRecordByIdQueryHandler
             SupplierName = r.Supplier?.SupplierName,
             BatchId = r.BatchId,
             BatchCode = r.Batch?.BatchCode,
+            InvoiceNo = r.InvoiceNo,
+            ContractNo = r.ContractNo,
             ParentBatchId = r.Batch?.ParentBatchId,
             ParentBatchCode = r.Batch?.ParentBatch?.BatchCode ?? parentBatch?.BatchCode,
             Notes = r.Notes,

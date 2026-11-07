@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronUp, Edit2, Eye, Filter, Package, PlusCircle, RotateCcw, Save, Search, ShieldCheck, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronUp, Edit2, Eye, Filter, MapPin, Package, PlusCircle, RotateCcw, Save, Search, Send, ShieldCheck, Trash2, X } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import { receivingService, discrepancyService } from "../../api/supplyService";
@@ -9,6 +9,8 @@ import { instrumentModelService, instrumentTypeService, warehouseLocationService
 import { apiErrorMessage } from "../../api/apiError";
 import sparePartService from "../../api/sparePartService";
 import userService from "../../api/userService";
+import PlacementTaskRequestPanel from "../../components/admin/PlacementTaskRequestPanel";
+import PlacementRequestButton from "../../components/admin/PlacementRequestButton";
 import { notificationService } from "../../services/notificationService";
 import modal from "../../services/modalService";
 import "./PersonnelManagement.css";
@@ -22,6 +24,9 @@ export const receivingStatusLabels = {
   Inspected: "Đã kiểm hàng",
   AwaitingManager: "Chờ chủ doanh nghiệp duyệt",
   PendingManager: "Chờ chủ doanh nghiệp duyệt",
+  InTransitToWarehouse: "Đang chuyển vào kho",
+  AwaitingWarehouseConfirmation: "Chờ xác nhận nhập kho",
+  PendingPlacement: "Chờ xếp kho",
   Discrepancy: "Có sai lệch",
   DiscrepancyReported: "Đã báo cáo sai lệch",
   Completed: "Hoàn tất",
@@ -43,6 +48,12 @@ export const getReceivingStatusBadgeClass = (status) => {
   switch (status) {
     case "Completed":
       return "sbm-badge-green";
+    case "InTransitToWarehouse":
+      return "sbm-badge-blue";
+    case "PendingPlacement":
+      return "sbm-badge-purple";
+    case "AwaitingWarehouseConfirmation":
+      return "sbm-badge-orange";
     case "Inspecting":
     case "WaitingSupplemental":
     case "PendingSupplementalPO":
@@ -263,6 +274,10 @@ export default function ReceivingRecordDetail() {
   });
   const [editingEntryModal, setEditingEntryModal] = useState(null);
 
+  // UC-58A — phiếu xếp kho: chỉ Business Owner/Admin tạo và giao cho nhân viên kho.
+  // Việc tạo phiếu được thực hiện inline trong <PlacementTaskRequestPanel />.
+  const [warehouseStaffUsers, setWarehouseStaffUsers] = useState([]);
+
   const instrumentLocations = useMemo(() => {
     return (warehouseLocations || []).filter(
       (loc) => !loc.locationType || String(loc.locationType).toUpperCase() === "INSTRUMENT"
@@ -398,6 +413,8 @@ export default function ReceivingRecordDetail() {
         isAlreadyUnexpected,
         notes: entry.notes || "",
         items,
+        // Ở trạng thái "Chờ xếp kho" chỉ cho phép đổi vị trí lưu kho cho từng cây đàn.
+        locationOnly: isPendingPlacement,
       });
     }
   };
@@ -770,6 +787,15 @@ export default function ReceivingRecordDetail() {
       const techs = userList.filter((u) => u.roleId === 5 || String(u.roleName || u.role?.roleName || "").toLowerCase().includes("repair") || String(u.roleCode || "").toUpperCase() === "REPAIR_TECHNICIAN");
       setTechnicians(techs);
 
+      // UC-58A: chỉ nhân viên kho (WAREHOUSE_STAFF / legacy STAFF) mới có thể được giao phiếu xếp kho.
+      setWarehouseStaffUsers(userList.filter((u) => {
+        if (u.isActive === false) return false;
+        const roleCode = String(u.roleCode || u.role?.roleCode || "").toUpperCase().trim();
+        if (roleCode === "WAREHOUSE_STAFF" || roleCode === "STAFF") return true;
+        const roleName = String(u.roleName || u.role?.roleName || "").toLowerCase().trim();
+        return roleName === "warehouse staff" || roleName === "nhân viên kho";
+      }));
+
       const discList = Array.isArray(discData) ? discData : (discData?.items || []);
       const matchedReports = discList.filter((d) => Number(d.receivingRecordId) === Number(receivingRecordId));
       matchedReports.sort((a, b) => Number(b.discrepancyReportId) - Number(a.discrepancyReportId));
@@ -814,7 +840,13 @@ export default function ReceivingRecordDetail() {
   });
 
   const formatDate = (value) => value ? new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—";
+  // "Chờ xếp kho" (PendingPlacement): Owner đã xác nhận đủ số lượng thực tế nhưng đàn
+  // chưa vào kho. Owner vẫn được chỉnh vị trí lưu kho thủ công cho từng cây đàn
+  // trước khi gửi yêu cầu xếp kho.
+  const isPendingPlacement = detail?.status === "PendingPlacement";
   const isEditable = !isWarehouseStaff && ["Draft", "Inspecting"].includes(detail?.status);
+  // Ở "Chờ xếp kho" chỉ cho phép sửa vị trí (không thêm/xoá container, không đổi số lượng).
+  const canEditLocations = !isWarehouseStaff && isPendingPlacement;
   const allMatched = Boolean(detail?.quantityComparisons?.length) && detail.quantityComparisons.every((item) => item.status === "Matched");
 
   // F-5: Helper phân biệt đàn/lk với fallback batchItems (cho data cũ)
@@ -938,6 +970,18 @@ export default function ReceivingRecordDetail() {
   // - Không thiếu sản phẩm trong PO (thừa hoặc đủ đều được hoàn tất)
   // - Đã có sản phẩm thực nhận trong container
   const canConfirm = !hasShortage && Boolean((detail?.quantityEntries || []).length > 0);
+
+  // UC-58A — Phiếu xếp kho.
+  // Danh sách dòng nhạc cụ dùng cho panel inline "Tạo phiếu xếp kho"; việc chọn
+  // nhân viên kho và giao việc do <PlacementTaskRequestPanel /> đảm nhiệm.
+  const placementInstruments = useMemo(() => (detail?.instruments || []), [detail]);
+
+  // Số cây đàn chưa có vị trí đích — điều kiện để gửi yêu cầu sắp xếp.
+  const placementMissingLocationCount = useMemo(
+    () => placementInstruments.filter((inst) => !inst?.locationId).length,
+    [placementInstruments],
+  );
+
   const knownNames = useMemo(() => [...new Set((detail?.quantityComparisons || []).map((item) => item.instrumentName).filter(Boolean))], [detail]);
 
   const comparisonKey = (item) => {
@@ -1870,7 +1914,9 @@ export default function ReceivingRecordDetail() {
       const labels = [];
 
       // Gọi confirm cho từng nhóm (chỉ khi có linh kiện/nhạc cụ trong phiếu)
-      if (hasSpareParts) {
+      // Phiếu nhập phát sinh từ Commercial Invoice thương mại không gắn PO
+      // (Batch) nên không có quy trình xác nhận linh kiện riêng.
+      if (hasSpareParts && Boolean(detail?.batchId)) {
         promises.push(receivingService.confirmSpareParts(receivingRecordId));
         labels.push("linh kiện");
       }
@@ -1892,7 +1938,7 @@ export default function ReceivingRecordDetail() {
       }
       const failed = results.filter((r) => r.status === "rejected");
       if (failed.length === 0) {
-        setSuccessMessage(`✅ Đã xác nhận hoàn tất nhập kho: ${labels.join(" + ")}.`);
+        setSuccessMessage(`✅ Đã xác nhận đủ số lượng thực tế: ${labels.join(" + ")}. Phiếu nhập chuyển sang "Chờ xếp kho" — đàn chỉ vào kho sau khi nhân viên kho hoàn thành phiếu xếp kho.`);
         await load();
       } else if (failed.length < promises.length) {
         setSuccessMessage(`⚠️ Xác nhận một phần: ${labels.join(", ")}. Một số nhóm bị lỗi.`);
@@ -2110,6 +2156,16 @@ export default function ReceivingRecordDetail() {
                 <button type="button" className="sbm-btn sbm-btn-primary" onClick={openCreateContainer}>
                   <Package size={17} /> Tạo container
                 </button>
+              )}
+              {/* UC-58A — nút gửi yêu cầu sắp xếp (chọn nhân viên kho) ngay trên đầu màn hình phiếu nhập kho. */}
+              {isOwner && (
+                <PlacementRequestButton
+                  receivingRecordId={receivingRecordId}
+                  status={detail?.status}
+                  staffUsers={warehouseStaffUsers}
+                  missingLocationCount={placementMissingLocationCount}
+                  onCreated={() => load()}
+                />
               )}
             </div>
           </div>
@@ -3362,6 +3418,9 @@ export default function ReceivingRecordDetail() {
                                       <button type="button" className="sbm-icon-button sbm-icon-button-danger" onClick={() => handleDeleteEntry(entry)} title="Xóa sản phẩm"><Trash2 size={14} /></button>
                                     </>
                                   )}
+                                  {canEditLocations && (
+                                    <button type="button" className="sbm-icon-button" onClick={() => handleStartEditProduct({ product, entry, containerName: group.containerName })} title="Chỉnh vị trí lưu kho"><MapPin size={14} /></button>
+                                  )}
                                 </div>
                               </div>
                             );
@@ -3703,6 +3762,16 @@ export default function ReceivingRecordDetail() {
         )}
       </section>
 
+      {/* UC-58A — Panel inline "Tạo phiếu xếp kho" + xác nhận nhập kho của Owner. */}
+      <PlacementTaskRequestPanel
+        receivingRecordId={receivingRecordId}
+        receivingCode={detail?.receivingCode}
+        status={detail?.status}
+        instruments={placementInstruments}
+        staffUsers={warehouseStaffUsers}
+        onReloadRecord={load}
+      />
+
       <div className="sbm-page-actions">
         <button type="button" className="sbm-btn sbm-btn-outline" onClick={() => navigate("/supplier-batch-management?tab=receiving")}>Quay lại</button>
         {isEditable && <button type="button" className="sbm-btn sbm-btn-primary" disabled={!canConfirm || loading} onClick={confirmQuantity}>
@@ -3749,6 +3818,20 @@ export default function ReceivingRecordDetail() {
           </div>
 
           <div className="sbm-modal-body" style={{ maxHeight: "75vh", overflowY: "auto", padding: "20px" }}>
+            {editingEntryModal.locationOnly && (
+              <div style={{
+                background: "#eff6ff",
+                border: "1px solid #bfdbfe",
+                borderRadius: "10px",
+                padding: "10px 14px",
+                marginBottom: "14px",
+                color: "#1e40af",
+                fontSize: "13px",
+              }}>
+                Phiếu đang ở trạng thái <b>Chờ xếp kho</b>: số lượng thực tế đã được xác nhận.
+                Bạn chỉ có thể điều chỉnh <b>vị trí lưu kho</b> cho từng cây đàn trước khi gửi yêu cầu xếp kho.
+              </div>
+            )}
             {/* Quota / Status Notification */}
             {!isAlreadyUnexpected && totalOrdered > 0 && (
               <div style={{
@@ -3853,6 +3936,8 @@ export default function ReceivingRecordDetail() {
                     className="sbm-btn sbm-btn-outline sbm-btn-sm"
                     style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
                     onClick={addModalItem}
+                    disabled={editingEntryModal.locationOnly}
+                    title={editingEntryModal.locationOnly ? "Đã xác nhận số lượng thực tế — không thể thêm cây đàn" : undefined}
                   >
                     <PlusCircle size={15} /> Thêm nhạc cụ
                   </button>
@@ -4017,15 +4102,17 @@ export default function ReceivingRecordDetail() {
                               </select>
                             </td>
                             <td style={{ textAlign: "center", verticalAlign: "middle", width: "55px", padding: "8px" }}>
-                              <button
-                                type="button"
-                                className="sbm-icon-button sbm-icon-button-danger"
-                                style={{ margin: "0 auto" }}
-                                onClick={() => removeModalItem(idx)}
-                                title="Xóa cây đàn này"
-                              >
-                                <Trash2 size={15} />
-                              </button>
+                              {!editingEntryModal.locationOnly && (
+                                <button
+                                  type="button"
+                                  className="sbm-icon-button sbm-icon-button-danger"
+                                  style={{ margin: "0 auto" }}
+                                  onClick={() => removeModalItem(idx)}
+                                  title="Xóa cây đàn này"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              )}
                             </td>
                           </tr>
                         );

@@ -30,19 +30,26 @@ public sealed class ConfirmReceivingQuantityCommandHandler
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
 
         var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record);
-        if (comparisons.Count == 0 || comparisons.Any(item => item.BatchItemId.HasValue && item.Difference < 0))
+        // Phiếu nhập phát sinh từ hóa đơn thương mại không gắn PO (Batch) nên
+        // không có bảng so sánh số lượng — khi đó chỉ cần đủ sản phẩm thực nhận.
+        if (comparisons.Any(item => item.BatchItemId.HasValue && item.Difference < 0))
             return Result<ReceivingRecordDto>.Failure(
                 "Chỉ có thể hoàn tất nhập kho khi mọi sản phẩm trong PO đạt đủ hoặc vượt số lượng", 409);
 
         if (record.Instruments.Count == 0)
             return Result<ReceivingRecordDto>.Failure("Phiếu nhập chưa có sản phẩm thực nhận", 400);
 
+        // Owner đã xác nhận đủ số lượng thực tế → phiếu chuyển sang "Chờ xếp kho"
+        // (PendingPlacement). Đàn CHƯA được ghi vào kho; đàn sẽ vào kho khi nhân
+        // viên kho hoàn thành phiếu xếp kho (CompleteWarehousePlacementTaskCommand)
+        // và Owner xác nhận nhập kho thành công.
         return await _sender.Send(new InspectReceivingRecordCommand(
             request.ReceivingRecordId,
             new InspectReceivingRecordDto
             {
                 Result = "Passed",
-                Notes = "Tổng số lượng thực nhận đã đáp ứng đủ số lượng PO (hoàn tất nhập kho).",
+                Notes = "Tổng số lượng thực nhận đã đáp ứng đủ số lượng PO (chờ xếp kho).",
+                SkipMaterialisation = true,
                 LineResults = record.Instruments.Select(line => new ReceivingLineInspectionItemDto
                 {
                     ReceivingInstrumentId = line.ReceivingInstrumentId,

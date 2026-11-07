@@ -18,6 +18,7 @@ export const API_ENDPOINTS = {
   warehouseLocations: `${root}/warehouse-locations`,
   receivingRecords: `${root}/receiving/records`,
   receivingDiscrepancies: `${root}/receiving/discrepancies`,
+  placementTasks: `${root}/receiving/placement-tasks`,
   repairOrders: `${root}/repair-orders`,
   repairDetails: `${root}/repair-details`,
   repairParts: `${root}/repair-parts`,

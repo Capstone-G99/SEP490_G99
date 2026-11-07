@@ -137,7 +137,7 @@ public sealed class AddReceivingQuantityEntryCommandHandler
             modelId = model.ModelId;
             instrumentName = instName;
             condition = !string.IsNullOrWhiteSpace(request.Dto.Condition) ? request.Dto.Condition.Trim() : "New";
-            purchasePrice = 0;
+            purchasePrice = request.Dto.PurchaseUnitPrice ?? 0;
             serialNumber = null;
         }
 
@@ -205,6 +205,7 @@ public sealed class AddReceivingQuantityEntryCommandHandler
                 InstrumentName = instrumentName,
                 ContainerName = request.Dto.ContainerName.Trim(),
                 Quantity = request.Dto.Quantity,
+                PurchaseUnitPrice = request.Dto.PurchaseUnitPrice ?? (batchItem?.ProposedPurchasePrice),
                 Notes = entryNotes,
                 ReceivedAt = receivedAt,
                 CreatedBy = _currentUser.UserId.Value
