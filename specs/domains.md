@@ -59,10 +59,38 @@ The **core** of the system: every physical instrument has a unique identity and 
 | `INSTRUMENT` | A single, physical, traceable musical instrument owned by PianoBeauty. | Instrument ID (PK), serial number, Instrument Type ID, Brand ID, Supplier ID (nullable), Warehouse ID, current Location ID, purchase cost, estimated refurbishment cost, current valuation, receipt date, condition note, **instrument status**, **lifecycle status**, created at, updated at. | Instrument status: Available · Reserved · Out-for-repair · Sold · Scrapped. Lifecycle status (used pianos): Received → Initial Inspection → Waiting for Repair → Under Repair → Quality Inspection → Ready for Resale → Sold (terminal) · Scrapped (terminal). Lifecycle status is **one-way**. |
 | `INVENTORY_TRANSACTION` | Timestamped stock movement record (Receipt / Outbound / Transfer / Adjustment / Return). | Transaction ID (PK), Instrument ID, Warehouse Manager ID, transaction type, from Location ID (nullable), to Location ID (nullable), quantity (default 1), reference doc, timestamp, remarks. | **Append-only** — never edited or deleted. Corrections are new compensating transactions. |
 
+### Receiving warehouse-placement model (UC-58A — implemented)
+
+| Entity | Purpose | Key attributes | Lifecycle |
+|---|---|---|---|
+| `WAREHOUSE_PLACEMENT_TASK` | Server-backed work order created after a Business Owner finishes assigning target cells for one receiving record. | Placement Task ID (PK), task code (unique, `WPT-yyyyMMdd-NNNN`), Receiving Record ID (FK), assigned Staff User ID (FK), created by User ID (FK), status, notes, started at, completed at, created at, updated at. | Assigned → InProgress → Completed. |
+| `WAREHOUSE_PLACEMENT_TASK_ITEM` | One received instrument that the assigned staff member must physically place in its snapshotted target cell. | Placement Task Item ID (PK), Placement Task ID (FK), Receiving Instrument ID (FK), Target Location ID (FK), serial number / brand name / model name snapshots, completion flag/status, completed by User ID (nullable), completed at (nullable), note. | Pending → Completed. |
+
+Entities: `backend/PianoBeauty.Domain/Entities/WarehousePlacementTask.cs` and
+`WarehousePlacementTaskItem.cs`. EF configurations:
+`backend/PianoBeauty.Infrastructure/Persistence/Configurations/WarehousePlacementTaskConfiguration.cs`
+and `WarehousePlacementTaskItemConfiguration.cs`.
+
+**Invariants**
+
+- One placement task belongs to exactly one receiving record; one task contains one item per receiving-instrument line at creation time.
+- A task cannot be created when any receiving instrument lacks an active target `INSTRUMENT` location.
+- At most one non-completed placement task may exist for a receiving record.
+- The assigned user must be active and have role `WAREHOUSE_STAFF` or legacy `STAFF`. The check is performed server-side against the database, not from a client-supplied role claim.
+- Target locations are snapshots for task execution. A later implementation must explicitly decide whether location edits are locked while a task is active or produce a replacement task.
+- Completing a task requires every item to be completed and is idempotent.
+- Task start, item completion and task completion are restricted to the assigned staff member. `Status` is the EF Core concurrency token on both the task and the item, so concurrent double-start / double-complete requests cannot corrupt state.
+- Placement-task completion is operational evidence only. It does not mutate `ReceivingRecord`, materialise `Instrument`, or append `InventoryTransaction` until the open receiving-finalisation decision is resolved.
+
 **Invariants**
 
 - Serial number is unique across the system (when present); otherwise `(Type, Brand, System ID)` is unique.
 - `(Instrument ID, transaction type, transaction date)` is unique.
+- A warehouse location of type `INSTRUMENT` holds at most one active instrument. Moving an instrument to another such location is rejected when the target is already occupied.
+- An instrument location change and its paired `TransferOut` / `TransferIn` records are committed atomically; a failed move leaves the original location unchanged.
+- Smart arrangement treats `WarehouseLocation.Zone` as the New/Used condition area and `WarehouseLocation.Aisle` as the Brand aisle. It partitions reusable active locations into exact-size contiguous Brand blocks, groups surplus empty cells in a dedicated reserve area, moves mismatched instruments through empty buffer cells, and does not change physical `LocationCode` identity. Category and grid-position markers in `Description` must match the final block.
+- A smart-arrangement preview is non-mutating and state-bound by `planId`. Apply must rebuild the plan under location locks and reject stale warehouse state before writing.
+- Smart-arrangement metadata updates, all instrument moves, and their paired append-only transactions form one atomic unit.
 - Inventory transactions are append-only; lifecycle status transitions are one-way except the **Repair Rework Exception Loop** (Quality Inspection → In Progress / Rejected when quality check fails).
 
 ## 4. Domain 3 — Repair & Quality Inspection

@@ -20,6 +20,14 @@ public class InspectReceivingRecordDto
     public string? DiscrepancySummary { get; set; }
     public string? Notes { get; set; }
     public bool SkipBatchCompletion { get; set; } = false;
+
+    /// <summary>
+    /// Chỉ xác nhận số lượng, CHƯA ghi đàn vào kho.
+    /// Phiếu sẽ chuyển sang <c>PendingPlacement</c> ("Chờ xếp kho") để Business
+    /// Owner xếp kho thủ công rồi gửi yêu cầu xếp kho cho nhân viên kho.
+    /// </summary>
+    public bool SkipMaterialisation { get; set; } = false;
+
     public IReadOnlyList<ReceivingLineInspectionItemDto> LineResults { get; set; }
         = Array.Empty<ReceivingLineInspectionItemDto>();
 }

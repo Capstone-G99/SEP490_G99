@@ -59,9 +59,50 @@
 
 | ID | Use case | Description |
 |---|---|---|
-| UC-14 | View Warehouse Location | Display the location assigned to an inventory item. |
+| UC-14 | View Warehouse Location | Display the warehouse-location map and the item assigned to each location. An occupied instrument cell uses `BrandName + ModelName` as its primary label instead of an instrument ID or inventory number. |
 | UC-15 | Assign Warehouse Location | Assign an item to a warehouse location. |
 | UC-16 | Change Warehouse Location | Move an item from one location to another. |
+| UC-16A | Manual Warehouse Arrangement | Enter a manual arrangement mode and move an instrument between warehouse cells by drag and drop. |
+| UC-16B | Smart Warehouse Arrangement | Preview and explicitly apply deterministic proposals that separate New/Used areas, create one aisle per Brand, and compact gaps inside each aisle. |
+
+#### UC-14 instrument-cell display rules
+
+- An occupied instrument cell displays `"<BrandName> <ModelName>"` (for example, `"Yamaha U3"`).
+- `InstrumentId` and `InventoryNumber` are not used as the cell's primary label.
+- If only one of `BrandName` or `ModelName` is available, the available value is displayed. If both are unavailable, the cell displays `"Đàn chưa xác định"`.
+- An empty cell displays `"Còn trống"`.
+- The location code and cell number remain visible because they identify the warehouse location, not the instrument.
+- The location-detail view may show `InventoryNumber` and `SerialNumber` as secondary traceability information.
+
+#### UC-16 warehouse-arrangement modes
+
+- The instrument warehouse-location screen provides a `"Sắp xếp kho"` button to users with `inventory.write` permission.
+- Selecting the button opens two choices:
+  - `"Sắp xếp thủ công"`: available in the current release.
+  - `"Sắp xếp thông minh"`: opens a read-only preview. It never moves an instrument until the user selects `"Áp dụng đề xuất"`.
+- Manual arrangement is available only for instrument locations in the current release. It represents a real inventory transfer, not a visual-only reorder.
+- In manual mode, occupied instrument cells are draggable. Active, empty instrument cells are valid drop targets and are visually highlighted while dragging.
+- Empty, inactive, archived, or non-instrument cells cannot be dragged as a source. The current source cell and an occupied, inactive, archived, or non-instrument target cell cannot accept a drop.
+- Dropping an instrument on a valid target opens a confirmation dialog showing `BrandName + ModelName`, the source location code, and the target location code.
+- Confirming calls the inventory-transfer operation. The UI updates the map only after the server confirms success; cancelling or receiving an error leaves the original arrangement unchanged.
+- A successful move appends the normal `TransferOut` and `TransferIn` history records. Manual arrangement does not bypass inventory auditing.
+- Manual mode remains active after a successful move so the user can arrange multiple instruments. The user exits with a `"Hoàn tất"` action.
+- If the target becomes occupied or otherwise invalid before confirmation completes, the server rejects the transfer and the UI reloads the affected warehouse-location data.
+
+#### UC-16B smart-arrangement rules
+
+- Smart arrangement is deterministic and rule-based; it does not use machine learning.
+- Only active `INSTRUMENT` cells and placed instruments are included. Instruments in `Sold`, `Scrapped`, or `Dispatching` status are kept in place and shown as warnings.
+- `Condition = New` / `Mới` belongs to `"Khu vực Đàn Mới"`. `Used` / `Cũ` / `Secondhand` / `Refurbished` belongs to `"Khu vực Đàn Cũ"`. Unknown conditions are excluded with a warning rather than guessed.
+- Inside each condition area, every Brand is assigned a separate aisle named `"Dãy <BrandName>"`. A Brand aisle receives exactly one cell per eligible instrument of that condition and Brand, so it contains no spare empty tail cells after apply.
+- Existing active cells are reused; UC-16B does not archive or delete surplus cells. All cells left after allocating the exact-size Brand blocks are grouped into `"Khu vực Dự Phòng" / "Dãy Ô Trống"` instead of being distributed across Brand aisles.
+- Reused cells are partitioned into deterministic, contiguous condition-and-Brand blocks. An aisle is not considered Brand-sorted merely because the current instrument cell was relabelled; instruments located outside their assigned Brand block must receive explicit move proposals. Location category and grid-position metadata are rewritten to match the target block so legacy coordinates cannot leave visual gaps.
+- Within one condition-and-Brand aisle, occupied cells are compacted toward the lowest cell sequence. For example, if cells 1–10 are occupied except cell 5, the proposal moves the instrument at cell 10 to cell 5.
+- Cross-Brand rearrangement uses an empty cell as a buffer. Every destination must be empty at that step of the simulated move sequence; a later move may therefore use a source cell vacated by an earlier move. The planner never proposes a direct instrument-to-instrument swap.
+- `"Xem trước"` is read-only and shows condition areas, Brand aisles, location metadata changes, instrument moves, and warnings.
+- `"Áp dụng đề xuất"` sends the preview `planId`. The server locks the relevant locations, rebuilds the plan, and rejects a stale plan with `409`; the user must preview again.
+- Applying a valid proposal updates location `Zone` / `Aisle` / `Description` category-and-grid metadata and performs every instrument move in one database transaction. Each move appends the normal paired `TransferOut` and `TransferIn` history rows with reference type `SmartInventoryArrangement`.
+- If any apply step fails, all location metadata, instrument locations, and movement history from that plan are rolled back.
 
 ### FE2.3 Stock Monitoring
 
@@ -189,6 +230,18 @@
 | UC-56 | View Receiving Records | Display previous and current instrument receiving records. |
 | UC-57 | Create Receiving Record | Create a receiving record for an incoming shipment. |
 | UC-58 | Record Received Instrument | Record individual instruments included in a receiving transaction. |
+| UC-58A | Manage Warehouse Placement Task | After target locations are assigned for every received instrument, the Business Owner creates and assigns a warehouse-placement task so a Warehouse Staff member can confirm each physical placement and complete the task. |
+
+#### UC-58A warehouse-placement task (implemented)
+
+- The receiving-management screen adds a `"Danh sách phiếu xếp kho"` view beside the receiving-record list.
+- A Business Owner may send a warehouse-placement request only when the receiving record contains at least one instrument and every instrument line has an active target `INSTRUMENT` location.
+- Sending the request creates one server-backed task linked to the receiving record and assigns it to one active `WAREHOUSE_STAFF` (legacy `STAFF` remains compatible during migration).
+- The task contains one immutable placement item per receiving-instrument line. Each item snapshots the instrument identity and target location that were selected when the request was sent.
+- The lifecycle is `Assigned` → `InProgress` → `Completed`. Only the assigned staff member may start the task, confirm placement for each item, and complete it.
+- A task can reach `Completed` only after every placement item has been confirmed. Repeating an item confirmation must be idempotent.
+- Completing the placement task does not itself create an `Instrument`, write an `InventoryTransaction`, or change the receiving-record status. Whether task completion should automatically finalise receiving remains an open product decision.
+- Creating, starting, confirming, or completing a placement task is persisted by the backend; browser `localStorage` is not an authoritative store for this workflow.
 
 ### FE6.2 Goods Inspection
 

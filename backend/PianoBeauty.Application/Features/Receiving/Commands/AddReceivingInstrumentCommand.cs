@@ -24,13 +24,16 @@ public class AddReceivingInstrumentCommandHandler : IRequestHandler<AddReceiving
 {
     private readonly IReceivingRecordRepository _receivingRecords;
     private readonly IReceivingInstrumentRepository _receivingInstruments;
+    private readonly IWarehouseLocationRepository _warehouseLocations;
 
     public AddReceivingInstrumentCommandHandler(
         IReceivingRecordRepository receivingRecords,
-        IReceivingInstrumentRepository receivingInstruments)
+        IReceivingInstrumentRepository receivingInstruments,
+        IWarehouseLocationRepository warehouseLocations)
     {
         _receivingRecords = receivingRecords;
         _receivingInstruments = receivingInstruments;
+        _warehouseLocations = warehouseLocations;
     }
 
     /// <summary>
@@ -73,6 +76,25 @@ public class AddReceivingInstrumentCommandHandler : IRequestHandler<AddReceiving
             return Result<ReceivingInstrumentDto>.Failure("Không tìm thấy model", 404);
         }
 
+        // UC-58A: mọi dòng nhạc cụ phải có ô lưu kho đích hợp lệ (active,
+        // LocationType = INSTRUMENT) để Business Owner có thể tạo phiếu xếp kho.
+        WarehouseLocation? targetLocation = null;
+        if (request.Dto.LocationId.HasValue)
+        {
+            targetLocation = await _warehouseLocations.GetByIdAsync(request.Dto.LocationId.Value);
+            if (targetLocation is null || !targetLocation.IsActive)
+            {
+                return Result<ReceivingInstrumentDto>.Failure(
+                    "Vị trí lưu kho đích không hợp lệ hoặc đã ngừng hoạt động", 400);
+            }
+
+            if (!string.Equals(targetLocation.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase))
+            {
+                return Result<ReceivingInstrumentDto>.Failure(
+                    "Vị trí lưu kho đích không dành cho nhạc cụ", 400);
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(request.Dto.SerialNumber) &&
             await _receivingInstruments.ExistsSerialInRecordAsync(
                 request.ReceivingRecordId, request.Dto.SerialNumber, cancellationToken))
@@ -89,6 +111,9 @@ public class AddReceivingInstrumentCommandHandler : IRequestHandler<AddReceiving
             SerialNumber = request.Dto.SerialNumber?.Trim(),
             Color = request.Dto.Color?.Trim(),
             Size = request.Dto.Size?.Trim(),
+            Year = request.Dto.Year,
+            Origin = request.Dto.Origin?.Trim(),
+            LocationId = targetLocation?.LocationId,
             Condition = request.Dto.Condition.Trim(),
             PurchasePrice = request.Dto.PurchasePrice,
             CurrentCostPrice = request.Dto.CurrentCostPrice,
@@ -109,6 +134,11 @@ public class AddReceivingInstrumentCommandHandler : IRequestHandler<AddReceiving
         SerialNumber = i.SerialNumber,
         Color = i.Color,
         Size = i.Size,
+        Year = i.Year,
+        Origin = i.Origin,
+        LocationId = i.LocationId,
+        LocationCode = i.Location?.LocationCode,
+        LocationName = i.Location?.LocationName,
         Condition = i.Condition,
         PurchasePrice = i.PurchasePrice,
         CurrentCostPrice = i.CurrentCostPrice,

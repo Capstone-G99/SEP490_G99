@@ -140,6 +140,36 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
         return await _context.WarehouseLocations.FindAsync(id);
     }
 
+    public Task<WarehouseLocation?> GetByIdForUpdateAsync(
+        long id,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.WarehouseLocations
+            .FromSqlInterpolated($"""
+                SELECT *
+                FROM `WarehouseLocations`
+                WHERE `LocationId` = {id}
+                FOR UPDATE
+                """)
+            .AsNoTracking()
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<WarehouseLocation>> GetActiveInstrumentLocationsForUpdateAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.WarehouseLocations
+            .FromSqlRaw("""
+                SELECT *
+                FROM `WarehouseLocations`
+                WHERE `IsActive` = 1
+                  AND UPPER(`LocationType`) = 'INSTRUMENT'
+                ORDER BY `LocationId`
+                FOR UPDATE
+                """)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<WarehouseLocation?> GetByCodeAsync(string code)
     {
         var normalizedCode = code.Trim().ToUpper();

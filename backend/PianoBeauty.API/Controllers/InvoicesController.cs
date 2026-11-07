@@ -329,13 +329,21 @@ public class InvoicesController : ControllerBase
 
                 if (existingRec == null)
                 {
+                    // Phiếu nhập phát sinh từ hóa đơn thương mại được tạo qua
+                    // ReceivingController (UC-57) với trạng thái "Draft" rồi đi qua
+                    // luồng "Chờ xếp kho" → "Đang chuyển vào kho" → "Chờ xác nhận
+                    // nhập kho" → "Hoàn tất". Ở đây chỉ tạo bản ghi dự phòng khi
+                    // hóa đơn được gắn mã phiếu mà chưa có bản ghi nào; KHÔNG đặt
+                    // "Completed" vì sẽ phá vỡ vòng đời xếp kho (UC-58A).
                     var newRec = new ReceivingRecord
                     {
                         ReceivingCode = invoice.ReceivingCode,
                         SupplierId = 1,
                         BatchId = null,
+                        InvoiceNo = invoice.InvoiceNo,
+                        ContractNo = invoice.ContractNo,
                         Notes = invoice.CompensationNote ?? $"Phiếu nhập kho cho hóa đơn {invoice.InvoiceNo}",
-                        Status = "Completed",
+                        Status = "Draft",
                         CreatedBy = 1,
                         ReceivedDate = DateTime.UtcNow,
                         CreatedAt = DateTime.UtcNow,
@@ -347,7 +355,9 @@ public class InvoicesController : ControllerBase
                 }
                 else
                 {
-                    existingRec.Status = "Completed";
+                    // Không ghi đè Status của phiếu nhập đang chạy: vòng đời
+                    // Draft → PendingPlacement → InTransitToWarehouse →
+                    // AwaitingWarehouseConfirmation → Completed do nghiệp vụ quyết định.
                     existingRec.CifTotal = invoice.FinalTotalAmount ?? invoice.TotalAmount;
                     existingRec.UpdatedAt = DateTime.UtcNow;
                 }

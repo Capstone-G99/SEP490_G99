@@ -33,11 +33,13 @@ const ownerSupplierBatchChildren = [
   { label: "Hợp đồng thương mại", path: "/supplier-batch-management?tab=contracts" },
   { label: "Hóa đơn thương mại", path: "/supplier-batch-management?tab=invoices" },
   { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
+  { label: "Danh sách phiếu xếp kho", path: "/supplier-batch-management?tab=placement-tasks" },
   { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
 ];
 
 const warehouseStaffSupplierBatchChildren = [
   { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
+  { label: "Danh sách phiếu xếp kho", path: "/supplier-batch-management?tab=placement-tasks" },
 ];
 
 const warehouseManagementChildren = [

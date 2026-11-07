@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.IntegrationTests;
@@ -70,6 +71,11 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
         notes = "Integration test transfer"
     };
 
+    private static object ApplySmartArrangementBody(string planId) => new
+    {
+        planId
+    };
+
     private static object AdjustmentBody(long instrumentId, string type, string reason) => new
     {
         instrumentId,
@@ -91,6 +97,137 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
     }
 
     // ---------- transfer ----------
+
+    [Fact]
+    public async Task SmartArrangement_PreviewIsReadOnly_ThenApplyUsesReturnedPlan()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        Dictionary<long, (string? Zone, string? Aisle, string? Description)> originalLocations;
+        Dictionary<long, long?> originalInstrumentLocations;
+        await using (var snapshotScope = _factory.Services.CreateAsyncScope())
+        {
+            var snapshotDb = snapshotScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+            originalLocations = await snapshotDb.WarehouseLocations.AsNoTracking()
+                .Where(location => location.IsActive && location.LocationType == "INSTRUMENT")
+                .ToDictionaryAsync(
+                    location => location.LocationId,
+                    location => new ValueTuple<string?, string?, string?>(
+                        location.Zone,
+                        location.Aisle,
+                        location.Description));
+            originalInstrumentLocations = await snapshotDb.Instruments.AsNoTracking()
+                .ToDictionaryAsync(instrument => instrument.InstrumentId, instrument => instrument.LocationId);
+        }
+
+        try
+        {
+            var previewResponse = await ManagerClient()
+                .GetAsync("/api/v1/inventory/smart-arrangement/preview");
+
+            previewResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var preview = await previewResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+            var planId = preview.GetProperty("planId").GetString();
+            planId.Should().NotBeNullOrWhiteSpace().And.HaveLength(64);
+
+            await using (var verifyPreviewScope = _factory.Services.CreateAsyncScope())
+            {
+                var verifyPreviewDb = verifyPreviewScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+                var locationsAfterPreview = await verifyPreviewDb.WarehouseLocations.AsNoTracking()
+                    .Where(location => originalLocations.Keys.Contains(location.LocationId))
+                    .ToDictionaryAsync(
+                        location => location.LocationId,
+                        location => new ValueTuple<string?, string?, string?>(
+                            location.Zone,
+                            location.Aisle,
+                            location.Description));
+                var instrumentsAfterPreview = await verifyPreviewDb.Instruments.AsNoTracking()
+                    .Where(instrument => originalInstrumentLocations.Keys.Contains(instrument.InstrumentId))
+                    .ToDictionaryAsync(instrument => instrument.InstrumentId, instrument => instrument.LocationId);
+
+                locationsAfterPreview.Should().BeEquivalentTo(originalLocations);
+                instrumentsAfterPreview.Should().BeEquivalentTo(originalInstrumentLocations);
+            }
+
+            var applyResponse = await ManagerClient().PostAsJsonAsync(
+                "/api/v1/inventory/smart-arrangement/apply",
+                ApplySmartArrangementBody(planId!));
+
+            applyResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            var applied = await applyResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+            applied.GetProperty("planId").GetString().Should().Be(planId);
+            applied.GetProperty("movedInstrumentCount").GetInt32()
+                .Should().Be(preview.GetProperty("moveCount").GetInt32());
+            applied.GetProperty("updatedLocationCount").GetInt32()
+                .Should().Be(preview.GetProperty("locationUpdateCount").GetInt32());
+        }
+        finally
+        {
+            await using var restoreScope = _factory.Services.CreateAsyncScope();
+            var restoreDb = restoreScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+            var locations = await restoreDb.WarehouseLocations
+                .Where(location => originalLocations.Keys.Contains(location.LocationId))
+                .ToListAsync();
+            foreach (var location in locations)
+            {
+                (location.Zone, location.Aisle, location.Description) = originalLocations[location.LocationId];
+            }
+
+            var instruments = await restoreDb.Instruments
+                .Where(instrument => originalInstrumentLocations.Keys.Contains(instrument.InstrumentId))
+                .ToListAsync();
+            foreach (var instrument in instruments)
+            {
+                instrument.LocationId = originalInstrumentLocations[instrument.InstrumentId];
+            }
+            await restoreDb.SaveChangesAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SmartArrangement_ApplyReturns409_WhenWarehouseChangedAfterPreview()
+    {
+        if (Skip) return;
+
+        var previewResponse = await ManagerClient()
+            .GetAsync("/api/v1/inventory/smart-arrangement/preview");
+        previewResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = await previewResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var planId = preview.GetProperty("planId").GetString()!;
+
+        long changedLocationId;
+        string? originalAisle;
+        await using (var changeScope = _factory.Services.CreateAsyncScope())
+        {
+            var changeDb = changeScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+            var location = await changeDb.WarehouseLocations
+                .Where(item => item.IsActive && item.LocationType == "INSTRUMENT")
+                .OrderBy(item => item.LocationId)
+                .FirstAsync();
+            changedLocationId = location.LocationId;
+            originalAisle = location.Aisle;
+            location.Aisle = $"{location.Aisle}-changed-after-preview";
+            await changeDb.SaveChangesAsync();
+        }
+
+        try
+        {
+            var applyResponse = await ManagerClient().PostAsJsonAsync(
+                "/api/v1/inventory/smart-arrangement/apply",
+                ApplySmartArrangementBody(planId));
+
+            applyResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+        finally
+        {
+            await using var restoreScope = _factory.Services.CreateAsyncScope();
+            var restoreDb = restoreScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+            var location = await restoreDb.WarehouseLocations.SingleAsync(item => item.LocationId == changedLocationId);
+            location.Aisle = originalAisle;
+            await restoreDb.SaveChangesAsync();
+        }
+    }
 
     [Fact]
     public async Task Transfer_Returns401_WhenNoTokenIsProvided()
@@ -186,6 +323,60 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
             TransferBody(999_999, _factory.Seeded.TargetLocationId));
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Transfer_ToOccupiedInstrumentLocation_Returns409WithoutMovingInstrument()
+    {
+        if (Skip) return;
+
+        await _factory.ResetInstrumentAsync();
+        long blockerId;
+        await using (var setupScope = _factory.Services.CreateAsyncScope())
+        {
+            var setupDb = setupScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+            var blocker = new Instrument
+            {
+                InventoryNumber = $"INS-BLOCKER-{Guid.NewGuid():N}",
+                InstrumentTypeId = _factory.Seeded.InstrumentTypeId,
+                ModelId = _factory.Seeded.ModelId,
+                SerialNumber = $"SN-BLOCKER-{Guid.NewGuid():N}",
+                Condition = "Used",
+                Status = "Available",
+                LocationId = _factory.Seeded.TargetLocationId,
+                PurchasePrice = 1000.00m,
+                CurrentCostPrice = 1000.00m
+            };
+            setupDb.Instruments.Add(blocker);
+            await setupDb.SaveChangesAsync();
+            blockerId = blocker.InstrumentId;
+        }
+
+        try
+        {
+            var response = await ManagerClient().PostAsJsonAsync(
+                "/api/v1/inventory/transfer",
+                TransferBody(_factory.Seeded.InstrumentId, _factory.Seeded.TargetLocationId));
+
+            response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+            await using var verifyScope = _factory.Services.CreateAsyncScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+            var instrument = await verifyDb.Instruments.AsNoTracking()
+                .SingleAsync(i => i.InstrumentId == _factory.Seeded.InstrumentId);
+            instrument.LocationId.Should().Be(_factory.Seeded.OriginLocationId);
+        }
+        finally
+        {
+            await using var cleanupScope = _factory.Services.CreateAsyncScope();
+            var cleanupDb = cleanupScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+            var blocker = await cleanupDb.Instruments.FindAsync(blockerId);
+            if (blocker is not null)
+            {
+                cleanupDb.Instruments.Remove(blocker);
+                await cleanupDb.SaveChangesAsync();
+            }
+        }
     }
 
     // ---------- adjustment creation ----------

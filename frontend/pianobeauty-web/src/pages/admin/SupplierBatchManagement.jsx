@@ -15,6 +15,9 @@ import { Header } from "../../components/header/Header";
 import SalesContractManagement from "../../components/admin/SalesContractManagement";
 import { salesContractService } from "../../services/salesContractService";
 import InvoiceManagement from "../../components/admin/InvoiceManagement";
+import PlacementTaskManagement from "../../components/admin/PlacementTaskManagement";
+import PlacementTaskRequestPanel from "../../components/admin/PlacementTaskRequestPanel";
+import PlacementRequestButton from "../../components/admin/PlacementRequestButton";
 import { invoiceService } from "../../services/invoiceService";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
@@ -57,6 +60,8 @@ import {
   Boxes,
   Wrench,
   ExternalLink,
+  Send,
+  MapPin,
 } from "lucide-react";
 const normalize = (value) => String(value || "").trim().toLocaleLowerCase("vi");
 
@@ -180,6 +185,9 @@ export const receivingStatusLabels = {
   Inspected: "Đã kiểm hàng",
   AwaitingManager: "Chờ quản lý duyệt",
   PendingManager: "Chờ quản lý duyệt",
+  InTransitToWarehouse: "Đang chuyển vào kho",
+  AwaitingWarehouseConfirmation: "Chờ xác nhận nhập kho",
+  PendingPlacement: "Chờ xếp kho",
   Discrepancy: "Có sai lệch",
   DiscrepancyReported: "Đã báo cáo sai lệch",
   Completed: "Hoàn tất",
@@ -215,6 +223,12 @@ export const getReceivingStatusBadgeClass = (status) => {
     case "AwaitingManager":
     case "Pending":
       return "sbm-badge-yellow";
+    case "InTransitToWarehouse":
+      return "sbm-badge-blue";
+    case "PendingPlacement":
+      return "sbm-badge-purple";
+    case "AwaitingWarehouseConfirmation":
+      return "sbm-badge-orange";
     case "AcceptedActual":
     case "AcceptActual":
     case "Cancelled":
@@ -537,6 +551,7 @@ export default function SupplierBatchManagement() {
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
     if (requestedTab === "invoices") return "invoices";
     if (requestedTab === "receiving") return "receiving";
+    if (requestedTab === "placement-tasks") return "placement-tasks";
     return "contracts";
   });
   const [salesContractCount, setSalesContractCount] = useState(() => {
@@ -560,6 +575,8 @@ export default function SupplierBatchManagement() {
       setActiveTab("invoices");
     } else if (tabParam === "receiving") {
       setActiveTab("receiving");
+    } else if (tabParam === "placement-tasks") {
+      setActiveTab("placement-tasks");
     } else {
       setActiveTab("contracts");
       if (!tabParam) {
@@ -670,6 +687,10 @@ export default function SupplierBatchManagement() {
   const [technicians, setTechnicians] = useState([]);
   const [locations, setLocations] = useState([]);
 
+  // UC-58A — phiếu xếp kho: chỉ Business Owner/Admin tạo và giao cho nhân viên kho.
+  // Việc tạo phiếu được thực hiện inline trong <PlacementTaskRequestPanel />.
+  const [warehouseStaffUsers, setWarehouseStaffUsers] = useState([]);
+
   // States for Invoice Receiving with Location Assignment
   const [invoiceForReceiving, setInvoiceForReceiving] = useState(null);
   const [isInvoiceReceivingModalOpen, setIsInvoiceReceivingModalOpen] = useState(false);
@@ -679,7 +700,7 @@ export default function SupplierBatchManagement() {
   const [modalPage, setModalPage] = useState(1);
   const [modalFilterTab, setModalFilterTab] = useState("all"); // "all" | "unassigned" | "assigned"
   const MODAL_PAGE_SIZE = 10;
-  const [invoiceReceivingForm, setInvoiceReceivingForm] = useState({ receivedDate: "", notes: "", warehouseId: "PianoBeauty" });
+  const [invoiceReceivingForm, setInvoiceReceivingForm] = useState({ receivedDate: "", notes: "", warehouseId: "PianoBeauty", containerName: "" });
   const [isSubmittingReceiving, setIsSubmittingReceiving] = useState(false);
   const [activeCategoryTab, setActiveCategoryTab] = useState("PIANO"); // "PIANO" | "ACCESSORY" | "SPARE_PART"
   const [invoiceExchangeRate, setInvoiceExchangeRate] = useState(165.0);
@@ -1507,12 +1528,22 @@ export default function SupplierBatchManagement() {
       const userList = nextUsers?.items || (Array.isArray(nextUsers) ? nextUsers : []);
       const safeTechnicians = userList.filter((u) => u.roleId === 5 || String(u.roleName || u.role?.roleName || "").toLowerCase().includes("repair") || String(u.roleCode || "").toUpperCase() === "REPAIR_TECHNICIAN");
 
+      // UC-58A: chỉ nhân viên kho (WAREHOUSE_STAFF / legacy STAFF) mới có thể được giao phiếu xếp kho.
+      const safeWarehouseStaff = userList.filter((u) => {
+        if (u.isActive === false) return false;
+        const roleCode = String(u.roleCode || u.role?.roleCode || "").toUpperCase().trim();
+        if (roleCode === "WAREHOUSE_STAFF" || roleCode === "STAFF") return true;
+        const roleName = String(u.roleName || u.role?.roleName || "").toLowerCase().trim();
+        return roleName === "warehouse staff" || roleName === "nhân viên kho";
+      });
+
       setSuppliers(safeSuppliers);
       setTypes(safeTypes);
       setBrands(safeBrands);
       setModels(safeModels);
       setWarehouses(safeWarehouses);
       setTechnicians(safeTechnicians);
+      setWarehouseStaffUsers(safeWarehouseStaff);
 
       // Load custom receivings from localStorage
       let customRecs = [];
@@ -1727,48 +1758,33 @@ export default function SupplierBatchManagement() {
 
     const invoiceIdentity = String(inv?.invoiceNo || inv?.invoiceId || inv?.id || "");
     const sourceInvoiceId = inv?.invoiceId || inv?.id;
-    const existingReceiving = receivingRecords.find((record) =>
-      String(record.invoiceNo || "") === invoiceIdentity
-      || (sourceInvoiceId != null && String(record.sourceInvoiceId || "") === String(sourceInvoiceId))
+    // Chỉ dùng phiếu nhập THẬT trên server (mã bắt đầu bằng "RCV-"). Bản ghi
+    // localStorage cũ là prototype đã bị bỏ — dùng nó sẽ khiến Owner không
+    // bao giờ tới được màn hình phiếu nhập có nút "Xác nhận đủ số lượng thực tế".
+    //
+    // QUAN TRỌNG: phải tra cứu TRỰC TIẾP từ server chứ không dựa vào state
+    // `receivingRecords`. State này được nạp bởi loadData() và có thể chưa
+    // xong khi người dùng mở thẳng URL ?tab=invoice-receiving&invoice=...,
+    // khiến Owner bị kẹt ở màn hình prototype (không có nút xác nhận).
+    let serverRecords = [];
+    try {
+      const result = await receivingService.getAll({ page: 1, pageSize: 100 });
+      serverRecords = Array.isArray(result?.items) ? result.items : (Array.isArray(result) ? result : []);
+    } catch {
+      serverRecords = receivingRecords;
+    }
+
+    const existingReceiving = [...serverRecords, ...receivingRecords].find((record) =>
+      /^RCV-/.test(String(record.receivingCode || ""))
+      && (String(record.invoiceNo || "") === invoiceIdentity
+        || (sourceInvoiceId != null && String(record.sourceInvoiceId || "") === String(sourceInvoiceId)))
     );
 
-    if (!existingReceiving) {
-      const createdAt = new Date().toISOString();
-      const inspectingRecord = {
-        receivingRecordId: Date.now(),
-        receivingCode: `REC-${inv?.invoiceNo || inv?.invoiceId || "INVOICE"}`,
-        batchId: inv?.invoiceId || inv?.id || null,
-        batchCode: inv?.contractNo || inv?.invoiceNo || "—",
-        sourceInvoiceId: inv?.invoiceId || inv?.id || null,
-        invoiceNo: inv?.invoiceNo || "",
-        contractNo: inv?.contractNo || "",
-        supplierName: inv?.sellerName || "EPCO INC.",
-        receivedDate: createdAt.slice(0, 10),
-        status: "Inspecting",
-        warehouseName: "PianoBeauty",
-        totalUnits: (inv?.items || []).reduce((sum, item) => sum + Number(item.quantity || 1), 0),
-        notes: `Kiểm kê hàng từ Commercial Invoice ${inv?.invoiceNo || ""}`,
-        items: [],
-        createdAt,
-      };
-
-      setReceivingRecords((current) => [inspectingRecord, ...current]);
-      setReceivingDetails((current) => ({
-        ...current,
-        [inspectingRecord.receivingRecordId]: inspectingRecord,
-      }));
-
-      let savedReceivings = [];
-      try {
-        savedReceivings = JSON.parse(localStorage.getItem("pb_custom_receivings") || "[]");
-      } catch {
-        savedReceivings = [];
-      }
-      localStorage.setItem(
-        "pb_custom_receivings",
-        JSON.stringify([inspectingRecord, ...savedReceivings]),
-      );
-      setSuccessMessage(`Đã tạo Phiếu Nhập Kho "${inspectingRecord.receivingCode}" ở trạng thái Đang kiểm kê hàng.`);
+    if (existingReceiving) {
+      // Đã có phiếu nhập thật cho hóa đơn này → đi thẳng tới màn hình phiếu nhập.
+      setIsInvoiceReceivingModalOpen(false);
+      navigate(`/supplier-batch-management/receiving/${existingReceiving.receivingRecordId}`);
+      return;
     }
 
     const now = new Date();
@@ -1800,6 +1816,8 @@ export default function SupplierBatchManagement() {
         maker: it.maker || (cat === "ACCESSORY" ? "YAMAHA" : "YAMAHA"),
         modelNo: it.modelNo || "",
         serialNo: it.serialNo || "",
+        year: it.year ?? null,
+        origin: it.origin || "",
         quantity: Number(it.quantity || 1),
         condition: it.condition || "Used",
         price: Number(it.price || 0),
@@ -1849,6 +1867,7 @@ export default function SupplierBatchManagement() {
       receivedDate: localToday,
       notes: `Nhập kho từ Commercial Invoice ${inv?.invoiceNo || ""} - Hợp đồng ${inv?.contractNo || ""}`,
       warehouseId: "PianoBeauty",
+      containerName: `CTN-${inv?.invoiceNo || "NHAP"}`,
     });
     invoiceDraftReadyRef.current = true;
 
@@ -2161,6 +2180,62 @@ export default function SupplierBatchManagement() {
     return createdParts;
   };
 
+  /**
+   * UC-57 — ánh xạ (maker, model) trên Commercial Invoice sang
+   * (instrumentTypeId, modelId) trong master data.
+   *
+   * Ưu tiên model đã tồn tại và active khớp cả maker lẫn tên loại đàn; nếu
+   * không có thì fallback sang model cùng tên ở bất kỳ maker nào (một số
+   * invoice dùng viết tắt khác với brand trong hệ thống, ví dụ "KAWAI" vs
+   * "Kawai"). Trả về Map khoá `${maker}|${model}`.
+   */
+  const resolveInvoiceModels = async (groups) => {
+    const activeModels = models.filter((m) => m.isActive !== false);
+    const activeTypes = types.filter((t) => t.isActive !== false);
+    const resolved = new Map();
+
+    for (const [, group] of groups) {
+      const key = `${group.maker}|${group.modelNo}`;
+      if (resolved.has(key)) continue;
+
+      const maker = group.maker.trim().toLowerCase();
+      const modelName = group.modelNo.trim().toLowerCase();
+      const typeName = group.usedInstrument.trim().toLowerCase();
+
+      const byType = activeTypes.find((t) => {
+        const name = String(t.typeName || "").trim().toLowerCase();
+        return name === typeName || (name && typeName && (name.includes(typeName) || typeName.includes(name)));
+      });
+
+      const candidates = activeModels.filter((m) =>
+        String(m.modelName || "").trim().toLowerCase() === modelName);
+
+      let matched = candidates.find((m) =>
+        brands.find((b) => Number(b.brandId) === Number(m.brandId))
+          ?.brandName?.trim().toLowerCase() === maker);
+      if (!matched && byType) {
+        matched = candidates.find((m) => Number(m.instrumentTypeId) === Number(byType.instrumentTypeId));
+      }
+      if (!matched) {
+        matched = candidates.find((m) =>
+          String(m.instrumentTypeId) === String(byType?.instrumentTypeId));
+      }
+      if (!matched) {
+        matched = candidates[0];
+      }
+
+      if (matched) {
+        resolved.set(key, {
+          modelId: Number(matched.modelId),
+          instrumentTypeId: Number(matched.instrumentTypeId),
+          modelName: matched.modelName,
+        });
+      }
+    }
+
+    return resolved;
+  };
+
   const saveReceivedInstrumentsToWarehouse = async (items, receivingCode, invoiceNo, rate = 165.0) => {
     let nextBrands = [...brands];
     let nextModels = [...models];
@@ -2400,104 +2475,138 @@ export default function SupplierBatchManagement() {
         (it) => (it.category || detectItemCategory(it)) === "SPARE_PART"
       );
 
-      // 1. Lưu đàn Piano vào bảng Instruments với giá quy đổi VNĐ
-      const createdInstruments = await saveReceivedInstrumentsToWarehouse(
-        pianoItemsToSave,
-        receivingCode,
-        invoiceForReceiving.invoiceNo,
-        invoiceExchangeRate
-      );
-      if (createdInstruments.length !== pianoItemsToSave.length) {
-        throw new Error(
-          `Chỉ lưu được ${createdInstruments.length}/${pianoItemsToSave.length} đàn. Phiếu nhập kho chưa được hoàn tất.`
-        );
+      // UC-57/UC-58A: tạo phiếu nhập THẬT trên server. Đàn
+      // CHƯA vào kho — nhân viên kho chưa materialize cho đến khi
+      // nhân viên kho hoàn thành phiếu xếp kho.
+
+      // 1. Gom đàn theo (loại, model) để gom thành dòng nhập.
+      //    Mỗi dòng dùng 1 container + N đàn (mỗi đàn
+      //    1 ô lưu kho, đúng đản trong container).
+      const containerName = (invoiceReceivingForm.containerName || `CTN-${invoiceForReceiving.invoiceNo || "NHAP"}`).trim();
+      const quantityGroups = new Map();
+      pianoItemsToSave.forEach((it) => {
+        const modelKey = `${it.maker || ""}|${it.modelNo || ""}|${it.usedInstrument || ""}`;
+        if (!quantityGroups.has(modelKey)) {
+          quantityGroups.set(modelKey, {
+            maker: (it.maker || "").trim(),
+            modelNo: (it.modelNo || "").trim(),
+            usedInstrument: (it.usedInstrument || "").trim(),
+            price: Number(it.price || 0),
+            year: it.year ?? null,
+            origin: it.origin || "",
+            items: [],
+          });
+        }
+        quantityGroups.get(modelKey).items.push(it);
+      });
+
+      const usedSerials = new Set();
+      const buildSerial = (it, index) => {
+        const raw = String(it.serialNo || "").trim();
+        const isBlank = !raw || raw === "\u2014" || raw === "-" || raw === "?" || raw.toLowerCase() === "chưa có";
+        let serial = isBlank
+          ? `SN-${String(invoiceForReceiving.invoiceNo || "NHAP").replace(/[^A-Za-z0-9]/g, "")}-${String(it.no || index + 1).padStart(3, "0")}`
+          : raw;
+        let suffix = 1;
+        while (usedSerials.has(serial.toUpperCase())) {
+          suffix += 1;
+          serial = `${serial}-${suffix}`;
+        }
+        usedSerials.add(serial.toUpperCase());
+        return serial;
+      };
+
+      // 2. Chuẩn bị payload cho từng nhóm cụ thể theo (loại, model).
+      const resolvedModels = await resolveInvoiceModels(quantityGroups);
+      const preparedGroups = [];
+      for (const [, group] of quantityGroups) {
+        const resolved = resolvedModels.get(`${group.maker}|${group.modelNo}`);
+        if (!resolved) {
+          throw new Error(
+            `Không tìm thấy model "${group.maker} ${group.modelNo}" (${group.usedInstrument}) trong danh mục master data.`
+          );
+        }
+        const priceVnd = Math.round(Number(group.price || 0) * invoiceExchangeRate);
+        preparedGroups.push({
+          instrumentTypeId: resolved.instrumentTypeId,
+          modelId: resolved.modelId,
+          instrumentName: group.usedInstrument || resolved.modelName || `${group.maker} ${group.modelNo}`.trim(),
+          modelName: resolved.modelName,
+          containerName,
+          quantity: group.items.length,
+          purchaseUnitPrice: priceVnd,
+          items: group.items.map((it, index) => ({
+            serialNumber: buildSerial(it, index),
+            locationId: it.locationId ? Number(it.locationId) : null,
+            year: it.year ? Number(it.year) : null,
+            origin: it.origin || null,
+            condition: it.condition || "Used",
+            isRepairable: null,
+          })),
+        });
       }
 
-      // 2. Lưu Phụ kiện vào bảng Accessories với giá quy đổi VNĐ
+      // 3. Tạo header phiếu nhập trên server (gắn Commercial Invoice).
+      const createdReceiving = await receivingService.create({
+        invoiceNo: invoiceForReceiving.invoiceNo || null,
+        contractNo: invoiceForReceiving.contractNo || null,
+        notes: notes || null,
+        receivedDate: recDate,
+      });
+
+      const serverReceivingId = createdReceiving?.receivingRecordId;
+      if (!serverReceivingId) {
+        throw new Error("Không tạo được phiếu nhập trên hệ thống.");
+      }
+      const serverReceivingCode = createdReceiving.receivingCode || receivingCode;
+
+      // 4. Thêm từng dòng nhập (nhậc cụ) kèm ô lưu kho đích.
+      for (const group of preparedGroups) {
+        await receivingService.addQuantityEntry(serverReceivingId, {
+          batchItemId: null,
+          instrumentTypeId: group.instrumentTypeId,
+          modelId: group.modelId,
+          instrumentName: group.instrumentName,
+          containerName: group.containerName,
+          quantity: group.quantity,
+          locationId: group.items[0]?.locationId ?? null,
+          condition: "Used",
+          purchaseUnitPrice: group.purchaseUnitPrice,
+          notes: `Nhập từ Commercial Invoice ${invoiceForReceiving.invoiceNo || ""}`,
+          items: group.items.map((item) => ({
+            serialNumber: item.serialNumber,
+            locationId: item.locationId,
+            year: item.year,
+            origin: item.origin,
+            condition: item.condition,
+            isRepairable: item.isRepairable,
+          })),
+        });
+      }
+
+      // 5. Lưu Phụ kiện vào bảng Accessories với giá quy đổi VNĐ
       const createdAccessories = await saveReceivedAccessoriesToWarehouse(
         accessoryItemsToSave,
-        receivingCode,
+        serverReceivingCode,
         invoiceForReceiving.invoiceNo,
         invoiceExchangeRate
       );
-      if (createdAccessories.length !== accessoryItemsToSave.length) {
-        throw new Error(
-          `Chỉ lưu được ${createdAccessories.length}/${accessoryItemsToSave.length} phụ kiện. Phiếu nhập kho chưa được hoàn tất.`
-        );
-      }
 
-      // 3. Lưu Linh kiện vào bảng SpareParts với giá quy đổi VNĐ
+      // 6. Lưu Linh kiện vào bảng SpareParts với giá quy đổi VNĐ
       const createdSpareParts = await saveReceivedSparePartsToWarehouse(
         sparePartItemsToSave,
-        receivingCode,
+        serverReceivingCode,
         invoiceForReceiving.invoiceNo,
         invoiceExchangeRate
       );
 
       const finalTotalVnd = Math.round(finalTotal * invoiceExchangeRate);
 
-      const existingReceiving = receivingRecords.find((record) =>
-        String(record.invoiceNo || "") === String(invoiceForReceiving.invoiceNo || "")
-      );
-      const newRecord = {
-        receivingRecordId: existingReceiving?.receivingRecordId || Date.now(),
-        receivingCode,
-        batchId: invoiceForReceiving.invoiceId,
-        batchCode: invoiceForReceiving.contractNo || invoiceForReceiving.invoiceNo,
-        invoiceNo: invoiceForReceiving.invoiceNo,
-        contractNo: invoiceForReceiving.contractNo,
-        supplierName: invoiceForReceiving.sellerName || "EPCO INC.",
-        receivedDate: recDate,
-        status: "Completed",
-        warehouseName: "PianoBeauty",
-        totalUnits: allReceivedItems.length,
-        baseAmount,
-        extraAmount,
-        shortageDeductedAmount: shortageDeducted,
-        finalTotalAmount: finalTotal,
-        finalTotalVnd,
-        exchangeRate: invoiceExchangeRate,
-        exchangeRateDate: invoiceForReceiving.invoiceDate || recDate,
-        shortageResolution: resolutionType,
-        compensationStatus: resolutionType === "compensation" ? "PendingCompensation" : "None",
-        shortageCount: missingItems.length,
-        pendingCompensationItems: resolutionType === "compensation" ? missingItems : [],
-        missingItems,
-        extraItems,
-        pianoCount: pianoItemsToSave.length,
-        accessoryCount: accessoryItemsToSave.length,
-        sparePartCount: sparePartItemsToSave.length,
-        notes,
-        items: allReceivedItems,
-        createdAt: new Date().toISOString(),
-      };
-
-      // 1. Lưu vào state
-      setReceivingRecords((prev) => [
-        newRecord,
-        ...prev.filter((record) => record.receivingRecordId !== newRecord.receivingRecordId),
-      ]);
-
-      // 2. Lưu vào localStorage
-      let saved = [];
-      try {
-        saved = JSON.parse(localStorage.getItem("pb_custom_receivings") || "[]");
-      } catch {
-        saved = [];
-      }
-      localStorage.setItem(
-        "pb_custom_receivings",
-        JSON.stringify([
-          newRecord,
-          ...saved.filter((record) => record.receivingRecordId !== newRecord.receivingRecordId),
-        ]),
-      );
-
-      // 3. Cập nhật Invoice & Contract status & notes
+      // 7. Cập nhật Invoice: chuyển sang "Chờ nhập kho", gắn phiếu nhập.
       const invoicePatch = {
-        status: "Completed",
-        receivingRecordId: newRecord.receivingRecordId,
-        receivingCode,
+        status: "AwaitingReceiving",
+        receivingRecordId: serverReceivingId,
+        receivingCode: serverReceivingCode,
         finalTotalAmount: finalTotal,
         finalTotalVnd,
         exchangeRate: invoiceExchangeRate,
@@ -2509,21 +2618,15 @@ export default function SupplierBatchManagement() {
       };
 
       await invoiceService.update(invoiceForReceiving.invoiceId || invoiceForReceiving.invoiceNo, invoicePatch);
-      await invoiceService.updateStatus(invoiceForReceiving.invoiceId || invoiceForReceiving.invoiceNo, "Completed");
-
-      if (invoiceForReceiving.contractId || invoiceForReceiving.contractNo) {
-        await salesContractService.updateStatus(invoiceForReceiving.contractId || invoiceForReceiving.contractNo, "Completed");
-      }
+      await invoiceService.updateStatus(invoiceForReceiving.invoiceId || invoiceForReceiving.invoiceNo, "AwaitingReceiving");
 
       await loadData();
       const completedDraftKey = getInvoiceDraftKey(invoiceForReceiving);
       if (completedDraftKey) localStorage.removeItem(completedDraftKey);
       invoiceDraftReadyRef.current = false;
       setIsInvoiceReceivingModalOpen(false);
-      setActiveTab("receiving");
-      navigate("?tab=receiving", { replace: true });
 
-      let msg = `Nhập kho thành công! Phiếu "${receivingCode}" đã ghi nhận ${createdInstruments.length} Piano, ${createdAccessories.length} Phụ kiện và ${createdSpareParts.length} Linh kiện. (Tỷ giá: 1 JPY ≈ ${invoiceExchangeRate.toLocaleString()} VNĐ).`;
+      let msg = `Đã tạo phiếu nhập "${serverReceivingCode}" với ${pianoItemsToSave.length} cây đàn, ${createdAccessories.length} phụ kiện và ${createdSpareParts.length} linh kiện. (Tỷ giá: 1 JPY ≈ ${invoiceExchangeRate.toLocaleString()} VNĐ).`;
       if (resolutionType === "compensation") {
         msg += ` Ghi nhận thiếu ${missingItems.length} sản phẩm chờ NCC giao bù lần nhập sau (Tổng giá trị giữ nguyên: ¥${finalTotal.toLocaleString()}).`;
       } else if (resolutionType === "deduct") {
@@ -2532,7 +2635,12 @@ export default function SupplierBatchManagement() {
       if (extraItems.length > 0) {
         msg += ` Đã thêm ${extraItems.length} sản phẩm ngoài container (+¥${extraAmount.toLocaleString()}).`;
       }
+      msg += ` Hàng chưa vào kho — bấm "Xác nhận đủ số lượng thực tế" để chuyển phiếu sang "Chờ xếp kho".`;
       setSuccessMessage(msg);
+
+      // 8. Đi thẳng tới màn hình phiếu nhập (để Owner bấm
+      //    "Xác nhận đủ số lượng thực tế" và "Gửi yêu cầu sắp xếp").
+      navigate(`/supplier-batch-management/receiving/${serverReceivingId}`);
     } catch (err) {
       console.error("Error creating receiving record:", err);
       setError("Có lỗi khi tạo phiếu nhập kho: " + (err?.message || ""));
@@ -2702,7 +2810,7 @@ export default function SupplierBatchManagement() {
     setLoading(true); setError("");
     try {
       const detail = await receivingService.confirmQuantity(receivingRecordId);
-      setSuccessMessage(`Đã hoàn tất ${detail.receivingCode} và cộng ${(detail.instruments || detail.batchItems || detail.quantityComparisons || []).length} đàn thực tế vào kho.`);
+      setSuccessMessage(`Đã xác nhận đủ số lượng thực tế cho ${detail.receivingCode}. Phiếu chuyển sang "Chờ xếp kho" — đàn chỉ vào kho sau khi nhân viên kho hoàn thành phiếu xếp kho.`);
       setIsReceivingDetailOpen(false);
       await loadData();
     } catch (cause) { setError(apiErrorMessage(cause, "Không thể hoàn tất phiếu nhập kho.")); }
@@ -2800,6 +2908,16 @@ export default function SupplierBatchManagement() {
   const defaultWarehouseId = defaultWarehouse?.warehouseId ? String(defaultWarehouse.warehouseId) : "";
   const selectedWarehouse = warehouses.find((item) => item.warehouseId === selectedBatch?.warehouseId);
   const selectedReceivingDetail = receivingDetails[selectedReceivingId];
+  // UC-58A — Phiếu xếp kho.
+  // UC-58A — Phiếu xếp kho.
+  // Danh sách dòng nhạc cụ dùng cho panel inline "Tạo phiếu xếp kho"; việc chọn
+  // nhân viên kho và giao việc do <PlacementTaskRequestPanel /> đảm nhiệm.
+  // Chỉ hiện panel cho phiếu nhập lưu trên server (phiếu local của luồng hóa đơn
+  // không có dòng nhạc cụ/vị trí đích nên không tạo được phiếu xếp kho).
+  const placementInstruments = useMemo(
+    () => (selectedReceivingDetail?.instruments || []).filter((inst) => !inst?.isSparePart),
+    [selectedReceivingDetail],
+  );
   const filteredReceivingDetailItems = (selectedReceivingDetail?.items || []).filter((item) => {
     if (detailFilterCategoryTab === "all") return true;
     return (item.category || detectItemCategory(item)) === detailFilterCategoryTab;
@@ -3332,7 +3450,7 @@ export default function SupplierBatchManagement() {
             </div>
           </div>
 
-          {activeTab !== "contracts" && activeTab !== "invoices" && activeTab !== "orders" && (
+          {activeTab !== "contracts" && activeTab !== "invoices" && activeTab !== "orders" && activeTab !== "placement-tasks" && (
           <div className="sbm-filter-bar">
             <div className="sbm-filter-grid">
               <div className="sbm-filter-item" style={{ gridColumn: "span 2" }}>
@@ -3545,6 +3663,13 @@ export default function SupplierBatchManagement() {
                     handleCreateReceivingFromInvoice(invoice);
                   }}
                 />
+              </div>
+            )}
+
+            {/* UC-58A: Danh sách phiếu xếp kho (server-backed warehouse placement tasks) */}
+            {activeTab === "placement-tasks" && (
+              <div className="sbm-panel" style={{ flex: 1, border: "none", background: "transparent", boxShadow: "none", padding: 0, overflow: "visible" }}>
+                <PlacementTaskManagement />
               </div>
             )}
 
@@ -4176,6 +4301,18 @@ export default function SupplierBatchManagement() {
                       value="PianoBeauty"
                       readOnly
                       disabled
+                    />
+                  </div>
+                  <div>
+                    <label style={{ color: "#64748b", fontSize: "11px", fontWeight: 600, display: "block" }}>Container / Lô nhận *</label>
+                    <input
+                      type="text"
+                      className="sbm-input"
+                      placeholder="VD: CTN-EP-260918-01"
+                      style={{ padding: "4px 8px", fontSize: "12px", marginTop: "2px" }}
+                      value={invoiceReceivingForm.containerName || ""}
+                      onChange={(e) => setInvoiceReceivingForm({ ...invoiceReceivingForm, containerName: e.target.value })}
+                      required
                     />
                   </div>
                 </div>
@@ -5693,6 +5830,14 @@ export default function SupplierBatchManagement() {
                 </div>
               </div>
               <div className="sbm-receiving-detail-header-actions">
+                {/* UC-58A — nút "Gửi yêu cầu sắp xếp" ngay trên màn hình phiếu nhập kho. */}
+                <PlacementRequestButton
+                  receivingRecordId={selectedReceivingId}
+                  status={selectedReceivingDetail.status}
+                  staffUsers={warehouseStaffUsers}
+                  missingLocationCount={placementInstruments.filter((inst) => !inst?.locationId).length}
+                  onCreated={loadData}
+                />
                 {selectedReceivingDetail.invoiceNo && (
                   <button
                     type="button"
@@ -5740,6 +5885,16 @@ export default function SupplierBatchManagement() {
                 )}
               </div>
               </section>
+
+              {/* UC-58A — Panel inline "Tạo phiếu xếp kho" + xác nhận nhập kho của Owner. */}
+              <PlacementTaskRequestPanel
+                receivingRecordId={selectedReceivingId}
+                receivingCode={selectedReceivingDetail.receivingCode}
+                status={selectedReceivingDetail.status}
+                instruments={placementInstruments}
+                staffUsers={warehouseStaffUsers}
+                onReloadRecord={loadData}
+              />
 
               {selectedReceivingDetail.items ? (
                 /* CUSTOM INVOICE RECEIVING RECORD DETAIL */
@@ -7487,6 +7642,7 @@ export default function SupplierBatchManagement() {
             );
           })()}
         </div>
+
       )}
     </div>
   );

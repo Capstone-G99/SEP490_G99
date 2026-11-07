@@ -82,6 +82,12 @@ export const receivingService = {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/inspect`, payload);
     return data;
   },
+  // UC-58A — Business Owner xác nhận đàn đã vào kho (sau khi nhân viên kho
+  // hoàn thành phiếu xếp kho). Phiếu chuyển sang Completed và đóng lô PO.
+  async confirmWarehouseReceipt(id) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/confirm-warehouse-receipt`);
+    return data;
+  },
   async reportQuantityDiscrepancy(id, notes) {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-discrepancy`, { notes });
     return data;

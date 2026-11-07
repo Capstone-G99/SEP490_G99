@@ -14,6 +14,7 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory;
 ///   - Instrument must exist (404)
 ///   - Terminal statuses Sold / Scrapped cannot be moved (409)
 ///   - Target location must exist (404) and be active (409)
+///   - Target location must be an empty instrument location (409)
 ///   - Moving to the current location is rejected (400)
 ///   - On success: a paired TransferOut / TransferIn is appended and the
 ///     instrument's warehouse + location are updated in the same transaction
@@ -51,6 +52,17 @@ public sealed class TransferInventoryCommandTests
         _instruments
             .Setup(i => i.UpdateAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+        _locations
+            .Setup(l => l.GetByIdForUpdateAsync(
+                ToLocationId,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BuildTargetLocation());
+        _instruments
+            .Setup(i => i.GetOccupiedLocationIdsAsync(
+                It.IsAny<IEnumerable<long>>(),
+                It.IsAny<long?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<long>());
         _uow.Setup(u => u.ExecuteInTransactionAsync(
                 It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
             .Returns((Func<CancellationToken, Task> operation, CancellationToken _) => operation(CancellationToken.None));
@@ -67,10 +79,13 @@ public sealed class TransferInventoryCommandTests
         LocationId = locationId
     };
 
-    private static WarehouseLocation BuildTargetLocation(bool isActive = true) => new()
+    private static WarehouseLocation BuildTargetLocation(
+        bool isActive = true,
+        string locationType = "INSTRUMENT") => new()
     {
         LocationId = ToLocationId,
         LocationCode = "B-01",
+        LocationType = locationType,
         IsActive = isActive
     };
 
@@ -192,6 +207,49 @@ public sealed class TransferInventoryCommandTests
         }));
 
         result.StatusCode.Should().Be(409);
+    }
+
+    [Fact]
+    public async Task Handle_TargetLocationIsNotForInstrument_Returns409()
+    {
+        _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
+        _locations.Setup(l => l.GetByIdAsync(ToLocationId))
+            .ReturnsAsync(BuildTargetLocation(locationType: "SPARE_PART"));
+
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId
+        }));
+
+        result.StatusCode.Should().Be(409);
+        _uow.Verify(u => u.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_TargetLocationOccupied_Returns409WithoutWritingTransactions()
+    {
+        await SeedHappyPath();
+        _instruments
+            .Setup(i => i.GetOccupiedLocationIdsAsync(
+                It.IsAny<IEnumerable<long>>(),
+                100,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<long> { ToLocationId });
+
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId
+        }));
+
+        result.StatusCode.Should().Be(409);
+        result.Error.Should().Be("Vị trí kho đích đang có đàn");
+        _transactions.Verify(t => t.AddAsync(
+            It.IsAny<InventoryTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
+        _instruments.Verify(i => i.UpdateAsync(
+            It.IsAny<Instrument>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -56,6 +56,8 @@ public class GetReceivingRecordsPagedQueryHandler
             SupplierId = r.SupplierId,
             BatchId = r.BatchId,
             BatchCode = r.Batch?.BatchCode,
+            InvoiceNo = r.InvoiceNo,
+            ContractNo = r.ContractNo,
             ParentBatchId = r.Batch?.ParentBatchId,
             ParentBatchCode = r.Batch?.ParentBatch?.BatchCode,
             Status = (r.Status == "Completed" && r.Batch?.Status == "WaitingSupplemental") ? "WaitingSupplemental" : r.Status,
