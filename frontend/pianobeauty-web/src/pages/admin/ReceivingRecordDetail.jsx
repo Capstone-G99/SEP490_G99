@@ -1950,6 +1950,21 @@ export default function ReceivingRecordDetail() {
     finally { setLoading(false); }
   };
 
+  // UC-58A — Owner xác nhận đàn đã vào kho sau khi nhân viên kho hoàn thành
+  // phiếu xếp kho. Phiếu nhập chuyển sang "Hoàn tất" (Completed).
+  const confirmWarehouseReceipt = async () => {
+    setLoading(true); setError(""); setSuccessMessage("");
+    try {
+      await receivingService.confirmWarehouseReceipt(receivingRecordId);
+      setSuccessMessage("Đã xác nhận nhập kho thành công. Phiếu nhập đã hoàn tất.");
+      await load();
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể xác nhận nhập kho thành công."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const reportDiscrepancy = async (event) => {
     event.preventDefault();
     if (!hasShortage) {
@@ -2155,6 +2170,20 @@ export default function ReceivingRecordDetail() {
               {isEditable && (
                 <button type="button" className="sbm-btn sbm-btn-primary" onClick={openCreateContainer}>
                   <Package size={17} /> Tạo container
+                </button>
+              )}
+              {/* UC-58A — Owner xác nhận đàn đã vào kho (sau khi nhân viên kho hoàn thành
+                  phiếu xếp kho). Nút đặt ở đầu trang để Owner thấy ngay, không phải
+                  cuộn xuống panel bên dưới. */}
+              {isOwner && detail?.status === "AwaitingWarehouseConfirmation" && (
+                <button
+                  type="button"
+                  className="sbm-btn sbm-btn-primary"
+                  disabled={loading}
+                  onClick={confirmWarehouseReceipt}
+                  style={{ display: "flex", alignItems: "center", gap: "6px", background: "#16a34a", borderColor: "#16a34a" }}
+                >
+                  <CheckCircle2 size={17} /> Xác nhận nhập kho thành công
                 </button>
               )}
               {/* UC-58A — nút gửi yêu cầu sắp xếp (chọn nhân viên kho) ngay trên đầu màn hình phiếu nhập kho. */}
