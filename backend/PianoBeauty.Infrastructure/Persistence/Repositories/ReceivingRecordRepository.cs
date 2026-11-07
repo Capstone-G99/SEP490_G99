@@ -151,6 +151,14 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
         await _context.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task RemoveAsync(
+        ReceivingRecord record,
+        CancellationToken cancellationToken = default)
+    {
+        _context.ReceivingRecords.Remove(record);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
     public Task<bool> ExistsAsync(
         long receivingRecordId,
         CancellationToken cancellationToken = default)

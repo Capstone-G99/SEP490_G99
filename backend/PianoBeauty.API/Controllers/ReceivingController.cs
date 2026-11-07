@@ -74,6 +74,29 @@ public sealed class ReceivingController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
+    /// <summary>
+    /// UC-57 (rollback) — xoá phiếu nhập còn ở trạng thái <c>Draft</c>.
+    ///
+    /// Dùng khi quá trình ghi nhận dòng nhập bị lỗi giữa chừng: header phiếu nhập
+    /// đã tạo nhưng chỉ một phần dòng nhập được ghi thành công. Endpoint này dọn
+    /// sạch phiếu nhập + toàn bộ dòng nhập của nó để Owner có thể tạo lại từ đầu
+    /// mà không bị vướng dữ liệu dang dở.
+    /// </summary>
+    [HttpDelete("{id:long}")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(long id)
+    {
+        var result = await _mediator.Send(new DeleteReceivingRecordCommand(id));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
     /// <summary>UC-58 — records one instrument line inside the receiving record.</summary>
     [HttpPost("{id:long}/instruments")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]

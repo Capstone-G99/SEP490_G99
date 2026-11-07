@@ -267,6 +267,15 @@ public class SalesContractsController : ControllerBase
     /// <summary>
     /// Temporary development helper: clears the three inbound workflow tabs
     /// (Sales Contracts, Commercial Invoices and Receiving Records).
+    ///
+    /// QUAN TRỌNG — phải xoá CẢ đàn đã materialize + ledger kèm theo.
+    /// Trước đây endpoint chỉ xoá <c>receivingrecords</c>, khiến:
+    ///   - <c>instruments</c> đã materialize (đàn vào kho) bị mồ côi, và
+    ///   - <c>inventorytransactions</c> (ledger, FK <c>RESTRICT</c> → instruments)
+    ///     cũng mồ côi.
+    /// Hệ quả: lần tạo phiếu nhập kho lại từ cùng Commercial Invoice sẽ bị
+    /// trả <c>409 Conflict</c> ("Số serial '...' đã tồn tại trong kho hàng")
+    /// vì serial của đàn cũ vẫn còn trong bảng <c>instruments</c>.
     /// </summary>
     [HttpDelete("test-data/workflow")]
     public async Task<IActionResult> ClearWorkflowTestData()
@@ -283,12 +292,48 @@ public class SalesContractsController : ControllerBase
             var deletedDiscrepancies = await _dbContext.DiscrepancyReports
                 .Where(report => report.ReceivingRecordId > 0)
                 .ExecuteDeleteAsync();
+
+            // Dọn đàn đã materialize + ledger TRƯỚC khi xoá phiếu nhập.
+            // Đàn được nhận diện qua ledger "Receipt" trỏ về ReceivingRecord,
+            // nên phải gom danh sách id trước rồi xoá theo thứ tự (FK RESTRICT).
+            var receivingRecordIds = await _dbContext.ReceivingRecords
+                .Select(record => record.ReceivingRecordId)
+                .ToListAsync();
+
+            var materialisedInstrumentIds = await _dbContext.InventoryTransactions
+                .Where(tx => tx.ReferenceType == "ReceivingRecord"
+                             && tx.ReferenceId != null
+                             && receivingRecordIds.Contains(tx.ReferenceId.Value))
+                .Select(tx => tx.InstrumentId)
+                .Where(id => id != null)
+                .Distinct()
+                .ToListAsync();
+
+            // Ledger trỏ về đàn đã materialize (FK Instruments → RESTRICT).
+            var deletedTransactions = await _dbContext.InventoryTransactions
+                .Where(tx => tx.ReferenceType == "ReceivingRecord"
+                             && tx.ReferenceId != null
+                             && receivingRecordIds.Contains(tx.ReferenceId.Value))
+                .ExecuteDeleteAsync();
+
+            // Gỡ liên kết vật lý trước (FK ReceivingInstruments → Instruments RESTRICT).
+            await _dbContext.ReceivingInstruments
+                .Where(line => line.MaterialisedInstrumentId != null
+                               && materialisedInstrumentIds.Contains(line.MaterialisedInstrumentId.Value))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(line => line.MaterialisedInstrumentId, (long?)null));
+
+            var deletedInstruments = await _dbContext.Instruments
+                .Where(instrument => materialisedInstrumentIds.Contains(instrument.InstrumentId))
+                .ExecuteDeleteAsync();
+
             var deletedReceivings = await _dbContext.ReceivingRecords.ExecuteDeleteAsync();
             var deletedInvoices = await _dbContext.CommercialInvoices.ExecuteDeleteAsync();
             var deletedContracts = await _dbContext.SalesContracts.ExecuteDeleteAsync();
 
             await transaction.CommitAsync();
-            return (deletedContracts, deletedInvoices, deletedReceivings, deletedDiscrepancies, detachedReturns);
+            return (deletedContracts, deletedInvoices, deletedReceivings, deletedDiscrepancies,
+                    detachedReturns, deletedInstruments, deletedTransactions);
         });
 
         var pdfDirectory = Path.Combine(_environment.ContentRootPath, "App_Data", "sales-contract-pdfs");
@@ -309,6 +354,8 @@ public class SalesContractsController : ControllerBase
             deletionCounts.deletedReceivings,
             deletionCounts.deletedDiscrepancies,
             deletionCounts.detachedReturns,
+            deletionCounts.deletedInstruments,
+            deletionCounts.deletedTransactions,
             deletedPdfFiles
         });
     }

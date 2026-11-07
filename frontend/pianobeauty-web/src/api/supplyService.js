@@ -54,6 +54,11 @@ export const receivingService = {
     const { data } = await axiosClient.post(API_ENDPOINTS.receivingRecords, payload);
     return data;
   },
+  // Rollback một phiếu nhập đang ở trạng thái Draft (khi ghi nhận dòng nhập lỗi giữa chừng).
+  async remove(id) {
+    const { data } = await axiosClient.delete(`${API_ENDPOINTS.receivingRecords}/${id}`);
+    return data;
+  },
   async addInstrument(id, payload) {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/instruments`, payload);
     return data;
