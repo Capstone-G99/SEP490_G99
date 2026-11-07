@@ -2382,6 +2382,23 @@ export default function SupplierBatchManagement() {
     return createdInstruments;
   };
 
+  /**
+   * Xoá phiếu nhập vừa tạo dở khi quá trình ghi nhận dòng nhập thất bại.
+   *
+   * Bắt buộc: nếu không rollback, phiếu nhập sẽ bị bỏ rơi ở trạng thái Draft
+   * với dữ liệu dang dở. Lần Owner tạo lại từ cùng Commercial Invoice sẽ gặp
+   * 409 (serial trùng với các dòng đã ghi dở) và không bao giờ tới được bước
+   * "Xác nhận đủ số lượng thực tế".
+   */
+  const rollbackReceivingRecord = async (receivingRecordId) => {
+    if (!receivingRecordId) return;
+    try {
+      await receivingService.remove(receivingRecordId);
+    } catch (rollbackError) {
+      console.error("Không thể rollback phiếu nhập đã tạo dở:", rollbackError);
+    }
+  };
+
   const handleConfirmCreateInvoiceReceiving = async (resolutionType = "full") => {
     if (!invoiceForReceiving) return;
 
@@ -2560,28 +2577,37 @@ export default function SupplierBatchManagement() {
       }
       const serverReceivingCode = createdReceiving.receivingCode || receivingCode;
 
-      // 4. Thêm từng dòng nhập (nhậc cụ) kèm ô lưu kho đích.
+      // 4. Thêm từng dòng nhập (nhạc cụ) kèm ô lưu kho đích.
+      //    Dòng nào lỗi (ví dụ serial trùng với đàn đã có trong kho) thì phải
+      //    ROLLBACK toàn bộ phiếu nhập, nếu không phiếu sẽ bị bỏ rơi ở trạng
+      //    thái Draft với dữ liệu dang dở và lần tạo lại sẽ tiếp tục lỗi 409.
       for (const group of preparedGroups) {
-        await receivingService.addQuantityEntry(serverReceivingId, {
-          batchItemId: null,
-          instrumentTypeId: group.instrumentTypeId,
-          modelId: group.modelId,
-          instrumentName: group.instrumentName,
-          containerName: group.containerName,
-          quantity: group.quantity,
-          locationId: group.items[0]?.locationId ?? null,
-          condition: "Used",
-          purchaseUnitPrice: group.purchaseUnitPrice,
-          notes: `Nhập từ Commercial Invoice ${invoiceForReceiving.invoiceNo || ""}`,
-          items: group.items.map((item) => ({
-            serialNumber: item.serialNumber,
-            locationId: item.locationId,
-            year: item.year,
-            origin: item.origin,
-            condition: item.condition,
-            isRepairable: item.isRepairable,
-          })),
-        });
+        try {
+          await receivingService.addQuantityEntry(serverReceivingId, {
+            batchItemId: null,
+            instrumentTypeId: group.instrumentTypeId,
+            modelId: group.modelId,
+            instrumentName: group.instrumentName,
+            containerName: group.containerName,
+            quantity: group.quantity,
+            locationId: group.items[0]?.locationId ?? null,
+            condition: "Used",
+            purchaseUnitPrice: group.purchaseUnitPrice,
+            notes: `Nhập từ Commercial Invoice ${invoiceForReceiving.invoiceNo || ""}`,
+            items: group.items.map((item) => ({
+              serialNumber: item.serialNumber,
+              locationId: item.locationId,
+              year: item.year,
+              origin: item.origin,
+              condition: item.condition,
+              isRepairable: item.isRepairable,
+            })),
+          });
+        } catch (entryError) {
+          // Rollback: xoá phiếu nhập vừa tạo (kèm các dòng nhập đã ghi trước đó).
+          await rollbackReceivingRecord(serverReceivingId);
+          throw entryError;
+        }
       }
 
       // 5. Lưu Phụ kiện vào bảng Accessories với giá quy đổi VNĐ
@@ -2643,7 +2669,10 @@ export default function SupplierBatchManagement() {
       navigate(`/supplier-batch-management/receiving/${serverReceivingId}`);
     } catch (err) {
       console.error("Error creating receiving record:", err);
-      setError("Có lỗi khi tạo phiếu nhập kho: " + (err?.message || ""));
+      // apiErrorMessage bóc lỗi từ body backend ({ error: { message } }) để hiện
+      // đúng nguyên nhân (ví dụ "Số serial '...' đã tồn tại trong kho hàng")
+      // thay vì chuỗi khô "Request failed with status code 409".
+      setError("Có lỗi khi tạo phiếu nhập kho: " + apiErrorMessage(err, err?.message || ""));
     } finally {
       setIsSubmittingReceiving(false);
     }

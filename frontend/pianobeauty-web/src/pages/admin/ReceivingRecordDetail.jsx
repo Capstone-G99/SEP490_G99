@@ -381,12 +381,15 @@ export default function ReceivingRecordDetail() {
       const isUsed = isUsedItem(product) || isUsedItem(entry);
       const currentInstruments = getEntryInstruments(entry, product, containerName);
       const defaultLoc = entry.locationId || (instrumentLocations[0]?.locationId ?? "");
+      // Cây đàn chưa có vị trí (Owner chưa chọn ô) phải giữ ô trống — KHÔNG
+      // tự động điền vị trí của dòng nhập/ô đầu tiên, nếu không nhiều cây sẽ
+      // dùng chung một ô và phiếu không thể gửi yêu cầu xếp kho.
       const items = currentInstruments.map((inst) => ({
         receivingInstrumentId: inst.receivingInstrumentId,
         serialNumber: inst.serialNumber || "",
         year: inst.year || "",
         origin: inst.origin || "",
-        locationId: inst.locationId || defaultLoc,
+        locationId: inst.locationId || "",
         condition: inst.condition || entry.condition || product.condition || (isUsed ? "Used" : "New"),
         isRepairable: inst.isRepairable !== undefined && inst.isRepairable !== null ? Boolean(inst.isRepairable) : true,
       }));
@@ -396,7 +399,7 @@ export default function ReceivingRecordDetail() {
           serialNumber: "",
           year: "",
           origin: "",
-          locationId: defaultLoc,
+          locationId: "",
           condition: isUsed ? "Used" : "New",
           isRepairable: true,
         });

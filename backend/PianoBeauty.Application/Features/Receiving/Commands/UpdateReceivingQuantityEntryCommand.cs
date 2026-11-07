@@ -244,7 +244,13 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                         inst.SerialNumber = itemDetail.SerialNumber?.Trim();
                         inst.Year = itemDetail.Year;
                         inst.Origin = itemDetail.Origin?.Trim();
-                        inst.LocationId = itemDetail.LocationId ?? location?.LocationId ?? entry.LocationId;
+                        // Vị trí của chính cây đàn là chuẩn khi client gửi chi
+                        // tiết — null nghĩa là Owner chưa chọn ô cho cây này và
+                        // phải được giữ null. Chỉ kế thừa vị trí của dòng nhập khi
+                        // KHÔNG gửi chi tiết (luồng PO ghi nhận theo container).
+                        // Nếu không, nhiều cây sẽ dùng chung một ô lưu kho và
+                        // phiếu không thể gửi yêu cầu xếp kho.
+                        inst.LocationId = itemDetail.LocationId;
                         inst.IsRepairable = itemDetail.IsRepairable;
                     }
                     else if (location != null)
