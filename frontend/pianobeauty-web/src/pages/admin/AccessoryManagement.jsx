@@ -29,6 +29,7 @@ import Sidebar from "../../components/sidebar/Sidebar";
 import accessoryService from "../../api/accessoryService";
 import { warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
+import { floorCategory, openFloorZoneName } from "../../utils/warehouseFloorPlan";
 import "./PersonnelManagement.css";
 import "./AccessoryManagement.css";
 
@@ -60,6 +61,7 @@ const EMPTY_FORM = {
 };
 
 const PAGE_SIZE = 12;
+const accessoryZoneName = location => openFloorZoneName(location, "ACCESSORY");
 
 export default function AccessoryManagement() {
   const navigate = useNavigate();
@@ -95,7 +97,6 @@ export default function AccessoryManagement() {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [locationZoneFilter, setLocationZoneFilter] = useState("");
-  const [locationAisleFilter, setLocationAisleFilter] = useState("");
   const [isLocationPopoverOpen, setIsLocationPopoverOpen] = useState(false);
   const locationPopoverRef = useRef(null);
   const [page, setPage] = useState(1);
@@ -112,14 +113,14 @@ export default function AccessoryManagement() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const accessoryLocations = useMemo(() => {
-    const typedLocations = locations.filter((location) => String(location.locationType || "").toUpperCase() === "ACCESSORY");
-    return typedLocations.length > 0 ? typedLocations : locations;
-  }, [locations]);
-  const locationZones = useMemo(() => [...new Set(accessoryLocations.map((location) => location.zone || "Khu vực chung").filter(Boolean))], [accessoryLocations]);
-  const locationAisles = useMemo(() => [...new Set(accessoryLocations
-    .filter((location) => (location.zone || "Khu vực chung") === locationZoneFilter)
-    .map((location) => location.aisle || "Dãy chung")
-    .filter(Boolean))], [accessoryLocations, locationZoneFilter]);
+    const usedLocationIds = new Set(items.map(item => Number(item.locationId)));
+    return locations.filter(location => floorCategory(location) === "ACCESSORY"
+      || usedLocationIds.has(Number(location.locationId)));
+  }, [items, locations]);
+  const locationZones = useMemo(() => {
+    const zones = [...accessoryLocations, ...items.map(item => item.location).filter(Boolean)].map(accessoryZoneName);
+    return [...new Set(zones)].sort((a, b) => a.localeCompare(b, "vi"));
+  }, [accessoryLocations, items]);
 
   useEffect(() => {
     if (!isLocationPopoverOpen) return undefined;
@@ -176,17 +177,14 @@ export default function AccessoryManagement() {
       }
 
       // Location filter
-      if (locationZoneFilter || locationAisleFilter) {
+      if (locationZoneFilter) {
         const location = locations.find((loc) => Number(loc.locationId) === Number(it.locationId)) || it.location;
-        const zone = location?.zone || "Khu vực chung";
-        const aisle = location?.aisle || "Dãy chung";
-        if (locationZoneFilter && zone !== locationZoneFilter) return false;
-        if (locationAisleFilter && aisle !== locationAisleFilter) return false;
+        if (!location || accessoryZoneName(location) !== locationZoneFilter) return false;
       }
 
       return true;
     });
-  }, [items, locations, search, categoryFilter, locationZoneFilter, locationAisleFilter]);
+  }, [items, locations, search, categoryFilter, locationZoneFilter]);
 
   // KPI Metrics
   const kpis = useMemo(() => {
@@ -211,7 +209,7 @@ export default function AccessoryManagement() {
   // Reset page when filter changes
   useEffect(() => {
     setPage(1);
-  }, [search, categoryFilter, locationZoneFilter, locationAisleFilter]);
+  }, [search, categoryFilter, locationZoneFilter]);
 
   // Toast auto-hide
   useEffect(() => {
@@ -226,7 +224,7 @@ export default function AccessoryManagement() {
     const dateCode = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     const randSeq = Math.floor(1000 + Math.random() * 9000);
     // Find default accessory location
-    const accLoc = locations.find((l) => l.locationType === "ACCESSORY");
+    const accLoc = accessoryLocations.find(location => floorCategory(location) === "ACCESSORY");
 
     setEditingItem(null);
     setFormData({
@@ -380,7 +378,7 @@ export default function AccessoryManagement() {
                     <small>{filteredItems.length} phụ kiện phù hợp</small>
                   </div>
                 </div>
-                {(search || categoryFilter || locationZoneFilter || locationAisleFilter) && (
+                {(search || categoryFilter || locationZoneFilter) && (
                   <button
                     type="button"
                     className="am-clear-filters"
@@ -388,7 +386,6 @@ export default function AccessoryManagement() {
                       setSearch("");
                       setCategoryFilter("");
                       setLocationZoneFilter("");
-                      setLocationAisleFilter("");
                     }}
                   >
                     <X size={14} /> Xóa bộ lọc
@@ -444,36 +441,28 @@ export default function AccessoryManagement() {
                   <div className="am-location-filter-wrap" ref={locationPopoverRef}>
                   <button type="button" className={`am-location-filter-trigger ${locationZoneFilter ? "has-value" : ""}`} onClick={() => setIsLocationPopoverOpen((open) => !open)}>
                     <MapPin size={15} />
-                    <span>{locationAisleFilter ? `${locationZoneFilter} › ${locationAisleFilter}` : locationZoneFilter ? `${locationZoneFilter} › Tất cả dãy` : "Tất cả vị trí"}</span>
+                    <span>{locationZoneFilter || "Tất cả khu vực"}</span>
                     <ChevronDown size={14} className={isLocationPopoverOpen ? "is-open" : ""} />
                   </button>
 
                   {isLocationPopoverOpen && (
                     <div className="am-location-popover">
                       <div className="am-location-popover-header">
-                        <div><strong>Lọc vị trí</strong><small>Kết quả cập nhật ngay khi chọn</small></div>
+                        <div><strong>Lọc theo khu vực</strong><small>Kết quả cập nhật ngay khi chọn</small></div>
                         <button type="button" onClick={() => setIsLocationPopoverOpen(false)} aria-label="Đóng"><X size={15} /></button>
                       </div>
-                      <div className="am-location-steps">
-                        <span className={locationZoneFilter ? "complete" : "active"}>Khu vực</span>
-                        <ChevronRight size={13} />
-                        <span className={locationAisleFilter ? "complete" : locationZoneFilter ? "active" : ""}>Dãy</span>
-                      </div>
                       <div className="am-location-options">
-                        {!locationZoneFilter && locationZones.map((zone) => (
-                          <button key={zone} type="button" onClick={() => { setLocationZoneFilter(zone); setLocationAisleFilter(""); }}>
-                            <Layers size={16} /><span>{zone}</span><ChevronRight size={14} />
-                          </button>
-                        ))}
-                        {locationZoneFilter && locationAisles.map((aisle) => (
-                          <button key={aisle} type="button" className={locationAisleFilter === aisle ? "selected" : ""} onClick={() => setLocationAisleFilter(aisle)}>
-                            <MapPin size={16} /><span>{aisle}</span>{locationAisleFilter === aisle && <CheckCircle2 size={14} />}
+                        {locationZones.map((zone) => (
+                          <button key={zone} type="button" className={locationZoneFilter === zone ? "selected" : ""} onClick={() => {
+                            setLocationZoneFilter(zone);
+                            setIsLocationPopoverOpen(false);
+                          }}>
+                            <Layers size={16} /><span>{zone}</span>{locationZoneFilter === zone && <CheckCircle2 size={14} />}
                           </button>
                         ))}
                       </div>
                       <div className="am-location-popover-footer">
-                        {locationZoneFilter && <button type="button" className="am-location-back" onClick={() => { setLocationZoneFilter(""); setLocationAisleFilter(""); }}><ChevronLeft size={14} /> Chọn khu vực khác</button>}
-                        {(locationZoneFilter || locationAisleFilter) && <button type="button" className="am-location-clear" onClick={() => { setLocationZoneFilter(""); setLocationAisleFilter(""); }}><X size={13} /> Xóa lọc</button>}
+                        {locationZoneFilter && <button type="button" className="am-location-clear" onClick={() => setLocationZoneFilter("")}><X size={13} /> Xóa lọc</button>}
                       </div>
                     </div>
                   )}
@@ -547,12 +536,12 @@ export default function AccessoryManagement() {
                           </td>
                           <td>
                             {loc ? (
-                              <span className="am-loc-badge" title={loc.locationName || loc.locationCode}>
+                              <span className="am-loc-badge" title={accessoryZoneName(loc)}>
                                 <MapPin size={12} />
-                                {loc.locationCode}
+                                {accessoryZoneName(loc)}
                               </span>
                             ) : (
-                              <span className="am-loc-empty">Chưa xếp kệ</span>
+                              <span className="am-loc-empty">Chưa xếp vị trí</span>
                             )}
                           </td>
                           <td style={{ textAlign: "center" }}>
@@ -810,7 +799,7 @@ export default function AccessoryManagement() {
   <div className="am-storage-value" role="group" aria-labelledby="am-storage-label">
     <MapPin size={20} aria-hidden="true" />
     <div>
-      <strong>{formLocation ? `${formLocation.zone || "Khu vực chung"} - ${formLocation.aisle || "Dãy chung"}` : (formLocationId ? `Vị trí #${formLocationId}` : "Chưa xếp vị trí kho")}</strong>
+      <strong>{formLocation ? accessoryZoneName(formLocation) : (formLocationId ? `Vị trí #${formLocationId}` : "Chưa xếp vị trí kho")}</strong>
     </div>
   </div>
   <p className="am-field-hint">Vị trí được ghi nhận từ hoạt động nhập kho hoặc điều chuyển.</p>
@@ -913,7 +902,7 @@ export default function AccessoryManagement() {
                   <div className="am-detail-val">
                     {(() => {
                       const l = locations.find((loc) => Number(loc.locationId) === Number(viewingItem.locationId)) || viewingItem.location;
-                      return l ? `${l.zone || "Khu vực chung"} - ${l.aisle || "Dãy chung"}` : "Chưa có vị trí";
+                      return l ? accessoryZoneName(l) : "Chưa có vị trí";
                     })()}
                   </div>
                 </div>

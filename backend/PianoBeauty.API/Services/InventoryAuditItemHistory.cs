@@ -20,6 +20,43 @@ public sealed class InventoryAuditItemHistory(PianoBeautyDbContext db)
         string? Note = null, decimal? Quantity = null, long? FromLocationId = null, long? ToLocationId = null);
     public sealed record Result(List<Entry> Events, string? Notes, string? Limitation);
 
+    internal async Task<List<Entry>> ReadRepairEvents(IReadOnlyList<RepairOrder> repairs, CancellationToken ct)
+    {
+        if (repairs.Count == 0) return [];
+        var events = new List<Entry>();
+        var repairIds = repairs.Select(r => r.RepairOrderId).ToList();
+        var missingReports = await db.BusinessAuditEntries.AsNoTracking()
+            .Where(a => a.EntityType == "RepairOrder" && repairIds.Contains(a.EntityId) && a.Action == "NOT_FOUND")
+            .ToListAsync(ct);
+        var reporterIds = missingReports.Select(a => a.PerformedBy).Distinct().ToList();
+        var reporters = reporterIds.Count == 0 ? new Dictionary<long, User>() : await db.Users.AsNoTracking().Where(u => reporterIds.Contains(u.UserId))
+            .ToDictionaryAsync(u => u.UserId, ct);
+        foreach (var report in missingReports)
+        {
+            long? reportedLocationId = null;
+            try { reportedLocationId = JsonNode.Parse(report.AfterValue)?["locationId"]?.GetValue<long>(); }
+            catch (System.Text.Json.JsonException) { }
+            events.Add(new($"repair-not-found-audit-{report.BusinessAuditEntryId}", report.OccurredAt,
+                "Kỹ thuật viên báo không tìm thấy đàn",
+                reporters.TryGetValue(report.PerformedBy, out var reporter) ? reporter.FullName : $"Người dùng #{report.PerformedBy}",
+                $"Phiếu sửa chữa #{report.EntityId}", "Vị trí trong hồ sơ tại thời điểm báo không tìm thấy. Chưa xác nhận mất kho.",
+                FromLocationId: reportedLocationId));
+        }
+        foreach (var repair in repairs)
+        {
+            events.Add(new($"repair-{repair.RepairOrderId}", repair.CreatedAt, "Giao sửa chữa", repair.Technician?.FullName,
+                $"Phiếu sửa chữa #{repair.RepairOrderId}", repair.Notes));
+            if (repair.StartDate != null) events.Add(new($"repair-start-{repair.RepairOrderId}", repair.StartDate,
+                "Bắt đầu sửa chữa", repair.Technician?.FullName, $"Phiếu sửa chữa #{repair.RepairOrderId}"));
+            if (repair.Status == "COMPLETED" && repair.CompletionDate != null) events.Add(new($"repair-done-{repair.RepairOrderId}", repair.CompletionDate,
+                "Hoàn thành sửa chữa", repair.Technician?.FullName, $"Phiếu sửa chữa #{repair.RepairOrderId}", repair.Notes));
+            if (repair.Status == "NOT_FOUND" && !missingReports.Any(r => r.EntityId == repair.RepairOrderId)) events.Add(new($"repair-not-found-{repair.RepairOrderId}", repair.UpdatedAt,
+                "Kỹ thuật viên báo không tìm thấy đàn", repair.Technician?.FullName,
+                $"Phiếu sửa chữa #{repair.RepairOrderId}", "Thời điểm cập nhật gần nhất của báo cáo không tìm thấy. Chưa xác nhận mất kho."));
+        }
+        return events;
+    }
+
     public async Task<Result> Read(JsonObject item, CancellationToken ct)
     {
         var events = new List<Entry>();
@@ -36,36 +73,7 @@ public sealed class InventoryAuditItemHistory(PianoBeautyDbContext db)
                     $"{movement.ReferenceType} #{movement.ReferenceId}", movement.Notes, 1, movement.FromLocationId, movement.ToLocationId));
             var repairs = await db.RepairOrders.AsNoTracking().Include(r => r.Technician)
                 .Where(r => r.InstrumentId == instrumentId).ToListAsync(ct);
-            var repairIds = repairs.Select(r => r.RepairOrderId).ToList();
-            var missingReports = repairIds.Count == 0 ? new List<BusinessAuditEntry>() : await db.BusinessAuditEntries.AsNoTracking()
-                .Where(a => a.EntityType == "RepairOrder" && repairIds.Contains(a.EntityId) && a.Action == "NOT_FOUND")
-                .ToListAsync(ct);
-            var reporterIds = missingReports.Select(a => a.PerformedBy).Distinct().ToList();
-            var reporters = reporterIds.Count == 0 ? new Dictionary<long, User>() : await db.Users.AsNoTracking().Where(u => reporterIds.Contains(u.UserId))
-                .ToDictionaryAsync(u => u.UserId, ct);
-            foreach (var report in missingReports)
-            {
-                long? reportedLocationId = null;
-                try { reportedLocationId = JsonNode.Parse(report.AfterValue)?["locationId"]?.GetValue<long>(); }
-                catch (System.Text.Json.JsonException) { }
-                events.Add(new($"repair-not-found-audit-{report.BusinessAuditEntryId}", report.OccurredAt,
-                    "Kỹ thuật viên báo không tìm thấy đàn",
-                    reporters.TryGetValue(report.PerformedBy, out var reporter) ? reporter.FullName : $"Người dùng #{report.PerformedBy}",
-                    $"Phiếu sửa chữa #{report.EntityId}", "Vị trí trong hồ sơ tại thời điểm báo không tìm thấy. Chưa xác nhận mất kho.",
-                    FromLocationId: reportedLocationId));
-            }
-            foreach (var repair in repairs)
-            {
-                events.Add(new($"repair-{repair.RepairOrderId}", repair.CreatedAt, "Giao sửa chữa", repair.Technician?.FullName,
-                    $"Phiếu sửa chữa #{repair.RepairOrderId}", repair.Notes));
-                if (repair.StartDate != null) events.Add(new($"repair-start-{repair.RepairOrderId}", repair.StartDate,
-                    "Bắt đầu sửa chữa", repair.Technician?.FullName, $"Phiếu sửa chữa #{repair.RepairOrderId}"));
-                if (repair.Status == "COMPLETED" && repair.CompletionDate != null) events.Add(new($"repair-done-{repair.RepairOrderId}", repair.CompletionDate,
-                    "Hoàn thành sửa chữa", repair.Technician?.FullName, $"Phiếu sửa chữa #{repair.RepairOrderId}", repair.Notes));
-                if (repair.Status == "NOT_FOUND" && !missingReports.Any(r => r.EntityId == repair.RepairOrderId)) events.Add(new($"repair-not-found-{repair.RepairOrderId}", repair.UpdatedAt,
-                    "Kỹ thuật viên báo không tìm thấy đàn", repair.Technician?.FullName,
-                    $"Phiếu sửa chữa #{repair.RepairOrderId}", "Thời điểm cập nhật gần nhất của báo cáo không tìm thấy. Chưa xác nhận mất kho."));
-            }
+            events.AddRange(await ReadRepairEvents(repairs, ct));
             var inspections = await db.Inspections.AsNoTracking().Include(i => i.Inspector)
                 .Where(i => i.InstrumentId == instrumentId).ToListAsync(ct);
             foreach (var inspection in inspections)

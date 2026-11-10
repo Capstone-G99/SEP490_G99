@@ -26,7 +26,8 @@ namespace PianoBeauty.Application.Features.Receiving.Commands;
 /// </summary>
 public record InspectReceivingRecordCommand(
     long ReceivingRecordId,
-    InspectReceivingRecordDto Dto) : IRequest<Result<ReceivingRecordDto>>;
+    InspectReceivingRecordDto Dto,
+    bool InvoiceCompletion = false) : IRequest<Result<ReceivingRecordDto>>;
 
 public class InspectReceivingRecordCommandHandler
     : IRequestHandler<InspectReceivingRecordCommand, Result<ReceivingRecordDto>>
@@ -299,7 +300,8 @@ public class InspectReceivingRecordCommandHandler
                 await _uow.ReceivingInstruments.UpdateAsync(line, ct);
             }
 
-            await ReceivingSparePartStock.ApplyAsync(_uow, record, ct);
+            if (!request.InvoiceCompletion)
+                await ReceivingSparePartStock.ApplyAsync(_uow, record, ct);
 
             var hasFailure = lines.Any(l => l.InspectionResult == "Failed");
             inspection = new ReceivingInspection

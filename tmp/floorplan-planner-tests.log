@@ -1,0 +1,13 @@
+  PianoBeauty.Domain -> D:\SEP490_G99\SEP490_G99\.build-validation\floorplan-unit-tests\PianoBeauty.Domain.dll
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\InstrumentTypes\Queries\GetAllInstrumentTypesQuery.cs(2,7): warning CS0105: The using directive for 'MediatR' appeared previously in this namespace [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\PianoBeauty.Application.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\PurchaseProposals\Commands\CreatePurchaseProposalCommand.cs(143,129): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\PianoBeauty.Application.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\PurchaseProposals\Commands\CreatePurchaseProposalCommand.cs(214,34): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\PianoBeauty.Application.csproj]
+  PianoBeauty.Application -> D:\SEP490_G99\SEP490_G99\.build-validation\floorplan-unit-tests\PianoBeauty.Application.dll
+  PianoBeauty.Application.UnitTests -> D:\SEP490_G99\SEP490_G99\.build-validation\floorplan-unit-tests\PianoBeauty.Application.UnitTests.dll
+Test run for D:\SEP490_G99\SEP490_G99\.build-validation\floorplan-unit-tests\PianoBeauty.Application.UnitTests.dll (.NETCoreApp,Version=v8.0)
+VSTest version 17.11.0 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:     5, Skipped:     0, Total:     5, Duration: 28 ms - PianoBeauty.Application.UnitTests.dll (net8.0)

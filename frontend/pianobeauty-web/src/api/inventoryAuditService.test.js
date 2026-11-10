@@ -91,15 +91,23 @@ test('assignment reaches assigned staff in a separate empty browser with exactly
   assert.equal(b.notifications().find(n => n.type === 'INVENTORY_TASK_ASSIGNED').isRead, true);
 });
 
-test('legacy Owner tasks and reports are imported once without losing Staff progress', async () => {
-  const api = server(), a = browser(api, owner), b = browser(api, staff);
-  a.storage.set(key, JSON.stringify([{ ...assignment, id: 'KK-LEGACY', createdById: 1, status: 'pending' }]));
-  await a.service.syncWithBackend(); await b.service.syncWithBackend();
-  assert.ok(a.storage.has('pb_inventory_audit_legacy_backup_1'));
-  await b.service.startTask('KK-LEGACY');
+test('database reset clears cached tasks and reports without reimporting legacy data', async () => {
+  const api = server(), storage = new Map(), a = browser(api, owner, storage);
+  const oldTask = { ...assignment, id: 'KK-LEGACY', createdById: 1, status: 'pending' };
+  storage.set(key, JSON.stringify([oldTask]));
+  storage.set(key + ':1', JSON.stringify([{ ...oldTask, serverBacked: true }]));
+  storage.set('pb_inventory_audit_pending_migration', JSON.stringify([oldTask]));
+  storage.set('pb_inventory_audit_reports_v2', JSON.stringify([{ id: 'RP-OLD', taskId: oldTask.id }]));
+  let imports = 0;
+  const originalPost = a.context.axiosClient.post;
+  a.context.axiosClient.post = (...args) => { imports++; return originalPost(...args); };
   await a.service.syncWithBackend();
-  assert.equal(api.tasks.length, 1);
-  assert.equal(a.service.getTaskById('KK-LEGACY').status, 'in_progress');
+  assert.equal(imports, 0);
+  assert.equal(api.tasks.length, 0);
+  assert.equal(a.service.getTasks().length, 0);
+  assert.equal(a.service.getReports().length, 0);
+  await a.service.syncWithBackend();
+  assert.equal(a.service.getTasks().length, 0);
 });
 
 test('matching names never expose another Staff task or report from the shared cache', () => {
@@ -166,12 +174,13 @@ test('Owner and Staff tabs sharing storage keep separate task lists', async () =
   assert.equal(b.service.getTasks().length, 1);
 });
 
-test('Staff signing in first cannot erase legacy tasks before Owner imports them', async () => {
+test('Owner and Staff both show empty server after reset despite old shared cache', async () => {
   const api = server(), storage = new Map(), b = browser(api, staff, storage);
   storage.set(key, JSON.stringify([{ ...assignment, id: 'KK-OLD', createdById: 1, status: 'pending' }]));
   await b.service.syncWithBackend();
   const a = browser(api, owner, storage);
   await a.service.syncWithBackend();
-  await b.service.syncWithBackend();
-  assert.equal(b.service.getTasks()[0].id, 'KK-OLD');
+  assert.equal(a.service.getTasks().length, 0);
+  assert.equal(b.service.getTasks().length, 0);
+  assert.equal(api.tasks.length, 0);
 });

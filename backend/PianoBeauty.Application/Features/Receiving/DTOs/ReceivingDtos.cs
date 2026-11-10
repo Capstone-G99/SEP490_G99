@@ -128,7 +128,14 @@ public class ReceivingRecordDto
     public ReceivingInspectionDto? LatestInspection { get; set; }
     public IReadOnlyList<ReceivingQuantityComparisonDto> QuantityComparisons { get; set; } = Array.Empty<ReceivingQuantityComparisonDto>();
     public IReadOnlyList<ReceivingBatchItemDto> BatchItems { get; set; } = Array.Empty<ReceivingBatchItemDto>();
+    public IReadOnlyList<InvoiceReceivedItemDto>? Items { get; set; }
+    public bool CanRecoverInvoiceDeduction { get; set; }
 }
+
+public sealed record InvoiceReceivedItemDto(
+    string Category, string UsedInstrument, int Quantity, long? LocationId, string? LocationLabelAtReceiving,
+    decimal Price, string? Maker = null, string? ModelNo = null, string? SerialNo = null, string? Condition = null,
+    bool IsExtra = false);
 
 /// <summary>Lightweight BatchItem projection included in ReceivingRecordDto so the
 /// SparePart-only receiving flow can render columns such as spare part name,

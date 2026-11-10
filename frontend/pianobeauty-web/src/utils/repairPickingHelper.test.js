@@ -1,6 +1,64 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateRepairCostSummary, materialAllocationsForPart } from './repairPickingHelper.js';
+import { autoAllocateContainers, calculateRepairCostSummary, materialAllocationsForPart } from './repairPickingHelper.js';
+import { getRepairPickLimit, getRepairPickPlan } from './repairPickSelection.js';
+
+test('manual picking can redistribute stock but cannot overbook the same box across report lines', () => {
+  const parts = [10, 11].map(repairPartId => ({ repairPartId, sparePartId: 1, partName: 'Key', quantity: 3 }));
+  const locations = [{ locationId: 7, locationType: 'SPARE_PART', partStock: [
+    { sparePartId: 1, sparePartLotId: 12, remainingQuantity: 3, containerName: 'A', unitCost: 0 },
+    { sparePartId: 1, remainingQuantity: 3, containerName: 'B', unitCost: 5 },
+  ] }];
+  const suggested = autoAllocateContainers(parts, [{ sparePartId: 1, partName: 'Key' }], locations, { allowRedistribution: true });
+  const defaultPlan = getRepairPickPlan(suggested, null);
+  assert.equal(defaultPlan.ready, true);
+  assert.equal(defaultPlan.requiresOverrideReason, false);
+  assert.deepEqual(defaultPlan.lines.map(line => line.boxes.filter(box => box.isSelected).map(box => box.boxId)),
+    [['lot-12'], ['legacy-1-7']]);
+  assert.equal(getRepairPickPlan(suggested, { 10: { 'lot-12': 3, 'legacy-1-7': '' }, 11: { 'legacy-1-7': 3 } })
+    .requiresOverrideReason, false);
+  assert.equal(getRepairPickPlan(suggested, { 10: { 'lot-12': 3 }, 11: { 'lot-12': 3 } }).ready, false);
+  const result = getRepairPickPlan(suggested, { 10: { 'legacy-1-7': 3 }, 11: { 'lot-12': 3 } });
+  assert.equal(result.ready, true);
+  assert.equal(result.requiresOverrideReason, true);
+  assert.deepEqual(result.picks, [
+    { repairPartId: 10, sparePartLotId: null, legacySparePartId: 1, locationId: 7, quantity: 3 },
+    { repairPartId: 11, sparePartLotId: 12, locationId: 7, quantity: 3 },
+  ]);
+});
+
+test('redistributing quantities among the same suggested boxes requires a reason', () => {
+  const suggested = [{
+    repairPartId: 10, requiredQty: 5,
+    allocations: [{ boxId: 'lot-12', pickedQty: 3 }, { boxId: 'lot-13', pickedQty: 2 }],
+    candidateOptions: [12, 13].map(sparePartLotId => ({
+      boxId: `lot-${sparePartLotId}`, sparePartLotId, locationId: 7, quantity: 4,
+    })),
+  }];
+  const changed = getRepairPickPlan(suggested, { 10: { 'lot-12': '2', 'lot-13': '3' } });
+  assert.equal(changed.ready, true);
+  assert.equal(changed.requiresOverrideReason, true);
+  assert.equal(getRepairPickPlan(suggested, { 10: { 'lot-12': '3', 'lot-13': '2' } }).requiresOverrideReason, false);
+});
+
+test('the picking limit accounts for the rest of the report and stock selected on another line', () => {
+  const candidates = [12, 13, 14].map(sparePartLotId => ({
+    boxId: `lot-${sparePartLotId}`, sparePartLotId, locationId: 7, quantity: 5,
+  }));
+  const { lines, quantitiesByBox, ready } = getRepairPickPlan([
+    { repairPartId: 10, requiredQty: 5, candidateOptions: candidates, allocations: [] },
+    { repairPartId: 11, requiredQty: 3, candidateOptions: candidates, allocations: [] },
+  ], { 10: { 'lot-12': 2, 'lot-13': 2 }, 11: { 'lot-12': 3 } });
+  const [line] = lines;
+  const [shared, second, unused] = line.boxes;
+
+  assert.equal(ready, false);
+  assert.equal(lines[1].isComplete, true);
+  assert.equal(getRepairPickLimit(line, shared, quantitiesByBox), 2);
+  assert.equal(getRepairPickLimit(line, second, quantitiesByBox), 3);
+  assert.equal(getRepairPickLimit(line, unused, quantitiesByBox), 1);
+  assert.equal(getRepairPickLimit(line, unused, quantitiesByBox, second), 3);
+});
 
 test('earlier round retains five received, three used and two returned after quantity changes', () => {
   const part = { repairPartId: 10, repairDetailId: 1, quantity: 3 };

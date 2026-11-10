@@ -102,16 +102,6 @@
   border-color: #93c5fd;
 }
 
-.repair-task-btn.not-found {
-  color: #b91c1c;
-  background: #fef2f2;
-  border-color: #fecaca;
-}
-
-.repair-task-btn.not-found:hover:not(:disabled) {
-  background: #fee2e2;
-}
-
 .repair-task-btn.primary {
   color: #ffffff;
   background: #7c3aed;
@@ -604,10 +594,91 @@
   color: #0f172a;
 }
 
+.repair-material-pick-list .repair-picking-box-header { margin-bottom: 12px; padding-bottom: 12px; }
+.repair-material-pick-list .repair-picking-box-title svg { color: #047857; flex-shrink: 0; }
+.repair-material-pick-list .repair-picking-box-sub { margin: 6px 0 0; }
+.repair-material-pick-part {
+  min-width: 0;
+  margin: 14px 0;
+  padding: 10px 12px;
+  border: 1px solid #dbe4ef;
+  border-radius: 12px;
+}
+.repair-material-pick-part legend { padding: 0 6px; color: #0f172a; font-weight: 700; }
+.repair-material-pick-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.repair-material-pick-summary > div { padding: 8px 10px; border-radius: 8px; background: #f1f5f9; }
+.repair-material-pick-summary > div:last-child { background: #fffbeb; color: #92400e; }
+.repair-material-pick-summary.is-complete > div:last-child { background: #ecfdf5; color: #047857; }
+.repair-material-pick-summary dt { font-size: 11px; font-weight: 650; }
+.repair-material-pick-summary dd { margin: 3px 0 0; font-size: 16px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.repair-material-pick-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(74px, 104px) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+.repair-material-pick-box:last-child { border-bottom: 0; }
+.repair-material-pick-location,
+.repair-material-pick-quantity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.repair-material-pick-label { color: #334155; font-size: 11px; font-weight: 700; }
+.repair-material-pick-box small { color: #475569; }
+.repair-material-pick-box input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
+.repair-material-pick-box input[aria-invalid="true"] { border-color: #dc2626; }
+.repair-material-pick-box .repair-material-pick-error { grid-column: 1 / -1; color: #b91c1c; }
+.repair-material-pick-remove {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+}
+.repair-material-pick-alternatives { margin: 8px 0 0; }
+.repair-material-pick-split-hint { margin: 8px 0 0; color: #475569; font-size: 12px; }
+.repair-material-pick-box select,
+.repair-material-pick-alternatives select,
+.repair-material-pick-reason textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+}
+.repair-material-pick-box select,
+.repair-material-pick-alternatives select { min-height: 40px; }
+.repair-material-pick-box :is(input, select, button):focus-visible,
+.repair-material-pick-alternatives select:focus-visible,
+.repair-material-pick-reason textarea:focus-visible { outline: 2px solid #059669; outline-offset: 2px; }
+.repair-material-pick-reason { display: grid; gap: 6px; margin-bottom: 12px; font-weight: 650; }
+.repair-material-pick-reason textarea { resize: vertical; font-weight: 400; }
+.repair-material-pick-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
+.repair-material-pick-actions p { margin: 0; color: #92400e; font-size: 12px; }
+.repair-material-pick-actions p.is-ready { color: #047857; }
+.repair-material-pick-actions button { white-space: normal; }
+
 .repair-picking-reference { color: #64748b; font-size: 12px; font-weight: 600; }
 .repair-material-header-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
 .repair-material-header-actions .repair-task-btn { min-height: 40px; font-size: 12px; }
-.repair-supplement-hint { padding: 12px 14px; margin: 0 0 16px; border: 1px solid #ddd6fe; border-radius: 8px; background: #f5f3ff; color: #5b21b6; font-size: 13px; line-height: 1.6; }
 .repair-workshop-header { flex-wrap: wrap; background: #fbfcff; }
 .repair-workshop-header > div:first-child { flex: 1 1 100%; min-width: 0; }
 .repair-workshop-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -617,6 +688,47 @@
 .repair-workshop-meta dt { color: #64748b; font-size: 12px; margin-bottom: 6px; }
 .repair-workshop-meta dd { display: flex; align-items: baseline; gap: 6px; margin: 0; color: #0f172a; font-size: 13px; font-weight: 650; line-height: 1.6; overflow-wrap: anywhere; }
 .repair-workshop-meta dd svg { flex-shrink: 0; align-self: center; color: #7c3aed; }
+.repair-storage-map-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #6d28d9;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.repair-storage-map-dialog {
+  box-sizing: border-box;
+  width: min(1000px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 20px 40px #0f172a40;
+  overflow: auto;
+}
+.repair-storage-map-dialog::backdrop { background: #0f172a8c; }
+.repair-storage-map-dialog header { gap: 12px; }
+.repair-storage-map-dialog header p { margin: 4px 0 0; color: #475569; font-size: 13px; overflow-wrap: anywhere; }
+.repair-storage-map-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+}
 .repair-workshop-dates { display: flex; flex-wrap: wrap; gap: 8px 24px; color: #64748b; font-size: 12px; }
 .repair-workshop-dates > span { display: inline-flex; align-items: center; gap: 6px; }
 .repair-picking-history { border-top: 1px solid #e2e8f0; padding-top: 4px; }

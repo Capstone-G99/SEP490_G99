@@ -13,28 +13,36 @@ import modal from "../../services/modalService";
 import accessoryService from "../../api/accessoryService";
 import { parsePickingSlip, getPartStockContainers, extractBoxCode } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
+import { instrumentHoldLabel } from "../../utils/storageLocations";
 import { 
   Music, Boxes, Package, Plus, Trash2, Edit3,
   Layers, Search, CheckCircle2,
   AlertCircle, X, ChevronDown, ChevronRight, RefreshCw,
   FolderTree, Grid, Calendar, FileText,
-  History, Archive, Maximize2, Minimize2,
+  History, Archive,
   Move, Sparkles, GripVertical
 } from "lucide-react";
 import "./WarehouseLocation.css";
+import WarehouseFloorPlan from "../../components/admin/WarehouseFloorPlan";
+import { floorCategory, isOpenFloorStorage, openFloorZoneName } from "../../utils/warehouseFloorPlan";
+import { planInstrumentCellInsertion } from "../../utils/instrumentCellInsertion";
+import { getInstrumentCellSequence, parseLocationGridPos, getInstrumentGridRows as getDãyGridRows } from "../../utils/instrumentGrid";
+export { parseLocationGridPos, getDãyGridRows };
 
 export const getInstrumentZoneName = (loc) => {
+  const category = getCategoryKey(loc);
+  if (isOpenFloorStorage(category)) return openFloorZoneName(loc, category);
   const z = String(loc?.zone || '').trim();
   if (z) {
+    if (z.toUpperCase() === 'ACOUSTIC') return 'Khu vực Đàn cơ';
     if (z.toLowerCase() === 'mới' || z.toUpperCase() === 'NEW') return 'Khu vực Đàn Mới';
     if (z.toLowerCase() === 'cũ' || z.toUpperCase() === 'USED') return 'Khu vực Đàn Cũ';
-    if (z.toLowerCase() === 'thanh lý' || z.toUpperCase() === 'LIQUIDATION') return 'Khu vực Đàn Thanh Lý';
+    if (z.toUpperCase() === 'ELECTRIC') return 'Khu vực Đàn điện';
     if (z.toLowerCase() === 'đã sửa chữa' || z.toUpperCase() === 'REPAIRED') return 'Khu vực Đàn Đã Sửa Chữa';
     if (z.toLowerCase() === 'phụ kiện' || z.toUpperCase() === 'ACCESSORY') return 'Khu vực Phụ Kiện';
     return z;
   }
-  const cat = getCategoryKey(loc);
-  const catConfig = CATEGORY_CONFIG[cat] || CATEGORY_CONFIG.NEW;
+  const catConfig = CATEGORY_CONFIG[category] || CATEGORY_CONFIG.ACOUSTIC;
   return `Khu vực ${catConfig.label}`;
 };
 
@@ -62,6 +70,7 @@ const updateSuggestedRackName = (previous, updated) => {
 
 const INSTRUMENT_ROW_PLACEHOLDER = '__INSTRUMENT_ROW_PLACEHOLDER__';
 const isInstrumentRowPlaceholder = (loc) => loc?.description === INSTRUMENT_ROW_PLACEHOLDER;
+const getAisleKey = (type, zone, aisle) => JSON.stringify([type, zone, aisle]);
 const normalizeSearchText = (value) => String(value || '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
@@ -75,98 +84,27 @@ const getInstrumentDisplayName = (instrument) => {
     .join(' ');
   return displayName || 'Đàn chưa xác định';
 };
-const getInstrumentCellSequence = (loc) => {
-  const value = String(loc?.rack || loc?.locationCode || '');
-  const matches = value.match(/\d+/g);
-  return matches?.length ? Number(matches[matches.length - 1]) : null;
-};
+
 
 export const CATEGORY_CONFIG = {
-  NEW: {
-    key: 'NEW',
-    label: 'Mới',
-    fullLabel: 'Đàn Mới',
-    color: '#059669',
-    bgColor: '#ecfdf5',
-    borderColor: '#a7f3d0',
-    icon: '✨',
-    hasCells: true,
-  },
-  USED: {
-    key: 'USED',
-    label: 'Cũ',
-    fullLabel: 'Đàn Cũ (Secondhand)',
-    color: '#7c3aed',
-    bgColor: '#f5f3ff',
-    borderColor: '#ddd6fe',
-    icon: '🎹',
-    hasCells: true,
-  },
-  LIQUIDATION: {
-    key: 'LIQUIDATION',
-    label: 'Thanh Lý',
-    fullLabel: 'Đàn Thanh Lý',
-    color: '#d97706',
-    bgColor: '#fffbeb',
-    borderColor: '#fde68a',
-    icon: '🏷️',
-    hasCells: true,
-  },
-  REPAIRED: {
-    key: 'REPAIRED',
-    label: 'Đã Sửa Chữa',
-    fullLabel: 'Đàn Đã Sửa Chữa',
-    color: '#0891b2',
-    bgColor: '#ecfeff',
-    borderColor: '#a5f3fc',
-    icon: '🛠️',
-    hasCells: true,
-  },
-  ACCESSORY: {
-    key: 'ACCESSORY',
-    label: 'Phụ Kiện',
-    fullLabel: 'Phụ Kiện',
-    color: '#0284c7',
-    bgColor: '#f0f9ff',
-    borderColor: '#bae6fd',
-    icon: '📦',
-    hasCells: true,
-  },
+  ACOUSTIC: { key: 'ACOUSTIC', label: 'Đàn cơ', fullLabel: 'Đàn cơ', color: '#7c3aed', bgColor: '#f5f3ff', borderColor: '#ddd6fe', icon: '🎹', hasCells: true },
+  ELECTRIC: { key: 'ELECTRIC', label: 'Đàn điện', fullLabel: 'Đàn điện', color: '#0284c7', bgColor: '#f0f9ff', borderColor: '#bae6fd', icon: '🎹', hasCells: true },
+  LIQUIDATION: { key: 'LIQUIDATION', label: 'Đàn thanh lý', fullLabel: 'Đàn thanh lý', color: '#d97706', bgColor: '#fffbeb', borderColor: '#fde68a', icon: '🏷️', hasCells: false },
+  ACCESSORY: { key: 'ACCESSORY', label: 'Phụ kiện', fullLabel: 'Phụ kiện', color: '#059669', bgColor: '#ecfdf5', borderColor: '#a7f3d0', icon: '📦', hasCells: false },
+  REPAIRED: { key: 'REPAIRED', label: 'Đã sửa chữa', fullLabel: 'Đàn đã sửa chữa', color: '#0891b2', bgColor: '#ecfeff', borderColor: '#a5f3fc', icon: '🛠️', hasCells: true, legacy: true },
+  LEGACY: { key: 'LEGACY', label: 'Chưa phân loại', fullLabel: 'Vị trí cũ chưa phân loại cơ/điện', color: '#64748b', bgColor: '#f8fafc', borderColor: '#cbd5e1', icon: '🎹', hasCells: true, legacy: true },
 };
 
 export const getCategoryKey = (loc) => {
-  const z = String(loc?.zone || '').toUpperCase().trim();
-  const d = String(loc?.description || '').toUpperCase().trim();
-  const c = String(loc?.locationCode || '').toUpperCase().trim();
-  const a = String(loc?.aisle || '').toUpperCase().trim();
-  
-  if (d.includes('[CAT:LIQUIDATION]') || z.includes('THANH') || z.includes('LIQUIDATION') || d.includes('THANH LÝ') || c.startsWith('TL-') || (!loc?.rack && c.startsWith('TL'))) {
-    return 'LIQUIDATION';
-  }
-  if (d.includes('[CAT:REPAIRED]') || z.includes('ĐÃ SỬA') || z.includes('DA SUA') || z.includes('REPAIRED') || c.startsWith('REP-')) {
-    return 'REPAIRED';
-  }
-  if (d.includes('[CAT:ACCESSORY]') || z.includes('PHỤ KIỆN') || z.includes('PHU KIEN') || z.includes('ACCESSORY') || d.includes('PHỤ KIỆN') || c.startsWith('PK-') || (!loc?.rack && c.startsWith('PK'))) {
-    return 'ACCESSORY';
-  }
-  if (d.includes('[CAT:USED]') || z.includes('CŨ') || z.includes('USED') || d.includes('ĐÀN CŨ')) {
-    return 'USED';
-  }
-  if (d.includes('[CAT:NEW]') || z.includes('MỚI') || z.includes('NEW') || d.includes('ĐÀN MỚI')) {
-    return 'NEW';
-  }
-  if (a.includes('THANH LÝ')) return 'LIQUIDATION';
-  if (a.includes('ĐÃ SỬA') || a.includes('DA SUA')) return 'REPAIRED';
-  if (a.includes('PHỤ KIỆN')) return 'ACCESSORY';
-  if (a.includes('CŨ')) return 'USED';
-  return 'NEW';
+  const category = floorCategory(loc);
+  return category === 'SPARE_PART' ? 'LEGACY' : category;
 };
 
-export const getZoneCategoryKey = (zoneLocs, fallback = 'NEW') => {
+export const getZoneCategoryKey = (zoneLocs, fallback = 'ACOUSTIC') => {
   if (!zoneLocs || zoneLocs.length === 0) return fallback;
   for (const loc of zoneLocs) {
     const k = getCategoryKey(loc);
-    if (k && k !== 'NEW') return k;
+    if (k && k !== 'ACOUSTIC') return k;
   }
   return getCategoryKey(zoneLocs[0]) || fallback;
 };
@@ -191,92 +129,15 @@ export const displayDescription = (desc) => {
     .trim();
 };
 
-export const parseLocationGridPos = (loc) => {
-  if (!loc || !loc.description) return null;
-  const match = String(loc.description).match(/\[grid:(\d+),([01])\]/);
-  if (match) {
-    return { row: parseInt(match[1], 10), col: parseInt(match[2], 10) };
-  }
-  return null;
-};
+
 
 export const setLocationGridPos = (description, row, col) => {
-  const clean = displayDescription(description);
+  // Updating coordinates must retain category metadata used by storage pickers.
+  const clean = String(description || '').replace(/\s*\[grid:\d+,[01]\]/g, '').trim();
   return clean ? `${clean} [grid:${row},${col}]` : `[grid:${row},${col}]`;
 };
 
-export const getDãyGridRows = (cellLocs) => {
-  const activeCells = (cellLocs || []).filter(loc => loc && loc.isActive !== false && !isInstrumentRowPlaceholder(loc));
-  if (activeCells.length === 0) return [];
 
-  const hasAnyGridPos = activeCells.some(loc => parseLocationGridPos(loc) !== null);
-
-  if (!hasAnyGridPos) {
-    // Legacy / initial pairing: sorted by sequence
-    const sorted = [...activeCells].sort((a, b) => {
-      const aSeq = getInstrumentCellSequence(a);
-      const bSeq = getInstrumentCellSequence(b);
-      if (aSeq !== null && bSeq !== null && aSeq !== bSeq) return aSeq - bSeq;
-      return (a.rack || a.locationCode || '').localeCompare(b.rack || b.locationCode || '', 'vi', { numeric: true });
-    });
-
-    const rows = [];
-    for (let i = 0; i < sorted.length; i += 2) {
-      rows.push({
-        rowIndex: Math.floor(i / 2),
-        left: sorted[i] || null,
-        right: sorted[i + 1] || null,
-      });
-    }
-    return rows;
-  }
-
-  // Explicit grid positions mode
-  const cellPositions = new Map();
-  const unpositioned = [];
-
-  activeCells.forEach(loc => {
-    const pos = parseLocationGridPos(loc);
-    if (pos) {
-      cellPositions.set(loc.locationId, pos);
-    } else {
-      unpositioned.push(loc);
-    }
-  });
-
-  let maxRow = -1;
-  cellPositions.forEach(pos => {
-    if (pos.row > maxRow) maxRow = pos.row;
-  });
-
-  unpositioned.forEach((loc, idx) => {
-    const row = maxRow + 1 + Math.floor(idx / 2);
-    const col = idx % 2;
-    cellPositions.set(loc.locationId, { row, col });
-  });
-
-  const rowMap = new Map();
-  activeCells.forEach(loc => {
-    const pos = cellPositions.get(loc.locationId);
-    if (!pos) return;
-    if (!rowMap.has(pos.row)) {
-      rowMap.set(pos.row, { left: null, right: null });
-    }
-    const r = rowMap.get(pos.row);
-    if (pos.col === 0) {
-      r.left = loc;
-    } else {
-      r.right = loc;
-    }
-  });
-
-  const sortedRowIndices = Array.from(rowMap.keys()).sort((a, b) => a - b);
-  return sortedRowIndices.map(rIdx => ({
-    rowIndex: rIdx,
-    left: rowMap.get(rIdx).left,
-    right: rowMap.get(rIdx).right,
-  }));
-};
 
 export default function WarehouseLocation() {
   const navigate = useNavigate();
@@ -302,7 +163,10 @@ export default function WarehouseLocation() {
     }
   }, [role, isOwner, navigate]);
 
-  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'SPARE_PART' ? 'SPARE_PART' : 'INSTRUMENT');
+  const [activeTab, setActiveTab] = useState(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    return ['INSTRUMENT', 'SPARE_PART', 'FLOOR_PLAN'].includes(tab) ? tab : 'FLOOR_PLAN';
+  });
   const [locations, setLocations] = useState([]);
   const [archivedInstrumentLocations, setArchivedInstrumentLocations] = useState([]);
   const [instruments, setInstruments] = useState([]);
@@ -314,11 +178,20 @@ export default function WarehouseLocation() {
   const [isModalOpen, setIsModalOpen] = useState(() => !!new URLSearchParams(window.location.search).get('locationId'));
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createIntent, setCreateIntent] = useState('CELL');
+  const isAddingRack = createIntent === 'SP_RACK';
   const [bulkQuantity, setBulkQuantity] = useState(5);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState(null);
-  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [isMapPanning, setIsMapPanning] = useState(false);
+  const [expandedZones, setExpandedZones] = useState(() => new Set());
+  const [highlightedAisleKey, setHighlightedAisleKey] = useState(null);
+  const highlightedAisleRef = useRef(null);
+  const toggleZone = key => setExpandedZones(previous => {
+    const next = new Set(previous);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
   const [bulkDeleteRow, setBulkDeleteRow] = useState(null);
   const [selectedCellIds, setSelectedCellIds] = useState(() => new Set());
   const [isBulkRowSelecting, setIsBulkRowSelecting] = useState(false);
@@ -386,9 +259,7 @@ export default function WarehouseLocation() {
     if (event.target.closest('button, input, select, textarea, a')) return;
 
     const horizontalScroller = event.currentTarget;
-    const verticalScroller = isMapFullscreen
-      ? horizontalScroller.closest('.wl-canvas')
-      : horizontalScroller.closest('.personnel-main');
+    const verticalScroller = horizontalScroller.closest('.personnel-main');
     mapPanStateRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -494,10 +365,41 @@ export default function WarehouseLocation() {
     setDragTargetLocationId(null);
   }, [activeTab]);
 
+  useEffect(() => {
+    if (!highlightedAisleKey || activeTab === 'FLOOR_PLAN') return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      const aisle = highlightedAisleRef.current;
+      if (!aisle) return;
+      aisle.focus({ preventScroll: true });
+      aisle.scrollIntoView({ block: 'start', inline: 'nearest',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [highlightedAisleKey, activeTab]);
+
+  const handleSelectFloorRow = row => {
+    const location = locations.find(loc => row.locationIds.some(id => Number(id) === Number(loc.locationId)));
+    if (!location) {
+      showToast('Dãy này không còn vị trí kho. Vui lòng tải lại sơ đồ.');
+      return;
+    }
+    const tab = location.locationType === 'SPARE_PART' ? 'SPARE_PART' : 'INSTRUMENT';
+    const zone = tab === 'INSTRUMENT' ? getInstrumentZoneName(location) : (location.zone || 'Khu vực chung');
+    const aisle = location.aisle || 'Dãy chung';
+    setSearchTerm('');
+    setSelectedZoneFilter('');
+    setSelectedCategoryFilter('');
+    setSelectedLocationId(null);
+    setIsModalOpen(false);
+    setExpandedZones(previous => new Set([...previous, `${tab}:${zone}`]));
+    setHighlightedAisleKey(getAisleKey(tab, zone, isOpenFloorStorage(getCategoryKey(location)) ? zone : aisle));
+    setActiveTab(tab);
+  };
+
   // Create Form State: For spare parts, location is configured up to Rack (Zone -> Aisle -> Rack)
   const initialForm = {
     locationType: 'INSTRUMENT',
-    category: 'NEW',
+    category: 'ACOUSTIC',
     zone: '',
     aisle: '',
     rack: '',
@@ -517,13 +419,18 @@ export default function WarehouseLocation() {
     locationName: '',
     description: '',
     locationType: 'INSTRUMENT',
-    category: 'NEW',
+    category: 'ACOUSTIC',
     zone: '',
     aisle: '',
     rack: '',
     quantityBox: '',
   };
   const [editForm, setEditForm] = useState(initialEditForm);
+  const [editError, setEditError] = useState('');
+  const [editRackError, setEditRackError] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const isEditingRack = editForm.locationType === 'SPARE_PART';
+  const canEditRack = isEditingRack || CATEGORY_CONFIG[editForm.category]?.hasCells;
 
   // Load all warehouse data
   const loadData = async () => {
@@ -999,6 +906,8 @@ export default function WarehouseLocation() {
   const getInstrumentsAtLocation = (locId) => {
     return instruments.filter(i => Number(i.locationId) === Number(locId));
   };
+  const isInstrumentCellUnavailable = (location) =>
+    Boolean(location.instrumentHold) || getInstrumentsAtLocation(location.locationId).length > 0;
 
   const resetArrangementDrag = () => {
     arrangementDragRef.current = { instrument: null, sourceLocationId: null };
@@ -1065,19 +974,23 @@ export default function WarehouseLocation() {
     }
   };
 
-  const handleArrangementDragStart = (event, location, instrument) => {
-    if (arrangementMode !== 'MANUAL' || !instrument || isTransferringInstrument) {
-      event.preventDefault();
-      return;
-    }
-
-    event.stopPropagation();
+  const selectArrangementSource = (location, instrument) => {
     arrangementDragRef.current = {
       instrument,
       sourceLocationId: location.locationId
     };
     setDragSourceLocationId(location.locationId);
     setDragTargetLocationId(null);
+  };
+
+  const handleArrangementDragStart = (event, location, instrument) => {
+    if (arrangementMode !== 'MANUAL' || !instrument || location.instrumentHold || isTransferringInstrument) {
+      event.preventDefault();
+      return;
+    }
+
+    event.stopPropagation();
+    selectArrangementSource(location, instrument);
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', String(instrument.instrumentId));
   };
@@ -1087,6 +1000,7 @@ export default function WarehouseLocation() {
     arrangementDragRef.current.instrument &&
     !isTransferringInstrument &&
     location?.isActive !== false &&
+    !location?.instrumentHold &&
     String(location?.locationType || 'INSTRUMENT').toUpperCase() === 'INSTRUMENT' &&
     Number(location?.locationId) !== Number(arrangementDragRef.current.sourceLocationId) &&
     !isOccupied
@@ -1109,10 +1023,7 @@ export default function WarehouseLocation() {
     }
   };
 
-  const handleArrangementDrop = async (event, targetLocation, isOccupied) => {
-    event.preventDefault();
-    event.stopPropagation();
-
+  const confirmArrangementMove = async (targetLocation, isOccupied) => {
     const instrument = arrangementDragRef.current.instrument;
     const sourceLocation = locations.find(
       location => Number(location.locationId) === Number(arrangementDragRef.current.sourceLocationId)
@@ -1152,6 +1063,26 @@ export default function WarehouseLocation() {
     } finally {
       setIsTransferringInstrument(false);
       resetArrangementDrag();
+    }
+  };
+
+  const handleArrangementDrop = (event, targetLocation, isOccupied) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void confirmArrangementMove(targetLocation, isOccupied);
+  };
+
+  const handleArrangementCellTap = (location, instrument) => {
+    if (isTransferringInstrument) return;
+    if (location.instrumentHold) {
+      showToast(instrumentHoldLabel(location.instrumentHold));
+      return;
+    }
+    if (instrument) {
+      if (Number(location.locationId) === Number(arrangementDragRef.current.sourceLocationId)) resetArrangementDrag();
+      else selectArrangementSource(location, instrument);
+    } else if (arrangementDragRef.current.instrument) {
+      void confirmArrangementMove(location, false);
     }
   };
 
@@ -1251,28 +1182,10 @@ export default function WarehouseLocation() {
     };
   }, [isModalOpen, selectedLocationId]);
 
-  useEffect(() => {
-    if (!isMapFullscreen) return undefined;
-
-    const previousOverflow = document.body.style.overflow;
-    const handleEscape = (event) => {
-      if (event.key === 'Escape' && !isModalOpen && !isEditOpen && !isCreateOpen) {
-        setIsMapFullscreen(false);
-      }
-    };
-
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', handleEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleEscape);
-    };
-  }, [isMapFullscreen, isModalOpen, isEditOpen, isCreateOpen]);
-
   // KPI Calculations
   const instrumentKpis = useMemo(() => {
     const total = instrumentLocations.length;
-    const occupied = instrumentLocations.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length;
+    const occupied = instrumentLocations.filter(l => isInstrumentCellUnavailable(l)).length;
     const empty = total - occupied;
     const totalStored = instrumentLocations.reduce((sum, l) => sum + getInstrumentsAtLocation(l.locationId).length, 0);
     const zonesCount = new Set(instrumentLocations.map(getInstrumentZoneName)).size;
@@ -1315,12 +1228,12 @@ export default function WarehouseLocation() {
     const zones = [];
     zoneMap.forEach((zoneLocs, zoneName) => {
       const category = getZoneCategoryKey(zoneLocs);
-      const catConfig = CATEGORY_CONFIG[category] || CATEGORY_CONFIG.NEW;
+      const catConfig = CATEGORY_CONFIG[category] || CATEGORY_CONFIG.ACOUSTIC;
       const isNoCell = !catConfig.hasCells;
 
       const aisleMap = new Map();
       zoneLocs.forEach(loc => {
-        const aisleName = loc.aisle || "Dãy chung";
+        const aisleName = isNoCell ? zoneName : loc.aisle || "Dãy chung";
         if (!aisleMap.has(aisleName)) aisleMap.set(aisleName, []);
         aisleMap.get(aisleName).push(loc);
       });
@@ -1462,9 +1375,9 @@ export default function WarehouseLocation() {
         if (!targetZone) targetZone = getInstrumentZoneName(existingLoc);
       }
     }
-    if (!resolvedCategory) resolvedCategory = 'NEW';
+    if (!resolvedCategory) resolvedCategory = 'ACOUSTIC';
     if (type === 'INSTRUMENT' && !targetZone) {
-      targetZone = `Khu vực ${CATEGORY_CONFIG[resolvedCategory]?.label || 'Mới'}`;
+      targetZone = `Khu vực ${CATEGORY_CONFIG[resolvedCategory]?.label || 'Đàn cơ'}`;
     }
 
     const targetAisle = aisleName || rowName || '';
@@ -1478,7 +1391,7 @@ export default function WarehouseLocation() {
       aisle: targetAisle,
       rack: type === 'SPARE_PART' ? rackName : '',
       cellCount: type === 'INSTRUMENT' ? (CATEGORY_CONFIG[resolvedCategory]?.hasCells ? 10 : '') : '',
-      locationCode: spareCellCode,
+      locationCode: intent === 'SP_RACK' ? `LK-${crypto.randomUUID().toUpperCase()}` : spareCellCode,
       locationName: spareCellCode
         ? `Ô ${String(nextCellNumber).padStart(2, '0')} - Kệ ${rackName}`
         : (type === 'SPARE_PART' ? getSuggestedRackName({ rack: rackName, aisle: targetAisle, zone: zoneName }) : ''),
@@ -1490,11 +1403,11 @@ export default function WarehouseLocation() {
     setIsCreateOpen(true);
   };
 
-  const buildInstrumentCellPayloads = (zoneName, aisleName, quantity, categoryKey = 'NEW') => {
-    const rawZone = String(zoneName || '').trim() || `Khu vực ${CATEGORY_CONFIG[categoryKey]?.label || 'Mới'}`;
+  const buildInstrumentCellPayloads = (zoneName, aisleName, quantity, categoryKey = 'ACOUSTIC') => {
+    const rawZone = String(zoneName || '').trim() || `Khu vực ${CATEGORY_CONFIG[categoryKey]?.label || 'Đàn cơ'}`;
     const rawAisle = String(aisleName || '').trim();
     const cleanPrefix = rawAisle.replace(/^(dãy|hang|hàng|khu)\s+/i, '').trim() || rawAisle || 'O';
-    const catConfig = CATEGORY_CONFIG[categoryKey] || CATEGORY_CONFIG.NEW;
+    const catConfig = CATEGORY_CONFIG[categoryKey] || CATEGORY_CONFIG.ACOUSTIC;
     const catLabel = catConfig.label;
 
     const existingInAisle = instrumentLayoutLocations
@@ -1620,7 +1533,7 @@ export default function WarehouseLocation() {
   const handleFormChange = (field, value) => {
     const updated = { ...form, [field]: value };
     if (field === 'category') {
-      const catConfig = CATEGORY_CONFIG[value] || CATEGORY_CONFIG.NEW;
+      const catConfig = CATEGORY_CONFIG[value] || CATEGORY_CONFIG.ACOUSTIC;
       if (!updated.zone || updated.zone.startsWith('Khu vực')) {
         updated.zone = `Khu vực ${catConfig.label}`;
       }
@@ -1669,7 +1582,7 @@ export default function WarehouseLocation() {
       updated.restoreLocationId = null;
     }
 
-    if (['aisle', 'rack'].includes(field) && updated.locationType === 'SPARE_PART') {
+    if (!isAddingRack && ['aisle', 'rack'].includes(field) && updated.locationType === 'SPARE_PART') {
       const cleanAisle = (updated.aisle || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
       const cleanRack = (updated.rack || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
       if (cleanAisle || cleanRack) {
@@ -1713,7 +1626,7 @@ export default function WarehouseLocation() {
     const rawAisle = String(aisleName || '').trim() || targetLoc.aisle || 'Dãy';
     const cleanPrefix = rawAisle.replace(/^(dãy|hang|hàng|khu)\s+/i, '').trim() || rawAisle || 'O';
     const rowCategory = getCategoryKey(targetLoc);
-    const catLabel = CATEGORY_CONFIG[rowCategory]?.label || 'Mới';
+    const catLabel = CATEGORY_CONFIG[rowCategory]?.label || 'Đàn cơ';
 
     // Get all current active cells for this Dãy in this Khu vực
     const fullRowLocs = instrumentLayoutLocations.filter(loc => 
@@ -1725,25 +1638,13 @@ export default function WarehouseLocation() {
 
     const gridRows = getDãyGridRows(fullRowLocs);
 
-    // Locate the target row index and column in the current grid
-    let targetRowIdx = -1;
-    let targetCol = contextMenu.colIndex ?? 0;
-    gridRows.forEach((r) => {
-      if (r.left?.locationId === targetLoc.locationId) {
-        targetRowIdx = r.rowIndex;
-        targetCol = 0;
-      } else if (r.right?.locationId === targetLoc.locationId) {
-        targetRowIdx = r.rowIndex;
-        targetCol = 1;
-      }
-    });
-
-    if (targetRowIdx === -1) {
-      targetRowIdx = contextMenu.rowIndex ?? 0;
+    const insertion = planInstrumentCellInsertion(gridRows, targetLoc.locationId, direction);
+    if (!insertion) {
+      setError('Ô đang chọn không còn trên sơ đồ. Vui lòng tải lại trước khi chèn ô.');
+      return;
     }
-
-    const insertRowIdx = direction === 'ABOVE' ? targetRowIdx : (targetRowIdx + 1);
-    const insertCol = targetCol; // Same column as clicked cell; other column stays empty
+    const insertRowIdx = insertion.rowIndex;
+    const insertCol = insertion.col;
 
     // Find next available sequence number in this Dãy
     const usedNumbers = fullRowLocs
@@ -1769,10 +1670,11 @@ export default function WarehouseLocation() {
       isActive: true,
     };
 
-    // Prepare shift updates for existing cells
+    // Reusing a neighboring empty slot keeps all existing cells in place.
+    // Only inserting an actual new row shifts the rows below it.
     const locationsToUpdate = [];
-    gridRows.forEach(r => {
-      const finalRowIdx = r.rowIndex >= insertRowIdx ? (r.rowIndex + 1) : r.rowIndex;
+    insertion.rows.forEach(r => {
+      const finalRowIdx = r.rowIndex;
       if (r.left) {
         const expectedDesc = setLocationGridPos(r.left.description, finalRowIdx, 0);
         if (r.left.description !== expectedDesc) {
@@ -1821,7 +1723,7 @@ export default function WarehouseLocation() {
     const rawAisle = String(aisleName || '').trim() || referenceLoc?.aisle || 'Dãy';
     const cleanPrefix = rawAisle.replace(/^(dãy|hang|hàng|khu)\s+/i, '').trim() || rawAisle || 'O';
     const rowCategory = getCategoryKey(referenceLoc);
-    const catLabel = CATEGORY_CONFIG[rowCategory]?.label || 'Mới';
+    const catLabel = CATEGORY_CONFIG[rowCategory]?.label || 'Đàn cơ';
 
     const fullRowLocs = instrumentLayoutLocations.filter(loc => 
       !isInstrumentRowPlaceholder(loc) &&
@@ -1876,36 +1778,32 @@ export default function WarehouseLocation() {
     if (form.locationType === 'INSTRUMENT') {
       const zoneName = form.zone.trim();
       const aisleName = form.aisle.trim();
-      const categoryKey = form.category || 'NEW';
-      const categoryConfig = CATEGORY_CONFIG[categoryKey] || CATEGORY_CONFIG.NEW;
+      const categoryKey = form.category || 'ACOUSTIC';
+      const categoryConfig = CATEGORY_CONFIG[categoryKey] || CATEGORY_CONFIG.ACOUSTIC;
 
       if (!zoneName) {
         setError("Vui lòng nhập tên Khu vực (Zone).");
         return;
       }
-      if (!aisleName) {
+      if (!aisleName && categoryConfig.hasCells) {
         setError("Vui lòng nhập tên Dãy.");
         return;
       }
 
       if (!categoryConfig.hasCells) {
-        // Không chia ô: tạo 1 vị trí lưu trữ mở cho toàn Dãy
-        const locationCode = generateNoCellCode(aisleName, categoryKey);
-        const existingCode = locations.find(l => 
-          (l.locationCode || '').toUpperCase() === locationCode.toUpperCase() && l.isActive !== false
-        );
-        if (existingCode) {
-          setError(`Mã vị trí "${locationCode}" đã tồn tại trong hệ thống. Vui lòng chọn tên Dãy khác.`);
+        const locationCode = generateNoCellCode(crypto.randomUUID(), categoryKey);
+        if (locations.some(loc => loc.isActive !== false && loc.locationType === 'INSTRUMENT'
+          && getInstrumentZoneName(loc).localeCompare(openFloorZoneName({ zone: zoneName }, categoryKey), 'vi', { sensitivity: 'base' }) === 0)) {
+          setError(`Khu vực "${zoneName}" đã có trong kho.`);
           return;
         }
-
         const payload = {
           locationCode,
-          locationName: form.locationName?.trim() || `${aisleName} (${categoryConfig.label})`,
-          description: form.description?.trim() || `Khu vực lưu trữ tập trung ${categoryConfig.label} (Không chia ô) [cat:${categoryKey}]`,
+          locationName: zoneName,
+          description: `${form.description?.trim() || `Khu vực lưu trữ tập trung ${categoryConfig.label} (Không chia ô)`} [cat:${categoryKey}]`,
           locationType: 'INSTRUMENT',
           zone: zoneName,
-          aisle: aisleName,
+          aisle: null,
           rack: null,
           quantityBox: null,
           isActive: true,
@@ -1914,13 +1812,13 @@ export default function WarehouseLocation() {
         setLoading(true);
         try {
           await warehouseLocationService.create(payload);
-          setSuccessMessage(`Đã tạo thành công Dãy ${categoryConfig.label} "${aisleName}" thuộc Khu vực "${zoneName}" (Mã: ${locationCode}).`);
+          setSuccessMessage(`Đã tạo khu vực "${zoneName}".`);
           setIsCreateOpen(false);
           setForm(initialForm);
           await loadData();
         } catch (cause) {
           await loadData();
-          setError(apiErrorMessage(cause, `Không thể tạo Dãy ${categoryConfig.label}.`));
+          setError(apiErrorMessage(cause, `Không thể tạo khu vực ${categoryConfig.label}.`));
         } finally {
           setLoading(false);
         }
@@ -1965,7 +1863,13 @@ export default function WarehouseLocation() {
         setError("Vui lòng nhập đầy đủ tên hàng và tên/số ô.");
         return;
       }
-      if (form.locationType === 'SPARE_PART' && (!form.zone.trim() || !form.aisle.trim() || !form.rack.trim())) {
+      if (isAddingRack) {
+        const rackError = getSparePartRackError(form.rack, form);
+        if (rackError) {
+          setError(rackError);
+          return;
+        }
+      } else if (form.locationType === 'SPARE_PART' && (!form.zone.trim() || !form.aisle.trim() || !form.rack.trim())) {
         setError("Vui lòng nhập đầy đủ Zone, Dãy và Kệ cho vị trí linh kiện.");
         return;
       }
@@ -2003,6 +1907,8 @@ export default function WarehouseLocation() {
   // Open Edit Modal with selected location
   const openEditModal = (loc) => {
     if (!loc) return;
+    setEditError('');
+    setEditRackError('');
     const cat = getCategoryKey(loc);
     setEditForm({
       locationId: loc.locationId,
@@ -2023,62 +1929,76 @@ export default function WarehouseLocation() {
   };
 
   const handleEditChange = (field, value) => {
-    setEditForm(prev => {
-      const updated = { ...prev, [field]: value };
-      if (['zone', 'aisle', 'rack'].includes(field) && updated.locationType === 'SPARE_PART') {
-        updateSuggestedRackName(prev, updated);
-      }
-      return updated;
-    });
+    setEditError('');
+    if (field === 'rack') setEditRackError('');
+    setEditForm(prev => ({ ...prev, [field]: value }));
+  };
+
+  const getSparePartRackError = (value, { zone: rackZone, aisle: rackAisle, locationId } = editForm) => {
+    const rack = value.trim();
+    if (!rack) return 'Vui lòng nhập ký hiệu kệ.';
+    if (rack.length > 50) return 'Ký hiệu kệ không được vượt quá 50 ký tự.';
+
+    const normalize = (label) => (label ?? '').trim().normalize().toUpperCase();
+    const zone = normalize(rackZone);
+    const aisle = normalize(rackAisle) || 'DÃY CHUNG';
+    const rackLabel = normalize(rack);
+    const isDuplicate = sparePartLocations.some(loc =>
+      loc.locationId !== locationId &&
+      normalize(loc.zone) === zone &&
+      (normalize(loc.aisle) || 'DÃY CHUNG') === aisle &&
+      normalize(loc.rack) === rackLabel
+    );
+    return isDuplicate ? `Ký hiệu kệ “${rack}” đã tồn tại trong dãy này.` : '';
   };
 
   // Submit Edit Location
   const handleEditSubmit = async (e) => {
     e.preventDefault();
-    setError("");
+    if (isSavingEdit) return;
+    setEditError('');
     setSuccessMessage("");
+    const rack = canEditRack ? editForm.rack.trim() : null;
+    const locationName = editForm.locationName.trim() || null;
+    if (isEditingRack) {
+      const rackError = getSparePartRackError(editForm.rack);
+      setEditRackError(rackError);
+      if (rackError) return;
+    } else if (rack === '') {
+      setEditError('Vui lòng nhập số ô / ký hiệu ô.');
+      return;
+    }
+    if (isEditingRack && rack && locationName && rack.normalize().toUpperCase() === locationName.normalize().toUpperCase()) {
+      setEditError('Tên vị trí hiển thị phải khác ký hiệu kệ.');
+      return;
+    }
+
+    setIsSavingEdit(true);
     try {
-      const isSp = editForm.locationType === 'SPARE_PART';
-      const catConfig = CATEGORY_CONFIG[editForm.category] || CATEGORY_CONFIG.NEW;
-      if (!editForm.zone.trim()) {
-        setError("Vui lòng nhập khu vực (Zone).");
-        return;
-      }
-      if (!editForm.aisle.trim()) {
-        setError("Vui lòng nhập tên Dãy.");
-        return;
-      }
-      if (isSp && !editForm.rack.trim()) {
-        setError("Vui lòng nhập đầy đủ Dãy (Aisle) và Kệ (Rack) cho vị trí linh kiện.");
-        return;
-      }
-      if (!isSp && catConfig.hasCells && !editForm.rack.trim()) {
-        setError("Vui lòng nhập số ô / ký hiệu ô.");
-        return;
-      }
-
-      let desc = editForm.description.trim() || null;
-      if (!isSp && editForm.category) {
-        desc = desc ? `${desc} [cat:${editForm.category}]` : `[cat:${editForm.category}]`;
-      }
-
-      const payload = {
-        locationName: editForm.locationName.trim() || null,
-        description: desc,
-        locationType: editForm.locationType,
-        zone: editForm.zone.trim() || null,
-        aisle: editForm.aisle.trim() || null,
-        rack: isSp ? (editForm.rack.trim() || null) : (catConfig.hasCells ? (editForm.rack.trim() || null) : null),
-        quantityBox: isSp && editForm.quantityBox !== '' ? parseInt(editForm.quantityBox, 10) : null,
-        isActive: true,
-      };
-
-      await warehouseLocationService.update(editForm.locationId, payload);
+      await warehouseLocationService.updateLabels(editForm.locationId, {
+        rack,
+        locationName,
+      });
       setSuccessMessage(`Đã cập nhật thành công vị trí "${editForm.locationCode}".`);
       setIsEditOpen(false);
       await loadData();
     } catch (cause) {
-      setError(apiErrorMessage(cause, "Không thể cập nhật thông tin vị trí."));
+      const response = cause?.response;
+      if (!response) {
+        setEditError('Không kết nối được với máy chủ. Vui lòng kiểm tra kết nối và thử lưu lại.');
+      } else if (response.status === 404) {
+        setEditError(response.data?.error?.code === 'LOCATION_NOT_FOUND' || response.data?.message === 'Không tìm thấy vị trí.'
+          ? 'Vị trí kho không còn tồn tại. Hãy đóng hộp thoại và tải lại danh sách vị trí.'
+          : 'Máy chủ không tìm thấy chức năng lưu vị trí kho. Hãy liên hệ quản trị viên để kiểm tra phiên bản máy chủ.');
+      } else if (response.status === 403) {
+        setEditError('Bạn không có quyền chỉnh sửa vị trí kho.');
+      } else if (response.status >= 500) {
+        setEditError('Máy chủ gặp lỗi khi lưu vị trí kho. Vui lòng thử lại sau.');
+      } else {
+        setEditError(apiErrorMessage({ response }, 'Không thể lưu vị trí kho. Vui lòng thử lại.'));
+      }
+    } finally {
+      setIsSavingEdit(false);
     }
   };
 
@@ -2090,7 +2010,7 @@ export default function WarehouseLocation() {
     const isSparePart = loc.locationType === 'SPARE_PART';
 
     const hasItems = isInst 
-      ? getInstrumentsAtLocation(loc.locationId).length > 0
+      ? isInstrumentCellUnavailable(loc)
       : isAccessory
         ? getAccessoriesAtLocation(loc.locationId).length > 0
         : (getSparePartsAtLocation(loc.locationId).length > 0 || 
@@ -2186,7 +2106,7 @@ export default function WarehouseLocation() {
     const fullLocs = getAllLocationsInInstrumentAisle(zoneName, aisleName);
     const occupiedCount = fullLocs.filter(
       loc => !isInstrumentRowPlaceholder(loc) && (
-        getInstrumentsAtLocation(loc.locationId).length > 0 ||
+        isInstrumentCellUnavailable(loc) ||
         getAccessoriesAtLocation(loc.locationId).length > 0
       )
     ).length;
@@ -2241,7 +2161,7 @@ export default function WarehouseLocation() {
 
     const occupiedCount = allZoneLocs.filter(
       loc => !isInstrumentRowPlaceholder(loc) && (
-        getInstrumentsAtLocation(loc.locationId).length > 0 ||
+        isInstrumentCellUnavailable(loc) ||
         getAccessoriesAtLocation(loc.locationId).length > 0
       )
     ).length;
@@ -2304,7 +2224,7 @@ export default function WarehouseLocation() {
   };
 
   const toggleCellForBulkDelete = (loc) => {
-    if (getInstrumentsAtLocation(loc.locationId).length > 0) {
+    if (isInstrumentCellUnavailable(loc)) {
       showToast(`Không thể chọn ô "${loc.locationCode}" vì đang có đàn.`);
       return;
     }
@@ -2327,7 +2247,7 @@ export default function WarehouseLocation() {
     }
 
     const occupiedLocation = selectedLocations.find(
-      loc => getInstrumentsAtLocation(loc.locationId).length > 0
+      loc => isInstrumentCellUnavailable(loc)
     );
     if (occupiedLocation) {
       showToast(`Không thể xóa ô "${occupiedLocation.locationCode}" vì đang có đàn.`);
@@ -2416,6 +2336,7 @@ export default function WarehouseLocation() {
               </div>
             </div>
             <div className="wl-actions">
+              {activeTab === 'INSTRUMENT' && (
                 <>
                   <div className="wl-arrangement-menu" ref={arrangementMenuRef}>
                     <button
@@ -2475,41 +2396,59 @@ export default function WarehouseLocation() {
                     </button>
                   )}
 
-                  <button className="wl-btn wl-btn-outline" onClick={() => openCreateModal('INSTRUMENT')}>
-                    <Plus size={18} />
-                    Thêm Dãy Mới
-                  </button>
                 </>
-              )}
-              {activeTab === 'SPARE_PART' && (
-                <button className="wl-btn wl-btn-accent" onClick={() => openCreateModal('SPARE_PART')}>
-                  <Plus size={18} />
-                  Thêm Kệ Lưu Trữ Linh Kiện
-                </button>
               )}
             </div>
           </div>
 
           {/* Location Type Tab Switcher */}
-          <div className="wl-tabs-container">
-            <button 
-              className={`wl-tab-item ${activeTab === 'INSTRUMENT' ? 'active' : ''}`}
-              onClick={() => { setActiveTab('INSTRUMENT'); setSelectedLocationId(null); setSelectedZoneFilter(""); }}
+          <div className="wl-tabs-container" aria-label="Chọn loại sơ đồ kho">
+            <button
+              type="button"
+              aria-pressed={activeTab === 'FLOOR_PLAN'}
+              className={`wl-tab-item ${activeTab === 'FLOOR_PLAN' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('FLOOR_PLAN'); setSelectedLocationId(null); setIsModalOpen(false); setSelectedZoneFilter(""); }}
             >
-              <Music size={18} />
-              <span>Vị Trí Lưu Trữ Nhạc Cụ - Phụ Kiện</span>
+              <FolderTree size={18} />
+              <span className="wl-tab-label-desktop">Sơ đồ bố trí kho</span>
+              <span className="wl-tab-label-mobile">Sơ đồ kho</span>
             </button>
             <button 
+              type="button"
+              aria-pressed={activeTab === 'INSTRUMENT'}
+              className={`wl-tab-item ${activeTab === 'INSTRUMENT' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('INSTRUMENT'); setSelectedLocationId(null); setIsModalOpen(false); setSelectedZoneFilter(""); }}
+            >
+              <Music size={18} />
+              <span className="wl-tab-label-desktop">Vị Trí Lưu Trữ Nhạc Cụ - Phụ Kiện</span>
+              <span className="wl-tab-label-mobile">Nhạc cụ &amp; phụ kiện</span>
+            </button>
+            <button 
+              type="button"
+              aria-pressed={activeTab === 'SPARE_PART'}
               className={`wl-tab-item ${activeTab === 'SPARE_PART' ? 'active' : ''}`}
-              onClick={() => { setActiveTab('SPARE_PART'); setSelectedLocationId(null); setSelectedZoneFilter(""); }}
+              onClick={() => { setActiveTab('SPARE_PART'); setSelectedLocationId(null); setIsModalOpen(false); setSelectedZoneFilter(""); }}
             >
               <Boxes size={18} />
-              <span>Vị Trí Lưu Trữ Linh Kiện</span>
+              <span className="wl-tab-label-desktop">Vị Trí Lưu Trữ Linh Kiện</span>
+              <span className="wl-tab-label-mobile">Linh kiện</span>
             </button>
           </div>
 
+          {activeTab === 'FLOOR_PLAN' && <WarehouseFloorPlan locations={locations}
+            occupancy={Object.fromEntries(locations.map(loc => [loc.locationId,
+              loc.locationType === 'SPARE_PART'
+                ? (getSparePartsAtLocation(loc.locationId).some(item => Number(item.stockQuantity || item.StockQuantity) > 0)
+                  || getRackContainerDetails(loc.locationId, getPartStockContainers(loc)).some(container => !container.isDepleted) ? 1 : 0)
+                : getCategoryKey(loc) === 'ACCESSORY'
+                  ? accessories.filter(item => Number(item.locationId) === Number(loc.locationId))
+                    .reduce((sum, item) => sum + Math.max(0, Number(item.stockQuantity) || 0), 0)
+                  : instruments.filter(item => Number(item.locationId) === Number(loc.locationId)).length]))}
+            onSelectRow={handleSelectFloorRow}
+            onLocationsChanged={loadData} />}
+
           {/* Main Layout Container */}
-          <div className={`wl-map-container ${isMapFullscreen ? 'is-fullscreen' : ''}`}>
+          {activeTab !== 'FLOOR_PLAN' && <div className="wl-map-container">
             {/* Filter & Subheader Bar */}
             <div className="wl-map-header">
               <div className="wl-map-title-wrapper">
@@ -2517,26 +2456,13 @@ export default function WarehouseLocation() {
                   <div className="wl-map-title-inner">
                     <div className="wl-map-title-dot" />
                     {activeTab === 'INSTRUMENT' 
-                      ? 'Sơ Đồ Vị Trí Nhạc Cụ - Phụ Kiện'
-                      : 'Sơ Đồ Kệ Lưu Trữ Linh Kiện'}
+                      ? 'Vị trí lưu trữ Nhạc cụ - Phụ Kiện'
+                      : 'Vị trí lưu trữ linh kiện'}
                   </div>
                 </div>
               </div>
 
               <div className="wl-filter-actions">
-                <button
-                  type="button"
-                  className="wl-map-fullscreen-btn"
-                  onClick={() => setIsMapFullscreen(current => !current)}
-                  aria-pressed={isMapFullscreen}
-                  title={isMapFullscreen ? 'Thu nhỏ sơ đồ' : 'Xem toàn bộ sơ đồ toàn màn hình'}
-                >
-                  {isMapFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                  <span>{isMapFullscreen ? 'Thu nhỏ' : 'Phóng to'}</span>
-                </button>
-
-
-
                 <div className="wl-search-box">
                   <Search size={16} />
                   <input
@@ -2552,7 +2478,7 @@ export default function WarehouseLocation() {
                   )}
                 </div>
 
-                {availableGroups.length > 0 && (
+                {activeTab === 'SPARE_PART' && availableGroups.length > 0 && (
                   <div
                     ref={groupFilterRef}
                     className={`wl-filter-combobox ${isGroupFilterOpen ? 'open' : ''}`}
@@ -2651,7 +2577,7 @@ export default function WarehouseLocation() {
                     >
                       Tất cả
                     </button>
-                    {Object.values(CATEGORY_CONFIG).map(cat => (
+                    {Object.values(CATEGORY_CONFIG).filter(cat => !cat.legacy).map(cat => (
                       <button
                         key={cat.key}
                         type="button"
@@ -2667,6 +2593,15 @@ export default function WarehouseLocation() {
                       </button>
                     ))}
                   </div>
+                )}
+
+                {activeTab === 'INSTRUMENT' && (
+                  <button type="button" className="wl-btn wl-btn-accent" onClick={() => openCreateModal('INSTRUMENT', {
+                    intent: 'OPEN_ZONE',
+                    category: isOpenFloorStorage(selectedCategoryFilter) ? selectedCategoryFilter : 'ACCESSORY',
+                  })}>
+                    <Plus size={16} /> Thêm khu vực
+                  </button>
                 )}
 
                 {(searchTerm || selectedZoneFilter || selectedCategoryFilter) && (
@@ -2696,6 +2631,11 @@ export default function WarehouseLocation() {
                     <div className="wl-legend-color" style={{ background: '#7c3aed' }} /> 
                     {activeTab === 'INSTRUMENT' ? 'Đang có đàn' : 'Đang chứa hàng / thùng'}
                   </div>
+                  {activeTab === 'INSTRUMENT' && (
+                    <div className="wl-legend-item">
+                      <div className="wl-legend-color" style={{ background: '#f59e0b' }} /> Đang giữ chỗ
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -2705,7 +2645,7 @@ export default function WarehouseLocation() {
                 <span className="wl-arrangement-guide-icon"><GripVertical size={18} /></span>
                 <div>
                   <strong>Chế độ sắp xếp thủ công</strong>
-                  <span>Kéo một ô đang có đàn và thả vào ô màu xanh đang trống. Không hỗ trợ hoán đổi hai đàn.</span>
+                  <span>Chọn ô có đàn rồi chọn ô màu xanh đang trống. Trên máy tính cũng có thể kéo và thả.</span>
                 </div>
                 {isTransferringInstrument && (
                   <span className="wl-arrangement-progress"><RefreshCw size={15} /> Đang chuyển vị trí...</span>
@@ -2738,10 +2678,13 @@ export default function WarehouseLocation() {
                     onClickCapture={handleMapClickCapture}
                     title={arrangementMode === 'MANUAL'
                       ? 'Kéo đàn từ ô đang sử dụng sang một ô trống'
-                      : 'Giữ chuột và kéo để di chuyển sơ đồ theo chiều ngang hoặc dọc'}
+                      : 'Các dãy hiển thị theo từng khu vực; cuộn để xem thêm vị trí'}
                   >
                     {instrumentHierarchy.map(zoneGroup => {
                       const { zoneName, category, catConfig, isNoCell, aisles, locations: zoneLocs } = zoneGroup;
+                      const zoneKey = `INSTRUMENT:${zoneName}`;
+                      const isExpanded = expandedZones.has(zoneKey);
+                      const contentId = `wl-zone-${encodeURIComponent(zoneKey)}`;
                       const activeZoneLocs = zoneLocs.filter(l => !isInstrumentRowPlaceholder(l) && l.isActive !== false);
 
                       const totalZoneStored = isNoCell
@@ -2753,12 +2696,12 @@ export default function WarehouseLocation() {
                       const totalZoneOccupied = isNoCell
                         ? (category === 'ACCESSORY'
                             ? activeZoneLocs.filter(l => getAccessoriesAtLocation(l.locationId).length > 0).length
-                            : activeZoneLocs.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length)
-                        : activeZoneLocs.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length;
+                            : activeZoneLocs.filter(l => isInstrumentCellUnavailable(l)).length)
+                        : activeZoneLocs.filter(l => isInstrumentCellUnavailable(l)).length;
 
                       const zoneHasItems = zoneLocs.some(
                         loc => !isInstrumentRowPlaceholder(loc) && (
-                          getInstrumentsAtLocation(loc.locationId).length > 0 ||
+                          isInstrumentCellUnavailable(loc) ||
                           getAccessoriesAtLocation(loc.locationId).length > 0
                         )
                       );
@@ -2788,9 +2731,9 @@ export default function WarehouseLocation() {
                             </div>
 
                             <div className="wl-inst-zone-meta">
-                              <span className="wl-inst-zone-stat">
+                              {!isNoCell && <span className="wl-inst-zone-stat">
                                 Số dãy: <strong>{aisles.length}</strong>
-                              </span>
+                              </span>}
                               <span className="wl-inst-zone-stat">
                                 {isNoCell ? (
                                   category === 'ACCESSORY' ? (
@@ -2799,18 +2742,17 @@ export default function WarehouseLocation() {
                                     <>Tồn kho: <strong>{totalZoneStored} đàn thanh lý</strong></>
                                   )
                                 ) : (
-                                  <>Có đàn: <strong>{totalZoneOccupied} / {activeZoneLocs.length} ô</strong></>
+                                  <>Có đàn hoặc giữ chỗ <strong>{totalZoneOccupied} / {activeZoneLocs.length} ô</strong></>
                                 )}
                               </span>
 
                               <div className="wl-inst-zone-actions">
-                                <button
-                                  type="button"
-                                  className="wl-btn wl-btn-sm wl-btn-outline"
-                                  onClick={() => openCreateModal('INSTRUMENT', { zoneName, category })}
-                                  title={`Thêm Dãy mới vào ${zoneName}`}
-                                >
-                                  <Plus size={14} /> Thêm Dãy
+                                <button type="button" className="wl-zone-toggle"
+                                  aria-expanded={isExpanded} aria-controls={contentId}
+                                  aria-label={`${isExpanded ? 'Thu gọn' : 'Mở rộng'} ${zoneName}`}
+                                  onClick={() => toggleZone(zoneKey)}>
+                                  {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                                  {isExpanded ? 'Thu gọn' : 'Mở rộng'}
                                 </button>
                                 <button
                                   type="button"
@@ -2826,7 +2768,7 @@ export default function WarehouseLocation() {
                           </div>
 
                           {/* Aisles inside this Zone */}
-                          <div className="wl-instrument-zones-list">
+                          <div id={contentId} className="wl-instrument-zones-list wl-zone-content" hidden={!isExpanded}>
                             {aisles.length === 0 ? (
                               <div className="wl-empty-aisles-hint">
                                 <p>Khu vực này chưa có Dãy nào.</p>
@@ -2845,76 +2787,41 @@ export default function WarehouseLocation() {
                                 const activeAisleLocs = cellLocs.filter(l => l.isActive !== false);
                                 const firstLoc = cellLocs[0] || aisleLocs[0];
 
-                                const aisleOccupied = isNoCell
-                                  ? (category === 'ACCESSORY'
-                                      ? activeAisleLocs.filter(l => getAccessoriesAtLocation(l.locationId).length > 0).length
-                                      : activeAisleLocs.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length)
-                                  : activeAisleLocs.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length;
+                                const aisleOccupied = activeAisleLocs.filter(l => isInstrumentCellUnavailable(l)).length;
 
                                 const aisleHasOccupiedCells = fullAisleLocs.some(
                                   loc => !isInstrumentRowPlaceholder(loc) && (
-                                    getInstrumentsAtLocation(loc.locationId).length > 0 ||
+                                    isInstrumentCellUnavailable(loc) ||
                                     getAccessoriesAtLocation(loc.locationId).length > 0
                                   )
                                 );
 
                                 const aisleKey = `${zoneName}__${aisleName}`;
+                                const isHighlighted = highlightedAisleKey === getAisleKey('INSTRUMENT', zoneName, aisleName);
                                 const isBulkSelecting = bulkDeleteRow === aisleKey;
                                 const selectedInAisleCount = activeAisleLocs.filter(
                                   loc => selectedCellIds.has(loc.locationId)
                                 ).length;
 
-                                const totalInstruments = activeAisleLocs.reduce((sum, l) => sum + getInstrumentsAtLocation(l.locationId).length, 0);
-                                const totalAccessories = activeAisleLocs.reduce((sum, l) => sum + getAccessoriesAtLocation(l.locationId).length, 0);
-
                                 return (
                                   <div
                                     key={aisleKey}
-                                    className="wl-zone-card wl-instrument-row-card"
+                                    className={`wl-zone-card wl-instrument-row-card ${isHighlighted ? 'wl-aisle-highlighted' : ''}`}
+                                    ref={isHighlighted ? highlightedAisleRef : null}
+                                    tabIndex={-1}
+                                    aria-label={aisleName}
                                   >
-                                    <div className="wl-zone-header">
+                                    {!isNoCell && <div className="wl-zone-header">
                                       <div className="wl-zone-title-area">
-                                        <h4 className="wl-zone-name">Dãy {aisleName}</h4>
+                                        <h4 className="wl-zone-name">{aisleName}</h4>
                                         <span className="wl-aisle-inherited-pill" title="Phân loại kế thừa từ Khu vực">
                                           {catConfig.label}
                                         </span>
                                       </div>
 
                                       <div className="wl-zone-meta">
-                                        {isNoCell ? (
-                                          <>
                                             <span className="wl-zone-stat">
-                                              {category === 'ACCESSORY' ? (
-                                                <>Tồn: <strong>{totalAccessories} mặt hàng</strong></>
-                                              ) : (
-                                                <>Đàn: <strong>{totalInstruments} cây</strong></>
-                                              )}
-                                            </span>
-                                            <span className="wl-zone-badge-nocell">
-                                              Không chia ô
-                                            </span>
-                                            <button
-                                              type="button"
-                                              className="wl-row-action wl-row-edit"
-                                              onClick={() => openEditModal(firstLoc)}
-                                              title={`Chỉnh sửa Dãy ${aisleName}`}
-                                            >
-                                              <Edit3 size={14} /> Sửa
-                                            </button>
-                                            <button
-                                              type="button"
-                                              className="wl-row-action wl-row-delete"
-                                              onClick={() => handleDeleteInstrumentAisle(zoneName, aisleName, aisleLocs)}
-                                              disabled={loading || aisleHasOccupiedCells}
-                                              title={aisleHasOccupiedCells ? `Dãy "${aisleName}" đang chứa hàng nên không thể xóa` : `Xóa Dãy ${aisleName}`}
-                                            >
-                                              <Trash2 size={14} /> Xóa Dãy
-                                            </button>
-                                          </>
-                                        ) : (
-                                          <>
-                                            <span className="wl-zone-stat">
-                                              Có đàn: <strong>{aisleOccupied} / {activeAisleLocs.length}</strong>
+                                              Có đàn hoặc giữ chỗ <strong>{aisleOccupied} / {activeAisleLocs.length}</strong>
                                             </span>
                                             <span className="wl-zone-badge-count">
                                               {activeAisleLocs.length} ô
@@ -2961,10 +2868,8 @@ export default function WarehouseLocation() {
                                                 </button>
                                               </>
                                             )}
-                                          </>
-                                        )}
                                       </div>
-                                    </div>
+                                    </div>}
 
                                     {isNoCell ? (
                                       <div className="wl-nocell-container">
@@ -2982,30 +2887,32 @@ export default function WarehouseLocation() {
                                             const storedItems = category === 'ACCESSORY'
                                               ? getAccessoriesAtLocation(loc.locationId)
                                               : getInstrumentsAtLocation(loc.locationId);
+                                            const hold = loc.instrumentHold;
                                             const isOccupied = storedItems.length > 0;
                                             const isSelected = selectedLocationId === loc.locationId;
 
                                             return (
                                               <div
                                                 key={loc.locationId}
-                                                className={`wl-nocell-card ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''}`}
+                                                className={`wl-nocell-card ${hold ? 'held' : isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''}`}
                                                 onClick={() => handleSelectLocation(loc.locationId)}
                                                 title={`${loc.locationCode}: Nhấp để xem chi tiết lưu kho`}
                                               >
                                                 <div className="wl-nocell-card-header">
                                                   <div className="wl-nocell-code-wrap">
-                                                    <span className="wl-nocell-code-badge">{loc.locationCode}</span>
-                                                    <span className="wl-nocell-name">{loc.locationName || aisleName}</span>
+                                                    <span className="wl-nocell-name">{zoneName}</span>
                                                   </div>
-                                                  <span className={`wl-status-pill ${isOccupied ? 'occupied' : 'empty'}`}>
-                                                    {isOccupied
+                                                  <span className={`wl-status-pill ${hold ? 'held' : isOccupied ? 'occupied' : 'empty'}`}>
+                                                    {hold ? 'Đang giữ chỗ' : isOccupied
                                                       ? (category === 'ACCESSORY' ? `${storedItems.length} loại PK` : `${storedItems.length} đàn`)
                                                       : 'Khu vực trống'}
                                                   </span>
                                                 </div>
 
                                                 <div className="wl-nocell-card-body">
-                                                  {storedItems.length === 0 ? (
+                                                  {hold ? (
+                                                    <span className="wl-status-pill held">{instrumentHoldLabel(hold)}</span>
+                                                  ) : storedItems.length === 0 ? (
                                                     <div className="wl-nocell-empty-hint">
                                                       <span className="wl-nocell-empty-icon">{catConfig.icon}</span>
                                                       <p>Khu vực mở chưa có {category === 'ACCESSORY' ? 'phụ kiện' : 'đàn thanh lý'}.</p>
@@ -3040,9 +2947,6 @@ export default function WarehouseLocation() {
                                                 </div>
 
                                                 <div className="wl-nocell-card-footer">
-                                                  <span className="wl-nocell-desc">
-                                                    {displayDescription(loc.description) || `Lưu trữ tập trung không chia ô cho ${catConfig.label}`}
-                                                  </span>
                                                   <span className="wl-nocell-view-action">Xem chi tiết &rarr;</span>
                                                 </div>
                                               </div>
@@ -3093,7 +2997,8 @@ export default function WarehouseLocation() {
                                                   (() => {
                                                     const loc = r.left;
                                                     const items = getInstrumentsAtLocation(loc.locationId);
-                                                    const isOccupied = items.length > 0;
+                                                    const hold = loc.instrumentHold;
+                                                    const isOccupied = items.length > 0 || Boolean(hold);
                                                     const isSelected = selectedLocationId === loc.locationId;
                                                     const isMarkedForDelete = selectedCellIds.has(loc.locationId);
                                                     const isDragSource = Number(dragSourceLocationId) === Number(loc.locationId);
@@ -3102,15 +3007,15 @@ export default function WarehouseLocation() {
                                                     return (
                                                       <div
                                                         key={loc.locationId}
-                                                        className={`wl-piano-slot ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''} ${isDragSource ? 'arrangement-source' : ''} ${isDragTarget ? 'arrangement-target' : ''} ${isValidDropTarget ? 'arrangement-available' : ''}`}
-                                                        draggable={arrangementMode === 'MANUAL' && isOccupied && !isTransferringInstrument}
+                                                        className={`wl-piano-slot ${hold ? 'held' : isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''} ${isDragSource ? 'arrangement-source' : ''} ${isDragTarget ? 'arrangement-target' : ''} ${isValidDropTarget ? 'arrangement-available' : ''}`}
+                                                        draggable={arrangementMode === 'MANUAL' && isOccupied && !hold && !isTransferringInstrument}
                                                         onDragStart={(event) => handleArrangementDragStart(event, loc, items[0])}
                                                         onDragOver={(event) => handleArrangementDragOver(event, loc, isOccupied)}
                                                         onDragLeave={(event) => handleArrangementDragLeave(event, loc)}
                                                         onDrop={(event) => handleArrangementDrop(event, loc, isOccupied)}
                                                         onDragEnd={resetArrangementDrag}
                                                         onClick={() => {
-                                                          if (arrangementMode === 'MANUAL') return;
+                                                          if (arrangementMode === 'MANUAL') return handleArrangementCellTap(loc, items[0]);
                                                           if (isBulkSelecting) toggleCellForBulkDelete(loc);
                                                           else handleSelectLocation(loc.locationId);
                                                         }}
@@ -3121,7 +3026,7 @@ export default function WarehouseLocation() {
                                                           }
                                                           handleCellContextMenu(event, loc, zoneName, aisleName, r.rowIndex, 0);
                                                         }}
-                                                        title={arrangementMode === 'MANUAL'
+                                                        title={hold ? instrumentHoldLabel(hold) : arrangementMode === 'MANUAL'
                                                           ? (isOccupied
                                                               ? `Kéo ${getInstrumentDisplayName(items[0])} sang một ô trống`
                                                               : `Thả đàn vào ô ${loc.locationCode}`)
@@ -3134,13 +3039,14 @@ export default function WarehouseLocation() {
                                                             {isMarkedForDelete ? '✓' : ''}
                                                           </span>
                                                         )}
-                                                        <div className="wl-piano-slot-code">{loc.locationCode}</div>
                                                         <div className="wl-piano-slot-cell">Ô {loc.rack || loc.locationCode}</div>
                                                         <div className="wl-piano-slot-icon">
                                                           <Music size={20} />
                                                         </div>
                                                         <div className="wl-piano-slot-status">
-                                                          {isOccupied ? (
+                                                          {hold ? (
+                                                            <span className="wl-status-pill held">{instrumentHoldLabel(hold)}</span>
+                                                          ) : isOccupied ? (
                                                             <span className="wl-status-pill occupied">
                                                               {getInstrumentDisplayName(items[0])}
                                                             </span>
@@ -3148,11 +3054,6 @@ export default function WarehouseLocation() {
                                                             <span className="wl-status-pill empty">Còn trống</span>
                                                           )}
                                                         </div>
-                                                        {loc.locationName && (
-                                                          <div className="wl-piano-slot-name" title={loc.locationName}>
-                                                            {loc.locationName}
-                                                          </div>
-                                                        )}
                                                       </div>
                                                     );
                                                   })()
@@ -3179,7 +3080,8 @@ export default function WarehouseLocation() {
                                                   (() => {
                                                     const loc = r.right;
                                                     const items = getInstrumentsAtLocation(loc.locationId);
-                                                    const isOccupied = items.length > 0;
+                                                    const hold = loc.instrumentHold;
+                                                    const isOccupied = items.length > 0 || Boolean(hold);
                                                     const isSelected = selectedLocationId === loc.locationId;
                                                     const isMarkedForDelete = selectedCellIds.has(loc.locationId);
                                                     const isDragSource = Number(dragSourceLocationId) === Number(loc.locationId);
@@ -3188,15 +3090,15 @@ export default function WarehouseLocation() {
                                                     return (
                                                       <div
                                                         key={loc.locationId}
-                                                        className={`wl-piano-slot ${isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''} ${isDragSource ? 'arrangement-source' : ''} ${isDragTarget ? 'arrangement-target' : ''} ${isValidDropTarget ? 'arrangement-available' : ''}`}
-                                                        draggable={arrangementMode === 'MANUAL' && isOccupied && !isTransferringInstrument}
+                                                        className={`wl-piano-slot ${hold ? 'held' : isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''} ${isDragSource ? 'arrangement-source' : ''} ${isDragTarget ? 'arrangement-target' : ''} ${isValidDropTarget ? 'arrangement-available' : ''}`}
+                                                        draggable={arrangementMode === 'MANUAL' && isOccupied && !hold && !isTransferringInstrument}
                                                         onDragStart={(event) => handleArrangementDragStart(event, loc, items[0])}
                                                         onDragOver={(event) => handleArrangementDragOver(event, loc, isOccupied)}
                                                         onDragLeave={(event) => handleArrangementDragLeave(event, loc)}
                                                         onDrop={(event) => handleArrangementDrop(event, loc, isOccupied)}
                                                         onDragEnd={resetArrangementDrag}
                                                         onClick={() => {
-                                                          if (arrangementMode === 'MANUAL') return;
+                                                          if (arrangementMode === 'MANUAL') return handleArrangementCellTap(loc, items[0]);
                                                           if (isBulkSelecting) toggleCellForBulkDelete(loc);
                                                           else handleSelectLocation(loc.locationId);
                                                         }}
@@ -3207,7 +3109,7 @@ export default function WarehouseLocation() {
                                                           }
                                                           handleCellContextMenu(event, loc, zoneName, aisleName, r.rowIndex, 1);
                                                         }}
-                                                        title={arrangementMode === 'MANUAL'
+                                                        title={hold ? instrumentHoldLabel(hold) : arrangementMode === 'MANUAL'
                                                           ? (isOccupied
                                                               ? `Kéo ${getInstrumentDisplayName(items[0])} sang một ô trống`
                                                               : `Thả đàn vào ô ${loc.locationCode}`)
@@ -3220,13 +3122,14 @@ export default function WarehouseLocation() {
                                                             {isMarkedForDelete ? '✓' : ''}
                                                           </span>
                                                         )}
-                                                        <div className="wl-piano-slot-code">{loc.locationCode}</div>
                                                         <div className="wl-piano-slot-cell">Ô {loc.rack || loc.locationCode}</div>
                                                         <div className="wl-piano-slot-icon">
                                                           <Music size={20} />
                                                         </div>
                                                         <div className="wl-piano-slot-status">
-                                                          {isOccupied ? (
+                                                          {hold ? (
+                                                            <span className="wl-status-pill held">{instrumentHoldLabel(hold)}</span>
+                                                          ) : isOccupied ? (
                                                             <span className="wl-status-pill occupied">
                                                               {getInstrumentDisplayName(items[0])}
                                                             </span>
@@ -3234,11 +3137,6 @@ export default function WarehouseLocation() {
                                                             <span className="wl-status-pill empty">Còn trống</span>
                                                           )}
                                                         </div>
-                                                        {loc.locationName && (
-                                                          <div className="wl-piano-slot-name" title={loc.locationName}>
-                                                            {loc.locationName}
-                                                          </div>
-                                                        )}
                                                       </div>
                                                     );
                                                   })()
@@ -3285,10 +3183,15 @@ export default function WarehouseLocation() {
                             <h3 className="wl-zone-heading">{zoneName}</h3>
                           </div>
                           <div className="wl-sp-hierarchy-actions">
-                            <span className="wl-sp-zone-subtitle">Khu vực lưu trữ phụ tùng & linh kiện</span>
-                            <button type="button" className="wl-sp-add-btn" onClick={() => openCreateModal('SPARE_PART', { intent: 'SP_AISLE', zoneName })}>
-                              <Plus size={14} /> Thêm Dãy
+                            <button type="button" className="wl-zone-toggle"
+                              aria-expanded={expandedZones.has(`SPARE_PART:${zoneName}`)}
+                              aria-controls={`wl-zone-${encodeURIComponent(`SPARE_PART:${zoneName}`)}`}
+                              aria-label={`${expandedZones.has(`SPARE_PART:${zoneName}`) ? 'Thu gọn' : 'Mở rộng'} ${zoneName}`}
+                              onClick={() => toggleZone(`SPARE_PART:${zoneName}`)}>
+                              {expandedZones.has(`SPARE_PART:${zoneName}`) ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                              {expandedZones.has(`SPARE_PART:${zoneName}`) ? 'Thu gọn' : 'Mở rộng'}
                             </button>
+                            <span className="wl-sp-zone-subtitle">Khu vực lưu trữ phụ tùng & linh kiện</span>
                             <button type="button" className="wl-sp-add-btn danger" onClick={() => handleDeleteSparePartGroup(`Zone "${zoneName}"`, Object.values(aisles).flat())}>
                               <Trash2 size={14} /> Xóa Zone
                             </button>
@@ -3296,9 +3199,14 @@ export default function WarehouseLocation() {
                         </div>
 
                         {/* Aisles inside Zone */}
-                        <div className="wl-sp-aisles-container">
+                        <div id={`wl-zone-${encodeURIComponent(`SPARE_PART:${zoneName}`)}`}
+                          className="wl-sp-aisles-container wl-zone-content" hidden={!expandedZones.has(`SPARE_PART:${zoneName}`)}>
                           {Object.entries(aisles).map(([aisleName, rackLocs]) => (
-                            <div key={aisleName} className="wl-sp-aisle-block">
+                            <div key={aisleName}
+                              className={`wl-sp-aisle-block ${highlightedAisleKey === getAisleKey('SPARE_PART', zoneName, aisleName) ? 'wl-aisle-highlighted' : ''}`}
+                              ref={highlightedAisleKey === getAisleKey('SPARE_PART', zoneName, aisleName) ? highlightedAisleRef : null}
+                              tabIndex={-1}
+                              aria-label={aisleName}>
                               <div className="wl-sp-aisle-header">
                                 <div className="wl-aisle-badge">
                                   <span>DÃY (AISLE)</span>
@@ -3306,8 +3214,8 @@ export default function WarehouseLocation() {
                                 </div>
                                 <div className="wl-sp-hierarchy-actions">
                                   <span className="wl-aisle-racks-count">{rackLocs.length} Kệ</span>
-                                  <button type="button" className="wl-sp-add-btn compact" onClick={() => openCreateModal('SPARE_PART', { intent: 'SP_RACK', zoneName, aisleName })}>
-                                    <Plus size={13} /> Thêm Kệ
+                                  <button type="button" className="wl-sp-add-btn compact" onClick={() => openCreateModal('SPARE_PART', { intent: 'SP_RACK', zoneName: rackLocs[0].zone ?? '', aisleName: rackLocs[0].aisle ?? '' })}>
+                                    <Plus size={13} /> Thêm kệ
                                   </button>
                                   {(() => {
                                     const isAisleOccupied = rackLocs.some(loc => {
@@ -3508,20 +3416,20 @@ export default function WarehouseLocation() {
                               <><Package size={18} /> Chi Tiết Vị Trí Phụ Kiện</>
                             ) : getCategoryKey(selectedLocation) === 'LIQUIDATION' ? (
                               <><Music size={18} /> Chi Tiết Vị Trí Đàn Thanh Lý</>
-                            ) : getCategoryKey(selectedLocation) === 'USED' ? (
-                              <><Music size={18} /> Chi Tiết Vị Trí Đàn Cũ</>
+                            ) : getCategoryKey(selectedLocation) === 'ELECTRIC' ? (
+                              <><Music size={18} /> Chi Tiết Vị Trí Đàn điện</>
                             ) : (
-                              <><Music size={18} /> Chi Tiết Vị Trí Đàn Mới</>
+                              <><Music size={18} /> Chi Tiết Vị Trí Đàn cơ</>
                             )}
                           </div>
                           <span className={`wl-inspector-status ${
-                            selectedLocation.locationType === 'SPARE_PART'
+                            selectedLocation.instrumentHold ? 'held' : selectedLocation.locationType === 'SPARE_PART'
                               ? ((selectedLocationSpareParts.length > 0 || selectedLocationContainers.length > 0) ? 'occupied' : 'empty')
                               : getCategoryKey(selectedLocation) === 'ACCESSORY'
                                 ? (selectedLocationAccessories.length > 0 ? 'occupied' : 'empty')
                                 : (selectedLocationInstruments.length > 0 ? 'occupied' : 'empty')
                           }`}>
-                            {selectedLocation.locationType === 'SPARE_PART'
+                            {selectedLocation.instrumentHold ? 'Đang giữ chỗ' : selectedLocation.locationType === 'SPARE_PART'
                               ? ((selectedLocationSpareParts.length > 0 || selectedLocationContainers.length > 0) ? 'Đang chứa hàng' : 'Kệ trống')
                               : getCategoryKey(selectedLocation) === 'ACCESSORY'
                                 ? (selectedLocationAccessories.length > 0 ? 'Có phụ kiện' : 'Còn trống')
@@ -3542,18 +3450,25 @@ export default function WarehouseLocation() {
                         {selectedLocation.locationType !== 'SPARE_PART' && (
                           <div className="wl-inspector-breadcrumb">
                             <span className="wl-bc-item">{getInstrumentZoneName(selectedLocation)}</span>
-                            <ChevronRight size={12} />
-                            <span className="wl-bc-item">Dãy {selectedLocation.aisle || "Chung"}</span>
-                            <ChevronRight size={12} />
-                            <span className="wl-bc-highlight">
+                            {!isOpenFloorStorage(getCategoryKey(selectedLocation)) && <>
+                              <ChevronRight size={12} />
+                              <span className="wl-bc-item">Dãy {selectedLocation.aisle || "Chung"}</span>
+                              <ChevronRight size={12} />
+                              <span className="wl-bc-highlight">
                               {CATEGORY_CONFIG[getCategoryKey(selectedLocation)]?.hasCells
                                 ? `Ô ${selectedLocation.rack || selectedLocation.locationCode}`
                                 : 'Khu mở (Không chia ô)'}
-                            </span>
+                              </span>
+                            </>}
                           </div>
                         )}
 
                         <div className="wl-detail-list">
+                          {selectedLocation.instrumentHold && (
+                            <div className="wl-detail-row">
+                              <span className="wl-status-pill held">{instrumentHoldLabel(selectedLocation.instrumentHold)}</span>
+                            </div>
+                          )}
                           <div className="wl-detail-row">
                             <span className="wl-detail-label">Mã vị trí (LocationCode):</span>
                             <span className="wl-detail-value">{selectedLocation.locationCode}</span>
@@ -3561,7 +3476,8 @@ export default function WarehouseLocation() {
 
                           <div className="wl-detail-row">
                             <span className="wl-detail-label">Tên vị trí:</span>
-                            <span className="wl-detail-value">{selectedLocation.locationName || "—"}</span>
+                            <span className="wl-detail-value">{isOpenFloorStorage(getCategoryKey(selectedLocation))
+                              ? getInstrumentZoneName(selectedLocation) : selectedLocation.locationName || "—"}</span>
                           </div>
 
                           {selectedLocation.locationType === 'SPARE_PART' ? (
@@ -3606,6 +3522,7 @@ export default function WarehouseLocation() {
                                   </span>
                                 </span>
                               </div>
+                              {!isOpenFloorStorage(getCategoryKey(selectedLocation)) && <>
                               <div className="wl-detail-row">
                                 <span className="wl-detail-label">Dãy (Aisle):</span>
                                 <span className="wl-detail-value">{selectedLocation.aisle || "Chung"}</span>
@@ -3618,6 +3535,7 @@ export default function WarehouseLocation() {
                                     : 'Lưu trữ tập trung (Không chia ô)'}
                                 </span>
                               </div>
+                              </>}
                             </>
                           )}
 
@@ -3792,7 +3710,9 @@ export default function WarehouseLocation() {
                             </h4>
                             {selectedLocationInstruments.length === 0 ? (
                               <p className="wl-empty-items-text">
-                                Vị trí ô này đang còn trống. Sẵn sàng tiếp nhận đàn lưu kho.
+                                {selectedLocation.instrumentHold
+                                  ? 'Ô đang được giữ để xếp lại đàn.'
+                                  : 'Vị trí ô này đang còn trống. Sẵn sàng tiếp nhận đàn lưu kho.'}
                               </p>
                             ) : (
                               <div className="wl-inspector-inst-list">
@@ -3854,7 +3774,7 @@ export default function WarehouseLocation() {
                             });
 
                             const hasItems = isInst
-                              ? getInstrumentsAtLocation(selectedLocation.locationId).length > 0
+                              ? isInstrumentCellUnavailable(selectedLocation)
                               : isAccessory
                                 ? getAccessoriesAtLocation(selectedLocation.locationId).length > 0
                                 : hasSparePartsOrBoxes;
@@ -3902,7 +3822,7 @@ export default function WarehouseLocation() {
                     <div className="wl-stat-labels">
                       <span className="wl-stat-label">Ô Nhạc cụ ({instrumentKpis.rowsCount} dãy)</span>
                       <span className="wl-stat-val">
-                        {instrumentLocations.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length} / {instrumentLocations.length}
+                        {instrumentLocations.filter(l => isInstrumentCellUnavailable(l)).length} / {instrumentLocations.length}
                       </span>
                     </div>
                     <div className="wl-stat-bar-bg">
@@ -3910,7 +3830,7 @@ export default function WarehouseLocation() {
                         className="wl-stat-bar-fill-1" 
                         style={{ 
                           width: instrumentLocations.length 
-                            ? `${(instrumentLocations.filter(l => getInstrumentsAtLocation(l.locationId).length > 0).length / instrumentLocations.length) * 100}%` 
+                            ? `${(instrumentLocations.filter(l => isInstrumentCellUnavailable(l)).length / instrumentLocations.length) * 100}%`
                             : '0%' 
                         }} 
                       />
@@ -3948,7 +3868,7 @@ export default function WarehouseLocation() {
               )}
 
             </div>
-          </div>
+          </div>}
         </div>
       </main>
 
@@ -3959,9 +3879,10 @@ export default function WarehouseLocation() {
             <div className="im-modal-header">
               <h3 className="im-modal-title">
                 {form.locationType === 'INSTRUMENT'
-                  ? (form.aisle ? `Thêm Ô Vào Dãy "${form.aisle}"` : 'Thiết Lập Dãy Nhạc Cụ Mới')
+                  ? (isOpenFloorStorage(form.category) ? `Thiết Lập Khu ${CATEGORY_CONFIG[form.category].label}`
+                    : form.aisle ? `Thêm Ô Vào Dãy "${form.aisle}"` : 'Thiết Lập Dãy Nhạc Cụ Mới')
                   : createIntent === 'SP_AISLE' ? 'Thêm Dãy Linh Kiện'
-                    : createIntent === 'SP_RACK' ? 'Thêm Kệ Linh Kiện'
+                    : createIntent === 'SP_RACK' ? 'Thêm kệ linh kiện'
                     : createIntent === 'SP_CELL' ? 'Thêm Ô Linh Kiện'
                     : 'Thiết Lập Kệ Linh Kiện Mới'}
               </h3>
@@ -3972,7 +3893,7 @@ export default function WarehouseLocation() {
 
             <div className="im-modal-body">
               {/* Type Switcher */}
-              {!['BULK', 'ROW'].includes(createIntent) && (
+              {!isAddingRack && !['BULK', 'ROW', 'OPEN_ZONE'].includes(createIntent) && (
                 <div className="wl-form-type-picker">
                 <label className="wl-form-type-label">Loại vị trí cần thiết lập:</label>
                 <div className="wl-type-options">
@@ -4021,7 +3942,7 @@ export default function WarehouseLocation() {
                       className="im-input"
                       value={form.zone}
                       onChange={(e) => handleFormChange('zone', e.target.value)}
-                      placeholder="VD: Khu vực Đàn Mới, Khu A..."
+                      placeholder="VD: Khu vực Đàn cơ, Khu A..."
                       list="existing-instrument-zones"
                     />
                     <datalist id="existing-instrument-zones">
@@ -4034,11 +3955,12 @@ export default function WarehouseLocation() {
                       Phân loại của Khu vực <span className="wl-required">*</span>
                     </label>
                     <div className="wl-category-options-grid">
-                      {Object.values(CATEGORY_CONFIG).map(cat => (
+                      {Object.values(CATEGORY_CONFIG).filter(cat => !cat.legacy
+                        && (createIntent !== 'OPEN_ZONE' || isOpenFloorStorage(cat.key))).map(cat => (
                         <button
                           key={cat.key}
                           type="button"
-                          className={`wl-cat-select-card ${(form.category || 'NEW') === cat.key ? 'selected' : ''}`}
+                          className={`wl-cat-select-card ${(form.category || 'ACOUSTIC') === cat.key ? 'selected' : ''}`}
                           onClick={() => handleFormChange('category', cat.key)}
                           style={{
                             '--cat-accent': cat.color,
@@ -4053,7 +3975,7 @@ export default function WarehouseLocation() {
                               {cat.hasCells ? 'Chia ô (2 hàng)' : 'Khu mở (Không chia ô)'}
                             </span>
                           </div>
-                          {(form.category || 'NEW') === cat.key && (
+                          {(form.category || 'ACOUSTIC') === cat.key && (
                             <span className="wl-cat-card-check">✓</span>
                           )}
                         </button>
@@ -4061,43 +3983,8 @@ export default function WarehouseLocation() {
                     </div>
                   </div>
 
-                  {!(CATEGORY_CONFIG[form.category || 'NEW']?.hasCells) ? (
-                    <>
-                      <div className="im-form-group">
-                        <label>Tên Dãy <span className="wl-required">*</span></label>
-                        <input
-                          required
-                          autoFocus
-                          className="im-input"
-                          value={form.aisle}
-                          onChange={(e) => handleFormChange('aisle', e.target.value)}
-                          placeholder={form.category === 'ACCESSORY' ? "VD: Dãy Phụ Kiện A, PK-01..." : "VD: Dãy Thanh Lý 1, Dãy A..."}
-                          list="existing-instrument-aisles"
-                        />
-                        <datalist id="existing-instrument-aisles">
-                          {availableInstrumentAisles.map(aisle => <option key={aisle} value={aisle} />)}
-                        </datalist>
-                      </div>
-
-                      <div className="wl-notice-box wl-notice-nocell">
-                        <div className="wl-notice-icon">💡</div>
-                        <div>
-                          <strong>Khu vực lưu trữ tập trung ({CATEGORY_CONFIG[form.category]?.label}) - Không chia ô</strong>
-                          <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#475569' }}>
-                            Đối với {CATEGORY_CONFIG[form.category]?.fullLabel.toLowerCase()}, vị trí kho được thiết lập thành một khu vực lưu trữ mở theo Dãy mà không cần chia thành từng ô riêng biệt.
-                          </p>
-                        </div>
-                      </div>
-
-                      {form.aisle && (
-                        <div className="wl-quick-preview">
-                          <span>Mã vị trí Dãy sẽ tạo:</span>
-                          <div className="wl-quick-preview-codes">
-                            <code>{generateNoCellCode(form.aisle, form.category)}</code>
-                          </div>
-                        </div>
-                      )}
-                    </>
+                  {isOpenFloorStorage(form.category) ? (
+                    <p className="wl-notice-box wl-notice-nocell">Lưu trữ tập trung theo khu vực.</p>
                   ) : (
                     <>
                       <div className="im-form-row">
@@ -4151,7 +4038,7 @@ export default function WarehouseLocation() {
               ) : (
                 /* === SPARE PART: ZONE + AISLE + RACK (NO BOXCODE) === */
                 <>
-                  <div className="im-form-group">
+                  {!isAddingRack && <div className="im-form-group">
                     <label>Khu vực (Zone) <span className="wl-required">*</span></label>
                     <input
                       required
@@ -4164,10 +4051,10 @@ export default function WarehouseLocation() {
                     <datalist id="existing-sp-zones">
                       {availableGroups.map(z => <option key={z} value={z} />)}
                     </datalist>
-                  </div>
+                  </div>}
 
                   <div className="im-form-row">
-                    <div className="im-form-group">
+                    {!isAddingRack && <div className="im-form-group">
                       <label>Dãy (Aisle) <span className="wl-required">*</span></label>
                       <input
                         required
@@ -4176,11 +4063,12 @@ export default function WarehouseLocation() {
                         onChange={(e) => handleFormChange('aisle', e.target.value)}
                         placeholder="VD: Dãy 1, Dãy A, D01..."
                       />
-                    </div>
+                    </div>}
                     <div className="im-form-group">
                       <label>Kệ (Rack) <span className="wl-required">*</span></label>
                       <input
                         required
+                        maxLength={50}
                         className="im-input"
                         value={form.rack}
                         onChange={(e) => handleFormChange('rack', e.target.value)}
@@ -4190,7 +4078,7 @@ export default function WarehouseLocation() {
                   </div>
 
                   <div className="im-form-row">
-                    <div className="im-form-group">
+                    {!isAddingRack && <div className="im-form-group">
                       <label>Mã vị trí / Mã kệ <span className="wl-required">*</span></label>
                       <input
                         required
@@ -4199,11 +4087,12 @@ export default function WarehouseLocation() {
                         onChange={(e) => handleFormChange('locationCode', e.target.value)}
                         placeholder="VD: LK-A1-K1"
                       />
-                    </div>
+                    </div>}
                     <div className="im-form-group">
                       <label>Tên kệ lưu trữ</label>
                       <input
                         className="im-input"
+                        maxLength={150}
                         value={form.locationName}
                         onChange={(e) => handleFormChange('locationName', e.target.value)}
                         placeholder="VD: Kệ 1 - Dãy 1 - Khu vực LK A"
@@ -4225,13 +4114,13 @@ export default function WarehouseLocation() {
                     <span className="wl-form-hint">Số lượng thùng/kiện hàng tối đa mà kệ có thể chứa.</span>
                   </div>
 
-                  <div className="wl-notice-box">
+                  {!isAddingRack && <div className="wl-notice-box">
                     💡 <strong>Lưu ý:</strong> Vị trí lưu trữ linh kiện chỉ quản lý đến cấp <strong>Kệ</strong>. Các thùng chứa linh kiện sẽ đi theo phiếu nhập kho và được xếp vào kệ này khi làm thủ tục nhập kho.
-                  </div>
+                  </div>}
                 </>
               )}
 
-              {!['BULK', 'ROW'].includes(createIntent) && (
+              {!isAddingRack && !['BULK', 'ROW'].includes(createIntent) && (
                 <div className="im-form-group">
                   <label>Mô tả bổ sung</label>
                   <textarea
@@ -4253,8 +4142,7 @@ export default function WarehouseLocation() {
                 {loading
                   ? 'Đang lưu vị trí...'
                   : form.locationType === 'INSTRUMENT'
-                    ? (form.category === 'LIQUIDATION' || form.category === 'ACCESSORY')
-                      ? `Tạo Dãy ${CATEGORY_CONFIG[form.category]?.label || ''}`
+                    ? isOpenFloorStorage(form.category) ? 'Tạo Khu Vực'
                       : (form.cellCount ? `Tạo Dãy (${form.cellCount} Ô)` : 'Tạo Dãy')
                     : 'Lưu Vị Trí'}
               </button>
@@ -4266,12 +4154,12 @@ export default function WarehouseLocation() {
       {/* Modal: Chỉnh Sửa Thông Tin Vị Trí */}
       {isEditOpen && (
         <div className="im-modal-overlay wl-modal-overlay">
-          <form className="im-modal wl-create-modal" onSubmit={handleEditSubmit}>
+          <form className="im-modal wl-create-modal wl-edit-modal" onSubmit={handleEditSubmit}>
             <div className="im-modal-header">
               <h3 className="im-modal-title">
-                Chỉnh Sửa Vị Trí: {editForm.locationCode}
+                Chỉnh Sửa Vị Trí: {editForm.rack.trim() || editForm.locationName.trim() || editForm.locationCode}
               </h3>
-              <button type="button" className="im-close-btn" onClick={() => setIsEditOpen(false)}>
+              <button type="button" className="im-close-btn" disabled={isSavingEdit} onClick={() => setIsEditOpen(false)}>
                 <X size={20} />
               </button>
             </div>
@@ -4292,7 +4180,8 @@ export default function WarehouseLocation() {
                     <Music size={20} style={{ color: '#7c3aed' }} />
                     <div>
                       <strong style={{ fontSize: '13px', display: 'block' }}>Vị Trí Lưu Trữ Nhạc Cụ</strong>
-                      <span style={{ fontSize: '11px', color: '#64748b' }}>Phân loại theo Hàng → Ô</span>
+                      <span style={{ fontSize: '11px', color: '#64748b' }}>{isOpenFloorStorage(editForm.category)
+                        ? 'Lưu trữ tập trung theo khu vực' : 'Phân loại theo Hàng → Ô'}</span>
                     </div>
                   </>
                 )}
@@ -4314,65 +4203,36 @@ export default function WarehouseLocation() {
               {editForm.locationType === 'INSTRUMENT' ? (
                 <>
                   <div className="im-form-group">
-                    <label>Khu vực (Zone) <span className="wl-required">*</span></label>
+                    <label>Khu vực (Zone)</label>
                     <input
-                      required
+                      readOnly
                       className="im-input"
                       value={editForm.zone}
-                      onChange={(e) => handleEditChange('zone', e.target.value)}
-                      placeholder="VD: Khu vực Đàn Mới, Khu A..."
-                      list="existing-instrument-zones"
                     />
-                    <datalist id="existing-instrument-zones">
-                      {availableInstrumentZones.map(z => <option key={z} value={z} />)}
-                    </datalist>
                   </div>
 
                   <div className="im-form-group">
-                    <label className="wl-form-label">Phân loại của Khu vực <span className="wl-required">*</span></label>
-                    <div className="wl-category-options-grid compact">
-                      {Object.values(CATEGORY_CONFIG).map(cat => (
-                        <button
-                          key={cat.key}
-                          type="button"
-                          className={`wl-cat-select-card ${(editForm.category || 'NEW') === cat.key ? 'selected' : ''}`}
-                          onClick={() => handleEditChange('category', cat.key)}
-                          style={{
-                            '--cat-accent': cat.color,
-                            '--cat-bg': cat.bgColor,
-                            '--cat-border': cat.borderColor,
-                          }}
-                        >
-                          <span className="wl-cat-card-icon">{cat.icon}</span>
-                          <strong className="wl-cat-card-title">{cat.label}</strong>
-                          {(editForm.category || 'NEW') === cat.key && (
-                            <span className="wl-cat-card-check">✓</span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
+                    <label>Phân loại của Khu vực</label>
+                    <input className="im-input" value={CATEGORY_CONFIG[editForm.category]?.label || ''} readOnly />
                   </div>
 
                   <div className="im-form-row">
-                    <div className="im-form-group">
-                      <label>Tên Dãy <span className="wl-required">*</span></label>
+                    {!isOpenFloorStorage(editForm.category) && <div className="im-form-group">
+                      <label>Tên Dãy</label>
                       <input
-                        required
+                        readOnly
                         className="im-input"
                         value={editForm.aisle}
-                        onChange={(e) => handleEditChange('aisle', e.target.value)}
-                        placeholder="VD: Dãy A, Dãy 1..."
-                        list="existing-edit-instrument-aisles"
                       />
-                      <datalist id="existing-edit-instrument-aisles">
-                        {availableInstrumentAisles.map(aisle => <option key={aisle} value={aisle} />)}
-                      </datalist>
-                    </div>
-                    {CATEGORY_CONFIG[editForm.category || 'NEW']?.hasCells ? (
+                    </div>}
+                    {canEditRack ? (
                       <div className="im-form-group">
-                        <label>Số ô / Ký hiệu ô <span className="wl-required">*</span></label>
+                        <label htmlFor="wl-edit-rack">Số ô / Ký hiệu ô <span className="wl-required">*</span></label>
                         <input
+                          id="wl-edit-rack"
                           required
+                          disabled={isSavingEdit}
+                          maxLength={50}
                           className="im-input"
                           value={editForm.rack}
                           onChange={(e) => handleEditChange('rack', e.target.value)}
@@ -4393,8 +4253,11 @@ export default function WarehouseLocation() {
                   </div>
 
                   <div className="im-form-group">
-                    <label>Tên vị trí hiển thị</label>
+                    <label htmlFor="wl-edit-name">Tên vị trí hiển thị</label>
                     <input
+                      id="wl-edit-name"
+                      disabled={isSavingEdit}
+                      maxLength={150}
                       className="im-input"
                       value={editForm.locationName}
                       onChange={(e) => handleEditChange('locationName', e.target.value)}
@@ -4405,63 +4268,67 @@ export default function WarehouseLocation() {
               ) : (
                 <>
                   <div className="im-form-group">
-                    <label>Khu vực (Zone) <span className="wl-required">*</span></label>
+                    <label>Khu vực (Zone)</label>
                     <input
-                      required
+                      readOnly
                       className="im-input"
                       value={editForm.zone}
-                      onChange={(e) => handleEditChange('zone', e.target.value)}
-                      placeholder="VD: Khu vực LK A, Khu LK Phụ kiện..."
-                      list="existing-sp-zones"
                     />
-                    <datalist id="existing-sp-zones">
-                      {availableGroups.map(z => <option key={z} value={z} />)}
-                    </datalist>
                   </div>
 
                   <div className="im-form-row">
                     <div className="im-form-group">
-                      <label>Dãy (Aisle) <span className="wl-required">*</span></label>
+                      <label>Dãy (Aisle)</label>
                       <input
-                        required
+                        readOnly
                         className="im-input"
                         value={editForm.aisle}
-                        onChange={(e) => handleEditChange('aisle', e.target.value)}
-                        placeholder="VD: Dãy 1, Dãy A, D01..."
                       />
                     </div>
                     <div className="im-form-group">
-                      <label>Kệ (Rack) <span className="wl-required">*</span></label>
+                      <label htmlFor="wl-edit-rack">Kệ (Rack) <span className="wl-required">*</span></label>
                       <input
+                        id="wl-edit-rack"
                         required
+                        disabled={isSavingEdit}
+                        maxLength={50}
                         className="im-input"
+                        aria-invalid={!!editRackError}
+                        aria-describedby={editRackError ? 'wl-edit-rack-error' : undefined}
                         value={editForm.rack}
                         onChange={(e) => handleEditChange('rack', e.target.value)}
+                        onBlur={(e) => setEditRackError(getSparePartRackError(e.target.value))}
+                        onInvalid={(e) => {
+                          e.preventDefault();
+                          setEditRackError(getSparePartRackError(e.currentTarget.value));
+                          e.currentTarget.focus();
+                        }}
                         placeholder="VD: Kệ 1, Kệ A, K01..."
                       />
+                      {editRackError && <p id="wl-edit-rack-error" className="wl-edit-error" role="alert">{editRackError}</p>}
                     </div>
                   </div>
 
                   <div className="im-form-group">
-                    <label>Tên kệ lưu trữ</label>
+                    <label htmlFor="wl-edit-name">Tên vị trí hiển thị</label>
                     <input
+                      id="wl-edit-name"
+                      disabled={isSavingEdit}
+                      maxLength={150}
                       className="im-input"
                       value={editForm.locationName}
                       onChange={(e) => handleEditChange('locationName', e.target.value)}
                       placeholder="VD: Kệ 1 - Dãy 1 - Khu vực LK A"
                     />
-                    <span className="wl-form-hint">Đề xuất theo Kệ - Dãy - Khu vực. Có thể chỉnh sửa tên.</span>
                   </div>
 
                   <div className="im-form-group">
                     <label>Sức chứa thùng tối đa (QuantityBox)</label>
                     <input
                       type="number"
-                      min="0"
+                      readOnly
                       className="im-input"
                       value={editForm.quantityBox}
-                      onChange={(e) => handleEditChange('quantityBox', e.target.value)}
-                      placeholder="VD: 15, 20, 30... (để trống nếu không giới hạn)"
                     />
                     <span className="wl-form-hint">Số lượng thùng/kiện hàng tối đa mà kệ có thể chứa.</span>
                   </div>
@@ -4478,18 +4345,18 @@ export default function WarehouseLocation() {
                   className="im-input wl-textarea"
                   rows={2}
                   value={editForm.description}
-                  onChange={(e) => handleEditChange('description', e.target.value)}
-                  placeholder="Ghi chú về kích thước hoặc loại hàng hóa lưu trữ..."
+                  readOnly
                 />
               </div>
+              {editError && <p className="wl-edit-error" role="alert">{editError}</p>}
             </div>
 
             <div className="im-modal-footer">
-              <button type="button" className="im-btn im-btn-outline" onClick={() => setIsEditOpen(false)}>
+              <button type="button" className="im-btn im-btn-outline" disabled={isSavingEdit} onClick={() => setIsEditOpen(false)}>
                 Hủy
               </button>
-              <button type="submit" className="im-btn im-btn-primary">
-                Lưu Thay Đổi
+              <button type="submit" className="im-btn im-btn-primary" disabled={isSavingEdit}>
+                {isSavingEdit ? 'Đang lưu…' : 'Lưu Thay Đổi'}
               </button>
             </div>
           </form>
@@ -4665,7 +4532,7 @@ export default function WarehouseLocation() {
                     Lịch Sử Vào & Hết Của Thùng Hàng
                   </h3>
                   <span className="wl-history-subtitle">
-                    Kệ: <strong>{historyModalRack.rack || historyModalRack.locationCode}</strong> • Dãy: <strong>{historyModalRack.aisle || '—'}</strong> • Zone: <strong>{historyModalRack.zone || '—'}</strong> • Mã: <code>{historyModalRack.locationCode}</code>
+                    Kệ: <strong>{historyModalRack.rack || '—'}</strong> • Dãy: <strong>{historyModalRack.aisle || '—'}</strong> • Zone: <strong>{historyModalRack.zone || '—'}</strong>
                   </span>
                 </div>
               </div>
@@ -4871,16 +4738,7 @@ export default function WarehouseLocation() {
           onClick={(e) => e.stopPropagation()}
         >
           <div className="wl-cm-header">
-            <Music size={14} style={{ color: '#7c3aed' }} />
-            <span>Ô {contextMenu.targetLoc.locationCode}</span>
-            <span className="wl-cm-tag">
-              {contextMenu.colIndex === 0 ? 'Hàng 1 (Trái)' : 'Hàng 2 (Phải)'}
-            </span>
-            {contextMenu.aisleName && (
-              <span className="wl-cm-tag" style={{ marginLeft: '4px' }}>
-                Dãy {contextMenu.aisleName}
-              </span>
-            )}
+            <span>Ô {getInstrumentCellSequence(contextMenu.targetLoc) ?? ((contextMenu.rowIndex ?? 0) * 2 + (contextMenu.colIndex ?? 0) + 1)}</span>
           </div>
 
           <div className="wl-cm-divider" />

@@ -33,12 +33,13 @@ import "./RepairManagement.css";
 
 const formatCurrency = (value) => `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
 
-export const formatDetailedLocation = (location, fallbackCode) => {
+export const formatDetailedLocation = (location, code) => {
   if (!location) {
-    return fallbackCode || 'Chưa xếp vị trí cụ thể';
+    return code || 'Chưa xếp vị trí cụ thể';
   }
   
   const parts = [];
+  const locationName = location.locationName?.trim();
   if (location.zone) {
     parts.push(location.zone.trim());
   }
@@ -49,12 +50,11 @@ export const formatDetailedLocation = (location, fallbackCode) => {
   if (location.rack) {
     const cleanRack = String(location.rack).trim();
     parts.push(cleanRack.toLowerCase().startsWith('ô') || cleanRack.toLowerCase().startsWith('kệ') ? cleanRack : `Ô ${cleanRack}`);
-  } else if (location.locationName && !parts.some(p => location.locationName.includes(p))) {
-    parts.push(location.locationName.trim());
+  } else if (locationName && locationName !== location.locationCode && !parts.some(p => locationName.includes(p))) {
+    parts.push(locationName);
   }
 
   const prefix = parts.join(' - ');
-  const code = location.locationCode || fallbackCode;
 
   if (prefix && code) {
     if (prefix.includes(code)) return prefix;
@@ -132,7 +132,7 @@ export default function RepairOrderCreate() {
           const brandName = brand ? brand.brandName : (model?.brandName || '');
           const serialNumber = inst.serialNumber || 'Chưa có serial';
           const locationCode = location?.locationCode || inst.locationCode || 'Chưa xếp vị trí';
-          const detailedLocation = formatDetailedLocation(location, inst.locationCode);
+          const detailedLocation = formatDetailedLocation(location);
           
           return {
             ...inst,
@@ -243,7 +243,9 @@ export default function RepairOrderCreate() {
       try {
         const instSerial = selectedInstrument?.serialNumber || "Chưa có serial";
         const instName = [selectedInstrument?.brandName, selectedInstrument?.modelName].filter(Boolean).join(" ") || "Đàn piano";
-        const locText = selectedInstrument?.detailedLocation || selectedInstrument?.locationCode || "Kho";
+        const locText = selectedInstrument
+          ? formatDetailedLocation(selectedInstrument.location, selectedInstrument.locationCode)
+          : "Kho";
         const orderId = createdOrder?.repairOrderId || createdOrder?.id;
         const orderCodeText = orderId ? ` (Mã đơn: #${orderId})` : "";
 
@@ -387,7 +389,7 @@ export default function RepairOrderCreate() {
                             <span>Vị trí cụ thể</span>
                             <strong>
                               <MapPin size={13} style={{ verticalAlign: 'middle', marginRight: 4, color: '#7c3aed' }} />
-                              {selectedInstrument.detailedLocation || selectedInstrument.locationCode}
+                              {selectedInstrument.detailedLocation}
                             </strong>
                           </div>
                           <div className="repair-selected-item">
@@ -452,7 +454,7 @@ export default function RepairOrderCreate() {
                                         </span>
                                         <span>
                                           <MapPin size={12} style={{ verticalAlign: 'middle', marginRight: 2 }} />
-                                          {inst.detailedLocation || inst.locationCode}
+                                          {inst.detailedLocation}
                                         </span>
                                       </div>
                                     </div>

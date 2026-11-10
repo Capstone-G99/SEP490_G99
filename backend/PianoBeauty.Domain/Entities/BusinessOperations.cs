@@ -1,6 +1,7 @@
 namespace PianoBeauty.Domain.Entities;
 
-public record RepairMaterialPick(long RepairPartId, long? SparePartLotId, int Quantity);
+public record RepairMaterialPick(long RepairPartId, long? SparePartLotId, int Quantity,
+    long? LegacySparePartId = null, long? LocationId = null);
 
 public class InstrumentPriceVersion
 {

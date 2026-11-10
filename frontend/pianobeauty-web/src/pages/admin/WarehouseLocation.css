@@ -665,6 +665,7 @@
 /* Tab Switcher */
 .wl-tabs-container {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 20px;
   border-bottom: 2px solid #e2e8f0;
@@ -675,6 +676,8 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  min-height: 44px;
   padding: 12px 20px;
   font-size: 13px;
   font-weight: 700;
@@ -697,6 +700,10 @@
   color: var(--primary, #7c3aed);
   border-bottom-color: var(--primary, #7c3aed);
   background: #ffffff;
+}
+
+.wl-tab-label-mobile {
+  display: none;
 }
 
 .wl-tab-pill {
@@ -1846,6 +1853,23 @@
   color: #6d28d9;
 }
 
+.wl-piano-slot.held,
+.wl-nocell-card.held {
+  background: #fffbeb;
+  border-color: #f59e0b;
+}
+
+.wl-status-pill.held,
+.wl-inspector-status.held {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.wl-status-pill.held {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .wl-piano-slot-name {
   font-size: 10px;
   color: #64748b;
@@ -2738,6 +2762,17 @@
 .wl-textarea {
   resize: vertical;
   font-family: inherit;
+}
+
+.wl-edit-modal .im-input[readonly] {
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.wl-edit-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
 }
 
 /* ============================================================
@@ -4043,4 +4078,174 @@
 .wl-empty-aisles-hint p {
   margin: 0;
   font-size: 13.5px;
+}
+
+/* Fit aisle cards to the available desktop content width, including when the
+   sidebar is expanded. Keep the paired left/right cells within each aisle. */
+@media (min-width: 769px) {
+  .warehouse-location-page .wl-instrument-zones-list {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    overflow: visible;
+    cursor: default;
+    padding: 12px;
+  }
+
+  .warehouse-location-page .wl-instrument-row-card {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .warehouse-location-page :is(.wl-inst-zone-block, .wl-inst-zone-title-area,
+    .wl-inst-zone-title-badge, .wl-inst-zone-info, .wl-zone-title-area) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .warehouse-location-page :is(.wl-zone-title-area, .wl-inst-zone-actions) {
+    flex-wrap: wrap;
+  }
+
+  .warehouse-location-page :is(.wl-inst-zone-name, .wl-zone-name) {
+    overflow-wrap: anywhere;
+  }
+
+  .warehouse-location-page .wl-instrument-row-card .wl-piano-slot-status {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .warehouse-location-page .wl-instrument-row-card .wl-status-pill {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+}
+
+.warehouse-location-page .wl-zone-content[hidden] { display: none; }
+.wl-zone-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  color: #475569;
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wl-zone-toggle:hover { color: #6d28d9; border-color: #c4b5fd; background: #f5f3ff; }
+.wl-zone-toggle:focus-visible { outline: 3px solid #c4b5fd; outline-offset: 2px; }
+
+.warehouse-location-page .wl-aisle-highlighted {
+  border-color: #7c3aed;
+  outline: 3px solid #c4b5fd;
+  outline-offset: 2px;
+  background: #faf5ff;
+  box-shadow: 0 4px 18px rgba(124, 58, 237, .16);
+  scroll-margin-block: 100px;
+}
+
+@media (max-width: 768px) {
+  .warehouse-location-page .personnel-main { height: 100dvh; scrollbar-gutter: auto; }
+  .warehouse-location-page .personnel-content { padding: 16px 12px; }
+
+  .wl-header { gap: 12px; margin-bottom: 12px; }
+  .wl-title-wrapper { gap: 9px; }
+  .wl-title-mark { min-height: 0; }
+  .wl-title-content h1 { margin: 0; font-size: clamp(18px, 5vw, 23px); }
+  .wl-actions { width: 100%; flex-wrap: wrap; gap: 8px; }
+  .wl-arrangement-menu { flex: 1; min-width: 0; }
+  .wl-arrangement-menu .wl-arrangement-trigger { width: 100%; }
+  .wl-arrangement-menu-panel { left: 0; right: auto; width: min(340px, calc(100vw - 24px)); box-sizing: border-box; }
+  .wl-actions:empty { display: none; }
+
+  .wl-tabs-container {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 14px;
+    padding: 4px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #f8fafc;
+  }
+
+  .wl-tab-item {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 56px;
+    margin: 0;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 12px;
+    text-align: center;
+    line-height: 1.2;
+  }
+
+  .wl-tab-item.active { background: #ede9fe; }
+  .wl-tab-item svg { flex-shrink: 0; }
+  .wl-tab-label-desktop { display: none; }
+  .wl-tab-label-mobile { display: block; }
+
+  .wl-map-container { padding: 10px; }
+  .wl-map-container.is-fullscreen { width: 100%; height: 100dvh; padding: 10px; }
+  .wl-map-header { gap: 12px; margin-bottom: 12px; padding-bottom: 12px; }
+  .wl-map-title-inner { font-size: 15px; }
+  .wl-map-title-dot { flex-shrink: 0; }
+  .wl-filter-actions { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .wl-search-box, .wl-filter-combobox { min-width: 0; }
+  .wl-search-box { min-height: 44px; box-sizing: border-box; }
+  .wl-search-box input, .wl-filter-combobox-search input { min-width: 0; font-size: 16px; }
+  .wl-filter-combobox-menu { box-sizing: border-box; min-width: 0; width: 100%; }
+  .wl-category-pill-group, .wl-legend { flex-wrap: wrap; gap: 6px; }
+  .wl-clear-filters-btn { justify-self: start; }
+
+  .wl-canvas { min-height: 0; padding: 6px; }
+  .wl-empty-state { padding: 20px 10px; }
+  .wl-instrument-hierarchy, .wl-sparepart-hierarchy, .wl-sp-aisles-container { gap: 10px; }
+  .wl-instrument-zones-list {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    overflow: visible;
+    padding: 8px;
+    cursor: default;
+  }
+
+  .wl-instrument-row-card { min-width: 0; padding: 10px; }
+  .wl-inst-zone-header, .wl-sp-zone-block, .wl-sp-aisle-block { padding: 10px; }
+  .wl-sp-aisle-header, .wl-rack-header { flex-wrap: wrap; gap: 8px; }
+  .wl-sp-hierarchy-actions { width: 100%; justify-content: flex-start; gap: 6px; }
+  .wl-sp-zone-subtitle { flex-basis: 100%; order: -1; }
+  .wl-sp-racks-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .wl-rack-frame, .wl-rack-title { min-width: 0; }
+  .wl-rack-header { padding: 8px 10px; }
+  .wl-rack-code-badge { white-space: normal; }
+  :is(.wl-zone-title-area, .wl-inst-zone-actions, .wl-rack-header-actions, .wl-aisle-badge) { min-width: 0; flex-wrap: wrap; }
+  :is(.wl-inst-zone-name, .wl-zone-name, .wl-aisle-badge strong, .wl-rack-title strong, .wl-rack-code-badge, .wl-piano-slot-cell) { overflow-wrap: anywhere; }
+  .wl-instrument-row-card .wl-piano-slot-status { max-width: 100%; min-width: 0; }
+  .wl-instrument-row-card .wl-status-pill { max-width: 100%; box-sizing: border-box; }
+  .wl-arrangement-guide { margin: 8px 0; padding: 8px; flex-wrap: wrap; }
+
+  :is(.wl-btn, .wl-zone-toggle, .wl-zone-delete-btn, .wl-row-action, .wl-cat-pill, .wl-sp-add-btn,
+    .wl-sp-add-btn.compact, .wl-rack-add-cell-btn, .wl-rack-history-btn, .wl-filter-combobox-trigger,
+    .wl-filter-combobox-option, .wl-clear-filters-btn) { min-height: 44px; }
+
+  .warehouse-location-page .wl-modal-overlay { padding: 8px; box-sizing: border-box; }
+  .warehouse-location-page .wl-modal-overlay .im-modal { max-height: calc(100dvh - 16px); }
+  .warehouse-location-page .wl-create-modal .im-form-row { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .warehouse-location-page .wl-create-modal .im-form-group { min-width: 0; }
+  .warehouse-location-page .wl-create-modal .im-input { box-sizing: border-box; min-height: 44px; font-size: 16px; }
+  .warehouse-location-page .wl-create-modal .im-modal-footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .warehouse-location-page .wl-create-modal .im-modal-footer .im-btn { width: 100%; min-height: 44px; }
+  .wl-inspector-wrapper .wl-inspector-card { max-height: calc(100dvh - 24px); }
 }

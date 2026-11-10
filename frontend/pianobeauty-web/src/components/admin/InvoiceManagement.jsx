@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { createPortal } from "react-dom";
 import {
@@ -42,12 +42,56 @@ import {
   FilePlus,
   ExternalLink,
 } from "lucide-react";
-import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice, validateInvoiceFileName } from "../../services/invoiceService";
+import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice, validateInvoiceFileName, getInvoiceReceivedQuantities, getInvoiceExtraReceivedItems } from "../../services/invoiceService";
 import { salesContractService, cleanContainerName } from "../../services/salesContractService";
 import { notificationService } from "../../services/notificationService";
 import modal from "../../services/modalService";
+import MobileSelect from "../common/MobileSelect.jsx";
+import InvoiceCompensationBadge from "./InvoiceCompensationBadge.jsx";
+import InvoiceOverviewAmount from "./InvoiceOverviewAmount.jsx";
+import { findInvoiceReceivingRecord, getInvoiceReceivingStatus } from "../../services/invoiceReceivingLifecycle.js";
 import "./SalesContractManagement.css";
 import "./InvoiceManagement.css";
+
+const INVOICE_FILTER_OPTIONS = [{ value: "", label: "Tất cả trạng thái" }, { value: "PendingConfirmation", label: "Chờ xác nhận" }, { value: "WaitingDelivery", label: "Chờ giao hàng" }, { value: "ApproachingPort", label: "Đơn sắp đến cảng" }, { value: "ArrivedAtPort", label: "Đơn hàng đã đến cảng" }, { value: "ContainerAtWarehouse", label: "Container đã đến kho" }, { value: "AwaitingReceiving", label: "Chờ nhập kho" }, { value: "Completed", label: "Hoàn tất" }, { value: "Cancelled", label: "Đã hủy" }];
+
+function InvoiceItemReceivingBadge({ received, expected, shortageResolution }) {
+  if (received === 0) {
+    if (shortageResolution === "compensation") return <span className="inv-badge inv-badge-discrepancy">Chờ giao bù</span>;
+    if (shortageResolution === "deduct") return <span className="inv-badge inv-badge-mismatch">Đã khấu trừ</span>;
+    return <span className="inv-badge inv-badge-shortage">Chưa nhận</span>;
+  }
+  if (received < expected) {
+    return <span className="inv-badge inv-badge-discrepancy">Nhận một phần ({received}/{expected})</span>;
+  }
+  return <span className="inv-badge inv-badge-matched">Đã nhận</span>;
+}
+
+function renderInvoiceTotal(viewingInvoice) {
+  const isDeducted =
+    viewingInvoice.shortageResolution === "deduct" ||
+    Number(viewingInvoice.shortageDeductedAmount || 0) > 0 ||
+    (viewingInvoice.finalTotalAmount != null && Number(viewingInvoice.finalTotalAmount) < Number(viewingInvoice.totalAmount));
+  const orig = Number(viewingInvoice.totalAmount || 0);
+  const finalVal = Number(viewingInvoice.finalTotalAmount || orig);
+  if (isDeducted && orig > 0 && finalVal < orig) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
+        <div style={{ textDecoration: "line-through", color: "#94a3b8", fontSize: "12px", fontWeight: 500 }}>
+          ¥{orig.toLocaleString()}
+        </div>
+        <div style={{ color: "#166534", fontWeight: 800, fontSize: "14px" }}>
+          ¥{finalVal.toLocaleString()}
+        </div>
+        <span style={{ fontSize: "10.5px", color: "#b45309", fontWeight: 600 }}>
+          (Đã khấu trừ -¥{(orig - finalVal).toLocaleString()})
+        </span>
+      </div>
+    );
+  }
+  return <span>¥{orig.toLocaleString()}</span>;
+}
+
 
 export const createEmptyPaymentNote = () => ({
   title: "Ghi chú thanh toán",
@@ -120,13 +164,30 @@ export function InvoiceManagement({
 
   // Pagination for main table
   const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 10;
+  const [isMobileView, setIsMobileView] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches);
+  const listPageSize = isMobileView ? 3 : 10;
+  const InvoiceOverview = isMobileView ? "div" : "table";
+  const InvoiceOverviewBody = isMobileView ? "div" : "tbody";
+  const InvoiceOverviewRow = isMobileView ? "article" : "tr";
+  const InvoiceOverviewCell = isMobileView ? "div" : "td";
 
   // Modals state - Mặc định khi chuyển tab Hóa đơn thương mại sẽ xem danh sách (list) thay vì xem chi tiết
   const [viewingInvoice, setViewingInvoice] = useState(initialInvoiceToView || null);
   const [viewingDocPage, setViewingDocPage] = useState(1);
+  const [docSearch, setDocSearch] = useState("");
   const [isExportingOriginal, setIsExportingOriginal] = useState(false);
-  const DOC_PAGE_SIZE = 10;
+  const docPageSize = isMobileView ? 3 : 10;
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 768px)");
+    const update = () => setIsMobileView(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, statusFilter, listPageSize]);
+  useEffect(() => { setViewingDocPage(1); }, [docPageSize, viewingInvoice, docSearch]);
+  useEffect(() => { setDocSearch(""); }, [viewingInvoice?.invoiceId, viewingInvoice?.invoiceNo]);
 
   const handleBackToList = () => {
     setViewingInvoice(null);
@@ -319,18 +380,7 @@ export function InvoiceManagement({
     setPaymentNoteData({ ...paymentNoteData, groups: newGroups });
   };
 
-  const getReceivingRecord = (inv) => {
-    const invoiceNo = String(inv?.invoiceNo || "");
-    const invoiceId = inv?.invoiceId || inv?.id;
-
-    const matches = receivingRecords.filter((record) =>
-      (invoiceNo && String(record.invoiceNo || "") === invoiceNo)
-      || (invoiceId != null && String(record.sourceInvoiceId || "") === String(invoiceId))
-    );
-    if (matches.length === 0) return null;
-    const completed = matches.find((r) => r.status === "Completed" || r.status === "PartiallyReceived");
-    return completed || matches[0];
-  };
+  const getReceivingRecord = inv => findInvoiceReceivingRecord(inv, receivingRecords);
 
   const hasReceivingRecord = (inv) => Boolean(getReceivingRecord(inv));
 
@@ -339,14 +389,8 @@ export function InvoiceManagement({
     if (inv.status === "Cancelled" || contract?.status === "Cancelled") return "Cancelled";
     if (inv.status === "Completed" || contract?.status === "Completed") return "Completed";
 
-    // Khi tạo Phiếu nhập kho thì Invoice chuyển trạng thái sang Chờ nhập kho (AwaitingReceiving)
-    if (
-      inv.status === "AwaitingReceiving" ||
-      inv.status === "WaitingReceiving" ||
-      (hasReceivingRecord(inv) && inv.status !== "Completed")
-    ) {
-      return "AwaitingReceiving";
-    }
+    const receivingStatus = getInvoiceReceivingStatus(inv, receivingRecords);
+    if (receivingStatus) return receivingStatus;
 
     if (inv.status === "ContainerAtWarehouse" || contract?.status === "ContainerAtWarehouse") return "ContainerAtWarehouse";
     if (inv.status === "ArrivedAtPort" || contract?.status === "ArrivedAtPort") return "ArrivedAtPort";
@@ -502,54 +546,7 @@ export function InvoiceManagement({
           </button>
         )}
 
-        {(inv.compensationStatus === "PendingCompensation" || (inv.pendingCompensationItems && inv.pendingCompensationItems.length > 0)) && (() => {
-          let count = 0;
-          if (Array.isArray(inv.pendingCompensationItems) && inv.pendingCompensationItems.length > 0) {
-            count = inv.pendingCompensationItems.length;
-          } else if (inv.receivingRecordJson) {
-            try {
-              const rec = typeof inv.receivingRecordJson === "string" ? JSON.parse(inv.receivingRecordJson) : inv.receivingRecordJson;
-              count = rec?.pendingCompensationItems?.length || rec?.missingItems?.length || rec?.shortageCount || 0;
-            } catch {}
-          }
-          if (!count && inv.compensationNote) {
-            const m = String(inv.compensationNote).match(/(\d+)\s*(sản phẩm|cây)/i);
-            if (m) count = parseInt(m[1], 10);
-          }
-          if (!count && inv.shortageCount) {
-            count = Number(inv.shortageCount);
-          }
-          if (!count && Array.isArray(receivingRecords)) {
-            const rec = receivingRecords.find((r) =>
-              (r.invoiceNo && String(r.invoiceNo).toLowerCase() === String(inv.invoiceNo).toLowerCase()) ||
-              (inv.receivingRecordId && Number(r.receivingRecordId) === Number(inv.receivingRecordId))
-            );
-            if (rec) count = rec.pendingCompensationItems?.length || rec.missingItems?.length || rec.shortageCount || 0;
-          }
-          const displayCount = count > 0 ? count : 1;
-
-          return (
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "3px",
-                fontSize: "11px",
-                fontWeight: 700,
-                color: "#b45309",
-                background: "#fffbeb",
-                padding: "2px 6px",
-                borderRadius: "4px",
-                border: "1px dashed #f59e0b",
-                whiteSpace: "nowrap",
-              }}
-              title={`Nhà cung cấp giao thiếu ${displayCount} sản phẩm. Đã ghi nhận chuyển sang lần nhập sau để giao bù.`}
-            >
-              <AlertCircle size={11} />
-              Chờ giao bù (${displayCount} sản phẩm)
-            </span>
-          );
-        })()}
+        <InvoiceCompensationBadge invoice={inv} receivingRecords={receivingRecords} />
 
         {inv.shortageResolution === "deduct" && (
           <span
@@ -718,10 +715,12 @@ export function InvoiceManagement({
     });
   }, [invoices, contracts, searchQuery, statusFilter]);
 
-  const totalPages = Math.ceil(filteredInvoices.length / PAGE_SIZE) || 1;
+  const totalPages = Math.ceil(filteredInvoices.length / listPageSize) || 1;
+  const invoicePageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1)
+    .filter(page => !isMobileView || totalPages <= 5 || page === 1 || page === totalPages || Math.abs(page - currentPage) <= 1);
   const paginatedInvoices = useMemo(() => {
-    return filteredInvoices.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  }, [filteredInvoices, currentPage]);
+    return filteredInvoices.slice((currentPage - 1) * listPageSize, currentPage * listPageSize);
+  }, [filteredInvoices, currentPage, listPageSize]);
 
   // Confirm Invoice -> WaitingDelivery & contract -> InvoiceConfirmed
   const handleConfirmInvoice = async (inv) => {
@@ -1126,10 +1125,26 @@ export function InvoiceManagement({
 
   // Invoice Doc Viewer Paginated Items
   const docItems = viewingInvoice?.items || [];
-  const totalDocPages = Math.ceil(docItems.length / DOC_PAGE_SIZE) || 1;
+  const docReceipt = getReceivingRecord(viewingInvoice);
+  const shortageResolution = viewingInvoice?.shortageResolution || docReceipt?.shortageResolution;
+  const extraReceivedItems = getInvoiceExtraReceivedItems(viewingInvoice, docReceipt);
+  const receivedQuantities = useMemo(() => getInvoiceReceivedQuantities(viewingInvoice, docReceipt), [viewingInvoice, docReceipt]);
+  const receivedQuantityByItem = receivedQuantities && new Map(docItems.map((item, index) => [item, receivedQuantities[index]]));
+  const filteredDocItems = useMemo(() => {
+    const normalize = value => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().replace(/\s+/g, " ").trim();
+    const query = normalize(docSearch);
+    if (!query) return docItems;
+    const terms = query.split(" ");
+    return docItems.filter(item => {
+      const text = normalize([item.serialNo, item.modelNo, item.maker, item.usedInstrument, item.name, item.type].filter(Boolean).join(" "));
+      return terms.every(term => text.includes(term));
+    });
+  }, [docItems, docSearch]);
+  const totalDocPages = Math.ceil(filteredDocItems.length / docPageSize) || 1;
   const paginatedDocItems = useMemo(() => {
-    return docItems.slice((viewingDocPage - 1) * DOC_PAGE_SIZE, viewingDocPage * DOC_PAGE_SIZE);
-  }, [docItems, viewingDocPage]);
+    return filteredDocItems.slice((viewingDocPage - 1) * docPageSize, viewingDocPage * docPageSize);
+  }, [filteredDocItems, viewingDocPage, docPageSize]);
+  const docEmptyMessage = docSearch.trim() ? `Không tìm thấy sản phẩm phù hợp với "${docSearch.trim()}".` : "Chưa có sản phẩm trong Invoice.";
 
   return (
     <div className={`inv-container ${viewingInvoice ? "inv-commercial-document-view" : ""}`}>
@@ -1169,7 +1184,7 @@ export function InvoiceManagement({
         <div className="inv-header-info">
           <h3>
             <Receipt size={24} color="#7c3aed" />
-            Hóa Đơn Thương Mại (Commercial Invoice)
+            Quản lý Commercial Invoice
           </h3>
         </div>
       </div>
@@ -1199,24 +1214,13 @@ export function InvoiceManagement({
         </div>
 
         <div className="inv-filters-group">
-          <select
-            className="inv-select"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-          >
-            <option value="">Tất cả trạng thái</option>
-            <option value="PendingConfirmation">1. Chờ xác nhận</option>
-            <option value="WaitingDelivery">2. Chờ giao hàng</option>
-            <option value="ApproachingPort">3. Đơn sắp đến cảng</option>
-            <option value="ArrivedAtPort">4. Đơn hàng đã đến cảng</option>
-            <option value="ContainerAtWarehouse">5. Container đã đến kho</option>
-            <option value="AwaitingReceiving">6. Chờ nhập kho</option>
-            <option value="Completed">Hoàn tất</option>
-            <option value="Cancelled">Đã hủy</option>
-          </select>
+          {isMobileView ? (
+            <MobileSelect label="Lọc trạng thái Commercial Invoice" value={statusFilter} onChange={setStatusFilter} options={INVOICE_FILTER_OPTIONS} />
+          ) : (
+            <select className="inv-select" aria-label="Lọc trạng thái Commercial Invoice" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+              {INVOICE_FILTER_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          )}
 
           {(searchQuery || statusFilter) && (
             <button
@@ -1234,11 +1238,15 @@ export function InvoiceManagement({
       </div>
 
       {/* Invoices Table */}
-      <div className="inv-table-card">
-        <table className="inv-table">
-          <thead>
+      <div className={`inv-table-card ${isMobileView ? "inv-mobile-cards-panel" : ""}`}>
+        <div className="inv-list-table-scroll">
+        <InvoiceOverview className={isMobileView ? "inv-mobile-overview" : `inv-table${filteredInvoices.length === 0 ? " inv-table-empty" : ""}`}>
+          {!isMobileView && <colgroup>
+            {[4, 12, 13, 11, 12, 9, 12, 12, 15].map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}
+          </colgroup>}
+          {!isMobileView && <thead>
             <tr>
-              <th style={{ width: "50px", textAlign: "center" }}>STT</th>
+              <th style={{ textAlign: "center" }}>STT</th>
               <th>Mã Commercial Invoice</th>
               <th>Hợp Đồng Ngoại Thương</th>
               <th>Nhà Cung Cấp</th>
@@ -1248,33 +1256,33 @@ export function InvoiceManagement({
               <th style={{ textAlign: "center" }}>Trạng thái</th>
               <th style={{ textAlign: "center" }}>Thao Tác</th>
             </tr>
-          </thead>
-          <tbody>
+          </thead>}
+          <InvoiceOverviewBody className={isMobileView ? "inv-mobile-card-list" : undefined} role={isMobileView ? "list" : undefined} aria-label={isMobileView ? "Danh sách Commercial Invoice" : undefined}>
             {paginatedInvoices.length === 0 ? (
-              <tr>
-                <td colSpan={9} style={{ textAlign: "center", padding: "40px 20px", color: "#64748b" }}>
+              <InvoiceOverviewRow className="inv-mobile-empty">
+                <InvoiceOverviewCell colSpan={isMobileView ? undefined : 9} style={{ textAlign: "center", padding: "40px 20px", color: "#64748b" }}>
                   <Receipt size={36} color="#cbd5e1" style={{ margin: "0 auto 10px auto", display: "block" }} />
                   <strong>Chưa có Commercial Invoice nào.</strong>
                   <p style={{ margin: "6px 0 0 0", fontSize: "13px", color: "#64748b" }}>
-                    Nhấp nút "Import Commercial Invoice" ở góc trên bên phải để tải file PDF / Excel hóa đơn thương mại từ nhà cung cấp.
+                    Import Commercial Invoice từ Sales Contract tương ứng để bắt đầu đối chiếu.
                   </p>
-                </td>
-              </tr>
+                </InvoiceOverviewCell>
+              </InvoiceOverviewRow>
             ) : (
               paginatedInvoices.map((inv, idx) => {
-                const globalIndex = (currentPage - 1) * PAGE_SIZE + idx + 1;
+                const globalIndex = (currentPage - 1) * listPageSize + idx + 1;
                 const contract = contracts.find((c) => c.contractNo === inv.contractNo || c.contractId === inv.contractId);
 
                 return (
-                  <tr key={inv.invoiceId}>
-                    <td style={{ textAlign: "center", color: "#64748b", fontWeight: 600 }}>{globalIndex}</td>
-                    <td>
+                  <InvoiceOverviewRow key={inv.invoiceId} className={isMobileView ? "inv-mobile-list-card" : undefined} role={isMobileView ? "listitem" : undefined} aria-label={isMobileView ? inv.invoiceNo : undefined}>
+                    <InvoiceOverviewCell className="inv-mobile-index" style={{ textAlign: "center", color: "#64748b", fontWeight: 600 }}>{globalIndex}</InvoiceOverviewCell>
+                    <InvoiceOverviewCell className="inv-mobile-number">
                       <b style={{ color: "#7c3aed", fontSize: "14px" }}>{inv.invoiceNo}</b>
                       {inv.items?.length > 0 && (
                         <div style={{ fontSize: "11px", color: "#94a3b8" }}>{inv.items.length} dòng sản phẩm</div>
                       )}
-                    </td>
-                    <td>
+                    </InvoiceOverviewCell>
+                    <InvoiceOverviewCell className="inv-mobile-field inv-mobile-contract" data-label="Hợp đồng liên kết">
                       <button
                         type="button"
                         className="inv-badge inv-badge-contract"
@@ -1307,8 +1315,8 @@ export function InvoiceManagement({
                         <span>{inv.contractNo || "Chưa gán"}</span>
                         {inv.contractNo && <ExternalLink size={11} style={{ opacity: 0.7 }} />}
                       </button>
-                    </td>
-                    <td>
+                    </InvoiceOverviewCell>
+                    <InvoiceOverviewCell className="inv-mobile-field inv-mobile-supplier" data-label="Bên bán">
                       {(() => {
                         const matchedSupplier = (suppliers || []).find(
                           (s) => s.supplierName?.trim().toLowerCase() === inv.sellerName?.trim().toLowerCase() ||
@@ -1340,83 +1348,23 @@ export function InvoiceManagement({
                           </button>
                         );
                       })()}
-                    </td>
-                    <td>
+                    </InvoiceOverviewCell>
+                    <InvoiceOverviewCell className="inv-mobile-field inv-mobile-route" data-label="Vận chuyển">
                       <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "12px" }}>
                         <span style={{ color: "#475569" }}>{inv.portOfLoading || "YOKOHAMA"}</span>
                         <ArrowRight size={13} color="#94a3b8" />
                         <span style={{ fontWeight: 600, color: "#0f172a" }}>{inv.portOfDischarge || "CAT LAI"}</span>
                       </div>
                       <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>{cleanContainerName(inv.containerName || inv.containerDetails)}</div>
-                    </td>
-                    <td>{inv.invoiceDate}</td>
-                    <td style={{ textAlign: "right" }}>
-                      {(() => {
-                        const rec = getReceivingRecord(inv);
-                        const isDeducted =
-                          inv.shortageResolution === "deduct" ||
-                          rec?.shortageResolution === "deduct" ||
-                          Number(inv.shortageDeductedAmount || rec?.shortageDeductedAmount || 0) > 0 ||
-                          (inv.finalTotalAmount != null && Number(inv.finalTotalAmount) < Number(inv.totalAmount));
-
-                        const originalAmount = Number(inv.totalAmount || rec?.baseAmount || 0);
-                        const finalAmount = Number(inv.finalTotalAmount || rec?.finalTotalAmount || originalAmount);
-
-                        if (isDeducted && originalAmount > 0 && finalAmount < originalAmount) {
-                          return (
-                            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px" }}>
-                              {/* Gạch đi giá trị cũ */}
-                              <div
-                                style={{
-                                  textDecoration: "line-through",
-                                  color: "#94a3b8",
-                                  fontSize: "12px",
-                                  fontWeight: 500,
-                                }}
-                                title="Tổng giá trị ban đầu trước khi khấu trừ"
-                              >
-                                ¥{originalAmount.toLocaleString()}
-                              </div>
-                              {/* Hiển thị giá trị cuối cùng sau khấu trừ */}
-                              <div
-                                style={{
-                                  color: "#166534",
-                                  fontWeight: 700,
-                                  fontSize: "13.5px",
-                                }}
-                                title="Giá trị cuối cùng sau khi khấu trừ hàng thiếu"
-                              >
-                                ¥{finalAmount.toLocaleString()}
-                              </div>
-                              <span
-                                style={{
-                                  fontSize: "10px",
-                                  color: "#b45309",
-                                  background: "#fef3c7",
-                                  border: "1px solid #fde68a",
-                                  padding: "1px 5px",
-                                  borderRadius: "4px",
-                                  fontWeight: 600,
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                Đã khấu trừ -¥{(originalAmount - finalAmount).toLocaleString()}
-                              </span>
-                            </div>
-                          );
-                        }
-
-                        return (
-                          <div style={{ fontWeight: 700, color: "#166534" }}>
-                            ¥{originalAmount.toLocaleString()}
-                          </div>
-                        );
-                      })()}
-                    </td>
-                    <td style={{ textAlign: "center" }}>
+                    </InvoiceOverviewCell>
+                    <InvoiceOverviewCell className="inv-mobile-field" data-label="Ngày Invoice">{inv.invoiceDate}</InvoiceOverviewCell>
+                    <InvoiceOverviewCell className="inv-mobile-field inv-mobile-amount" data-label="Tổng trị giá" style={{ textAlign: "right" }}>
+                      <InvoiceOverviewAmount invoice={inv} receipt={getReceivingRecord(inv)} />
+                    </InvoiceOverviewCell>
+                    <InvoiceOverviewCell className="inv-mobile-status" style={{ textAlign: "center" }}>
                       {renderInvoiceStatus(inv, contract)}
-                    </td>
-                    <td style={{ textAlign: "center" }}>
+                    </InvoiceOverviewCell>
+                    <InvoiceOverviewCell className="inv-mobile-actions" style={{ textAlign: "center" }}>
                       {(() => {
                         const effectiveStatus = getEffectiveInvoiceStatus(inv, contract);
                         return (
@@ -1506,7 +1454,7 @@ export function InvoiceManagement({
 
                                 {/* GIAI ĐOẠN 2.5: Đơn sắp đến cảng -> Nút Đơn đã đến cảng + Giả lập mốc 3 ngày / 1 ngày */}
                                 {effectiveStatus === "ApproachingPort" && (
-                                  <div style={{ display: "inline-flex", flexDirection: "column", gap: "4px", alignItems: "flex-start" }}>
+                                  <div className="inv-port-arrival-actions" style={{ display: "inline-flex", flexDirection: "column", gap: "4px", alignItems: "flex-start" }}>
                                     <button
                                       type="button"
                                       className="sbm-btn sbm-btn-sm"
@@ -1526,7 +1474,7 @@ export function InvoiceManagement({
                                     >
                                       <Anchor size={13} /> Đơn đã đến cảng
                                     </button>
-                                    <div style={{ display: "inline-flex", gap: "4px" }}>
+                                    <div className="inv-port-countdown-tags" style={{ display: "inline-flex", gap: "4px" }}>
                                       <button
                                         type="button"
                                         style={{
@@ -1613,7 +1561,7 @@ export function InvoiceManagement({
                                 )}
 
                                 {/* GIAI ĐOẠN 5: Chờ nhập kho -> Button Xem Phiếu Nhập Kho */}
-                                {(effectiveStatus === "AwaitingReceiving" || hasReceivingRecord(inv)) && effectiveStatus !== "Completed" && (
+                                {hasReceivingRecord(inv) && effectiveStatus !== "Completed" && (
                                   <button
                                     type="button"
                                     className="sbm-btn sbm-btn-sm"
@@ -1709,30 +1657,22 @@ export function InvoiceManagement({
                           </div>
                         );
                       })()}
-                    </td>
-                  </tr>
+                    </InvoiceOverviewCell>
+                  </InvoiceOverviewRow>
                 );
               })
             )}
-          </tbody>
-        </table>
+          </InvoiceOverviewBody>
+        </InvoiceOverview>
+        </div>
 
         {/* Pagination Bar */}
-        {totalPages > 1 && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "12px 20px",
-              borderTop: "1px solid #e2e8f0",
-              background: "#ffffff",
-            }}
-          >
+        {filteredInvoices.length > 0 && (
+          <div className="inv-pagination">
             <span style={{ fontSize: "13px", color: "#64748b" }}>
               Trang {currentPage} / {totalPages} (Tổng số {filteredInvoices.length} Invoice)
             </span>
-            <div style={{ display: "flex", gap: "6px" }}>
+            <div className="inv-pagination-controls">
               <button
                 type="button"
                 className="sbm-btn sbm-btn-outline sbm-btn-sm"
@@ -1741,16 +1681,21 @@ export function InvoiceManagement({
               >
                 <ChevronLeft size={14} /> Trước
               </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+              {invoicePageNumbers.map((p, index) => (
+                <Fragment key={p}>
+                  {index > 0 && p > invoicePageNumbers[index - 1] + 1 && <span aria-hidden="true">…</span>}
                 <button
                   key={p}
                   type="button"
                   className={`sbm-btn sbm-btn-sm ${p === currentPage ? "sbm-btn-primary" : "sbm-btn-outline"}`}
                   style={{ minWidth: "30px", padding: "4px 8px" }}
+                  aria-label={`Trang Invoice ${p}`}
+                  aria-current={p === currentPage ? "page" : undefined}
                   onClick={() => setCurrentPage(p)}
                 >
                   {p}
                 </button>
+                </Fragment>
               ))}
               <button
                 type="button"
@@ -1768,7 +1713,7 @@ export function InvoiceManagement({
       {/* ================= MODAL 1: RECONCILIATION MATRIX (BẢNG ĐỐI CHIẾU THỪA THIẾU NHẦM LẪN) ================= */}
       {reconcileData && (
         <div className="inv-modal-overlay" onClick={() => setReconcileData(null)}>
-          <div className="inv-modal-container" style={{ width: "min(1280px, 98vw)", maxWidth: "98vw" }} onClick={(e) => e.stopPropagation()}>
+          <div className="inv-modal-container" onClick={(e) => e.stopPropagation()}>
             <div className="inv-modal-header">
               <h4>
                 <GitCompare size={18} color="#4f46e5" />
@@ -2364,7 +2309,7 @@ export function InvoiceManagement({
       {/* ================= MODAL 2: IMPORT INVOICE & REAL-TIME RECONCILIATION PREVIEW ================= */}
       {isImportModalOpen && (
         <div className="inv-modal-overlay" onClick={() => setIsImportModalOpen(false)}>
-          <div className="inv-modal-container" style={{ maxWidth: "1050px" }} onClick={(e) => e.stopPropagation()}>
+          <div className="inv-modal-container inv-import-modal" style={{ maxWidth: "1050px" }} onClick={(e) => e.stopPropagation()}>
             <div className="inv-modal-header">
               <h4>
                 <Upload size={18} color="#7c3aed" />
@@ -2382,6 +2327,7 @@ export function InvoiceManagement({
             <div className="inv-modal-body">
               {/* Target Contract Selector */}
               <div
+                className="inv-import-target"
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -2521,7 +2467,7 @@ export function InvoiceManagement({
               {/* Instant Reconciliation Preview */}
               {importPreview && importReconciliation && (
                 <div style={{ border: "1px solid #e2e8f0", borderRadius: "12px", padding: "16px", background: "#ffffff" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                  <div className="inv-import-preview-heading">
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       <FileCheck size={20} color="#166534" />
                       <strong style={{ fontSize: "15px", color: "#0f172a" }}>
@@ -2587,7 +2533,7 @@ export function InvoiceManagement({
                   </div>
 
                   {/* First 5 Preview Rows */}
-                  <div style={{ maxHeight: "200px", overflowY: "auto", border: "1px solid #f1f5f9", borderRadius: "8px" }}>
+                  <div className="inv-import-table-scroll">
                     <table className="inv-table" style={{ fontSize: "12px" }}>
                       <thead>
                         <tr style={{ background: "#f8fafc" }}>
@@ -2663,19 +2609,23 @@ export function InvoiceManagement({
       {/* ================= MODAL 3: INVOICE DOCUMENT VIEWER (COMMERCIAL INVOICE OFFICIAL FORMAT) ================= */}
       {viewingInvoice && (
         <div className="inv-document-page-view">
-          <nav className="workflow-breadcrumb" aria-label="Breadcrumb">
-            <button type="button" onClick={handleBackToList}>Commercial Invoice</button>
-            <ChevronRight size={14} />
-            <span>{viewingInvoice.invoiceNo}</span>
-          </nav>
           <div className="inv-document-page-shell">
             <div className="inv-document-detail-header">
-              <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+              <div className="inv-document-header-title">
                 <h2 style={{ margin: 0 }}>
                   <Receipt size={20} color="#7c3aed" />
-                  Văn Bản Hóa Đơn Thương Mại (Commercial Invoice): {viewingInvoice.invoiceNo}
+                  Commercial Invoice: {viewingInvoice.invoiceNo}
                 </h2>
                 {invoices.length > 1 && (
+                  isMobileView ? <MobileSelect
+                    label="Chuyển Invoice"
+                    value={String(viewingInvoice.invoiceId || viewingInvoice.invoiceNo)}
+                    options={invoices.map(invoice => ({ value: String(invoice.invoiceId || invoice.invoiceNo), label: `Invoice: ${invoice.invoiceNo}` }))}
+                    onChange={value => {
+                      const selected = invoices.find(invoice => String(invoice.invoiceId || invoice.invoiceNo) === value);
+                      if (selected) setViewingInvoice(selected);
+                    }}
+                  /> :
                   <select
                     value={viewingInvoice.invoiceId || viewingInvoice.invoiceNo}
                     onChange={(e) => {
@@ -2707,7 +2657,7 @@ export function InvoiceManagement({
                   </select>
                 )}
               </div>
-              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <div className="inv-document-header-actions">
                 {(() => {
                   const linkedContract = contracts.find(
                     (c) =>
@@ -2779,7 +2729,7 @@ export function InvoiceManagement({
                   <div><span>Số hóa đơn</span><strong>{viewingInvoice.invoiceNo}</strong></div>
                   <div><span>Ngày hóa đơn</span><strong>{viewingInvoice.invoiceDate || "—"}</strong></div>
                   <div>
-                    <span>Hợp đồng liên kết</span>
+                    <span>Sales Contract liên kết</span>
                     {viewingInvoice.contractNo ? (
                       <button
                         type="button"
@@ -2803,7 +2753,7 @@ export function InvoiceManagement({
                           fontFamily: "monospace",
                           textDecoration: "underline",
                         }}
-                        title="Nhấp để chuyển sang Hợp đồng ngoại thương & xem chi tiết"
+                        title="Xem chi tiết Sales Contract liên kết"
                       >
                         <FileText size={13} />
                         {viewingInvoice.contractNo}
@@ -2854,11 +2804,66 @@ export function InvoiceManagement({
                   </section>
                 </div>
 
+                {extraReceivedItems.length > 0 && (
+                  <section className="inv-invoice-detail-card">
+                    <h3>Sản phẩm thực nhận ngoài Invoice</h3>
+                    {extraReceivedItems.map((item, index) => (
+                      <dl key={item.serialNo || index}>
+                        <div><dt>Sản phẩm</dt><dd>{[item.usedInstrument, item.maker, item.modelNo].filter(Boolean).join(" · ")}</dd></div>
+                        <div><dt>Serial</dt><dd>{item.serialNo || "—"}</dd></div>
+                        <div><dt>Số lượng</dt><dd>{item.quantity ?? 1}</dd></div>
+                        <div><dt>Vị trí lúc nhập</dt><dd>{item.locationLabelAtReceiving || "—"}</dd></div>
+                      </dl>
+                    ))}
+                  </section>
+                )}
+
                 <div className="inv-invoice-products-heading">
-                  <div><h3>Danh sách sản phẩm</h3><span>{docItems.length} sản phẩm</span></div>
+                  <div><h3>Danh sách sản phẩm</h3><span role="status">{docSearch.trim() ? `${filteredDocItems.length} / ${docItems.length}` : docItems.length} sản phẩm</span></div>
+                  <div className="inv-product-search">
+                    <Search size={16} aria-hidden="true" />
+                    <input
+                      type="search"
+                      aria-label="Tìm sản phẩm trong Invoice"
+                      placeholder="Tìm Serial, Model, Hãng, tên sản phẩm..."
+                      value={docSearch}
+                      onChange={event => setDocSearch(event.target.value)}
+                    />
+                    {docSearch && <button type="button" aria-label="Xóa tìm kiếm sản phẩm" onClick={() => setDocSearch("")}><X size={16} /></button>}
+                  </div>
                 </div>
 
                 {/* Items Table */}
+                {isMobileView ? (
+                  <>
+                    <div className="inv-product-card-list" role="list" aria-label="Danh sách sản phẩm Invoice">
+                      {paginatedDocItems.length === 0 ? <p className="inv-product-empty">{docEmptyMessage}</p> : paginatedDocItems.map((item, i) => (
+                        <article className="inv-product-card" role="listitem" key={i}>
+                          <header><span>#{(viewingDocPage - 1) * docPageSize + i + 1}</span><h4>{[item.maker, item.modelNo].filter(Boolean).join(" ") || item.name || item.usedInstrument || "Sản phẩm"}</h4></header>
+                          <p>{item.usedInstrument || item.type || "—"}</p>
+                          <dl>
+                            <div className="serial"><dt>Serial</dt><dd>{item.serialNo || "—"}</dd></div>
+                            <div><dt>Số lượng</dt><dd>{item.quantity ?? 1}</dd></div>
+                            <div><dt>Năm sản xuất</dt><dd>{item.year || "—"}</dd></div>
+                            <div><dt>Xuất xứ</dt><dd>{item.origin || "—"}</dd></div>
+                            {receivedQuantityByItem && (
+                              <div>
+                                <dt>Thực nhận</dt>
+                                <dd><InvoiceItemReceivingBadge received={receivedQuantityByItem.get(item)} expected={item.quantity ?? 1} shortageResolution={shortageResolution} /></dd>
+                              </div>
+                            )}
+                          </dl>
+                          <footer><span>Đơn giá</span><strong>¥{Number(item.price || 0).toLocaleString("vi-VN")}</strong></footer>
+                        </article>
+                      ))}
+                    </div>
+                    <div className="inv-mobile-document-total">
+                      <span>{viewingInvoice.containerDetails || "1 x 40ftHQ CONTAINER"}</span>
+                      <span>Tổng số lượng: <b>{viewingInvoice.totalUnits || 0} cây</b></span>
+                      <div><span>Tổng trị giá</span><div className="inv-mobile-total-money">{renderInvoiceTotal(viewingInvoice)}</div></div>
+                    </div>
+                  </>
+                ) : <div className="inv-invoice-table-scroll">
                 <table className="inv-doc-items-table">
                   <thead>
                     <tr>
@@ -2871,11 +2876,13 @@ export function InvoiceManagement({
                       <th style={{ width: "50px" }}>YEAR</th>
                       <th style={{ width: "50px" }}>ORIGIN</th>
                       <th style={{ width: "85px" }}>PRICE (JP YEN)</th>
+                      {receivedQuantityByItem && <th scope="col" className="inv-received-cell">THỰC NHẬN</th>}
                     </tr>
                   </thead>
                   <tbody>
+                    {paginatedDocItems.length === 0 && <tr><td colSpan={receivedQuantityByItem ? 10 : 9} className="inv-product-search-empty">{docEmptyMessage}</td></tr>}
                     {paginatedDocItems.map((item, i) => {
-                      const itemIdx = (viewingDocPage - 1) * DOC_PAGE_SIZE + i + 1;
+                      const itemIdx = (viewingDocPage - 1) * docPageSize + i + 1;
                       return (
                         <tr key={i}>
                           <td style={{ textAlign: "center" }}>{item.no || itemIdx}</td>
@@ -2887,6 +2894,11 @@ export function InvoiceManagement({
                           <td style={{ textAlign: "center" }}>{item.year || ""}</td>
                           <td style={{ textAlign: "center" }}>{item.origin || ""}</td>
                           <td style={{ textAlign: "right" }}>¥{Number(item.price || 0).toLocaleString()}</td>
+                          {receivedQuantityByItem && (
+                            <td className="inv-received-cell">
+                              <InvoiceItemReceivingBadge received={receivedQuantityByItem.get(item)} expected={item.quantity ?? 1} shortageResolution={shortageResolution} />
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -2899,53 +2911,34 @@ export function InvoiceManagement({
                       <td style={{ textAlign: "center" }}>{viewingInvoice.totalUnits} UNITS.</td>
                       <td colSpan={2} style={{ textAlign: "right" }}>C.I.F. TOTAL:</td>
                       <td style={{ textAlign: "right", color: "#166534" }}>
-                        {(() => {
-                          const isDeducted =
-                            viewingInvoice.shortageResolution === "deduct" ||
-                            Number(viewingInvoice.shortageDeductedAmount || 0) > 0 ||
-                            (viewingInvoice.finalTotalAmount != null && Number(viewingInvoice.finalTotalAmount) < Number(viewingInvoice.totalAmount));
-                          const orig = Number(viewingInvoice.totalAmount || 0);
-                          const finalVal = Number(viewingInvoice.finalTotalAmount || orig);
-                          if (isDeducted && orig > 0 && finalVal < orig) {
-                            return (
-                              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
-                                <div style={{ textDecoration: "line-through", color: "#94a3b8", fontSize: "12px", fontWeight: 500 }}>
-                                  ¥{orig.toLocaleString()}
-                                </div>
-                                <div style={{ color: "#166534", fontWeight: 800, fontSize: "14px" }}>
-                                  ¥{finalVal.toLocaleString()}
-                                </div>
-                                <span style={{ fontSize: "10.5px", color: "#b45309", fontWeight: 600 }}>
-                                  (Đã khấu trừ -¥{(orig - finalVal).toLocaleString()})
-                                </span>
-                              </div>
-                            );
-                          }
-                          return <span>¥{orig.toLocaleString()}</span>;
-                        })()}
+                        {renderInvoiceTotal(viewingInvoice)}
                       </td>
+                      {receivedQuantityByItem && <td />}
                     </tr>
                   </tfoot>
                 </table>
+                </div>}
 
                 {/* Doc Pagination Controls */}
                 {totalDocPages > 1 && (
-                  <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", marginBottom: "20px" }}>
-                    <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                  <div className="inv-doc-pagination">
+                    <div className="inv-pagination-controls">
                       <button
                         type="button"
                         className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                        aria-label="Trang sản phẩm trước"
                         disabled={viewingDocPage <= 1}
                         onClick={() => setViewingDocPage((p) => p - 1)}
                       >
                         <ChevronLeft size={13} />
                       </button>
                       <span style={{ fontSize: "12px", color: "#64748b" }}>
-                        Trang {viewingDocPage} / {totalDocPages}
+                        Trang {viewingDocPage} / {totalDocPages} · {filteredDocItems.length} sản phẩm
                       </span>
                       <button
                         type="button"
                         className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                        aria-label="Trang sản phẩm sau"
                         disabled={viewingDocPage >= totalDocPages}
                         onClick={() => setViewingDocPage((p) => p + 1)}
                       >
@@ -3002,7 +2995,7 @@ export function InvoiceManagement({
                 </button>
               )}
 
-              {viewingInvoice.status === "ContainerAtWarehouse" && !hasReceivingRecord(viewingInvoice) && (
+              {getEffectiveInvoiceStatus(viewingInvoice, contracts.find(c => c.contractNo === viewingInvoice.contractNo || c.contractId === viewingInvoice.contractId)) === "ContainerAtWarehouse" && !hasReceivingRecord(viewingInvoice) && (
                 <button
                   type="button"
                   className="sbm-btn"
@@ -3557,7 +3550,7 @@ export function InvoiceManagement({
                 </h4>
                 <div style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))",
                   gap: "12px",
                   fontSize: "13px"
                 }}>
@@ -3608,7 +3601,7 @@ export function InvoiceManagement({
                   </h4>
                   <div style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))",
                     gap: "12px",
                     fontSize: "13px"
                   }}>

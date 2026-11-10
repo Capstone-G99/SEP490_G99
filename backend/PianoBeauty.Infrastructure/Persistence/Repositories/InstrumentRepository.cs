@@ -165,6 +165,7 @@ public class InstrumentRepository : IInstrumentRepository
 
         var occupiedIds = await query
             .Select(i => i.LocationId!.Value)
+            .Concat(InstrumentLocationHolds.LocationIds(_context, excludeInstrumentId).Where(id => ids.Contains(id)))
             .Distinct()
             .ToListAsync(cancellationToken);
         return occupiedIds.ToHashSet();

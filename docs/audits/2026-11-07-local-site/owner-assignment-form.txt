@@ -1,0 +1,130 @@
+- complementary:
+  - generic: PianoBeauty
+  - navigation:
+    - link "Thống kê":
+      - /url: /admin-dashboard
+      - generic: Thống kê
+    - link "Quản lý Danh mục":
+      - /url: /master-data
+      - generic: Quản lý Danh mục
+    - link "Quản lý nhà cung cấp":
+      - /url: /supplier-management
+      - generic: Quản lý nhà cung cấp
+    - generic: Quản lý nhập hàng
+    - generic: Quản lý xuất hàng
+    - generic: Quản lý kho
+    - generic: Kiểm kê kho hàng
+    - link "Phân công kiểm kho":
+      - /url: /manager/inventory-task-assignment
+      - generic: Phân công kiểm kho
+    - generic: Quản lý sửa chữa
+    - link "Báo cáo":
+      - /url: /report
+      - generic: Báo cáo
+  - button "Đăng xuất khỏi hệ thống":
+    - strong: Đăng xuất
+    - generic: Thoát khỏi hệ thống
+  - button "Thu gọn thanh điều hướng" [expanded]:
+- main:
+  - button "Đóng mở thanh điều hướng":
+  - button "Thông báo":
+    - generic: "25"
+  - button "Mở trang quản lý hồ sơ":
+    - generic: manager
+    - generic: BUSINESS_OWNER
+    - generic "Đang hoạt động"
+  - button "Phân công kiểm kho":
+    - generic: Phân công kiểm kho
+  - heading "Phân công & Quản lý kiểm kê" [level=1]
+  - button "Giao nhiệm vụ kiểm kê" [active]:
+    - text: Giao nhiệm vụ kiểm kê
+  - paragraph: Tổng đợt kiểm kê
+  - strong: "0"
+  - paragraph: Chờ thực hiện
+  - strong: "0"
+  - paragraph: Đang kiểm kê
+  - strong: "0"
+  - paragraph: Chờ duyệt
+  - strong: "0"
+  - paragraph: Đã duyệt hoàn thành
+  - strong: "0"
+  - textbox "Tìm mã đợt, tên nhiệm vụ, nhân viên, vị trí..."
+  - combobox:
+    - option "Tất cả trạng thái" [selected]
+    - option "Chờ thực hiện"
+    - option "Đang kiểm kê"
+    - option "Chờ Owner duyệt"
+    - option "Đã duyệt"
+    - option "Yêu cầu kiểm lại"
+  - combobox:
+    - option "Tất cả kết quả" [selected]
+    - option "Có sự cố (Hỏng / Mất đàn)"
+    - option "Số lượng khớp 100%"
+  - table:
+    - rowgroup:
+      - row "Mã nhiệm vụ Nhiệm vụ & Vị trí kiểm kê Nhân viên phụ trách Hạn hoàn thành Trạng thái Kết quả phát hiện Thao tác":
+        - columnheader "Mã nhiệm vụ"
+        - columnheader "Nhiệm vụ & Vị trí kiểm kê"
+        - columnheader "Nhân viên phụ trách"
+        - columnheader "Hạn hoàn thành"
+        - columnheader "Trạng thái"
+        - columnheader "Kết quả phát hiện"
+        - columnheader "Thao tác"
+    - rowgroup:
+      - row "Không có nhiệm vụ kiểm kê nào phù hợp bộ lọc. Tạo nhiệm vụ mới":
+        - cell "Không có nhiệm vụ kiểm kê nào phù hợp bộ lọc. Tạo nhiệm vụ mới":
+          - paragraph: Không có nhiệm vụ kiểm kê nào phù hợp bộ lọc.
+          - button "Tạo nhiệm vụ mới":
+            - text: Tạo nhiệm vụ mới
+- dialog "Giao nhiệm vụ kiểm kê kho":
+  - heading "Giao nhiệm vụ kiểm kê kho" [level=2]
+  - button "Đóng form giao nhiệm vụ":
+  - region "Thông tin nhiệm vụ":
+    - heading "Thông tin nhiệm vụ" [level=3]:
+      - text: Thông tin nhiệm vụ
+    - generic: Tên nhiệm vụ
+    - textbox "Tên nhiệm vụ":
+      - /placeholder: "VD: Kiểm kê định kỳ Khu A & B..."
+    - generic: Nhân viên kho phụ trách *
+    - combobox "Nhân viên kho phụ trách *":
+      - option "-- Chọn nhân viên kho --" [selected]
+      - option "Local Warehouse Staff"
+    - generic: Hạn hoàn thành *
+    - textbox "Hạn hoàn thành *"
+    - generic: Ghi chú cho nhân viên
+    - textbox "Ghi chú cho nhân viên":
+      - /placeholder: Ghi chú nhắc nhở nhân viên lưu ý khi kiểm đếm...
+  - region "Phạm vi kiểm kê":
+    - heading "Phạm vi kiểm kê" [level=3]:
+      - text: Phạm vi kiểm kê
+    - generic: 0 vị trí đã chọn
+    - button "Tất cả (0)"
+    - button "Đàn & Phụ kiện (0)"
+    - button "Kệ linh kiện (0)"
+    - combobox "Lọc khu vực kiểm kê":
+      - option "Tất cả khu vực (Zone)" [selected]
+    - textbox "Tìm vị trí kiểm kê":
+      - /placeholder: Tìm dãy, khu vực, kệ...
+    - generic: Không tìm thấy khu vực - dãy nào phù hợp.
+    - generic: 📦
+    - strong: KỆ LƯU TRỮ LINH KIỆN
+    - generic: (0 kệ)
+    - generic: Không tìm thấy kệ linh kiện nào.
+    - text: "Đã chọn:"
+    - strong: "0"
+    - text: dãy •
+    - strong: "0"
+    - text: vị trí lưu kho
+    - generic: •
+    - strong: "0"
+    - text: cây đàn (0 mới, 0 cũ)
+    - generic: •
+    - strong: "0"
+    - text: thùng linh kiện
+  - strong: "0"
+  - text: vị trí đã chọn
+  - button "Hủy bỏ"
+  - button "Giao nhiệm vụ":
+    - text: Giao nhiệm vụ
+- button "Copy element":
+- button "Collapse toolbar" [expanded]:

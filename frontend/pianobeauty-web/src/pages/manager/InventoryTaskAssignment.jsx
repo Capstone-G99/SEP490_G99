@@ -1,3 +1,4 @@
+import { floorCategory } from '../../utils/warehouseFloorPlan';
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
@@ -54,6 +55,8 @@ import "./InventoryTaskAssignment.css";
 
 // Helpers to accurately determine Zone and Aisle matching WarehouseLocation
 export const getCategoryKey = (loc) => {
+  const mechanism = floorCategory(loc);
+  if (mechanism === 'ACOUSTIC' || mechanism === 'ELECTRIC') return mechanism;
   const z = String(loc?.zone || '').toUpperCase().trim();
   const d = String(loc?.description || '').toUpperCase().trim();
   const c = String(loc?.locationCode || '').toUpperCase().trim();
@@ -87,6 +90,8 @@ export const getInstrumentZoneName = (loc) => {
     return z;
   }
   const cat = getCategoryKey(loc);
+  if (cat === 'ACOUSTIC') return 'Khu vực Đàn cơ';
+  if (cat === 'ELECTRIC') return 'Khu vực Đàn điện';
   if (cat === 'USED') return 'Khu vực Đàn Cũ';
   if (cat === 'LIQUIDATION') return 'Khu vực Đàn Thanh Lý';
   if (cat === 'ACCESSORY') return 'Khu vực Phụ Kiện';

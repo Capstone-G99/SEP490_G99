@@ -20,7 +20,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
     private InventoryAuditTasksController Controller(long id, string role)
     {
-        var controller = new InventoryAuditTasksController(new InventoryAuditStore(new Environment { ContentRootPath = root }), db, new Actor(id));
+        var controller = new InventoryAuditTasksController(new InventoryAuditStore(db), db, new Actor(id));
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
         { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test")) } };
         return controller;
@@ -259,6 +259,35 @@ public sealed class InventoryAuditTasksTests : IDisposable
         var tasks = Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]!.AsArray();
         tasks.Should().ContainSingle();
         tasks[0]!["status"]!.ToString().Should().Be("approved");
+    }
+
+    [Fact]
+    public async Task TasksAndReportsAreStoredInDatabaseRows()
+    {
+        var id = await Assign();
+        var report = JsonNode.Parse("""{"instrumentResults":{"20":{"conditionStatus":"normal"}}}""")!.AsObject();
+        await Controller(7, "WAREHOUSE_STAFF").Submit(id, report);
+        db.ChangeTracker.Clear();
+        var row = await db.InventoryAuditTasks.SingleAsync();
+        row.TaskId.Should().Be(id);
+        row.StaffId.Should().Be(7);
+        row.CreatedById.Should().Be(1);
+        row.Status.Should().Be("submitted");
+        JsonNode.Parse(row.ReportsJson)!.AsArray().Should().ContainSingle();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["reports"]!.AsArray().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task EmptyDatabaseDoesNotReloadLegacyJsonFile()
+    {
+        await Assign();
+        Directory.CreateDirectory(Path.Combine(root, "App_Data"));
+        await File.WriteAllTextAsync(Path.Combine(root, "App_Data", "inventory-audit.json"),
+            """{"tasks":[{"id":"STALE-FILE","staffId":7,"createdById":1}],"reports":[]}""");
+        db.InventoryAuditTasks.RemoveRange(db.InventoryAuditTasks);
+        await db.SaveChangesAsync();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]!.AsArray().Should().BeEmpty();
+        (await db.Users.CountAsync()).Should().Be(3);
     }
 
     public void Dispose() { db.Dispose(); if (Directory.Exists(root)) Directory.Delete(root, true); }

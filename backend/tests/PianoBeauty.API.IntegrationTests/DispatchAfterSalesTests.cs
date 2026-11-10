@@ -124,6 +124,40 @@ public partial class BusinessOperationsTests
     }
 
     [Fact]
+    public async Task AfterSalesStaffCanConfirmInstrumentsAlreadyMovedToTheSameLiquidationArea()
+    {
+        await using var db = Database();
+        var id = await SeedAfterSales(db);
+        db.WarehouseLocations.Add(new WarehouseLocation
+        {
+            LocationId = 7, LocationCode = "TL-TEST", Zone = "Khu vực Đàn thanh lý", IsActive = true
+        });
+        await Save(db);
+        var sale = As(new DispatchOrdersController(db, new Actor(3)), "SALE_STAFF");
+        (await sale.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<OkObjectResult>();
+        var owner = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
+        (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<OkObjectResult>();
+
+        var repairOwner = As(new BusinessInventoryController(db, new Actor(1)), "BUSINESS_OWNER");
+        var tasks = await db.RepairOrders.OrderBy(r => r.RepairOrderId).ToListAsync();
+        foreach (var task in tasks)
+        {
+            task.Status = "PENDING_REVIEW";
+            await Save(db);
+            (await repairOwner.ReviewUnrepairableOrder(task.RepairOrderId, new(true), default)).Should().BeOfType<OkResult>();
+        }
+        (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.LocationId == 7 && i.Status == "PendingStorage");
+
+        var accessoryId = await db.OrderHandoverItems.Select(i => i.OrderHandoverItemId).SingleAsync();
+        var items = tasks.Select(t => new DispatchOrdersController.ReturnInspectionInput(t.InstrumentId, "Store", 7)).ToList();
+        var staff = As(new DispatchOrdersController(db, new Actor(2)), "WAREHOUSE_STAFF");
+        (await staff.StoreReturnedRepair(id, new(2, items, [new(accessoryId, 2)]), default)).Should().BeOfType<OkObjectResult>();
+        (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.LocationId == 7 && i.Status == "PendingDisposal");
+        (await db.InventoryTransactions.CountAsync(t => t.TransactionType == "RepairLiquidationTransfer")).Should().Be(2);
+        (await db.InventoryTransactions.CountAsync(t => t.TransactionType == "ReturnStored")).Should().Be(0);
+    }
+
+    [Fact]
     public async Task ReturnProgressAllowsOwnerAndAssignedStaffButDeniesSales()
     {
         await using var db = Database(); var id = await SeedAfterSales(db);

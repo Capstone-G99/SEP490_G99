@@ -1,0 +1,6 @@
+{
+  "PianoBeauty.API, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "D:\\SEP490_G99\\SEP490_G99\\backend\\PianoBeauty.API",
+  "PianoBeauty.Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "D:\\SEP490_G99\\SEP490_G99\\backend\\PianoBeauty.Application",
+  "PianoBeauty.Domain, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "D:\\SEP490_G99\\SEP490_G99\\backend\\PianoBeauty.Domain",
+  "PianoBeauty.Infrastructure, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "D:\\SEP490_G99\\SEP490_G99\\backend\\PianoBeauty.Infrastructure"
+}

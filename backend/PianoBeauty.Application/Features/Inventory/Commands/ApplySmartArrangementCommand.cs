@@ -43,7 +43,9 @@ public sealed class ApplySmartArrangementCommandHandler
         {
             var locations = await _uow.WarehouseLocations.GetActiveInstrumentLocationsForUpdateAsync(ct);
             var instruments = await _uow.Instruments.GetAllAsync();
-            var preview = SmartWarehouseArrangementPlanner.Build(locations, instruments);
+            var holds = await _uow.WarehouseLocations.GetInstrumentHoldsAsync(ct);
+            var preview = SmartWarehouseArrangementPlanner.Build(
+                locations.Where(location => holds?.ContainsKey(location.LocationId) != true).ToList(), instruments);
 
             if (!string.Equals(preview.PlanId, request.Dto.PlanId.Trim(), StringComparison.Ordinal))
             {

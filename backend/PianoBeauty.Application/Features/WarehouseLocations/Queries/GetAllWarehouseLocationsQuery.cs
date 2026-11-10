@@ -32,6 +32,7 @@ public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWareho
             cancellationToken);
         var partStock = await _repository.GetPartStockAsync(filteredLocations.Select(l => l.LocationId), cancellationToken)
             ?? Array.Empty<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>();
+        var holds = await _repository.GetInstrumentHoldsAsync(cancellationToken);
 
         var containersByLocation = containerTuples
             .GroupBy(c => c.LocationId)
@@ -51,6 +52,7 @@ public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWareho
             Rack = l.Rack,
             QuantityBox = l.QuantityBox,
             IsActive = l.IsActive,
+            InstrumentHold = holds?.GetValueOrDefault(l.LocationId),
             PartStock = partStock.Where(s => s.LocationId == l.LocationId).ToList(),
             Containers = containersByLocation.TryGetValue(l.LocationId, out var cList) ? cList : Array.Empty<LocationContainerDto>()
         }).ToList();

@@ -9,6 +9,7 @@ import {
   X,
   Search,
   RefreshCw,
+  RotateCcw,
   FilterX,
   ChevronLeft,
   ChevronRight,
@@ -28,6 +29,7 @@ import instrumentService from '../../api/instrumentService';
 import { brandService, instrumentModelService } from '../../api/masterDataService';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime } from '../../utils/dateUtils';
+import { getRepairDisplayStatus } from '../../utils/repairDisplayStatus';
 import { getRepairRequestNotes } from '../../services/repairOrderNotes';
 import './RepairManagement.css';
 
@@ -42,7 +44,9 @@ const STATUS_CONFIG = {
   NOT_FOUND: { label: 'Không tìm thấy', class: 'rejected', icon: AlertTriangle },
   PENDING: { label: 'Chờ kiểm định', class: 'pending', icon: Clock },
   INSPECTING: { label: 'Đang kiểm định', class: 'inspecting', icon: Search },
+  REWORK_REQUESTED: { label: 'Yêu cầu sửa lại', class: 'inspecting', icon: RotateCcw },
   PENDING_REVIEW: { label: 'Chờ xem xét', class: 'pending_review', icon: AlertTriangle },
+  REPORT_SUBMITTED: { label: 'Đã gửi báo cáo', class: 'approved', icon: ClipboardList },
   REJECTED: { label: 'Từ chối', class: 'rejected', icon: X },
   APPROVED: { label: 'Đã duyệt (Chờ LK)', class: 'approved', icon: PackageCheck },
   IN_PROGRESS: { label: 'Đang sửa chữa', class: 'in_progress', icon: Wrench },
@@ -57,7 +61,9 @@ const STATUS_PILLS = [
   { value: 'PENDING', label: 'Chờ kiểm định' },
   { value: 'NOT_FOUND', label: 'Không tìm thấy' },
   { value: 'INSPECTING', label: 'Đang kiểm định' },
+  { value: 'REWORK_REQUESTED', label: 'Yêu cầu sửa lại' },
   { value: 'PENDING_REVIEW', label: 'Chờ xem xét' },
+  { value: 'REPORT_SUBMITTED', label: 'Đã gửi báo cáo' },
   { value: 'APPROVED', label: 'Đã duyệt (Chờ LK)' },
   { value: 'IN_PROGRESS', label: 'Đang sửa chữa' },
   { value: 'PENDING_QA', label: 'Chờ QC' },
@@ -186,7 +192,7 @@ export default function RepairManagement() {
   const formatRepairStatus = (repair) => (
     <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6 }}>
       {repair.isSourceCancelled && repair.status !== 'CANCELLED' && formatStatusPill('CANCELLED')}
-      {formatStatusPill(repair.status)}
+      {formatStatusPill(getRepairDisplayStatus(repair))}
       {repair.isSourceCancelled && repair.canContinueAfterCancellation
         && !['COMPLETED', 'CANCELLED', 'UNREPAIRABLE'].includes(repair.status) && (
           <span className="repair-status-pill in_progress"><Wrench size={12} /> Tiếp tục sửa</span>
@@ -212,7 +218,7 @@ export default function RepairManagement() {
         String(r.sourceOutboundOrderCode || '').toLowerCase().includes(keyword) ||
         String(r.notes || '').toLowerCase().includes(keyword);
 
-      const matchStatus = statusFilter === 'ALL' || r.status === statusFilter;
+      const matchStatus = statusFilter === 'ALL' || getRepairDisplayStatus(r) === statusFilter;
 
       const createdTime = r.createdAt ? new Date(r.createdAt).getTime() : 0;
       const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
@@ -322,7 +328,7 @@ export default function RepairManagement() {
               const count =
                 pill.value === 'ALL'
                   ? repairs.length
-                  : repairs.filter((r) => r.status === pill.value).length;
+                  : repairs.filter((r) => getRepairDisplayStatus(r) === pill.value).length;
               return (
                 <button
                   type="button"
@@ -345,17 +351,17 @@ export default function RepairManagement() {
                   <span>Đơn sửa chữa được chọn xem</span>
                   <h2>Đơn #{linkedRepairOrderId}</h2>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div className="repair-linked-actions">
                   <button
                     type="button"
-                    className="repair-btn secondary"
-                    style={{ height: '32px', padding: '0 12px', fontSize: '12px' }}
+                    className="repair-btn secondary repair-linked-open"
                     onClick={() => navigate(`/repair/${linkedRepairOrderId}`)}
                   >
                     <ExternalLink size={14} /> Xem trang chi tiết đầy đủ
                   </button>
                   <button
                     type="button"
+                    className="repair-linked-close"
                     aria-label="Đóng chi tiết"
                     onClick={() => navigate('/repair', { replace: true })}
                   >
@@ -521,23 +527,23 @@ export default function RepairManagement() {
 
             {/* Table */}
             <div className="repair-table-wrap">
-              <table className="repair-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '50px' }}>STT</th>
+              <table className="repair-table" role="table" aria-label="Danh sách đơn sửa chữa">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th className="repair-index-column">STT</th>
                     <th>Mã Đơn</th>
                     <th>Nhạc Cụ (Serial)</th>
                     <th>Kỹ Thuật Viên</th>
                     <th>Ngày Tiếp Nhận</th>
                     <th>Ghi Chú Yêu Cầu</th>
                     <th>Trạng Thái</th>
-                    <th style={{ textAlign: 'center', width: '90px' }}>Thao Tác</th>
+                    <th className="repair-actions-column">Thao Tác</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {repairsLoading && (
-                    <tr>
-                      <td colSpan="8" className="repair-empty">
+                    <tr role="row">
+                      <td colSpan="8" className="repair-empty" role="cell">
                         <RefreshCw size={28} className="spin" />
                         <p>Đang tải danh sách đơn sửa chữa...</p>
                       </td>
@@ -545,8 +551,8 @@ export default function RepairManagement() {
                   )}
 
                   {!repairsLoading && pagedRepairGroups.length === 0 && (
-                    <tr>
-                      <td colSpan="8" className="repair-empty">
+                    <tr role="row">
+                      <td colSpan="8" className="repair-empty" role="cell">
                         <PackageOpen size={36} />
                         <p>Không tìm thấy đơn sửa chữa nào phù hợp.</p>
                       </td>
@@ -557,8 +563,8 @@ export default function RepairManagement() {
                     pagedRepairGroups.map(group => (
                       <React.Fragment key={group.key}>
                         {(group.handoverCode || group.outboundOrderId) && (
-                          <tr className="repair-handover-group-row">
-                            <td colSpan="8">
+                          <tr className="repair-handover-group-row" role="row">
+                            <td colSpan="8" role="cell">
                               <div className="repair-handover-group-header">
                                 <div className="repair-handover-group-title">
                                   <ClipboardList size={18} aria-hidden="true" />
@@ -580,12 +586,12 @@ export default function RepairManagement() {
                           const itemIndex = group.rowOffset + index + 1;
                           const requestNotes = getRepairRequestNotes(r.notes);
                           return (
-                            <tr key={r.repairOrderId}>
-                              <td style={{ color: '#64748b', fontWeight: '600' }}>{itemIndex}</td>
-                              <td>
+                            <tr className="repair-list-row" role="row" key={r.repairOrderId}>
+                              <td role="cell" data-label="STT" style={{ color: '#64748b', fontWeight: '600' }}>{itemIndex}</td>
+                              <td role="cell" data-label="Mã đơn">
                                 <span className="repair-order-code">#{r.repairOrderId}</span>
                               </td>
-                              <td>
+                              <td role="cell" data-label="Nhạc cụ (Serial)">
                                 <div className="repair-instrument-cell">
                                   <strong>{r.serialNumber || r.inventoryNumber || `Đàn #${r.instrumentId}`}</strong>
                                   <span style={{ fontSize: '11px', color: '#64748b' }}>
@@ -593,43 +599,39 @@ export default function RepairManagement() {
                                   </span>
                                 </div>
                               </td>
-                              <td>
+                              <td role="cell" data-label="Kỹ thuật viên">
                                 <span className="repair-staff-badge">
                                   <User size={13} color="#64748b" />
                                   {r.technicianName || r.technicianUsername || 'Chưa phân công'}
                                 </span>
                               </td>
-                              <td>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                              <td role="cell" data-label="Ngày tiếp nhận">
+                                <span className="repair-received-date">
                                   <Calendar size={13} color="#94a3b8" />
                                   {formatDate(r.createdAt)}
                                 </span>
                               </td>
-                              <td>
+                              <td role="cell" data-label="Ghi chú yêu cầu">
                                 <span
+                                  className="repair-request-notes"
                                   title={requestNotes}
-                                  style={{
-                                    display: 'block',
-                                    maxWidth: '280px',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
-                                    color: requestNotes ? '#334155' : '#94a3b8',
-                                  }}
+                                  style={{ color: requestNotes ? '#334155' : '#94a3b8' }}
                                 >
                                   {requestNotes || '—'}
                                 </span>
                               </td>
-                              <td>{formatRepairStatus(r)}</td>
-                              <td style={{ textAlign: 'center' }}>
-                                <div className="repair-row-actions" style={{ justifyContent: 'center' }}>
+                              <td role="cell" data-label="Trạng thái">{formatRepairStatus(r)}</td>
+                              <td role="cell" data-label="Thao tác">
+                                <div className="repair-row-actions">
                                   <button
                                     type="button"
                                     className="repair-action-btn"
                                     title={`Xem chi tiết đơn sửa chữa #${r.repairOrderId}`}
+                                    aria-label={`Xem chi tiết đơn sửa chữa #${r.repairOrderId}`}
                                     onClick={() => navigate(`/repair/${r.repairOrderId}`)}
                                   >
-                                    <Eye size={17} />
+                                    <Eye size={17} aria-hidden="true" />
+                                    <span className="repair-mobile-action-label" aria-hidden="true">Xem chi tiết</span>
                                   </button>
                                 </div>
                               </td>

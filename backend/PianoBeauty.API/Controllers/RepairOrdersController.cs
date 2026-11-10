@@ -1,11 +1,15 @@
+using System.Data;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Repairs.Commands;
 using PianoBeauty.Application.Features.Repairs.DTOs;
 using PianoBeauty.Application.Features.Repairs.Queries;
 using PianoBeauty.API.Services;
+using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.Controllers;
@@ -15,6 +19,8 @@ namespace PianoBeauty.API.Controllers;
 [PermissionAuthorize(PermissionCodes.RepairRead)]
 public sealed class RepairOrdersController : ControllerBase
 {
+    public sealed record RepairableReportPart(long SparePartId, int Quantity);
+    public sealed record RepairableReportInput(string Description, string? Notes, List<RepairableReportPart> Items);
     private readonly IMediator _mediator;
     private readonly PianoBeauty.Application.Common.Interfaces.IRepairOrderRepository _orders;
     private readonly PianoBeauty.Application.Common.Interfaces.ICurrentUserService _actor;
@@ -138,6 +144,76 @@ public sealed class RepairOrdersController : ControllerBase
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, Error(result.Error));
+    }
+
+    [HttpPost("{id:long}/repairable-report")]
+    [Authorize(Roles = "REPAIR_TECHNICIAN,BUSINESS_OWNER,ADMIN")]
+    [PermissionAuthorize(PermissionCodes.RepairWrite)]
+    public async Task<IActionResult> SubmitRepairableReport(long id,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RepairableReportInput? input,
+        [FromServices] PianoBeautyDbContext db, CancellationToken ct)
+    {
+        var description = input?.Description?.Trim();
+        var notes = input?.Notes?.Trim();
+        if (input != null && (string.IsNullOrEmpty(description) || description.Length > 4000 || notes?.Length > 1000
+            || input.Items is null || input.Items.Any(item => item.SparePartId <= 0 || item.Quantity <= 0)))
+            return BadRequest(Error("Nhập nội dung báo cáo hợp lệ và số lượng linh kiện nguyên dương."));
+
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync<IActionResult>(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
+            var order = await db.RepairOrders.SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
+            if (order is null) return NotFound(Error("Không tìm thấy đơn sửa chữa."));
+            if (User.IsInRole("REPAIR_TECHNICIAN") && order.TechnicianId != _actor.UserId) return Forbid();
+            var now = DateTime.UtcNow;
+            if (input == null)
+            {
+                var report = await db.RepairDetails.Where(d => d.RepairOrderId == id)
+                    .OrderByDescending(d => d.RepairDetailId).FirstOrDefaultAsync(ct);
+                if (order.Status != "PENDING_REVIEW" || report?.RepairType != "Báo cáo kiểm định" || report.Status != "PENDING_REVIEW")
+                    return Conflict(Error("Đơn không có báo cáo có thể sửa chữa đang chờ chuyển bước."));
+                report.RepairType = "REPAIRABLE";
+                report.Status = "APPROVED";
+                report.UpdatedAt = now;
+            }
+            else
+            {
+                if (order.Status != "INSPECTING") return Conflict(Error("Chỉ gửi báo cáo có thể sửa chữa khi đơn đang kiểm định."));
+                var partIds = input.Items.Select(item => item.SparePartId).Distinct().ToList();
+                var parts = partIds.Count == 0 ? new Dictionary<long, SparePart>()
+                    : await db.SpareParts.AsNoTracking().Where(part => partIds.Contains(part.SparePartId))
+                        .ToDictionaryAsync(part => part.SparePartId, ct);
+                if (parts.Count != partIds.Count) return BadRequest(Error("Linh kiện được chọn không còn tồn tại."));
+
+                var detail = new RepairDetail
+                {
+                    RepairOrderId = id, RepairType = "REPAIRABLE", Description = description!,
+                    Notes = notes, Status = "APPROVED", CreatedAt = now, UpdatedAt = now
+                };
+                db.RepairDetails.Add(detail);
+                foreach (var item in input.Items)
+                {
+                    var part = parts[item.SparePartId];
+                    db.RepairParts.Add(new RepairPart
+                    {
+                        RepairDetail = detail, SparePartId = part.SparePartId, PartName = part.PartName,
+                        Quantity = item.Quantity, UnitCost = part.UnitPrice,
+                        TotalCost = RepairRules.CalculateRepairPartTotal(item.Quantity, part.UnitPrice),
+                        CreatedAt = now, UpdatedAt = now
+                    });
+                }
+            }
+            order.Status = "APPROVED";
+            order.IsMaterialsIssued = false;
+            order.MaterialsIssuedBy = null;
+            order.MaterialsIssuedAt = null;
+            order.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            if (tx != null) await tx.CommitAsync(ct);
+            return Ok(new { order.Status, order.UpdatedAt });
+        });
     }
 
     [HttpDelete("{id:long}")]

@@ -1,0 +1,23 @@
+
+> pianobeauty-web@0.0.0 build
+> vite build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 2519 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                0.54 kB │ gzip:     0.33 kB
+dist/assets/piano_icon-mTVsmLhz.png            2.99 kB
+dist/assets/pdf.worker.min-CjEcRF4W.mjs    1,264.34 kB
+dist/assets/piano-background-kga0YyR2.png  1,732.65 kB
+dist/assets/index-D5RiH3OU.css               744.69 kB │ gzip:   123.76 kB
+dist/assets/purify.es-CAi2OJFm.js             30.47 kB │ gzip:    11.73 kB
+dist/assets/index.es-Bv_v37Cw.js             150.83 kB │ gzip:    51.60 kB
+dist/assets/index-BZFib_7d.js              3,761.34 kB │ gzip: 1,041.38 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 17.88s

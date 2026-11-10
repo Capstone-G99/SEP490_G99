@@ -17,14 +17,14 @@ public static class InventoryLifecycle
         instrument.LocationId.HasValue && (
             (NormalizeCondition(instrument.Condition) == "Unrepairable" && (instrument.Status is "PendingDisposal" or "Chờ thanh lý"))
             || ((instrument.Status is "Available" or "Repaired" or "Có sẵn" or "Đã sửa chữa" or "Out-for-repair" or "Chờ sửa chữa" or "Chưa sửa chữa" or null or "") && (NormalizeCondition(instrument.Condition) is "New" or "Repaired"))
-            || (NormalizeCondition(instrument.Condition) == "Used" && instrument.Status is not ("Sold" or "Lost" or "Scrapped" or "Dispatching" or "Reserved" or "PendingInspection" or "Under-repair" or "Đang sửa chữa" or "under-repair"))
+            || (NormalizeCondition(instrument.Condition) == "Used" && instrument.Status is not ("Sold" or "Lost" or "Scrapped" or "Dispatching" or "Reserved" or "AwaitingRestock" or "PendingInspection" or "Under-repair" or "Đang sửa chữa" or "under-repair"))
         );
 
     public static bool CanIssue(Instrument instrument, bool liquidation) =>
         instrument.LocationId.HasValue && (liquidation
             ? NormalizeCondition(instrument.Condition) == "Unrepairable" && (instrument.Status is "PendingDisposal" or "Chờ thanh lý")
             : (instrument.Status is "Available" or "Repaired" or "Có sẵn" or "Đã sửa chữa" or "Out-for-repair" or "Chờ sửa chữa" or "Chưa sửa chữa" or null or "") && (NormalizeCondition(instrument.Condition) is "New" or "Repaired")
-                || (NormalizeCondition(instrument.Condition) == "Used" && instrument.Status is not ("Sold" or "Lost" or "Scrapped" or "Dispatching" or "Reserved" or "PendingInspection" or "Under-repair" or "Đang sửa chữa" or "under-repair")));
+                || (NormalizeCondition(instrument.Condition) == "Used" && instrument.Status is not ("Sold" or "Lost" or "Scrapped" or "Dispatching" or "Reserved" or "AwaitingRestock" or "PendingInspection" or "Under-repair" or "Đang sửa chữa" or "under-repair")));
 
     public static bool IsLostReport(string? value) => value?.Trim().ToLowerInvariant() is "missing" or "lost" or "thiếu" or "bị mất";
     public static bool IsDamageReport(string? value) => value?.Trim().ToLowerInvariant() is "damaged" or "scratched" or "hư hỏng" or "trầy xước";

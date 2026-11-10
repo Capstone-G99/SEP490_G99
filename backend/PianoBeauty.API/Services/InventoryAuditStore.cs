@@ -1,33 +1,68 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using PianoBeauty.Domain.Entities;
+using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.Services;
 
-public sealed class InventoryAuditStore(IWebHostEnvironment environment)
+public sealed class InventoryAuditStore(PianoBeautyDbContext db)
 {
-    private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly string path = Path.Combine(environment.ContentRootPath, "App_Data", "inventory-audit.json");
+    // Requests use scoped DbContexts; serialize read/edit/save within this API.
+    private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public async Task<T> Access<T>(Func<InventoryAuditState, Task<T>> action, bool save = false)
     {
-        await gate.WaitAsync();
+        await Gate.WaitAsync();
         try
         {
-            var state = File.Exists(path)
-                ? JsonSerializer.Deserialize<InventoryAuditState>(await File.ReadAllTextAsync(path), Json) ?? new()
-                : new InventoryAuditState();
+            var stored = await db.InventoryAuditTasks.AsNoTracking().ToListAsync();
+            var state = new InventoryAuditState();
+            foreach (var row in stored)
+            {
+                state.Tasks.Add(JsonNode.Parse(row.TaskJson)!.AsObject());
+                state.Reports.AddRange(JsonSerializer.Deserialize<List<JsonObject>>(row.ReportsJson, Json) ?? []);
+            }
             var result = await action(state);
             if (save)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(state, Json));
-                File.Move(path + ".tmp", path, true);
+                // Stock approval can clear the shared change tracker, so track
+                // task rows only after the action has finished updating stock.
+                var rows = await db.InventoryAuditTasks.ToListAsync();
+                var ids = state.Tasks.Select(t => Text(t, "id")).ToHashSet();
+                db.InventoryAuditTasks.RemoveRange(rows.Where(r => !ids.Contains(r.TaskId)));
+                foreach (var task in state.Tasks)
+                {
+                    var id = Text(task, "id");
+                    var row = rows.SingleOrDefault(r => r.TaskId == id);
+                    if (row is null)
+                    {
+                        row = new InventoryAuditTask { TaskId = id };
+                        db.InventoryAuditTasks.Add(row);
+                    }
+                    row.Title = Text(task, "title");
+                    row.StaffId = long.Parse(Text(task, "staffId"), CultureInfo.InvariantCulture);
+                    row.CreatedById = long.Parse(Text(task, "createdById"), CultureInfo.InvariantCulture);
+                    row.Status = Text(task, "status");
+                    row.Deadline = Date(task, "deadline");
+                    row.CreatedAt = Date(task, "createdAt");
+                    row.UpdatedAt = Date(task, "updatedAt");
+                    row.TaskJson = task.ToJsonString(Json);
+                    row.ReportsJson = JsonSerializer.Serialize(state.Reports.Where(r => Text(r, "taskId") == id), Json);
+                }
+                await db.SaveChangesAsync();
             }
             return result;
         }
-        finally { gate.Release(); }
+        finally { Gate.Release(); }
     }
+
+    private static string Text(JsonObject value, string key) => value[key]?.ToString() ?? "";
+    private static DateTime Date(JsonObject value, string key) => DateTime.TryParse(Text(value, key),
+        CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var date)
+        ? date : DateTime.UtcNow;
 }
 
 public sealed class InventoryAuditState

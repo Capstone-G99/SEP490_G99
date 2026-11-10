@@ -593,6 +593,20 @@
   background: #faf8ff;
 }
 
+.outbound-part-summary {
+  max-width: 200px;
+  margin-top: 2px;
+  overflow: hidden;
+  color: #667085;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outbound-part-table :is(th, td):nth-child(n+4):nth-child(-n+6) {
+  text-align: center;
+}
+
 /* Clickable Monospace Code Chip */
 .outbound-inventory-btn {
   display: inline-flex;
@@ -983,6 +997,13 @@
 .outbound-detail-items .outbound-table-wrap {
   border: 1px solid #e2e8f0;
   border-radius: 10px;
+}
+
+.outbound-managed-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0 24px 24px;
 }
 
 /* Order handover detail modal */
@@ -2344,5 +2365,219 @@
   .outbound-tab-btn {
     flex: 1;
     justify-content: center;
+  }
+}
+
+@media (max-width: 768px) {
+  .outbound-management {
+    padding: 16px clamp(12px, 4vw, 20px) 32px;
+  }
+
+  .outbound-management > .outbound-heading {
+    gap: 12px;
+  }
+
+  .outbound-management > .outbound-heading .outbound-button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .outbound-management > .outbound-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 16px;
+    overflow: visible;
+  }
+
+  .outbound-management > .outbound-stats-grid .outbound-stat-card {
+    align-items: flex-start;
+    min-width: 0;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+  }
+
+  .outbound-management .outbound-stat-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .outbound-management .outbound-stat-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .outbound-management .outbound-stat-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .outbound-management > .outbound-card > .outbound-toolbar {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .outbound-management > .outbound-card .outbound-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr));
+    gap: 8px;
+  }
+
+  .outbound-management .outbound-filters > .outbound-search,
+  .outbound-management .outbound-filter-field:has(> select) {
+    grid-column: 1 / -1;
+  }
+
+  .outbound-management .outbound-filters > label,
+  .outbound-management .outbound-filters :is(input, select) {
+    min-width: 0;
+  }
+
+  .outbound-management .outbound-filters :is(input, select) {
+    font-size: 16px;
+  }
+
+  .outbound-management .outbound-filters :is(.outbound-search, .outbound-clear-filter, .outbound-filter-field input, select) {
+    box-sizing: border-box;
+    min-height: 44px;
+  }
+
+  .outbound-management .outbound-toolbar-counter {
+    align-self: flex-start;
+    white-space: normal;
+  }
+
+  .outbound-management > .outbound-card > .outbound-table-wrap {
+    padding: 12px;
+    overflow: visible;
+  }
+
+  .outbound-managed-modal .outbound-detail-items .outbound-table-wrap {
+    border: 0;
+    overflow: visible;
+  }
+
+  .outbound-records-table {
+    display: block;
+  }
+
+  .outbound-records-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .outbound-records-table tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .outbound-records-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+  }
+
+  .outbound-records-table tbody td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .outbound-records-table td[data-label] {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: 4px;
+    text-align: left;
+  }
+
+  .outbound-records-table td[data-label]::before {
+    content: attr(data-label) / "";
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 750;
+  }
+
+  .outbound-records-table td:is([colspan], [data-label="Thao tác"]),
+  .outbound-part-table td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .outbound-records-table td[colspan] {
+    padding: 20px 8px;
+  }
+
+  .outbound-management :is(.outbound-status, .outbound-count-pill, .outbound-issued-date, .outbound-part-summary) {
+    white-space: normal;
+  }
+
+  .outbound-management :is(.outbound-records-table, .outbound-search) svg {
+    flex-shrink: 0;
+  }
+
+  .outbound-management .outbound-row-actions,
+  .outbound-managed-modal-actions {
+    flex-wrap: wrap;
+  }
+
+  .outbound-management :is(.outbound-row-actions button, .outbound-inventory-btn, .outbound-pagination button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .outbound-management > .outbound-card > .outbound-pagination {
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    text-align: center;
+  }
+
+  .outbound-management .outbound-pagination div {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .outbound-management > .outbound-modal-backdrop {
+    padding: 10px;
+  }
+
+  .outbound-managed-modal {
+    max-height: calc(100dvh - 20px);
+    overflow-wrap: anywhere;
+  }
+
+  .outbound-managed-modal > header,
+  .outbound-managed-modal .outbound-detail-grid {
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .outbound-managed-modal > header button {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .outbound-managed-modal .outbound-detail-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  }
+
+  .outbound-managed-modal :is(.outbound-detail-note, .outbound-part-alert) {
+    margin-inline: 12px;
+  }
+
+  .outbound-managed-modal :is(.outbound-detail-items, .outbound-managed-modal-actions) {
+    padding: 0 12px 12px;
   }
 }

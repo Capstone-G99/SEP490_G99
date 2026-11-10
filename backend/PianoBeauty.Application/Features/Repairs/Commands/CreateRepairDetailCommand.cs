@@ -43,10 +43,16 @@ public sealed class CreateRepairDetailCommandHandler
                 409);
         }
 
+        var repairType = request.Dto.RepairType?.Trim();
+        if (repairOrder.HasReworkRequest() && string.Equals(repairType, "Báo cáo không thể sửa chữa", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result<RepairDetailDto>.Failure(RepairOrder.ReworkUnrepairableMessage, 409);
+        }
+
         var detail = await _repairDetailRepository.AddAsync(new RepairDetail
         {
             RepairOrderId = request.Dto.RepairOrderId,
-            RepairType = request.Dto.RepairType?.Trim(),
+            RepairType = repairType,
             Description = request.Dto.Description.Trim(),
             Status = "PENDING",
             Notes = request.Dto.Notes?.Trim()

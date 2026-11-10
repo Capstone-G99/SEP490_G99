@@ -1,3 +1,5 @@
+import { floorCategory, isOpenFloorStorage, openFloorZoneName } from '../utils/warehouseFloorPlan.js';
+
 const identity = (value) => {
   const text = String(value ?? '').trim().toUpperCase();
   return ['', '—', '-', 'CHƯA CÓ'].includes(text) ? '' : text;
@@ -35,10 +37,16 @@ export const getReceivingLocation = (instrument, receiptItems = [], invoiceItems
 };
 
 export const formatReceivingLocation = (item, locations = []) => {
-  if (item.locationLabelAtReceiving) return item.locationLabelAtReceiving;
+  if (item.locationLabelAtReceiving) {
+    const zone = item.locationLabelAtReceiving.split('›')[0].trim();
+    const category = item.category === 'ACCESSORY' || item.accessoryId ? 'ACCESSORY' : floorCategory({ zone });
+    return isOpenFloorStorage(category) ? openFloorZoneName({ zone }, category) : item.locationLabelAtReceiving;
+  }
   if (item.locationId == null) return 'Chưa ghi nhận';
   const loc = locations.find((entry) => Number(entry.locationId) === Number(item.locationId));
   if (!loc) return `Vị trí #${item.locationId}`;
+  const category = item.category === 'ACCESSORY' || item.accessoryId ? 'ACCESSORY' : floorCategory(loc);
+  if (isOpenFloorStorage(category)) return openFloorZoneName(loc, category);
   return `${loc.zone || 'Kho'} › ${loc.aisle || 'Dãy chung'} › ${loc.rack ? 'Ô ' + loc.rack : (loc.locationName || loc.locationCode || 'Ô 01')}`;
 };
 

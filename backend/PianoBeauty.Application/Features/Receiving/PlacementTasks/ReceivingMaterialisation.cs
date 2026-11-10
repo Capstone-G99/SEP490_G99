@@ -67,6 +67,17 @@ public static class ReceivingMaterialisation
             return new ReceivingMaterialisationOutcome(0, Array.Empty<Instrument>());
         }
 
+        long? TargetLocation(ReceivingInstrument line) =>
+            targetLocationOverrides?.TryGetValue(line.ReceivingInstrumentId, out var snapshotLocationId) == true && snapshotLocationId > 0
+                ? snapshotLocationId : line.LocationId;
+        var targetIds = passedLines.Select(TargetLocation).OfType<long>().OrderBy(id => id).ToList();
+        if (targetIds.Count != targetIds.Distinct().Count())
+            throw new PianoBeauty.Domain.BusinessRuleException("Mỗi ô lưu kho chỉ được xếp một cây đàn.");
+        foreach (var id in targetIds)
+            await uow.WarehouseLocations.GetByIdForUpdateAsync(id, cancellationToken);
+        if (targetIds.Count > 0 && (await uow.Instruments.GetOccupiedLocationIdsAsync(targetIds, cancellationToken: cancellationToken))?.Count > 0)
+            throw new PianoBeauty.Domain.BusinessRuleException("Một ô đích đang có đàn hoặc đang giữ chỗ. Vui lòng chọn ô khác.");
+
         var now = DateTime.UtcNow;
         var todayCount = await uow.Instruments.CountForDateAsync(
             DateOnly.FromDateTime(now), cancellationToken);
@@ -99,13 +110,7 @@ public static class ReceivingMaterialisation
             nextSeq++;
             var inventoryNumber = $"INS-{now:yyyyMMdd}-{nextSeq:D4}";
 
-            long? targetLocationId = line.LocationId;
-            if (targetLocationOverrides is not null
-                && targetLocationOverrides.TryGetValue(line.ReceivingInstrumentId, out var snapshotLocationId)
-                && snapshotLocationId > 0)
-            {
-                targetLocationId = snapshotLocationId;
-            }
+            var targetLocationId = TargetLocation(line);
 
             var isUsed = (!string.IsNullOrWhiteSpace(line.Condition) &&
                 !string.Equals(line.Condition.Trim(), "New", StringComparison.OrdinalIgnoreCase) &&

@@ -4,9 +4,13 @@ import { Boxes, PackageOpen, Plus, Trash2, X, Truck, FileText, RefreshCw } from 
 import purchaseService from '../../api/sparePartPurchaseService';
 import { apiErrorMessage } from '../../api/apiError';
 import { calculatePurchasePreview } from '../../services/sparePartPurchasePreview';
+import { sparePartReceiptToReceivingRecord } from '../../services/sparePartReceiptAdapter';
+import ReceivingReceiptExportButton from './ReceivingReceiptExportButton';
+import HierarchicalLocationPicker from './HierarchicalLocationPicker';
 import './SparePartPurchaseReceiving.css';
 
 const money = (value) => Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' đ';
+const formatReceiptLocation = label => label?.replace(/\s+\([^()]*\)$/, '').replace(/\s*›\s*$/, '').trim() || '—';
 const today = () => { const date = new Date(); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const newBox = () => ({ key: crypto.randomUUID(), quantity: '', purchasePrice: '', locationId: '' });
 const newLine = () => ({ key: crypto.randomUUID(), itemType: 'SPARE_PART', sparePartId: '', accessoryId: '', mode: 'existing', partName: '', category: 'Khác', unit: 'Cái', boxes: [newBox()] });
@@ -190,7 +194,7 @@ export default function SparePartPurchaseReceiving({ parts, accessories = [], lo
                   {accessories.map(item => <option key={item.accessoryId} value={item.accessoryId}>{item.accessoryName} · {item.accessoryCode} · Tồn {item.stockQuantity} {item.unit}</option>)}
                 </select></label> : <label className="spr-part-select">Linh kiện <span>*</span><select required value={line.mode === 'new' ? 'new' : line.sparePartId} onChange={event => updateLine(line.key, { sparePartId: event.target.value === 'new' ? '' : event.target.value, mode: event.target.value === 'new' ? 'new' : 'existing' })}>
                   <option value="">— Chọn linh kiện đã có trong kho —</option><option value="new">＋ Tạo loại linh kiện mới</option>
-                  {parts.map(p => <option key={p.sparePartId} value={p.sparePartId}>{p.partName} · {p.partCode} · Tồn {p.stockQuantity} {p.unit}</option>)}
+                  {parts.map(p => <option key={p.sparePartId} value={p.sparePartId}>{p.partName} · Tồn {p.stockQuantity} {p.unit}</option>)}
                 </select></label>}
                 {line.mode === 'new' ? <div className="spr-grid new-part">
                   <label>Tên {isAccessory ? 'phụ kiện' : 'linh kiện'} mới <span>*</span><input required maxLength={200} value={line.partName} onChange={event => updateLine(line.key, { partName: event.target.value })} /></label>
@@ -202,7 +206,18 @@ export default function SparePartPurchaseReceiving({ parts, accessories = [], lo
                     <span className="spr-box-number">{isAccessory ? 'Lô' : 'Thùng'} {boxIndex + 1}</span>
                     <label>{isAccessory ? 'Số lượng' : 'Số lượng / thùng'} <span>*</span><input required type="text" inputMode="numeric" pattern="\d*" value={box.quantity} onKeyDown={event => preventInvalidNumberKeys(event, true)} onChange={event => updateBox(line.key, box.key, { quantity: sanitizeInteger(event.target.value) })} /></label>
                     <label>{isAccessory ? 'Tổng giá nhập (đ)' : 'Giá nhập cả thùng (đ)'} <span>*</span><input required type="text" inputMode="decimal" pattern="\d+(?:[.,]\d{1,2})?" value={box.purchasePrice} onKeyDown={preventInvalidNumberKeys} onChange={event => updateBox(line.key, box.key, { purchasePrice: sanitizeMoney(event.target.value) })} /></label>
-                    <label>Vị trí lưu trữ <span>*</span><select required value={box.locationId} onChange={event => updateBox(line.key, box.key, { locationId: event.target.value })}><option value="">Chọn vị trí {isAccessory ? 'phụ kiện' : 'linh kiện'}</option>{lineShelves.map(shelf => <option key={shelf.locationId} value={shelf.locationId}>{[shelf.zone, shelf.aisle, shelf.rack ? 'Ô ' + shelf.rack : shelf.locationName].filter(Boolean).join(' › ')} ({shelf.locationCode})</option>)}</select></label>
+                    <div className="spr-location-field">
+                      <label htmlFor={`spr-location-${box.key}`}>Vị trí lưu trữ <span>*</span></label>
+                      <HierarchicalLocationPicker
+                        id={`spr-location-${box.key}`}
+                        value={box.locationId}
+                        onChange={locationId => updateBox(line.key, box.key, { locationId: locationId ?? '' })}
+                        itemCategory={line.itemType}
+                        availableLocations={lineShelves}
+                        disabled={busy || !lineShelves.length}
+                        useWarehouseZones
+                      />
+                    </div>
                     <button type="button" className="spr-icon-button danger" disabled={line.boxes.length === 1} aria-label={`Xóa thùng ${boxIndex + 1} loại ${index + 1}`} onClick={() => updateLine(line.key, { boxes: line.boxes.filter(item => item.key !== box.key) })}><Trash2 size={15} /></button>
                   </div>)}
                 </div>
@@ -220,8 +235,9 @@ export default function SparePartPurchaseReceiving({ parts, accessories = [], lo
         {loadingHistory ? <p>Đang tải phiếu nhập…</p> : !receipts.length ? <p className="spr-empty">Chưa có phiếu nhập linh kiện/phụ kiện mua ngoài.</p> : <>
           <div className="spr-table-wrap"><table><thead><tr><th>Phiếu nhập</th><th>Nguồn mua</th><th>Ngày nhập</th><th>Tổng chi phí</th><th /></tr></thead><tbody>{receipts.map(receipt => <tr key={receipt.id}><td><strong>{receipt.receiptCode}</strong></td><td>{receipt.sourceName}</td><td>{formatDateTime(receipt.receivedAt)}</td><td>{money(receipt.totalCost)}</td><td><button type="button" className="spr-button secondary" onClick={() => setViewing(receipt)}>Xem phiếu</button></td></tr>)}</tbody></table></div>
           {viewing && <section className="spr-card spr-receipt"><h3><FileText size={17} /> {viewing.receiptCode}</h3><p>{viewing.sourceName} {viewing.orderReference && ' · ' + viewing.orderReference} · <strong>Đã hoàn tất</strong></p><p>Tiền hàng {money(viewing.goodsTotal)} · Ship {money(viewing.shippingCost)} · Tổng {money(viewing.totalCost)}</p>
-            {viewing.details.lines.map(line => <div className="spr-receipt-line" key={`${line.itemType || 'SPARE_PART'}-${line.accessoryId || line.sparePartId}`}><h4>{line.itemType === 'ACCESSORY' ? 'Phụ kiện · ' : 'Linh kiện · '}{line.partName} · {line.partCode}</h4><p>Nhập {line.receivedQuantity} {line.unit} · Tiền hàng {money(line.goodsAmount)} · Ship phân bổ {money(line.shippingAllocation)}</p><p>Tồn trước {line.previousQuantity} → Tồn sau {line.stockAfter} {line.unit} · Giá bình quân sau nhập <strong>{money(line.averageUnitCost)} / {line.unit}</strong></p><div className="spr-table-wrap"><table><thead><tr><th>{line.itemType === 'ACCESSORY' ? 'Mã dòng' : 'Mã thùng'}</th><th>Số lượng</th><th>Giá nhập</th><th>Vị trí lúc nhập</th></tr></thead><tbody>{line.boxes.map(box => <tr key={box.boxCode}><td>{box.boxCode}</td><td>{box.quantity} {line.unit}</td><td>{money(box.purchasePrice)}</td><td>{box.locationLabel}</td></tr>)}</tbody></table></div></div>)}
+            {viewing.details.lines.map(line => <div className="spr-receipt-line" key={`${line.itemType || 'SPARE_PART'}-${line.accessoryId || line.sparePartId}`}><h4>{line.itemType === 'ACCESSORY' ? 'Phụ kiện · ' : 'Linh kiện · '}{line.partName} · {line.partCode}</h4><p>Nhập {line.receivedQuantity} {line.unit} · Tiền hàng {money(line.goodsAmount)} · Ship phân bổ {money(line.shippingAllocation)}</p><p>Tồn trước {line.previousQuantity} → Tồn sau {line.stockAfter} {line.unit} · Giá bình quân sau nhập <strong>{money(line.averageUnitCost)} / {line.unit}</strong></p><div className="spr-table-wrap"><table><thead><tr><th>{line.itemType === 'ACCESSORY' ? 'Mã dòng' : 'Mã thùng'}</th><th>Số lượng</th><th>Giá nhập</th><th>Vị trí lúc nhập</th></tr></thead><tbody>{line.boxes.map(box => <tr key={box.boxCode}><td>{box.boxCode}</td><td>{box.quantity} {line.unit}</td><td>{money(box.purchasePrice)}</td><td>{formatReceiptLocation(box.locationLabel)}</td></tr>)}</tbody></table></div></div>)}
             {viewing.details.notes && <p>Ghi chú: {viewing.details.notes}</p>}
+            <ReceivingReceiptExportButton receipt={sparePartReceiptToReceivingRecord(viewing)} onError={setError} className="spr-button secondary" />
           </section>}
         </>}
       </div>}

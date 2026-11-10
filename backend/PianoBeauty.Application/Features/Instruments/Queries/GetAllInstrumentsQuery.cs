@@ -2,6 +2,7 @@ using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Instruments.DTOs;
+using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Instruments.Queries;
 
@@ -24,6 +25,20 @@ public record GetAllInstrumentsQuery(
 public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQuery, Result<PagedResult<InstrumentDto>>>
 {
     private readonly IInstrumentRepository _instrumentRepository;
+
+    internal static bool MatchesCondition(Instrument instrument, string requestedCondition)
+    {
+        static bool Matches(string? value, params string[] labels) =>
+            value is not null && labels.Contains(value, StringComparer.OrdinalIgnoreCase);
+
+        if (Matches(requestedCondition, "Damaged", "Hư hỏng", "HU HONG"))
+            return Matches(instrument.Condition, "Damaged", "Hư hỏng") || Matches(instrument.Status, "Damaged", "Hư hỏng");
+        if (Matches(requestedCondition, "Used", "Cũ", "Đàn cũ", "Đã qua sử dụng"))
+            return Matches(instrument.Condition, "Used", "Repaired", "Cũ", "Đã qua sử dụng");
+        if (Matches(requestedCondition, "Unrepairable", "Không thể sửa chữa", "KHONG THE SUA CHUA"))
+            return Matches(instrument.Condition, "Unrepairable", "Không thể sửa chữa");
+        return string.Equals(instrument.Condition, requestedCondition, StringComparison.OrdinalIgnoreCase);
+    }
 
     public GetAllInstrumentsQueryHandler(IInstrumentRepository instrumentRepository)
     {
@@ -120,45 +135,8 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
 
         if (!string.IsNullOrWhiteSpace(request.Condition))
         {
-            var reqCond = request.Condition.Trim();
-            if (string.Equals(reqCond, "Damaged", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(reqCond, "Hư hỏng", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(reqCond, "HU HONG", StringComparison.OrdinalIgnoreCase))
-            {
-                instruments = instruments.Where(i =>
-                    string.Equals(i.Condition, "Damaged", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(i.Condition, "Hư hỏng", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(i.Status, "Damaged", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(i.Status, "Hư hỏng", StringComparison.OrdinalIgnoreCase)).ToList();
-            }
-            else if (string.Equals(reqCond, "Used", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(reqCond, "Cũ", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(reqCond, "Đàn cũ", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(reqCond, "Đã qua sử dụng", StringComparison.OrdinalIgnoreCase))
-            {
-                instruments = instruments.Where(i =>
-                    string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(i.Condition, "Repaired", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(i.Condition, "Cũ", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(i.Condition, "Đã qua sử dụng", StringComparison.OrdinalIgnoreCase)).ToList();
-            }
-            else if (string.Equals(reqCond, "Unrepairable", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(reqCond, "Không thể sửa chữa", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(reqCond, "KHONG THE SUA CHUA", StringComparison.OrdinalIgnoreCase))
-            {
-                instruments = instruments.Where(i =>
-                    string.Equals(i.Condition, "Unrepairable", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(i.Condition, "Không thể sửa chữa", StringComparison.OrdinalIgnoreCase)).ToList();
-            }
-            else
-            {
-                instruments = instruments
-                    .Where(i => string.Equals(
-                        i.Condition,
-                        reqCond,
-                        StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-            }
+            var condition = request.Condition.Trim();
+            instruments = instruments.Where(i => MatchesCondition(i, condition)).ToList();
         }
 
         if (request.LocationId.HasValue)

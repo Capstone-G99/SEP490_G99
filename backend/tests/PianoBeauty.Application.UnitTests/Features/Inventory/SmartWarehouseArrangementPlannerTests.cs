@@ -8,6 +8,20 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory;
 public sealed class SmartWarehouseArrangementPlannerTests
 {
     [Fact]
+    public void ConfiguredMechanismAreas_PreserveZoneAndRow_AndNeverMoveAcrossAreas()
+    {
+        var locations = new[] { Cell(1,"Khu vực Đàn cơ","A1"),Cell(2,"Khu vực Đàn cơ","A1"),Cell(3,"Khu vực Đàn điện","E1"),Cell(4,"Khu vực Đàn điện","E1") };
+        locations[0].Description="[cat:ACOUSTIC]";locations[1].Description="[cat:ACOUSTIC]";
+        locations[2].Description="[cat:ELECTRIC]";locations[3].Description="[cat:ELECTRIC]";
+        var instruments=new[] { Instrument(1,2,"Used",Model("Yamaha","U1")),Instrument(2,4,"New",Model("Kawai","CA93")) };
+        var result=SmartWarehouseArrangementPlanner.Build(locations,instruments);
+        result.LocationUpdates.Should().BeEmpty();
+        result.Moves.Should().HaveCount(2);
+        result.Moves.Should().Contain(m=>m.FromLocationId==2 && m.ToLocationId==1 && m.Aisle=="A1");
+        result.Moves.Should().Contain(m=>m.FromLocationId==4 && m.ToLocationId==3 && m.Aisle=="E1");
+    }
+
+    [Fact]
     public void Build_WhenCellFiveIsEmpty_ProposesMovingCellTenToFive()
     {
         var locations = Enumerable.Range(1, 10)

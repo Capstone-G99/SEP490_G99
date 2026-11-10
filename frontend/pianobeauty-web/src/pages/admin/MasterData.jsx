@@ -11,6 +11,7 @@ import instrumentService from "../../api/instrumentService";
 import modal from "../../services/modalService";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
+import CatalogFilterInput from "../../components/common/CatalogFilterInput";
 import {
   Database,
   Plus,
@@ -35,6 +36,9 @@ import {
   ChevronRight,
   ChevronLeft,
   Boxes,
+  ArrowUpRight,
+  Pause,
+  SlidersHorizontal,
   Info
 } from "lucide-react";
 import "./PersonnelManagement.css"; 
@@ -77,9 +81,10 @@ export default function MasterData() {
   const [statusFilter, setStatusFilter] = useState("");
   const [brandFilter, setBrandFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   
   // UI states
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -149,6 +154,7 @@ export default function MasterData() {
     setStatusFilter("");
     setBrandFilter("");
     setTypeFilter("");
+    setShowMobileFilters(false);
   };
 
   const hasActiveFilters = Boolean(search || statusFilter || brandFilter || typeFilter);
@@ -448,6 +454,14 @@ export default function MasterData() {
   const startItem = currentTotal === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1;
   const endItem = Math.min(currentPage * itemsPerPage, currentTotal);
 
+  const catalogConfig = {
+    types: { kind: "type", name: "typeName", id: "instrumentTypeId", label: "phân loại nhạc cụ", icon: Music, tone: "purple" },
+    brands: { kind: "brand", name: "brandName", id: "brandId", label: "thương hiệu", icon: Building2, tone: "blue" },
+    models: { kind: "model", name: "modelName", id: "modelId", label: "dòng model", icon: Layers, tone: "amber" },
+  }[activeTab];
+  const visibleCatalog = activeTab === "types" ? paginatedTypes : activeTab === "brands" ? paginatedBrands : paginatedModels;
+  const CatalogIcon = catalogConfig.icon;
+
   if (role && !["BUSINESS_OWNER", "OWNER"].includes(role)) {
     return null;
   }
@@ -591,7 +605,7 @@ export default function MasterData() {
               className={`md-tab-button ${activeTab === "types" ? "active" : ""}`}
             >
               <Shapes size={16} />
-              <span>Phân Loại Nhạc Cụ</span>
+              <span className="md-tab-full">Phân Loại Nhạc Cụ</span><span className="md-tab-short">Phân loại</span>
               <span className="md-tab-badge">{types.length}</span>
             </button>
             <button
@@ -600,7 +614,7 @@ export default function MasterData() {
               className={`md-tab-button ${activeTab === "brands" ? "active" : ""}`}
             >
               <Building2 size={16} />
-              <span>Thương Hiệu</span>
+              <span className="md-tab-full">Thương Hiệu</span><span className="md-tab-short">Thương hiệu</span>
               <span className="md-tab-badge">{brands.length}</span>
             </button>
             <button
@@ -609,13 +623,13 @@ export default function MasterData() {
               className={`md-tab-button ${activeTab === "models" ? "active" : ""}`}
             >
               <Ruler size={16} />
-              <span>Dòng Model</span>
+              <span className="md-tab-full">Dòng Model</span><span className="md-tab-short">Model</span>
               <span className="md-tab-badge">{models.length}</span>
             </button>
           </div>
 
           {/* 4. MAIN DATA TABLE CARD */}
-          <div className="md-table-card">
+          <div className="md-table-card md-catalog-panel">
             {/* TOOLBAR & SEARCH SECTION */}
             <div className="md-toolbar">
               <div className="md-toolbar-row">
@@ -641,46 +655,49 @@ export default function MasterData() {
                   )}
                 </div>
 
-                <select
-                  className="md-select"
+                <button type="button" className="md-mobile-filter-toggle"
+                  aria-expanded={showMobileFilters} aria-controls="md-catalog-filters"
+                  onClick={() => setShowMobileFilters((shown) => !shown)}>
+                  <SlidersHorizontal size={16} aria-hidden="true" />Bộ lọc
+                  {[statusFilter, brandFilter, typeFilter].filter(Boolean).length > 0 && <span>{[statusFilter, brandFilter, typeFilter].filter(Boolean).length}</span>}
+                </button>
+                <div className={`md-extra-filters ${showMobileFilters ? "is-open" : ""}`} id="md-catalog-filters" role="region" aria-label="Bộ lọc danh mục">
+                <CatalogFilterInput
+                  label="Trạng thái"
+                  placeholder="Tất cả trạng thái"
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                >
-                  <option value="">Tất cả trạng thái</option>
-                  <option value="active">Đang hoạt động</option>
-                  <option value="inactive">Tạm ngưng</option>
-                </select>
+                  onChange={setStatusFilter}
+                  disabled={isLoading}
+                  options={[
+                    { value: "", label: "Tất cả trạng thái" },
+                    { value: "active", label: "Đang hoạt động" },
+                    { value: "inactive", label: "Tạm ngưng" },
+                  ]}
+                />
 
                 {activeTab === "models" && (
                   <>
-                    <select
-                      className="md-select"
+                    <CatalogFilterInput
+                      label="Thương hiệu"
+                      placeholder="Tất cả Thương hiệu"
                       value={brandFilter}
-                      onChange={(e) => setBrandFilter(e.target.value)}
-                    >
-                      <option value="">Tất cả Thương hiệu</option>
-                      {brands.map((b) => (
-                        <option key={b.brandId} value={b.brandId}>
-                          {b.brandName}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setBrandFilter}
+                      disabled={isLoading}
+                      options={[{ value: "", label: "Tất cả Thương hiệu" }, ...brands.map((brand) => ({ value: brand.brandId, label: brand.brandName }))]}
+                    />
 
-                    <select
-                      className="md-select"
+                    <CatalogFilterInput
+                      label="Phân loại"
+                      placeholder="Tất cả Phân loại"
                       value={typeFilter}
-                      onChange={(e) => setTypeFilter(e.target.value)}
-                    >
-                      <option value="">Tất cả Phân loại</option>
-                      {types.map((t) => (
-                        <option key={t.instrumentTypeId} value={t.instrumentTypeId}>
-                          {t.typeName}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setTypeFilter}
+                      disabled={isLoading}
+                      options={[{ value: "", label: "Tất cả Phân loại" }, ...types.map((type) => ({ value: type.instrumentTypeId, label: type.typeName }))]}
+                    />
                   </>
                 )}
 
+                </div>
                 {hasActiveFilters && (
                   <button type="button" className="md-btn-reset" onClick={resetFilters} title="Khôi phục bộ lọc">
                     <RotateCcw size={13} />
@@ -693,382 +710,85 @@ export default function MasterData() {
                 <span>
                   Tìm thấy <strong>{currentTotal}</strong> bản ghi {hasActiveFilters && "(đã áp dụng bộ lọc)"}
                 </span>
-                <span style={{ fontSize: "12px", color: "#94a3b8" }}>
+                <span className="md-page-summary">
                   Trang {currentPage} / {totalPages}
                 </span>
               </div>
             </div>
 
-            {/* TAB CONTENT: PHÂN LOẠI NHẠC CỤ */}
-            {activeTab === "types" && (
-              <div className="md-table-responsive">
-                <table className="md-table">
-                  <thead>
-                    <tr>
-                      <th className="text-center" style={{ width: "80px" }}>STT / ID</th>
-                      <th>TÊN LOẠI NHẠC CỤ</th>
-                      <th>MÔ TẢ / GHI CHÚ</th>
-                      <th className="text-center" style={{ width: "160px" }}>TỒN KHO LIÊN KẾT</th>
-                      <th className="text-center" style={{ width: "160px" }}>TRẠNG THÁI</th>
-                      <th className="text-center" style={{ width: "120px" }}>THAO TÁC</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {paginatedTypes.length === 0 ? (
-                      <tr>
-                        <td colSpan="6">
-                          <div className="md-empty-state">
-                            <div className="md-empty-icon">
-                              <Music size={28} />
-                            </div>
-                            <h4 className="md-empty-title">Không tìm thấy phân loại nhạc cụ</h4>
-                            <p className="md-empty-desc">
-                              {hasActiveFilters
-                                ? "Không có phân loại nào phù hợp với điều kiện tìm kiếm hoặc bộ lọc hiện tại."
-                                : "Chưa có phân loại nhạc cụ nào trong cơ sở dữ liệu. Nhấn nút bên dưới để tạo mới."}
-                            </p>
-                            {hasActiveFilters ? (
-                              <button type="button" className="md-btn md-btn-outline" onClick={resetFilters}>
-                                <RotateCcw size={14} /> Xóa bộ lọc
-                              </button>
-                            ) : (
-                              <button type="button" className="md-btn md-btn-primary" onClick={() => openModalWith("type")}>
-                                <Plus size={14} /> Thêm Phân Loại Ngay
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedTypes.map((type, idx) => {
-                        const linkedCount = instruments.filter((item) => item.instrumentTypeId === type.instrumentTypeId).length;
-                        const isActive = type.isActive !== false;
-                        return (
-                          <tr key={type.instrumentTypeId}>
-                            <td className="text-center">
-                              <span className="md-id-pill">#{type.instrumentTypeId}</span>
-                            </td>
-                            <td>
-                              <div className="md-title-cell">
-                                <div className="md-cell-icon purple">
-                                  <Music size={16} />
-                                </div>
-                                <div className="md-title-cell-text">
-                                  <strong>{type.typeName}</strong>
-                                  <span>Mã phân loại: T-{type.instrumentTypeId}</span>
-                                </div>
-                              </div>
-                            </td>
-                            <td>
-                              <span style={{ color: type.description ? "#334155" : "#94a3b8" }}>
-                                {type.description || "Chưa có mô tả"}
-                              </span>
-                            </td>
-                            <td className="text-center">
-                              {linkedCount > 0 ? (
-                                <button
-                                  type="button"
-                                  className="md-inventory-pill has-items"
-                                  onClick={() => navigate("/warehouse-management/instruments", { state: { filterTypeId: type.instrumentTypeId } })}
-                                  title={`Xem ${linkedCount} cây đàn thuộc phân loại này trong kho`}
-                                >
-                                  <Package size={13} />
-                                  <span>{linkedCount} cây đàn</span>
-                                  <ExternalLink size={11} />
-                                </button>
-                              ) : (
-                                <span className="md-inventory-pill is-empty">0 cây</span>
-                              )}
-                            </td>
-                            <td className="text-center">
-                              <span className={`md-status-badge ${isActive ? "md-status-active" : "md-status-inactive"}`}>
-                                <span className="md-status-dot" />
-                                {isActive ? "Đang hoạt động" : "Tạm ngưng"}
-                              </span>
-                            </td>
-                            <td className="text-center">
-                              <div className="md-actions-group">
-                                <button
-                                  type="button"
-                                  className="md-action-btn edit"
-                                  onClick={() => openModalWith("type", type)}
-                                  title="Chỉnh sửa thông tin phân loại"
-                                >
-                                  <Edit3 size={15} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`md-action-btn ${isActive ? "toggle-inactive" : "toggle-active"}`}
-                                  onClick={() => handleToggleActive(type, "type")}
-                                  title={isActive ? "Ngừng hoạt động / Xóa" : "Kích hoạt lại"}
-                                >
-                                  {isActive ? <Trash2 size={15} /> : <Check size={15} />}
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* TAB CONTENT: THƯƠNG HIỆU */}
-            {activeTab === "brands" && (
-              <div className="md-table-responsive">
-                <table className="md-table">
-                  <thead>
-                    <tr>
-                      <th className="text-center" style={{ width: "80px" }}>STT / ID</th>
-                      <th>TÊN THƯƠNG HIỆU</th>
-                      <th>MÔ TẢ / GHI CHÚ</th>
-                      <th className="text-center" style={{ width: "150px" }}>MODEL ĐÃ CÓ</th>
-                      <th className="text-center" style={{ width: "160px" }}>TỒN KHO LIÊN KẾT</th>
-                      <th className="text-center" style={{ width: "160px" }}>TRẠNG THÁI</th>
-                      <th className="text-center" style={{ width: "120px" }}>THAO TÁC</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {paginatedBrands.length === 0 ? (
-                      <tr>
-                        <td colSpan="7">
-                          <div className="md-empty-state">
-                            <div className="md-empty-icon">
-                              <Building2 size={28} />
-                            </div>
-                            <h4 className="md-empty-title">Không tìm thấy thương hiệu</h4>
-                            <p className="md-empty-desc">
-                              {hasActiveFilters
-                                ? "Không có thương hiệu nào khớp với từ khóa tìm kiếm hoặc bộ lọc trạng thái."
-                                : "Chưa có thương hiệu nào trong hệ thống. Nhấn nút bên dưới để tạo mới."}
-                            </p>
-                            {hasActiveFilters ? (
-                              <button type="button" className="md-btn md-btn-outline" onClick={resetFilters}>
-                                <RotateCcw size={14} /> Xóa bộ lọc
-                              </button>
-                            ) : (
-                              <button type="button" className="md-btn md-btn-primary" onClick={() => openModalWith("brand")}>
-                                <Plus size={14} /> Thêm Thương Hiệu Ngay
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedBrands.map((brand) => {
-                        const brandModels = models.filter((m) => m.brandId === brand.brandId);
-                        const linkedCount = instruments.filter((item) => brandModels.some((m) => m.modelId === item.modelId)).length;
-                        const isActive = brand.isActive !== false;
-                        return (
-                          <tr key={brand.brandId}>
-                            <td className="text-center">
-                              <span className="md-id-pill">#{brand.brandId}</span>
-                            </td>
-                            <td>
-                              <div className="md-title-cell">
-                                <div className="md-cell-icon blue">
-                                  <Building2 size={16} />
-                                </div>
-                                <div className="md-title-cell-text">
-                                  <strong>{brand.brandName}</strong>
-                                  <span>Mã hãng: B-{brand.brandId}</span>
-                                </div>
-                              </div>
-                            </td>
-                            <td>
-                              <span style={{ color: brand.description ? "#334155" : "#94a3b8" }}>
-                                {brand.description || "Chưa có thông tin mô tả"}
-                              </span>
-                            </td>
-                            <td className="text-center">
-                              <span className="md-tag md-tag-brand" style={{ cursor: "default" }}>
-                                {brandModels.length} models
-                              </span>
-                            </td>
-                            <td className="text-center">
-                              {linkedCount > 0 ? (
-                                <button
-                                  type="button"
-                                  className="md-inventory-pill has-items"
-                                  onClick={() => navigate("/warehouse-management/instruments", { state: { filterBrandId: brand.brandId } })}
-                                  title={`Xem ${linkedCount} cây đàn của hãng ${brand.brandName} trong kho`}
-                                >
-                                  <Package size={13} />
-                                  <span>{linkedCount} cây đàn</span>
-                                  <ExternalLink size={11} />
-                                </button>
-                              ) : (
-                                <span className="md-inventory-pill is-empty">0 cây</span>
-                              )}
-                            </td>
-                            <td className="text-center">
-                              <span className={`md-status-badge ${isActive ? "md-status-active" : "md-status-inactive"}`}>
-                                <span className="md-status-dot" />
-                                {isActive ? "Đang hoạt động" : "Tạm ngưng"}
-                              </span>
-                            </td>
-                            <td className="text-center">
-                              <div className="md-actions-group">
-                                <button
-                                  type="button"
-                                  className="md-action-btn edit"
-                                  onClick={() => openModalWith("brand", brand)}
-                                  title="Chỉnh sửa thông tin thương hiệu"
-                                >
-                                  <Edit3 size={15} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`md-action-btn ${isActive ? "toggle-inactive" : "toggle-active"}`}
-                                  onClick={() => handleToggleActive(brand, "brand")}
-                                  title={isActive ? "Ngừng hoạt động / Xóa" : "Kích hoạt lại"}
-                                >
-                                  {isActive ? <Trash2 size={15} /> : <Check size={15} />}
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* TAB CONTENT: DÒNG MODEL */}
-            {activeTab === "models" && (
-              <div className="md-table-responsive">
-                <table className="md-table">
-                  <thead>
-                    <tr>
-                      <th className="text-center" style={{ width: "80px" }}>STT / ID</th>
-                      <th>TÊN MODEL</th>
-                      <th>HÃNG SẢN XUẤT</th>
-                      <th>PHÂN LOẠI NHẠC CỤ</th>
-                      <th>MÔ TẢ / THÔNG SỐ</th>
-                      <th className="text-center" style={{ width: "160px" }}>TỒN KHO LIÊN KẾT</th>
-                      <th className="text-center" style={{ width: "160px" }}>TRẠNG THÁI</th>
-                      <th className="text-center" style={{ width: "120px" }}>THAO TÁC</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {paginatedModels.length === 0 ? (
-                      <tr>
-                        <td colSpan="8">
-                          <div className="md-empty-state">
-                            <div className="md-empty-icon">
-                              <Layers size={28} />
-                            </div>
-                            <h4 className="md-empty-title">Không tìm thấy dòng model</h4>
-                            <p className="md-empty-desc">
-                              {hasActiveFilters
-                                ? "Không có dòng model nào thỏa mãn bộ lọc hiện tại. Thử xóa bớt điều kiện lọc."
-                                : "Chưa có dòng model nào được đăng ký trong hệ thống. Nhấn nút bên dưới để tạo mới."}
-                            </p>
-                            {hasActiveFilters ? (
-                              <button type="button" className="md-btn md-btn-outline" onClick={resetFilters}>
-                                <RotateCcw size={14} /> Xóa bộ lọc
-                              </button>
-                            ) : (
-                              <button type="button" className="md-btn md-btn-primary" onClick={() => openModalWith("model")}>
-                                <Plus size={14} /> Thêm Dòng Model Ngay
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedModels.map((model) => {
-                        const brandObj = brands.find((b) => b.brandId === model.brandId);
-                        const typeObj = types.find((t) => t.instrumentTypeId === model.instrumentTypeId);
-                        const linkedCount = instruments.filter((item) => item.modelId === model.modelId).length;
-                        const isActive = model.isActive !== false;
-                        return (
-                          <tr key={model.modelId}>
-                            <td className="text-center">
-                              <span className="md-id-pill">#{model.modelId}</span>
-                            </td>
-                            <td>
-                              <div className="md-title-cell">
-                                <div className="md-cell-icon amber">
-                                  <Layers size={16} />
-                                </div>
-                                <div className="md-title-cell-text">
-                                  <strong>{model.modelName}</strong>
-                                </div>
-                              </div>
-                            </td>
-                            <td>
-                              <span className="md-tag md-tag-brand">
-                                <Building2 size={12} />
-                                {brandObj?.brandName || "Chưa gán"}
-                              </span>
-                            </td>
-                            <td>
-                              <span className="md-tag md-tag-type">
-                                <Music size={12} />
-                                {typeObj?.typeName || "Chưa gán"}
-                              </span>
-                            </td>
-                            <td>
-                              <span style={{ color: model.description ? "#334155" : "#94a3b8" }}>
-                                {model.description || "—"}
-                              </span>
-                            </td>
-                            <td className="text-center">
-                              {linkedCount > 0 ? (
-                                <button
-                                  type="button"
-                                  className="md-inventory-pill has-items"
-                                  onClick={() => navigate("/warehouse-management/instruments", { state: { filterModelId: model.modelId } })}
-                                  title={`Xem ${linkedCount} cây đàn model ${model.modelName} trong kho`}
-                                >
-                                  <Package size={13} />
-                                  <span>{linkedCount} cây đàn</span>
-                                  <ExternalLink size={11} />
-                                </button>
-                              ) : (
-                                <span className="md-inventory-pill is-empty">0 cây</span>
-                              )}
-                            </td>
-                            <td className="text-center">
-                              <span className={`md-status-badge ${isActive ? "md-status-active" : "md-status-inactive"}`}>
-                                <span className="md-status-dot" />
-                                {isActive ? "Đang hoạt động" : "Tạm ngưng"}
-                              </span>
-                            </td>
-                            <td className="text-center">
-                              <div className="md-actions-group">
-                                <button
-                                  type="button"
-                                  className="md-action-btn edit"
-                                  onClick={() => openModalWith("model", model)}
-                                  title="Chỉnh sửa thông tin model"
-                                >
-                                  <Edit3 size={15} />
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`md-action-btn ${isActive ? "toggle-inactive" : "toggle-active"}`}
-                                  onClick={() => handleToggleActive(model, "model")}
-                                  title={isActive ? "Ngừng hoạt động / Xóa" : "Kích hoạt lại"}
-                                >
-                                  {isActive ? <Trash2 size={15} /> : <Check size={15} />}
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
+            {/* Adaptive Card List — shared structure for all catalog tabs. */}
+            <section className="md-catalog-area" aria-label={`Danh sách ${catalogConfig.label}`} aria-busy={isLoading}>
+              {isLoading ? <>
+                <span className="md-visually-hidden" role="status">Đang tải danh mục…</span>
+                <div className="md-catalog-grid" aria-hidden="true">
+                  {Array.from({ length: 6 }, (_, index) => <div className="md-catalog-card md-catalog-skeleton" key={index}>
+                    <span /><span /><span /><span />
+                  </div>)}
+                </div>
+              </> : visibleCatalog.length === 0 ? (
+                <div className="md-catalog-empty">
+                  <CatalogIcon size={26} aria-hidden="true" />
+                  <h2>Không tìm thấy {catalogConfig.label}</h2>
+                  <p>{hasActiveFilters
+                    ? "Không có danh mục phù hợp với điều kiện tìm kiếm hoặc bộ lọc hiện tại."
+                    : "Chưa có dữ liệu trong danh mục này. Bạn có thể thêm mới để bắt đầu."}</p>
+                  <button type="button" className={`md-btn ${hasActiveFilters ? "md-btn-outline" : "md-btn-primary"}`}
+                    onClick={hasActiveFilters ? resetFilters : () => openModalWith(catalogConfig.kind)}>
+                    {hasActiveFilters ? <RotateCcw size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+                    {hasActiveFilters ? "Xóa bộ lọc" : "Thêm mới"}
+                  </button>
+                </div>
+              ) : (
+                <ul className="md-catalog-grid">
+                  {visibleCatalog.map((item) => {
+                    const itemId = item[catalogConfig.id];
+                    const itemName = item[catalogConfig.name];
+                    const isActive = item.isActive !== false;
+                    const linkedCount = getLinkedInventoryCount(catalogConfig.kind, item);
+                    const modelBrand = activeTab === "models" ? brands.find((brand) => brand.brandId === item.brandId) : null;
+                    const modelType = activeTab === "models" ? types.find((type) => type.instrumentTypeId === item.instrumentTypeId) : null;
+                    const inventoryFilter = activeTab === "types" ? { filterTypeId: itemId }
+                      : activeTab === "brands" ? { filterBrandId: itemId } : { filterModelId: itemId };
+                    return <li className="md-catalog-card" key={itemId}>
+                      <header className="md-catalog-card-header">
+                        <div className="md-catalog-heading">
+                          <span className={`md-cell-icon ${catalogConfig.tone}`}><CatalogIcon size={19} aria-hidden="true" /></span>
+                          <h2>{itemName}</h2>
+                        </div>
+                        <span className={`md-status-badge ${isActive ? "md-status-active" : "md-status-inactive"}`}>
+                          <span className="md-status-dot" aria-hidden="true" />{isActive ? "Đang hoạt động" : "Tạm ngưng"}
+                        </span>
+                      </header>
+                      <p className="md-catalog-description">{item.description || "Chưa có mô tả."}</p>
+                      {activeTab === "models" && <dl className="md-catalog-details">
+                        <div><dt>Thương hiệu</dt><dd>{modelBrand?.brandName || "Chưa gán"}</dd></div>
+                        <div><dt>Phân loại</dt><dd>{modelType?.typeName || "Chưa gán"}</dd></div>
+                      </dl>}
+                      {activeTab === "brands" && <dl className="md-catalog-details">
+                        <div><dt>Dòng model</dt><dd>{models.filter((model) => model.brandId === item.brandId).length}</dd></div>
+                      </dl>}
+                      <footer className="md-catalog-card-footer">
+                        {linkedCount > 0 ? <button type="button" className="md-catalog-inventory"
+                          onClick={() => navigate("/warehouse-management/instruments", { state: inventoryFilter })}
+                          aria-label={`Xem ${linkedCount} cây đàn liên kết với ${itemName}`}>
+                          <Package size={16} aria-hidden="true" /><span>{linkedCount} cây đàn liên kết</span><ArrowUpRight size={15} aria-hidden="true" />
+                        </button> : <p className="md-catalog-no-inventory"><Package size={16} aria-hidden="true" />Chưa có đàn liên kết</p>}
+                        <div className="md-catalog-actions">
+                          <button type="button" className="md-catalog-action" disabled={isSaving}
+                            onClick={() => openModalWith(catalogConfig.kind, item)} aria-label={`Chỉnh sửa ${itemName}`}>
+                            <Edit3 size={15} aria-hidden="true" /><span>Chỉnh sửa</span>
+                          </button>
+                          <button type="button" className={`md-catalog-action ${isActive ? "is-danger" : "is-activate"}`} disabled={isSaving}
+                            onClick={() => handleToggleActive(item, catalogConfig.kind)} aria-label={`${isActive ? "Tạm ngưng" : "Kích hoạt lại"} ${itemName}`}>
+                            {isActive ? <Pause size={15} aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}<span>{isActive ? "Tạm ngưng" : "Kích hoạt lại"}</span>
+                          </button>
+                        </div>
+                      </footer>
+                    </li>;
+                  })}
+                </ul>
+              )}
+            </section>
             {/* 5. PAGINATION SECTION */}
             {currentTotal > 0 && (
               <div className="md-pagination">
@@ -1208,43 +928,35 @@ export default function MasterData() {
                 )}
               </div>
 
-              {/* Model specific selects: Brand & Instrument Type */}
+              {/* Database-backed model choices: Brand & Instrument Type */}
               {modalType === "model" && (
                 <div className="md-form-grid-2">
                   <div className="md-form-field">
-                    <label>
+                    <label htmlFor="md-model-brand">
                       Thương Hiệu Sản Xuất <span className="required">*</span>
                     </label>
-                    <select
-                      className="md-form-select"
+                    <CatalogFilterInput
+                      id="md-model-brand" variant="form" required
+                      label="Thương Hiệu Sản Xuất" placeholder="Nhập để tìm hãng..."
                       value={form.brandId}
-                      onChange={(e) => setForm({ ...form, brandId: e.target.value })}
-                    >
-                      <option value="">-- Chọn hãng --</option>
-                      {brands.map((b) => (
-                        <option key={b.brandId} value={b.brandId}>
-                          {b.brandName}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(brandId) => setForm((current) => ({ ...current, brandId }))}
+                      disabled={isSaving}
+                      options={brands.map((brand) => ({ value: brand.brandId, label: brand.brandName }))}
+                    />
                   </div>
 
                   <div className="md-form-field">
-                    <label>
+                    <label htmlFor="md-model-type">
                       Phân Loại Nhạc Cụ <span className="required">*</span>
                     </label>
-                    <select
-                      className="md-form-select"
+                    <CatalogFilterInput
+                      id="md-model-type" variant="form" required
+                      label="Phân Loại Nhạc Cụ" placeholder="Nhập để tìm phân loại..."
                       value={form.instrumentTypeId}
-                      onChange={(e) => setForm({ ...form, instrumentTypeId: e.target.value })}
-                    >
-                      <option value="">-- Chọn phân loại --</option>
-                      {types.map((t) => (
-                        <option key={t.instrumentTypeId} value={t.instrumentTypeId}>
-                          {t.typeName}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(instrumentTypeId) => setForm((current) => ({ ...current, instrumentTypeId }))}
+                      disabled={isSaving}
+                      options={types.map((type) => ({ value: type.instrumentTypeId, label: type.typeName }))}
+                    />
                   </div>
                 </div>
               )}

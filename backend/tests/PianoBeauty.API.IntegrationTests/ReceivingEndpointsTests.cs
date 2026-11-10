@@ -59,6 +59,80 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
     private HttpClient ReadOnlyClient() =>
         _factory.CreateAuthenticatedClient(_factory.Seeded.ReadOnlyUserId, ReadOnlyRole);
 
+    [Theory]
+    [InlineData("full", false)]
+    [InlineData("deduct", true)]
+    [InlineData("compensation", false)]
+    public async Task FinalizeInvoice_RecordsStockAndCompletesReceiptOnce(string resolution, bool accessoriesOnly)
+    {
+        if (Skip) return;
+        var invoiceNo = $"INVOICE-{Guid.NewGuid():N}";
+        var serial = $"SER-{Guid.NewGuid():N}";
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        var contract = new PianoBeauty.Domain.Entities.SalesContract { ContractNo = invoiceNo, Status = "AwaitingReceiving" };
+        db.SalesContracts.Add(contract);
+        await db.SaveChangesAsync();
+        db.CommercialInvoices.Add(new() { InvoiceNo = invoiceNo, ContractNo = contract.ContractNo, ContractId = contract.ContractId, Status = "AwaitingReceiving" });
+        var location = new PianoBeauty.Domain.Entities.WarehouseLocation
+        {
+            LocationCode = $"LOC-{Guid.NewGuid():N}", LocationType = "INSTRUMENT", IsActive = true
+        };
+        db.WarehouseLocations.Add(location);
+        await db.SaveChangesAsync();
+
+        var payload = new
+        {
+            invoiceNo, resolution, exchangeRate = 165, finalTotalAmount = 2000,
+            shortageDeductedAmount = resolution == "deduct" ? 500 : 0,
+            pendingCompensationItems = resolution == "compensation" ? new[] { new { quantity = 1 } } : [],
+            instruments = accessoriesOnly ? [] : new[] { new
+            {
+                instrumentTypeId = _factory.Seeded.InstrumentTypeId, modelId = _factory.Seeded.ModelId,
+                locationId = location.LocationId, instrumentName = "Piano", containerName = "CTN-1",
+                quantity = 1, purchaseUnitPrice = 1200, condition = "New",
+                items = new[] { new { serialNumber = serial, locationId = location.LocationId } }
+            } },
+            accessories = accessoriesOnly ? new[] { new { accessoryName = "Piano bench", stockQuantity = 2, locationId = location.LocationId } } : [],
+            spareParts = Array.Empty<object>()
+        };
+
+        using var client = ManagerClient();
+        const string endpoint = "/api/v1/receiving/records/finalize-invoice";
+        var response = await client.PostAsJsonAsync(endpoint, payload);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var recordId = body.GetProperty("receivingRecordId").GetInt64();
+        body.GetProperty("status").GetString().Should().Be("Completed");
+
+        var retry = await client.PostAsJsonAsync(endpoint, payload);
+        retry.StatusCode.Should().Be(HttpStatusCode.OK);
+        var retryBody = await retry.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        retryBody.GetProperty("receivingRecordId").GetInt64().Should().Be(recordId);
+
+        var invoice = await db.CommercialInvoices.AsNoTracking().SingleAsync(i => i.InvoiceNo == invoiceNo);
+        invoice.ReceivingRecordId.Should().Be(recordId);
+        invoice.Status.Should().Be("Completed");
+        (await db.SalesContracts.AsNoTracking().SingleAsync(c => c.ContractId == contract.ContractId)).Status.Should().Be("Completed");
+        invoice.ShortageResolution.Should().Be(resolution);
+        invoice.CompensationStatus.Should().Be(resolution == "compensation" ? "PendingCompensation" : "None");
+        (await db.ReceivingRecords.CountAsync(r => r.InvoiceNo == invoiceNo)).Should().Be(1);
+        (await db.WarehousePlacementTasks.AnyAsync(t => t.ReceivingRecordId == recordId)).Should().BeFalse();
+        (await db.Instruments.CountAsync(i => i.SerialNumber == serial && i.LocationId == location.LocationId)).Should().Be(accessoriesOnly ? 0 : 1);
+        (await db.Accessories.CountAsync(a => a.LocationId == location.LocationId)).Should().Be(accessoriesOnly ? 1 : 0);
+
+        if (accessoriesOnly)
+        {
+            var stock = await db.Accessories.SingleAsync(a => a.LocationId == location.LocationId);
+            stock.StockQuantity = 0;
+            await db.SaveChangesAsync();
+        }
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receiving/records/{recordId}", JsonOptions);
+        var received = detail.GetProperty("items").EnumerateArray().Single();
+        received.GetProperty("category").GetString().Should().Be(accessoriesOnly ? "ACCESSORY" : "PIANO");
+        received.GetProperty("quantity").GetInt32().Should().Be(accessoriesOnly ? 2 : 1);
+    }
+
     private static object CreateRecordBody(long? supplierId = null) => new
     {
         supplierId,

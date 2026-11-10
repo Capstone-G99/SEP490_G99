@@ -17,7 +17,7 @@ export function getAuditLocation(item, snapshots = [], masterLocations = []) {
   const snapshot = snapshots.find(matches) || {};
   const master = masterLocations.find(matches) || {};
   const zone = item.zone || snapshot.zone || master.zone;
-  const names = { NEW: 'Khu vực Đàn Mới', USED: 'Khu vực Đàn Cũ', LIQUIDATION: 'Khu vực Đàn Thanh Lý',
+  const names = { ACOUSTIC: 'Khu vực Đàn cơ', ELECTRIC: 'Khu vực Đàn điện', NEW: 'Khu vực Đàn Mới', USED: 'Khu vực Đàn Cũ', LIQUIDATION: 'Khu vực Đàn Thanh Lý',
     ACCESSORY: 'Khu vực Phụ Kiện', SPARE_PART: 'Khu vực Linh Kiện' };
   const name = names[String(zone).toUpperCase()] || zone || snapshot.locationName || master.locationName || 'Chưa có tên khu vực';
   const aisle = item.aisle || snapshot.aisle || master.aisle;

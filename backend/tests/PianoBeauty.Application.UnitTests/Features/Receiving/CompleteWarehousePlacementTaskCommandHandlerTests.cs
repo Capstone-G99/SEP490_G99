@@ -32,6 +32,7 @@ public sealed class CompleteWarehousePlacementTaskCommandHandlerTests
 
     private readonly Mock<IUnitOfWork> _uow = new(MockBehavior.Loose);
     private readonly Mock<IWarehousePlacementTaskRepository> _tasks = new(MockBehavior.Loose);
+    private readonly Mock<IWarehouseLocationRepository> _locations = new(MockBehavior.Loose);
     private readonly Mock<IReceivingRecordRepository> _receivingRecords = new(MockBehavior.Loose);
     private readonly Mock<IReceivingInstrumentRepository> _receivingInstruments = new(MockBehavior.Loose);
     private readonly Mock<IInstrumentRepository> _instruments = new(MockBehavior.Loose);
@@ -44,6 +45,7 @@ public sealed class CompleteWarehousePlacementTaskCommandHandlerTests
     public CompleteWarehousePlacementTaskCommandHandlerTests()
     {
         _uow.Setup(u => u.WarehousePlacementTasks).Returns(_tasks.Object);
+        _uow.Setup(u => u.WarehouseLocations).Returns(_locations.Object);
         _uow.Setup(u => u.ReceivingRecords).Returns(_receivingRecords.Object);
         _uow.Setup(u => u.ReceivingInstruments).Returns(_receivingInstruments.Object);
         _uow.Setup(u => u.Instruments).Returns(_instruments.Object);
@@ -215,8 +217,10 @@ public sealed class CompleteWarehousePlacementTaskCommandHandlerTests
         _tasks.Verify(t => t.UpdateAsync(It.IsAny<WarehousePlacementTask>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task Handle_MaterialisesInstruments_AndWaitsForOwnerConfirmation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_OnlyMaterialisesInstruments_WhenTheDestinationIsAvailable(bool slotIsHeld)
     {
         var line = BuildLine();
         var record = new ReceivingRecord
@@ -230,6 +234,18 @@ public sealed class CompleteWarehousePlacementTaskCommandHandlerTests
         };
         SetupTask(BuildTask(items: [BuildItem("Completed")]));
         SetupRecord(record);
+
+        _instruments.Setup(i => i.GetOccupiedLocationIdsAsync(
+                It.Is<IEnumerable<long>>(ids => ids.SequenceEqual(new[] { 88L })), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<long>(slotIsHeld ? [88L] : []));
+        if (slotIsHeld)
+        {
+            Func<Task> complete = () => _sut.Handle(new CompleteWarehousePlacementTaskCommand(42), CancellationToken.None);
+            await complete.Should().ThrowAsync<BusinessRuleException>().WithMessage("*đang giữ chỗ*");
+            _instruments.Verify(i => i.AddAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()), Times.Never);
+            record.Status.Should().Be(ReceivingRecordStatus.InTransitToWarehouse);
+            return;
+        }
 
         await _sut.Handle(new CompleteWarehousePlacementTaskCommand(42), CancellationToken.None);
 

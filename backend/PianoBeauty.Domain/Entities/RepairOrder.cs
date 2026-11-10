@@ -4,6 +4,9 @@ namespace PianoBeauty.Domain.Entities
 {
     public class RepairOrder
     {
+        public const string ReworkRequestMarker = "[Yêu cầu sửa lại]:";
+        public const string ReworkUnrepairableMessage = "Không thể chọn kết luận 'Không thể sửa chữa' cho đơn đã được yêu cầu sửa lại.";
+
         public long RepairOrderId { get; set; }
         public long InstrumentId { get; set; }
         public long TechnicianId { get; set; }
@@ -19,6 +22,8 @@ namespace PianoBeauty.Domain.Entities
 
         public Instrument Instrument { get; set; } = null!;
         public User Technician { get; set; } = null!;
+
+        public bool HasReworkRequest() => Notes?.Contains(ReworkRequestMarker, StringComparison.Ordinal) == true;
     }
 }
 

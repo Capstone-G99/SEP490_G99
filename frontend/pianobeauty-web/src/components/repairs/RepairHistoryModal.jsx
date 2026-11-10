@@ -6,11 +6,6 @@ import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime } from '../../utils/dateUtils';
 import './RepairHistoryModal.css';
 
-const actionNames = {
-  Inbound: 'Nhập kho', Receipt: 'Nhập kho', Receiving: 'Nhập kho', Outbound: 'Xuất kho',
-  Transfer: 'Điều chuyển', TransferIn: 'Chuyển vào vị trí', TransferOut: 'Chuyển khỏi vị trí',
-  Adjustment: 'Điều chỉnh tồn kho', Loss: 'Ghi nhận mất kho', CustomerReturn: 'Nhận hàng hoàn', Return: 'Hoàn trả',
-};
 const statusNames = {
   Reserved: 'Đã giữ cho đơn xuất', Available: 'Có sẵn', 'Under-repair': 'Đang sửa chữa',
   'Out-for-repair': 'Chờ sửa chữa', Repaired: 'Đã sửa chữa', Lost: 'Bị mất', Sold: 'Đã bán',
@@ -63,7 +58,7 @@ export default function RepairHistoryModal({ repairOrderId, onClose }) {
         <button ref={closeRef} type="button" className="repair-modal-close-btn" onClick={onClose} aria-label="Đóng lịch sử"><X size={21} /></button>
       </header>
       <div className="repair-history-body">
-        {!data && !error && <p role="status">Đang tải lịch sử đàn…</p>}
+        {!data && !error && <p role="status">Đang tải lịch sử đơn sửa chữa…</p>}
         {error && <div role="alert" className="repair-history-error">
           <p>{error}</p>
           <button type="button" className="repair-btn-secondary" onClick={() => setAttempt(value => value + 1)}><RefreshCw size={15} /> Thử lại</button>
@@ -84,10 +79,10 @@ export default function RepairHistoryModal({ repairOrderId, onClose }) {
             </div>)}
           </section>}
           <h3>Các mốc đã lưu ({data.events?.length || 0})</h3>
-          {!data.events?.length && <p>Chưa có lịch sử được ghi nhận cho đàn này.</p>}
+          {!data.events?.length && <p>Chưa có mốc nào được ghi nhận cho đơn sửa chữa này.</p>}
           <ol className="repair-history-timeline">
             {(data.events || []).map(event => <li key={event.id}>
-              <strong>{actionNames[event.action] || event.action}</strong>
+              <strong>{event.action}</strong>
               <span>{event.at ? formatDateTime(event.at) : 'Chưa ghi nhận thời gian'} · {event.actor || 'Chưa ghi nhận người thực hiện'}</span>
               {event.reference && <span>Chứng từ: {event.reference}</span>}
               {(event.fromLocation || event.toLocation) && <span>

@@ -102,6 +102,9 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
         var stats = new InstrumentStatsDto
         {
             Total = total,
+            Used = instruments.Count(i => GetAllInstrumentsQueryHandler.MatchesCondition(i, "Used")),
+            New = instruments.Count(i => GetAllInstrumentsQueryHandler.MatchesCondition(i, "New")),
+            Unrepairable = instruments.Count(i => GetAllInstrumentsQueryHandler.MatchesCondition(i, "Unrepairable")),
             Available = available,
             OutForRepair = outForRepair,
             Reserved = reserved,

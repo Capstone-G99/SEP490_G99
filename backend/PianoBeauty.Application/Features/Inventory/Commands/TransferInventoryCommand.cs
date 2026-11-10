@@ -150,6 +150,13 @@ public class TransferInventoryCommandHandler
                 return;
             }
 
+            var holds = await _uow.WarehouseLocations.GetInstrumentHoldsAsync(ct);
+            if (holds?.Values.Any(hold => hold.InstrumentId == instrument.InstrumentId) == true)
+            {
+                targetConflictError = "Đàn đang có ô giữ chỗ cho quy trình sửa chữa, soạn hàng hoặc xếp lại kho.";
+                return;
+            }
+
             var occupiedLocationIds = await _uow.Instruments.GetOccupiedLocationIdsAsync(
                 new[] { targetLocation.LocationId },
                 instrument.InstrumentId,

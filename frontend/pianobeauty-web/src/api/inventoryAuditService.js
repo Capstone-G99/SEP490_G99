@@ -6,7 +6,6 @@ import { getCurrentUser } from './authStorage';
 export const AUDIT_TASKS_KEY = 'pb_inventory_audit_tasks_v2';
 export const AUDIT_REPORTS_KEY = 'pb_inventory_audit_reports_v2';
 const URL = '/api/v1/inventory-audit-tasks';
-const LEGACY_QUEUE_KEY = 'pb_inventory_audit_pending_migration';
 let syncing = null;
 let cacheRevision = 0;
 const accountKey = () => String(getCurrentUser()?.userId ?? getCurrentUser()?.id ?? '');
@@ -18,18 +17,6 @@ export const isAuditTaskAssignedToUser = (task, user) => {
 };
 
 function saveServerData(tasks, reports) {
-  // Keep local-only tasks until their assigning Owner can publish them, even
-  // when a Staff account signs in first on the same browser.
-  const legacy = readStorage(AUDIT_TASKS_KEY).filter(t => !t.serverBacked && t.createdById != null);
-  if (legacy.length) {
-    const queue = readStorage(LEGACY_QUEUE_KEY);
-    for (const task of legacy) if (!queue.some(t => t.id === task.id)) queue.push(task);
-    localStorage.setItem(LEGACY_QUEUE_KEY, JSON.stringify(queue));
-    const oldReports = readStorage(AUDIT_REPORTS_KEY);
-    const queuedReports = readStorage(LEGACY_QUEUE_KEY + '_reports');
-    for (const report of oldReports) if (!queuedReports.some(r => r.id === report.id)) queuedReports.push(report);
-    localStorage.setItem(LEGACY_QUEUE_KEY + '_reports', JSON.stringify(queuedReports));
-  }
   const taskJson = JSON.stringify(tasks);
   const reportJson = JSON.stringify(reports);
   if (localStorage.getItem(cacheKey(AUDIT_TASKS_KEY)) === taskJson && localStorage.getItem(cacheKey(AUDIT_REPORTS_KEY)) === reportJson) return;
@@ -67,22 +54,10 @@ export const inventoryAuditService = {
     if (syncing?.account === account) return syncing.promise;
     const promise = (async () => {
       const revision = cacheRevision;
-      const legacyTasks = [...new Map([...readStorage(LEGACY_QUEUE_KEY), ...readStorage(AUDIT_TASKS_KEY)]
-        .filter(t => !t.serverBacked && String(t.createdById) === account).map(t => [t.id, t])).values()];
-      if (isOwner() && legacyTasks.length) {
-        const backupKey = 'pb_inventory_audit_legacy_backup_' + account;
-        const reports = [...new Map([...readStorage(LEGACY_QUEUE_KEY + '_reports'), ...readStorage(AUDIT_REPORTS_KEY)].map(r => [r.id, r])).values()];
-        if (!localStorage.getItem(backupKey)) localStorage.setItem(backupKey, JSON.stringify({ tasks: legacyTasks, reports }));
-        await axiosClient.post(URL + '/import', { tasks: legacyTasks, reports });
-      }
       const { data } = await axiosClient.get(URL);
       if (accountKey() !== account) return { tasks: [], reports: [] };
       if (cacheRevision !== revision) return { tasks: this.getTasks(), reports: this.getReports() };
       saveServerData(data.tasks, data.reports);
-      if (isOwner()) {
-        const ids = new Set(data.tasks.map(t => t.id));
-        localStorage.setItem(LEGACY_QUEUE_KEY, JSON.stringify(readStorage(LEGACY_QUEUE_KEY).filter(t => !ids.has(t.id))));
-      }
       return data;
     })();
     syncing = { account, promise };

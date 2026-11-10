@@ -1,0 +1,17 @@
+✔ review resolves accessory IDs, preserves zero quantities and does not invent inspection results (1.5221ms)
+✔ location uses zone names and snapshot aisle instead of displaying the location code (0.9529ms)
+✔ historical reports use their original quantities and do not mix item types sharing numeric IDs (0.4598ms)
+✔ task timeline keeps recheck reasons and adds available legacy milestones without duplicates (0.3329ms)
+✔ condition labels never guess acoustic or electric; explicit tags take priority (1.3445ms)
+✔ all existing locations are grouped into complete rows and stale map IDs are reconciled (1.8371ms)
+✔ row placement snaps, clamps, and only accepts the whole row in a compatible area (0.3155ms)
+✔ new unplaced rows and overlapping rows cannot be saved (0.4803ms)
+✔ reference drawing has walls, doors, mechanism areas and no inventory (2.922ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 158.0415

@@ -1,0 +1,333 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>PianoBeauty.API</name>
+    </assembly>
+    <members>
+        <member name="M:PianoBeauty.API.Controllers.InstrumentsController.GetHistory(System.Int64)">
+            <summary>
+            UC-06 / specs/api-contracts.md §3.5 — chronological movement timeline of
+            one instrument, oldest first. Empty list when nothing has moved yet.
+            </summary>
+        </member>
+        <member name="T:PianoBeauty.API.Controllers.InventoryController">
+            <summary>
+            FE2 inventory movements (UC-15, UC-16) and FE6.4 / FE6.5 stock adjustments
+            (UC-62 … UC-67). Route shapes follow <c>specs/api-contracts.md</c> §4.5
+            (transfer) and §8.13-§8.14 (adjustments).
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.Transfer(PianoBeauty.Application.Features.Inventory.DTOs.TransferInventoryDto)">
+            <summary>
+            UC-16 — moves one instrument to another warehouse location and appends the
+            paired <c>TransferOut</c> / <c>TransferIn</c> transactions.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.PreviewSmartArrangement">
+            <summary>
+            UC-16B — previews New/Used areas, brand aisles, and gap-filling moves.
+            This endpoint is read-only and never relocates an instrument.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.ApplySmartArrangement(PianoBeauty.Application.Features.Inventory.DTOs.ApplySmartArrangementDto)">
+            <summary>
+            UC-16B — applies a previously previewed plan after revalidating that the
+            warehouse state has not changed.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.CreateOutbound(PianoBeauty.Application.Features.Inventory.DTOs.CreateOutboundTransactionDto)">
+            <summary>
+            Issues one or more individually tracked instruments from their current warehouses
+            and appends one immutable <c>Outbound</c> movement transaction per instrument.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.CreateAdjustment(PianoBeauty.Application.Features.Inventory.DTOs.CreateStockAdjustmentDto)">
+            <summary>UC-62 … UC-64 — files a one-off adjustment awaiting manager review.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.GetAdjustments(System.Nullable{System.Int64},System.String,System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Int32,System.Int32)">
+            <summary>UC-65 — paged, filterable list of adjustments for the review grid.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.GetAdjustmentById(System.Int64)">
+            <summary>UC-65 — full detail of one adjustment including its review outcome.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.ApproveAdjustment(System.Int64)">
+            <summary>
+            UC-66 — manager approves a pending adjustment. Appends the
+            <c>Adjustment</c> transaction; <c>Lost</c> items move to <c>Scrapped</c>.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.RejectAdjustment(System.Int64,PianoBeauty.Application.Features.Inventory.DTOs.RejectStockAdjustmentDto)">
+            <summary>
+            UC-67 — manager rejects a pending adjustment. No transaction is appended
+            and the instrument is left untouched.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.InventoryController.GetTransactions(System.Nullable{System.Int64},System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime},System.Nullable{System.Int64},System.Int32,System.Int32)">
+            <summary>
+            FE2.1 UC-11 / specs/api-contracts.md §4.4 — searches the append-only
+            movement log. Newest first; filters combine with AND.
+            </summary>
+        </member>
+        <member name="T:PianoBeauty.API.Controllers.PurchaseProposalsController">
+            <summary>
+            Manages purchase proposals raised from spare-part notes and the batches
+            (purchase orders) they convert into once approved. Read endpoints require
+            <c>inventory.read</c>; mutation endpoints require <c>inventory.write</c>.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.PurchaseProposalsController.GetAll(System.String)">
+            <summary>
+            List purchase proposals, optionally filtered by workflow status.
+            </summary>
+            <param name="status">Optional status filter (e.g. <c>Pending</c>, <c>Approved</c>, <c>Rejected</c>).</param>
+            <returns>200 with the matching proposals.</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.PurchaseProposalsController.GetById(System.Int64)">
+            <summary>
+            Fetch a single purchase proposal including its line items.
+            </summary>
+            <param name="id">Purchase-proposal identifier.</param>
+            <returns>200 with the proposal, or 404 if not found.</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.PurchaseProposalsController.Create(PianoBeauty.Application.Features.PurchaseProposals.DTOs.CreatePurchaseProposalDto)">
+            <summary>
+            Create a new purchase proposal (typically from one or more spare-part notes).
+            </summary>
+            <param name="dto">Proposal payload (title, supplier, warehouse, line items).</param>
+            <returns>201 with the created proposal, or 400 if validation fails.</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.PurchaseProposalsController.Approve(System.Int64)">
+            <summary>
+            Approve a pending proposal so it can be converted into a purchase order.
+            </summary>
+            <param name="id">Purchase-proposal identifier to approve.</param>
+            <returns>200 with the approved proposal, or 409 if the proposal is no longer pending.</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.PurchaseProposalsController.Reject(System.Int64,PianoBeauty.Application.Features.PurchaseProposals.Commands.ReviewPurchaseProposalDto)">
+            <summary>
+            Reject a pending proposal with a free-text reason.
+            </summary>
+            <param name="id">Purchase-proposal identifier to reject.</param>
+            <param name="dto">Optional payload carrying the rejection reason.</param>
+            <returns>200 with the rejected proposal, or 409 if the proposal is no longer pending.</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.PurchaseProposalsController.CreatePurchaseOrder(System.Int64,PianoBeauty.Application.Features.PurchaseProposals.Commands.CreatePurchaseOrderFromProposalDto)">
+            <summary>
+            Convert an approved proposal into a purchase order (a <c>Batch</c> ready for receiving).
+            </summary>
+            <param name="id">Purchase-proposal identifier to convert.</param>
+            <param name="dto">Conversion payload (expected delivery date, supplier reference, notes).</param>
+            <returns>201 with the created batch, or 409 if the proposal is not approved.</returns>
+        </member>
+        <member name="T:PianoBeauty.API.Controllers.ReceivingController">
+            <summary>
+            FE6.1 Instrument Receiving (UC-56 … UC-60). Route shapes follow
+            <c>specs/api-contracts.md</c> §8.1-§8.4.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.GetAll(System.Nullable{System.Int64},System.String,System.String,System.Int32,System.Int32)">
+            <summary>UC-56 — paged, filterable list of receiving records.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.GetById(System.Int64,PianoBeauty.Infrastructure.Persistence.PianoBeautyDbContext,System.Threading.CancellationToken)">
+            <summary>UC-56 — full receiving record aggregate including lines and the latest inspection.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.Create(PianoBeauty.Application.Features.Receiving.DTOs.CreateReceivingRecordDto)">
+            <summary>UC-57 — creates a receiving record header; supports batch receiving.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.Delete(System.Int64)">
+             <summary>
+             UC-57 (rollback) — xoá phiếu nhập còn ở trạng thái <c>Draft</c>.
+            
+             Dùng khi quá trình ghi nhận dòng nhập bị lỗi giữa chừng: header phiếu nhập
+             đã tạo nhưng chỉ một phần dòng nhập được ghi thành công. Endpoint này dọn
+             sạch phiếu nhập + toàn bộ dòng nhập của nó để Owner có thể tạo lại từ đầu
+             mà không bị vướng dữ liệu dang dở.
+             </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.AddInstrument(System.Int64,PianoBeauty.Application.Features.Receiving.DTOs.AddReceivingInstrumentDto)">
+            <summary>UC-58 — records one instrument line inside the receiving record.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.AddQuantityEntry(System.Int64,PianoBeauty.Application.Features.Receiving.DTOs.AddReceivingQuantityEntryDto)">
+            <summary>Adds one partial physical arrival (container/sub-lot) for a PO item.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.UpdateQuantityEntry(System.Int64,System.Int64,PianoBeauty.Application.Features.Receiving.DTOs.UpdateReceivingQuantityEntryDto)">
+            <summary>Updates a physical arrival entry (container/quantity/notes).</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.DeleteQuantityEntry(System.Int64,System.Int64)">
+            <summary>Deletes a physical arrival entry.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.ValidateSerials(System.Int64,PianoBeauty.Application.Features.Receiving.DTOs.ValidateReceivingSerialsDto)">
+            <summary>Validates serial numbers against duplicates and existing database records.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.AssignTechnician(System.Int64,PianoBeauty.Application.Features.Receiving.DTOs.AssignReceivingTechnicianDto)">
+            <summary>Assigns or updates the Repair Technician responsible for quality inspection.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.ConfirmQuantity(System.Int64)">
+            <summary>Completes receiving only when every accumulated actual quantity matches the PO.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.ConfirmSpareParts(System.Int64)">
+            <summary>
+            F-5: Finalises a receiving record whose PO contains only SparePart items.
+            Increments SparePart.StockQuantity atomically; no Instrument materialisation.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.ReportDiscrepancy(System.Int64,PianoBeauty.Application.Features.Receiving.DTOs.ReportReceivingDiscrepancyDto)">
+            <summary>
+            UC-60 — reports a discrepancy on a single line identified by
+            <c>receivingInstrumentId</c> in the request body (the record is identified
+            by the route).
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.Inspect(System.Int64,PianoBeauty.Application.Features.Receiving.DTOs.InspectReceivingRecordDto)">
+            <summary>
+            UC-59 — finalises inspection for the record. Materialises an
+            <c>Instrument</c> plus an append-only <c>InventoryTransaction(Receipt)</c>
+            for every passing line, inside a single transaction.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.CreatePlacementTask(System.Int64,PianoBeauty.Application.Features.Receiving.DTOs.CreateWarehousePlacementTaskDto)">
+            <summary>
+            UC-58A — creates and assigns a warehouse-placement task for this receiving
+            record. Every received instrument must already have an active target
+            <c>INSTRUMENT</c> location; the placement items are generated server-side.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.ReceivingController.ConfirmWarehouseReceipt(System.Int64)">
+            <summary>
+            UC-58A — Business Owner confirms the instruments physically entered the
+            warehouse. The receiving record moves to <c>Completed</c> and the linked
+            PO batch is closed.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.SalesContractsController.ClearWorkflowTestData">
+             <summary>
+             Temporary development helper: clears the three inbound workflow tabs
+             (Sales Contracts, Commercial Invoices and Receiving Records).
+            
+             QUAN TRỌNG — phải xoá CẢ đàn đã materialize + ledger kèm theo.
+             Trước đây endpoint chỉ xoá <c>receivingrecords</c>, khiến:
+               - <c>instruments</c> đã materialize (đàn vào kho) bị mồ côi, và
+               - <c>inventorytransactions</c> (ledger, FK <c>RESTRICT</c> → instruments)
+                 cũng mồ côi.
+             Hệ quả: lần tạo phiếu nhập kho lại từ cùng Commercial Invoice sẽ bị
+             trả <c>409 Conflict</c> ("Số serial '...' đã tồn tại trong kho hàng")
+             vì serial của đàn cũ vẫn còn trong bảng <c>instruments</c>.
+             </summary>
+        </member>
+        <member name="T:PianoBeauty.API.Controllers.SparePartNotesController">
+            <summary>
+            REST API cho Note đề xuất mua Linh kiện (FE4 trong specs/features.md).
+            Cho phép Manager tạo Note từ các Linh kiện dưới ngưỡng, lưu lại và/hoặc
+            chuyển Note thành Purchase Proposal 1 click.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.SparePartNotesController.ConvertToProposal(System.Int64)">
+            <summary>
+            Chuyển Note thành Purchase Proposal với sparePartItems pre-filled.
+            Sau khi convert thành công, Note ở trạng thái "Converted" và không thể convert lại.
+            </summary>
+        </member>
+        <member name="T:PianoBeauty.API.Controllers.SparePartsController">
+            <summary>
+            CRUD endpoints for the spare-part master-data catalogue
+            (piano repair parts: strings, hammers, felts, etc.).
+            All routes require the caller to hold a <c>masterdata.read</c> permission;
+            the write verbs additionally demand <c>masterdata.write</c>.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.SparePartsController.GetAll(System.String,System.String,System.Nullable{System.Boolean})">
+            <summary>
+            List spare parts with optional filters.
+            </summary>
+            <param name="search">Case-insensitive substring matched against SKU and part name.</param>
+            <param name="category">Filter by category (e.g. "Strings", "Hammers").</param>
+            <param name="belowThreshold">When <c>true</c>, only return parts whose stock is at or below their reorder threshold.</param>
+            <returns>200 with the list of matching spare parts (possibly empty).</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.SparePartsController.GetById(System.Int64)">
+            <summary>
+            Fetch a single spare part by its primary key.
+            </summary>
+            <param name="id">Spare-part identifier.</param>
+            <returns>200 with the spare part, or 404 if not found.</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.SparePartsController.Create(PianoBeauty.Application.Features.SpareParts.DTOs.CreateSparePartDto)">
+            <summary>
+            Create a new spare-part entry in the catalogue.
+            </summary>
+            <param name="dto">Spare-part payload (SKU, name, unit, category, prices, stock, threshold).</param>
+            <returns>201 with the created spare part, or 400 if validation fails / SKU already exists.</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.SparePartsController.Update(System.Int64,PianoBeauty.Application.Features.SpareParts.DTOs.UpdateSparePartDto)">
+            <summary>
+            Update an existing spare part (price, threshold, description, etc.).
+            </summary>
+            <param name="id">Spare-part identifier to update.</param>
+            <param name="dto">Fields to change; <c>null</c> values are ignored.</param>
+            <returns>200 with the updated spare part, 404 if not found, or 400 if no changes were supplied.</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.SparePartsController.Delete(System.Int64)">
+            <summary>
+            Soft-delete a spare part from the catalogue.
+            </summary>
+            <param name="id">Spare-part identifier to delete.</param>
+            <returns>204 on success, 404 if not found.</returns>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.WarehouseLocationsController.GetOptions(System.String,System.Nullable{System.Int64},System.Boolean)">
+            <summary>
+            Lấy danh sách vị trí trong kho, kèm số lượng Instrument đang cất.
+            Sort tăng dần theo số lượng (ít nhất trước). Dùng cho dropdown nhập hàng.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.WarehouseLocationsController.ClearInventoryTestData">
+            <summary>
+            Temporary development helper: empties every warehouse position while
+            preserving the warehouse map and inbound audit history.
+            </summary>
+        </member>
+        <member name="T:PianoBeauty.API.Controllers.WarehousePlacementTasksController">
+            <summary>
+            UC-58A — warehouse-placement tasks for the instrument receiving flow.
+            Route shapes follow <c>specs/api-contracts.md</c> §8.4b.
+            </summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.WarehousePlacementTasksController.GetAll(System.Nullable{System.Int64},System.Nullable{System.Int64},System.String,System.String,System.Int32,System.Int32)">
+            <summary>UC-58A — paged, filterable list of placement tasks.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.WarehousePlacementTasksController.GetById(System.Int64)">
+            <summary>UC-58A — task header plus every placement item.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.WarehousePlacementTasksController.Start(System.Int64)">
+            <summary>UC-58A — transitions <c>Assigned</c> → <c>InProgress</c>; repeated start is idempotent.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.WarehousePlacementTasksController.CompleteItem(System.Int64,System.Int64,PianoBeauty.Application.Features.Receiving.DTOs.CompleteWarehousePlacementTaskItemDto)">
+            <summary>UC-58A — confirms one instrument was placed in its snapshotted target location.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Controllers.WarehousePlacementTasksController.Complete(System.Int64)">
+            <summary>UC-58A — transitions <c>InProgress</c> → <c>Completed</c> when every item is confirmed.</summary>
+        </member>
+        <member name="T:PianoBeauty.API.Middleware.GlobalExceptionMiddleware">
+            <summary>
+            Global Exception Handling Middleware (Skeleton).
+            Catches all unhandled exceptions and returns a consistent JSON error response.
+            </summary>
+        </member>
+        <member name="T:PianoBeauty.API.Middleware.GlobalExceptionMiddlewareExtensions">
+            <summary>
+            Extension method to register the middleware in the request pipeline.
+            </summary>
+        </member>
+        <member name="T:PianoBeauty.API.Services.CurrentUserService">
+            <summary>
+            HTTP-aware implementation of <see cref="T:PianoBeauty.Application.Common.Interfaces.ICurrentUserService"/> backed by the
+            authenticated principal's <c>sub</c> / <c>nameidentifier</c> claim.
+            </summary>
+        </member>
+        <member name="T:PianoBeauty.API.Services.InventoryAuditItemHistory">
+            <summary>Read existing source records without inferring movements from current stock.</summary>
+        </member>
+        <member name="M:PianoBeauty.API.Services.InventoryAuditItemHistory.#ctor(PianoBeauty.Infrastructure.Persistence.PianoBeautyDbContext)">
+            <summary>Read existing source records without inferring movements from current stock.</summary>
+        </member>
+    </members>
+</doc>

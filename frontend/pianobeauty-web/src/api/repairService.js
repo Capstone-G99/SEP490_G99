@@ -32,6 +32,11 @@ const repairService = {
     return data;
   },
 
+  async submitRepairableReport(repairOrderId, payload) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/${repairOrderId}/repairable-report`, payload);
+    return data;
+  },
+
   async getDetails(params = {}) {
     const { data } = await axiosClient.get(API_ENDPOINTS.repairDetails, { params });
     return data;

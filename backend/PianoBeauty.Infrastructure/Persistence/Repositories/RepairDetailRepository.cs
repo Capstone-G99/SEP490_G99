@@ -13,6 +13,20 @@ public sealed class RepairDetailRepository : IRepairDetailRepository
         _context = context;
     }
 
+    public async Task<Dictionary<long, string?>> GetLatestTypesAsync(IReadOnlyList<long> repairOrderIds, CancellationToken cancellationToken = default)
+    {
+        if (repairOrderIds.Count == 0) return [];
+        return await _context.RepairOrders.AsNoTracking()
+            .Where(order => repairOrderIds.Contains(order.RepairOrderId))
+            .Select(order => new
+            {
+                order.RepairOrderId,
+                Type = _context.RepairDetails.Where(detail => detail.RepairOrderId == order.RepairOrderId)
+                    .OrderByDescending(detail => detail.RepairDetailId).Select(detail => detail.RepairType).FirstOrDefault()
+            })
+            .ToDictionaryAsync(order => order.RepairOrderId, order => order.Type, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<RepairDetail>> GetAllAsync(
         long? repairOrderId = null,
         string? status = null,

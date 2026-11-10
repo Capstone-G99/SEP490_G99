@@ -63,6 +63,8 @@ public static class LocationContainerMapper
     }
 }
 
+public sealed record InstrumentLocationHoldDto(long InstrumentId, string InstrumentName, string? SerialNumber, string Reason);
+
 public class WarehouseLocationDto
 {
     public IReadOnlyList<LocationPartStockDto> PartStock { get; set; } = Array.Empty<LocationPartStockDto>();
@@ -76,6 +78,7 @@ public class WarehouseLocationDto
     public string? Rack { get; set; }
     public int? QuantityBox { get; set; }
     public bool IsActive { get; set; }
+    public InstrumentLocationHoldDto? InstrumentHold { get; set; }
     public IReadOnlyList<LocationContainerDto> Containers { get; set; } = Array.Empty<LocationContainerDto>();
 }
 
@@ -103,4 +106,5 @@ public class WarehouseLocationOptionDto
     public bool IsActive { get; set; }
     public int InstrumentCount { get; set; }
     public int BoxCount { get; set; }
+    public InstrumentLocationHoldDto? InstrumentHold { get; set; }
 }

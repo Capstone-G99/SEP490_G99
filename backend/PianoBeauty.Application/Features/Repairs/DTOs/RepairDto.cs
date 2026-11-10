@@ -26,6 +26,7 @@ public class RepairOrderDto
     public string TechnicianName { get; set; } = string.Empty;
     public string TechnicianUsername { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
+    public string? LatestRepairType { get; set; }
     public bool IsMaterialsIssued { get; set; }
     public DateTime? MaterialsIssuedAt { get; set; }
     public DateTime? StartDate { get; set; }
@@ -138,7 +139,8 @@ public static class RepairMappings
         IEnumerable<RepairDetail>? details = null,
         long? sourceOutboundOrderId = null,
         string? sourceOutboundOrderCode = null,
-        string? sourceHandoverCode = null)
+        string? sourceHandoverCode = null,
+        string? latestRepairType = null)
     {
         var orderedDetails = (details ?? [])
             .OrderBy(detail => detail.RepairDetailId)
@@ -168,6 +170,7 @@ public static class RepairMappings
             SourceOutboundOrderId = sourceOutboundOrderId,
             SourceOutboundOrderCode = sourceOutboundOrderCode,
             SourceHandoverCode = sourceHandoverCode,
+            LatestRepairType = latestDetail?.RepairType ?? latestRepairType,
             InstrumentId = order.InstrumentId,
             InventoryNumber = order.Instrument?.InventoryNumber ?? string.Empty,
             SerialNumber = order.Instrument?.SerialNumber,

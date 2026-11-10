@@ -24,3 +24,5 @@ public class UpdateWarehouseLocationDto
     public bool IsActive { get; set; } = true;
 }
 
+public record UpdateWarehouseLocationLabelsDto(string? Rack, string? LocationName);
+

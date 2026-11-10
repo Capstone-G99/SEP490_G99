@@ -1,0 +1,22 @@
+✔ valid concave polygon and both windings are accepted; crossings and doubled edges are rejected (1.3489ms)
+✔ legacy rectangles are readable, but a row cannot occupy the missing part of a concave polygon (1.215ms)
+✔ overlap checks use polygon interiors, allowing adjacent regions and interlocking bounding boxes (1.5649ms)
+✔ moving and scaling an area preserves all polygon vertices (0.927ms)
+✔ resizing edges/corners anchors the opposite side, respects minimum size and does not change cell count (0.4911ms)
+✔ a resize stops at the concave boundary and remains valid when saved (1.6252ms)
+✔ grid snapping can be disabled independently of grid visibility (0.6127ms)
+✔ condition labels never guess acoustic or electric; explicit tags take priority (1.7377ms)
+✔ all existing locations are grouped into complete rows and stale map IDs are reconciled (1.0451ms)
+✔ row placement snaps, clamps, and only accepts the whole row in a compatible area (0.8181ms)
+✔ new unplaced rows and overlapping rows cannot be saved (0.8583ms)
+✔ reference drawing has walls, doors, mechanism areas and no inventory (4.6509ms)
+✔ working areas are saved as empty polygons and never offered as storage (0.5039ms)
+✔ a row already bound to a working area is rejected before save (0.2537ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 165.8659

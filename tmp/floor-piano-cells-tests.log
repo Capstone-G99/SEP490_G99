@@ -1,0 +1,40 @@
+✔ valid concave polygon and both windings are accepted; crossings and doubled edges are rejected (1.7802ms)
+✔ legacy rectangles are readable, but a row cannot occupy the missing part of a concave polygon (1.0213ms)
+✔ overlap checks use polygon interiors, allowing adjacent regions and interlocking bounding boxes (1.6697ms)
+✔ moving and scaling an area preserves all polygon vertices (0.9653ms)
+✔ resizing edges/corners anchors the opposite side, respects minimum size and does not change cell count (0.5412ms)
+✔ a resize stops at the concave boundary and remains valid when saved (1.2531ms)
+✔ grid snapping can be disabled independently of grid visibility (0.3534ms)
+✔ six piano cells form two lanes with occupancy resolved by location ID, not array order (5.4975ms)
+✔ an inserted right-side cell keeps the missing left slot rather than shifting the other cells (0.6957ms)
+✔ new editor rows preview their planned cell count without creating real locations (0.2469ms)
+✔ inactive locations, placeholders and locations belonging to other rows never appear as empty cells (0.1852ms)
+✔ square cells fit narrow, rotated and dense rows without changing stored dimensions (2.4639ms)
+✔ shared grid logic preserves explicit positions and appends unpositioned legacy cells (0.5429ms)
+✔ above cell 1 fills the left slot beside cell 7 without moving any existing row (4.3291ms)
+✔ an existing empty location above still requires a new row, preserving its paired cell (0.3027ms)
+✔ right-side gaps and below insertion use the same neighboring-slot rule (0.2216ms)
+✔ first/last row insertions create one row and shift only the necessary rows (0.1865ms)
+✔ only the immediately neighboring displayed row can be reused, even with index gaps (0.1642ms)
+✔ stale targets and invalid directions do not produce an insertion (0.1257ms)
+✔ condition labels never guess acoustic or electric; explicit tags take priority (2.9632ms)
+✔ all existing locations are grouped into complete rows and stale map IDs are reconciled (1.0559ms)
+✔ row placement snaps, clamps, and only accepts the whole row in a compatible area (0.8608ms)
+✔ new unplaced rows and overlapping rows cannot be saved (0.8796ms)
+✔ reference drawing has walls, doors, mechanism areas and no inventory (10.5524ms)
+✔ working areas are saved as empty polygons and never offered as storage (0.5275ms)
+✔ a row already bound to a working area is rejected before save (0.2488ms)
+✔ screenshot regression: a 120 × 160 spare-part area accepts a two-rack row on a 40-unit grid (0.7892ms)
+✔ placement keeps the preferred footprint in a roomy area and never changes existing location IDs (0.2702ms)
+✔ placement can shrink into free space without overlapping an existing row (0.7373ms)
+✔ boundary placement avoids false full errors when a coarse grid has no point inside a small area (0.2661ms)
+✔ placement uses the actual polygon, including small triangular and concave regions (0.5161ms)
+✔ a genuinely full area still rejects placement, and working areas never accept rows (0.2043ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 240.5564

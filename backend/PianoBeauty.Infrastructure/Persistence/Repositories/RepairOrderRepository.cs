@@ -160,7 +160,10 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
                     var activeDetails = await _context.RepairDetails.Where(d => d.RepairOrderId == repairOrder.RepairOrderId)
                         .OrderByDescending(d => d.RepairDetailId).ToListAsync(cancellationToken);
                     var activeDetail = activeDetails.FirstOrDefault(d => d.Status == "APPROVED") ?? activeDetails.FirstOrDefault();
-                    foreach (var part in parts.Where(p => activeDetail == null || p.RepairDetailId == activeDetail.RepairDetailId))
+                    var currentParts = parts.Where(p => activeDetail == null || p.RepairDetailId == activeDetail.RepairDetailId);
+                    if (activeDetail?.RepairType == "REPAIRABLE" && currentParts.Any(p => p.SparePartId.HasValue))
+                        throw new PianoBeauty.Domain.BusinessRuleException("Hãy xác nhận vị trí và số lượng linh kiện đã lấy trước khi bắt đầu sửa.");
+                    foreach (var part in currentParts)
                         if (!await _context.RepairMaterialAllocations.AnyAsync(a => a.RepairPartId == part.RepairPartId, cancellationToken))
                             await InventoryValuation.ConsumeAsync(_context, part, cancellationToken);
                     repairOrder.IsMaterialsIssued = true;
@@ -194,6 +197,12 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
             }
             if (repairOrder.Status != "NOT_FOUND" && instrument.Condition != "Unrepairable" && instrument.Status != "PendingDisposal")
             {
+                var performedBy = _actor?.UserId ?? repairOrder.TechnicianId;
+                if (repairOrder.Status == "INSPECTING")
+                    await RepairWorkspaceLocation.EnterAsync(_context, instrument, repairOrder, performedBy, cancellationToken);
+
+                if (repairOrder.Status is "COMPLETED" or "CANCELLED" or "REJECTED")
+                    await RepairWorkspaceLocation.LeaveAsync(_context, instrument, repairOrder, performedBy, cancellationToken);
                 if (repairOrder.Status == "COMPLETED")
                 {
                     instrument.Condition = "Repaired";
@@ -257,6 +266,8 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
                 instrument.UpdatedAt = DateTime.UtcNow;
                 if (repairOrder.Status == "COMPLETED")
                 {
+                    await RepairWorkspaceLocation.LeaveAsync(
+                        _context, instrument, repairOrder, _actor?.UserId ?? repairOrder.TechnicianId, cancellationToken);
                     instrument.Condition = "Repaired";
                     instrument.Status = "Available";
                     await InventoryValuation.AssignVersionAsync(_context, instrument, cancellationToken);

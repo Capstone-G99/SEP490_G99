@@ -12,7 +12,9 @@ import sparePartService from "../../api/sparePartService";
 import userService from "../../api/userService";
 import PlacementTaskRequestPanel from "../../components/admin/PlacementTaskRequestPanel";
 import PlacementRequestButton from "../../components/admin/PlacementRequestButton";
+import ReceivingReceiptExportButton from "../../components/admin/ReceivingReceiptExportButton";
 import { notificationService } from "../../services/notificationService";
+import { formatReceivingLocation } from "../../services/receivingSnapshot";
 import modal from "../../services/modalService";
 import { formatDateTime } from "../../utils/dateUtils";
 import "./PersonnelManagement.css";
@@ -812,6 +814,21 @@ export default function ReceivingRecordDetail() {
     } catch (cause) { setError(apiErrorMessage(cause, "Không thể tải chi tiết phiếu nhập kho.")); }
     finally { setLoading(false); }
   };
+
+  const handleRecoverInvoiceDeduction = async () => {
+    setLoading(true);
+    setError("");
+    setSuccessMessage("");
+    try {
+      await receivingService.recoverInvoiceDeduction(receivingRecordId);
+      await load();
+      setSuccessMessage("Đã chốt phiếu nhập kho theo khoản khấu trừ đã lưu.");
+    } catch (cause) {
+      setError(apiErrorMessage(cause, "Không thể chốt lại phiếu nhập kho."));
+    } finally {
+      setLoading(false);
+    }
+  };
   useEffect(() => { load(); }, [receivingRecordId]);
 
   useEffect(() => {
@@ -848,7 +865,8 @@ export default function ReceivingRecordDetail() {
   // chưa vào kho. Owner vẫn được chỉnh vị trí lưu kho thủ công cho từng cây đàn
   // trước khi gửi yêu cầu xếp kho.
   const isPendingPlacement = detail?.status === "PendingPlacement";
-  const isEditable = !isWarehouseStaff && ["Draft", "Inspecting"].includes(detail?.status);
+  const canRecoverInvoiceDeduction = isOwner && detail?.canRecoverInvoiceDeduction;
+  const isEditable = !isWarehouseStaff && !canRecoverInvoiceDeduction && ["Draft", "Inspecting"].includes(detail?.status);
   // Ở "Chờ xếp kho" chỉ cho phép sửa vị trí (không thêm/xoá container, không đổi số lượng).
   const canEditLocations = !isWarehouseStaff && isPendingPlacement;
   const allMatched = Boolean(detail?.quantityComparisons?.length) && detail.quantityComparisons.every((item) => item.status === "Matched");
@@ -2145,9 +2163,15 @@ export default function ReceivingRecordDetail() {
           <div className="sbm-detail-page-header">
             <div>
               <button type="button" className="sbm-back-link" onClick={() => navigate("/supplier-batch-management?tab=receiving")}><ArrowLeft size={17} /> Quay lại danh sách phiếu nhập</button>
-              <div className="sbm-detail-page-title"><ShieldCheck size={28} /><div><h1>Chi tiết phiếu nhập kho</h1><p>{detail ? `${detail.receivingCode} · PO ${detail.batchCode}` : "Receiving Record"}</p></div></div>
+              <div className="sbm-detail-page-title"><ShieldCheck size={28} /><div><h1>Chi tiết phiếu nhập kho</h1><p>{detail ? `${detail.receivingCode} · ${detail.invoiceNo ? `Invoice ${detail.invoiceNo}` : `PO ${detail.batchCode}`}` : "Receiving Record"}</p></div></div>
             </div>
             <div className="sbm-receiving-header-actions" style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+              <ReceivingReceiptExportButton receipt={detail} onError={setError} />
+              {canRecoverInvoiceDeduction && (
+                <button type="button" className="sbm-btn sbm-btn-primary" onClick={handleRecoverInvoiceDeduction} disabled={loading}>
+                  <CheckCircle2 size={17} /> Chốt phiếu đã khấu trừ
+                </button>
+              )}
               {canApproveDiscrepancy && discrepancyReport && discrepancyReport.status === "PendingManager" && (
                 <>
                   <button
@@ -2179,7 +2203,7 @@ export default function ReceivingRecordDetail() {
               {/* UC-58A — Owner xác nhận đàn đã vào kho (sau khi nhân viên kho hoàn thành
                   phiếu xếp kho). Nút đặt ở đầu trang để Owner thấy ngay, không phải
                   cuộn xuống panel bên dưới. */}
-              {isOwner && detail?.status === "AwaitingWarehouseConfirmation" && (
+              {isOwner && !detail?.invoiceNo && detail?.status === "AwaitingWarehouseConfirmation" && (
                 <button
                   type="button"
                   className="sbm-btn sbm-btn-primary"
@@ -2191,7 +2215,7 @@ export default function ReceivingRecordDetail() {
                 </button>
               )}
               {/* UC-58A — nút gửi yêu cầu sắp xếp (chọn nhân viên kho) ngay trên đầu màn hình phiếu nhập kho. */}
-              {isOwner && (
+              {isOwner && detail && !detail.invoiceNo && (
                 <PlacementRequestButton
                   receivingRecordId={receivingRecordId}
                   status={detail?.status}
@@ -2348,6 +2372,36 @@ export default function ReceivingRecordDetail() {
 
 
 
+      {Array.isArray(detail.items) ? (
+        <section className="sbm-detail-section sbm-receiving-products">
+          <div className="sbm-detail-section-heading">
+            <h2 className="sbm-section-title">Danh sách sản phẩm thực nhận</h2>
+          </div>
+          <div className="sbm-detail-grid">
+            <div className="sbm-detail-field"><span>Đàn thực nhận</span><strong>{detail.items.filter(item => item.category === "PIANO").reduce((total, item) => total + item.quantity, 0)} cây</strong></div>
+            <div className="sbm-detail-field"><span>Phụ kiện thực nhận</span><strong>{detail.items.filter(item => item.category === "ACCESSORY").reduce((total, item) => total + item.quantity, 0)}</strong></div>
+          </div>
+          <div className="sbm-detail-table-wrapper sbm-received-items-table-wrapper">
+            <table className="sbm-table sbm-detail-table">
+              <thead><tr><th>Loại hàng</th><th>Sản phẩm</th><th>Serial</th><th>Số lượng</th><th>Vị trí lúc nhập</th></tr></thead>
+              <tbody>
+                {detail.items.map((item, index) => (
+                  <tr key={index}>
+                    <td data-label="Loại hàng">{item.category === "PIANO" ? "Đàn" : item.category === "ACCESSORY" ? "Phụ kiện" : "Linh kiện"}</td>
+                    <td data-label="Sản phẩm">
+                      {[item.usedInstrument, item.maker, item.modelNo].filter(Boolean).join(" · ")}
+                      {item.isExtra && <> <span className="sbm-badge sbm-badge-blue">Ngoài Invoice</span></>}
+                    </td>
+                    <td data-label="Serial">{item.serialNo || "—"}</td>
+                    <td data-label="Số lượng">{item.quantity}</td>
+                    <td data-label="Vị trí lúc nhập">{item.locationLabelAtReceiving ? formatReceivingLocation(item) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : (
       <section className="sbm-detail-section sbm-receiving-products">
         <div className="sbm-detail-section-heading" style={{ marginBottom: "16px" }}>
           <div>
@@ -2418,7 +2472,7 @@ export default function ReceivingRecordDetail() {
             </div>
           </button>
           {showPoComparison && <div className="sbm-overview-table">
-            <div className="sbm-overview-row sbm-overview-row-head"><span>Sản phẩm</span><span>Phân bổ theo container</span><span>PO</span><span>Đã nhận</span><span>Kết quả</span></div>
+                  <div className="sbm-overview-row sbm-overview-row-head"><span>Sản phẩm</span><span>Phân bổ theo container</span><span>PO</span><span>Đã nhận</span><span>Kết quả</span></div>
             {(detail.quantityComparisons || []).map((item) => {
               const itemEntries = entriesFor(item);
               const byContainer = itemEntries.reduce((groups, entry) => {
@@ -2465,14 +2519,14 @@ export default function ReceivingRecordDetail() {
                       );
                     })()}
                   </div>
-                  <div className="sbm-container-distribution">
+                  <div className="sbm-container-distribution" data-label="Phân bổ theo container">
                     {Object.keys(byContainer).length === 0
                       ? <span className="sbm-no-container-chip">Chưa có container</span>
                       : Object.entries(byContainer).map(([name, quantity]) => <span className="sbm-container-chip" key={name}>{name}: <b>{quantity}</b></span>)}
                   </div>
-                  <strong>{item.orderedQuantity}</strong>
-                  <strong>{item.actualQuantity}</strong>
-                  <span className={`sbm-comparison sbm-comparison-${item.status?.toLowerCase()}`}>
+                  <strong data-label="Theo PO">{item.orderedQuantity}</strong>
+                  <strong data-label="Đã nhận">{item.actualQuantity}</strong>
+                  <span data-label="Kết quả" className={`sbm-comparison sbm-comparison-${item.status?.toLowerCase()}`}>
                     {item.status === "Matched" ? "Đủ" : item.status === "Short" ? `Thiếu ${Math.abs(item.difference)}` : `Dư ${item.difference}`}
                   </span>
                 </div>
@@ -3399,8 +3453,8 @@ export default function ReceivingRecordDetail() {
                                 style={!isSparePartTable ? { gridTemplateColumns: "44px minmax(110px, 1fr) minmax(140px, 1.2fr) minmax(100px, .8fr) minmax(110px, .8fr) minmax(130px, 1fr) 130px" } : undefined}
                               >
                                 <span className="sbm-table-index">{rowIndex + 1}</span>
-                                <span>{categoryText}</span>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <span data-label={isSparePartTable ? "Danh mục" : "Loại nhạc cụ"}>{categoryText}</span>
+                                <span data-label={isSparePartTable ? "Mã linh kiện" : "Model"} style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                   <strong className={isSparePartTable ? "sbm-id-badge" : ""}>{codeText}</strong>
                                   {!isSparePartTable && (isUsedItem(product) || isUsedItem(entry)) && (
                                     <span className="sbm-badge sbm-badge-purple" style={{ fontSize: '10px', padding: '1px 6px' }}>
@@ -3420,7 +3474,7 @@ export default function ReceivingRecordDetail() {
                                   )}
                                 </span>
                                 {isSparePartTable && (
-                                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <span data-label="Tên linh kiện" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                     {nameText}
                                     {isUnexpected ? (
                                       <span className="sbm-badge sbm-badge-red" style={{ fontSize: '10px', padding: '1px 6px' }}>
@@ -3433,9 +3487,9 @@ export default function ReceivingRecordDetail() {
                                     )}
                                   </span>
                                 )}
-                                <strong className="sbm-entry-quantity">{entry.quantity} {spareUnit}</strong>
-                                <span>{formatDate(entry.receivedAt)}</span>
-                                <span className="sbm-entry-notes">
+                                <strong data-label="Số lượng thực tế" className="sbm-entry-quantity">{entry.quantity} {spareUnit}</strong>
+                                <span data-label="Thời gian nhận">{formatDate(entry.receivedAt)}</span>
+                                <span data-label="Ghi chú" className="sbm-entry-notes">
                                   {isSparePartTable && entry.locationCode ? (
                                     <span className="sbm-badge sbm-badge-purple" style={{ marginRight: '6px', fontSize: '11px', padding: '1px 6px' }}>
                                       📍 {entry.locationCode}
@@ -3528,7 +3582,7 @@ export default function ReceivingRecordDetail() {
                                 )}
                                 <div className="sbm-quantity-stat"><span>PO yêu cầu</span><b>{item.orderedQuantity}</b></div>
                                 <div className="sbm-quantity-stat"><span>Tổng đã nhận</span><b>{item.actualQuantity}</b></div>
-                                <span className={`sbm-comparison sbm-comparison-${item.status?.toLowerCase()}`}>
+                                <span data-label="Kết quả" className={`sbm-comparison sbm-comparison-${item.status?.toLowerCase()}`}>
                                   {item.status === "Matched" ? "Đã đủ" : item.status === "Short" ? `Thiếu ${Math.abs(item.difference)}` : `Dư ${item.difference}`}
                                 </span>
 
@@ -3585,7 +3639,7 @@ export default function ReceivingRecordDetail() {
                                             value={editingForm.quantity}
                                             onChange={(e) => setEditingForm((f) => ({ ...f, quantity: e.target.value }))}
                                           />
-                                          <span>{formatDate(entry.receivedAt)}</span>
+                                          <span data-label="Thời gian nhận">{formatDate(entry.receivedAt)}</span>
                                           <input
                                             className="sbm-input"
                                             value={editingForm.notes}
@@ -3616,10 +3670,10 @@ export default function ReceivingRecordDetail() {
                                       ) : (
                                         <div className={`sbm-container-entry ${isEditable ? "sbm-container-entry-has-actions" : ""}`} key={entry.receivingQuantityEntryId}>
                                           <span style={{ color: '#94a3b8', fontSize: '12px', fontWeight: '500' }}>{((currentPage - 1) * PAGE_SIZE) + entryIndex + 1}</span>
-                                          <span className="sbm-entry-container-name">{entry.containerName}</span>
-                                          <strong className="sbm-entry-quantity">+{entry.quantity} cây</strong>
-                                          <span>{formatDate(entry.receivedAt)}</span>
-                                          <span className="sbm-entry-notes">{entry.notes || "—"}</span>
+                                          <span data-label="Container / lô nhận" className="sbm-entry-container-name">{entry.containerName}</span>
+                                          <strong data-label="Số lượng" className="sbm-entry-quantity">+{entry.quantity} cây</strong>
+                                          <span data-label="Thời gian nhận">{formatDate(entry.receivedAt)}</span>
+                                          <span data-label="Ghi chú" className="sbm-entry-notes">{entry.notes || "—"}</span>
                                           {isEditable && (
                                             <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                                               <button
@@ -3794,16 +3848,18 @@ export default function ReceivingRecordDetail() {
           </div>
         )}
       </section>
+      )}
 
-      {/* UC-58A — Panel inline "Tạo phiếu xếp kho" + xác nhận nhập kho của Owner. */}
-      <PlacementTaskRequestPanel
-        receivingRecordId={receivingRecordId}
-        receivingCode={detail?.receivingCode}
-        status={detail?.status}
-        instruments={placementInstruments}
-        staffUsers={warehouseStaffUsers}
-        onReloadRecord={load}
-      />
+      {!detail.invoiceNo && (
+        <PlacementTaskRequestPanel
+          receivingRecordId={receivingRecordId}
+          receivingCode={detail.receivingCode}
+          status={detail.status}
+          instruments={placementInstruments}
+          staffUsers={warehouseStaffUsers}
+          onReloadRecord={load}
+        />
+      )}
 
       <div className="sbm-page-actions">
         <button type="button" className="sbm-btn sbm-btn-outline" onClick={() => navigate("/supplier-batch-management?tab=receiving")}>Quay lại</button>
@@ -3835,7 +3891,7 @@ export default function ReceivingRecordDetail() {
 
     return (
       <div className="sbm-modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setEditingEntryModal(null); }}>
-        <div className="sbm-modal-container" style={{ maxWidth: isSparePart ? "640px" : (editingEntryModal.isUsedPiano ? "1060px" : "980px"), width: "95%" }} role="dialog" aria-modal="true">
+        <div className="sbm-modal-container sbm-receiving-edit-modal" style={{ maxWidth: isSparePart ? "640px" : (editingEntryModal.isUsedPiano ? "1060px" : "980px"), width: "95%" }} role="dialog" aria-modal="true">
           <div className="sbm-modal-header-dark">
             <div>
               <h2 className="sbm-modal-title-light">
@@ -4003,7 +4059,7 @@ export default function ReceivingRecordDetail() {
                               borderLeft: isItemUnexpected ? "4px solid #ef4444" : "none"
                             }}
                           >
-                            <td style={{ textAlign: "center", verticalAlign: "middle" }}>
+                            <td data-label="STT" style={{ textAlign: "center", verticalAlign: "middle" }}>
                               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "2px" }}>
                                 <strong>{idx + 1}</strong>
                                 {isItemUnexpected && (
@@ -4013,12 +4069,12 @@ export default function ReceivingRecordDetail() {
                                 )}
                               </div>
                             </td>
-                            <td style={{ verticalAlign: "middle" }}>
+                            <td data-label="Loại / Model" style={{ verticalAlign: "middle" }}>
                               <strong style={{ fontSize: "13px", color: isItemUnexpected ? "#b91c1c" : "#334155" }}>
                                 {productName}
                               </strong>
                             </td>
-                            <td style={{ verticalAlign: "middle" }}>
+                            <td data-label="Serial" style={{ verticalAlign: "middle" }}>
                               {(() => {
                                 const rawSerial = it.serialNumber || "";
                                 const trimmed = rawSerial.trim().toLowerCase();
@@ -4080,7 +4136,7 @@ export default function ReceivingRecordDetail() {
                               })()}
                             </td>
                             {editingEntryModal.isUsedPiano && (
-                              <td style={{ verticalAlign: "middle" }}>
+                              <td data-label="Khả năng sửa chữa" style={{ verticalAlign: "middle" }}>
                                 <select
                                   className="sbm-input"
                                   style={{
@@ -4099,7 +4155,7 @@ export default function ReceivingRecordDetail() {
                                 </select>
                               </td>
                             )}
-                            <td style={{ verticalAlign: "middle" }}>
+                            <td data-label="Năm sản xuất" style={{ verticalAlign: "middle" }}>
                               <input
                                 className="sbm-input"
                                 type="number"
@@ -4109,7 +4165,7 @@ export default function ReceivingRecordDetail() {
                                 onChange={(e) => updateModalItem(idx, "year", e.target.value)}
                               />
                             </td>
-                            <td style={{ verticalAlign: "middle" }}>
+                            <td data-label="Xuất xứ" style={{ verticalAlign: "middle" }}>
                               <input
                                 className="sbm-input"
                                 placeholder="Xuất xứ..."
@@ -4118,7 +4174,7 @@ export default function ReceivingRecordDetail() {
                                 onChange={(e) => updateModalItem(idx, "origin", e.target.value)}
                               />
                             </td>
-                            <td style={{ verticalAlign: "middle" }}>
+                            <td data-label="Vị trí lưu kho" style={{ verticalAlign: "middle" }}>
                               <select
                                 className="sbm-input"
                                 required
@@ -4134,7 +4190,7 @@ export default function ReceivingRecordDetail() {
                                 ))}
                               </select>
                             </td>
-                            <td style={{ textAlign: "center", verticalAlign: "middle", width: "55px", padding: "8px" }}>
+                            <td data-label="Thao tác" style={{ textAlign: "center", verticalAlign: "middle", width: "55px", padding: "8px" }}>
                               {!editingEntryModal.locationOnly && (
                                 <button
                                   type="button"
@@ -4195,7 +4251,7 @@ export default function ReceivingRecordDetail() {
 
     return (
       <div className="sbm-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedProductDetail(null); }}>
-        <div className="sbm-modal-container sbm-po-detail-modal" role="dialog" aria-modal="true" aria-labelledby="receiving-product-detail-title">
+        <div className="sbm-modal-container sbm-po-detail-modal sbm-receiving-product-modal" role="dialog" aria-modal="true" aria-labelledby="receiving-product-detail-title">
           <div className="sbm-modal-header-dark">
             <div>
               <h2 id="receiving-product-detail-title" className="sbm-modal-title-light">{isSparePart ? "Chi tiết linh kiện" : "Chi tiết sản phẩm"}</h2>
@@ -4273,19 +4329,19 @@ export default function ReceivingRecordDetail() {
                     </thead>
                     <tbody>
                       <tr>
-                        <td><span className="sbm-id-badge">{product.sparePartCode || batchItem?.sparePartCode || sparePart?.partCode || "—"}</span></td>
-                        <td>{sparePart?.category || product.sparePartCategory || "Linh kiện"}</td>
-                        <td className="sbm-text-bold">{sparePart?.partName || entry.instrumentName || product.instrumentName || "—"}</td>
-                        <td>{sparePartUnit}</td>
-                        <td><strong>{entry.quantity || 0} {sparePartUnit}</strong></td>
-                        <td>
+                        <td data-label="Mã linh kiện"><span className="sbm-id-badge">{product.sparePartCode || batchItem?.sparePartCode || sparePart?.partCode || "—"}</span></td>
+                        <td data-label="Danh mục">{sparePart?.category || product.sparePartCategory || "Linh kiện"}</td>
+                        <td data-label="Tên linh kiện" className="sbm-text-bold">{sparePart?.partName || entry.instrumentName || product.instrumentName || "—"}</td>
+                        <td data-label="Đơn vị">{sparePartUnit}</td>
+                        <td data-label="Số lượng"><strong>{entry.quantity || 0} {sparePartUnit}</strong></td>
+                        <td data-label="Phân loại">
                           {isEntryUnexpected ? (
                             <span className="sbm-badge sbm-badge-red">Ngoài PO</span>
                           ) : (
                             <span className="sbm-badge sbm-badge-green">Trong PO</span>
                           )}
                         </td>
-                        <td>{entry.locationCode ? `${entry.locationCode}${entry.locationName ? ` - ${entry.locationName}` : ""}` : (warehouseLocations.find((item) => Number(item.locationId) === Number(entry.locationId))?.locationCode || "—")}</td>
+                        <td data-label="Vị trí">{entry.locationCode ? `${entry.locationCode}${entry.locationName ? ` - ${entry.locationName}` : ""}` : (warehouseLocations.find((item) => Number(item.locationId) === Number(entry.locationId))?.locationCode || "—")}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -4319,11 +4375,11 @@ export default function ReceivingRecordDetail() {
                       {receivedInstruments.length > 0 ? (
                         receivedInstruments.map((item, index) => (
                           <tr key={item.receivingInstrumentId || index} style={{ background: isEntryUnexpected ? "#fff5f5" : undefined }}>
-                            <td style={{ textAlign: "center" }}>{index + 1}</td>
-                            <td className="sbm-text-bold">{item.modelName || product.modelName || "—"}</td>
-                            <td><strong>{item.serialNumber || "—"}</strong></td>
+                            <td data-label="STT" style={{ textAlign: "center" }}>{index + 1}</td>
+                            <td data-label="Model" className="sbm-text-bold">{item.modelName || product.modelName || "—"}</td>
+                            <td data-label="Serial"><strong>{item.serialNumber || "—"}</strong></td>
                             {isUsed && (
-                              <td>
+                              <td data-label="Khả năng sửa chữa">
                                 {item.isRepairable === false ? (
                                   <span className="sbm-badge sbm-badge-red" style={{ fontSize: "11px" }}>Không thể sửa chữa</span>
                                 ) : (
@@ -4331,10 +4387,10 @@ export default function ReceivingRecordDetail() {
                                 )}
                               </td>
                             )}
-                            <td>{item.year || "—"}</td>
-                            <td>{item.origin || "—"}</td>
-                            <td>{item.locationCode || entry.locationCode || warehouseLocations.find((loc) => Number(loc.locationId) === Number(item.locationId || entry.locationId))?.locationCode || "—"}</td>
-                            <td>
+                            <td data-label="Năm sản xuất">{item.year || "—"}</td>
+                            <td data-label="Xuất xứ">{item.origin || "—"}</td>
+                            <td data-label="Vị trí">{item.locationCode || entry.locationCode || warehouseLocations.find((loc) => Number(loc.locationId) === Number(item.locationId || entry.locationId))?.locationCode || "—"}</td>
+                            <td data-label="Phân loại">
                               {isEntryUnexpected ? (
                                 <span className="sbm-badge sbm-badge-red" style={{ fontSize: "11px" }}>Ngoài PO</span>
                               ) : (
@@ -4346,14 +4402,14 @@ export default function ReceivingRecordDetail() {
                       ) : (
                         Array.from({ length: entry.quantity || 1 }).map((_, index) => (
                           <tr key={index} style={{ background: isEntryUnexpected ? "#fff5f5" : undefined }}>
-                            <td style={{ textAlign: "center" }}>{index + 1}</td>
-                            <td className="sbm-text-bold">{product.modelName || "—"}</td>
-                            <td>—</td>
-                            {isUsed && <td>—</td>}
-                            <td>—</td>
-                            <td>—</td>
-                            <td>{entry.locationCode || warehouseLocations.find((loc) => Number(loc.locationId) === Number(entry.locationId))?.locationCode || "—"}</td>
-                            <td>
+                            <td data-label="STT" style={{ textAlign: "center" }}>{index + 1}</td>
+                            <td data-label="Model" className="sbm-text-bold">{product.modelName || "—"}</td>
+                            <td data-label="Serial">—</td>
+                            {isUsed && <td data-label="Khả năng sửa chữa">—</td>}
+                            <td data-label="Năm sản xuất">—</td>
+                            <td data-label="Xuất xứ">—</td>
+                            <td data-label="Vị trí">{entry.locationCode || warehouseLocations.find((loc) => Number(loc.locationId) === Number(entry.locationId))?.locationCode || "—"}</td>
+                            <td data-label="Phân loại">
                               {isEntryUnexpected ? (
                                 <span className="sbm-badge sbm-badge-red" style={{ fontSize: "11px" }}>Ngoài PO</span>
                               ) : (

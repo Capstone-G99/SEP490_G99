@@ -616,6 +616,7 @@ export default function SupplierManagement() {
                 <input
                   type="text"
                   className="supplier-search-input"
+                  aria-label="Tìm nhà cung cấp"
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
@@ -670,20 +671,20 @@ export default function SupplierManagement() {
                 <table className="supplier-modern-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 60, textAlign: "center" }}>STT</th>
-                      <th style={{ width: 140 }}>Mã NCC</th>
-                      <th style={{ minWidth: 260 }}>Nhà Cung Cấp</th>
-                      <th style={{ width: 160 }}>Số Điện Thoại</th>
-                      <th style={{ width: 220 }}>Email</th>
-                      <th style={{ minWidth: 220 }}>Địa Chỉ Trụ Sở</th>
-                      <th style={{ width: 150, textAlign: "center" }}>Trạng Thái</th>
-                      <th style={{ width: 120 }}>Ngày Tạo</th>
-                      <th style={{ width: 150, textAlign: "center" }}>Thao Tác</th>
+                      <th scope="col">STT</th>
+                      <th scope="col">Mã NCC</th>
+                      <th scope="col">Nhà Cung Cấp</th>
+                      <th scope="col">Số Điện Thoại</th>
+                      <th scope="col">Email</th>
+                      <th scope="col">Địa Chỉ Trụ Sở</th>
+                      <th scope="col">Trạng Thái</th>
+                      <th scope="col">Ngày Tạo</th>
+                      <th scope="col">Thao Tác</th>
                     </tr>
                   </thead>
                   <tbody>
                     {loading ? (
-                      <tr>
+                      <tr className="supplier-state-row">
                         <td colSpan={9}>
                           <div className="supplier-loading-wrap">
                             <RefreshCw size={26} className="sup-spin-icon" style={{ color: "#7c3aed" }} />
@@ -692,7 +693,7 @@ export default function SupplierManagement() {
                         </td>
                       </tr>
                     ) : paginatedSuppliers.length === 0 ? (
-                      <tr>
+                      <tr className="supplier-state-row">
                         <td colSpan={9}>
                           <div className="supplier-state-empty">
                             <div className="supplier-empty-graphic">
@@ -746,7 +747,7 @@ export default function SupplierManagement() {
                               {rowNumber}
                             </td>
 
-                            <td>
+                            <td className="supplier-code-cell" data-label="Mã NCC">
                               {item.supplierCode ? (
                                 <span className="supplier-cell-code">{item.supplierCode}</span>
                               ) : (
@@ -754,7 +755,7 @@ export default function SupplierManagement() {
                               )}
                             </td>
 
-                            <td>
+                            <td className="supplier-name-cell">
                               <div className="supplier-info-cell">
                                 <div
                                   className="supplier-avatar-badge"
@@ -771,7 +772,7 @@ export default function SupplierManagement() {
                               </div>
                             </td>
 
-                            <td>
+                            <td className="supplier-contact-cell" data-label="Điện thoại">
                               {item.phone ? (
                                 <a href={`tel:${item.phone}`} className="supplier-link-contact" title="Gọi điện">
                                   <Phone size={13} />
@@ -782,7 +783,7 @@ export default function SupplierManagement() {
                               )}
                             </td>
 
-                            <td>
+                            <td className="supplier-contact-cell" data-label="Email">
                               {item.email ? (
                                 <a href={`mailto:${item.email}`} className="supplier-link-contact" title={`Gửi email đến ${item.email}`}>
                                   <Mail size={13} />
@@ -793,7 +794,7 @@ export default function SupplierManagement() {
                               )}
                             </td>
 
-                            <td>
+                            <td className="supplier-address-cell" data-label="Địa chỉ">
                               {item.address ? (
                                 <div className="supplier-address-box" title={item.address}>
                                   <MapPin size={14} className="supplier-address-icon" />
@@ -804,8 +805,8 @@ export default function SupplierManagement() {
                               )}
                             </td>
 
-                            <td style={{ textAlign: "center" }}>
-                              <span
+                            <td className="supplier-status-cell" data-label="Trạng thái">
+                              <button type="button"
                                 className={`supplier-pill-badge ${isActive ? "supplier-badge-active" : "supplier-badge-inactive"}${isActive && hasActive ? " disabled" : ""}`}
                                 onClick={async () => {
                                   if (isActive && hasActive) {
@@ -823,24 +824,26 @@ export default function SupplierManagement() {
                               >
                                 <span className="supplier-badge-dot" />
                                 <span>{isActive ? "Đang hợp tác" : "Tạm ngừng"}</span>
-                              </span>
+                              </button>
                             </td>
 
-                            <td style={{ fontSize: 13, color: "#64748b" }}>
+                            <td className="supplier-date-cell" data-label="Ngày tạo">
                               {item.createdAt
                                 ? new Date(item.createdAt).toLocaleDateString("vi-VN")
                                 : "—"}
                             </td>
 
-                            <td>
+                            <td className="supplier-actions-cell">
                               <div className="supplier-actions-cluster">
                                 <button
                                   type="button"
                                   className="sup-action-icon-btn sup-action-view"
                                   onClick={() => handleOpenDetail(item)}
                                   title="Xem hồ sơ chi tiết"
+                                  aria-label={`Xem hồ sơ ${item.supplierName}`}
                                 >
                                   <Eye size={15} />
+                                  <span className="sup-action-label">Xem</span>
                                 </button>
 
                                 <button
@@ -848,8 +851,10 @@ export default function SupplierManagement() {
                                   className="sup-action-icon-btn sup-action-edit"
                                   onClick={() => handleOpenEdit(item)}
                                   title="Chỉnh sửa thông tin"
+                                  aria-label={`Chỉnh sửa ${item.supplierName}`}
                                 >
                                   <Pencil size={15} />
+                                  <span className="sup-action-label">Sửa</span>
                                 </button>
 
                                 {isActive ? (
@@ -857,6 +862,7 @@ export default function SupplierManagement() {
                                     type="button"
                                     className="sup-action-icon-btn sup-action-delete"
                                     disabled={hasActive}
+                                    aria-label={`Ngừng hợp tác với ${item.supplierName}`}
                                     style={hasActive ? { opacity: 0.35, cursor: "not-allowed", color: "#94a3b8" } : {}}
                                     onClick={() => !hasActive && handleDelete(item)}
                                     title={
@@ -866,6 +872,7 @@ export default function SupplierManagement() {
                                     }
                                   >
                                     <Trash2 size={15} />
+                                    <span className="sup-action-label">Ngừng</span>
                                   </button>
                                 ) : (
                                   <button
@@ -873,8 +880,10 @@ export default function SupplierManagement() {
                                     className="sup-action-icon-btn sup-action-restore"
                                     onClick={() => handleToggleStatus(item)}
                                     title="Khôi phục trạng thái hợp tác"
+                                    aria-label={`Khôi phục hợp tác với ${item.supplierName}`}
                                   >
                                     <RotateCcw size={15} />
+                                    <span className="sup-action-label">Khôi phục</span>
                                   </button>
                                 )}
                               </div>
@@ -931,14 +940,14 @@ export default function SupplierManagement() {
       {/* Modal: Thêm Mới / Chỉnh Sửa Nhà Cung Cấp */}
       {isFormOpen && (
         <div className="supplier-modal-backdrop">
-          <form className="supplier-modal-card" onSubmit={handleSubmitForm}>
+          <form className="supplier-modal-card" role="dialog" aria-modal="true" aria-labelledby="supplier-form-title" onSubmit={handleSubmitForm}>
             <div className="supplier-modal-header">
               <div className="supplier-modal-header-info">
                 <div className="supplier-modal-icon-badge">
                   {modalMode === "add" ? <Plus size={22} /> : <Pencil size={20} />}
                 </div>
                 <div className="supplier-modal-title-group">
-                  <h2>{modalMode === "add" ? "Thêm Nhà Cung Cấp Mới" : "Cập Nhật Nhà Cung Cấp"}</h2>
+                  <h2 id="supplier-form-title">{modalMode === "add" ? "Thêm Nhà Cung Cấp Mới" : "Cập Nhật Nhà Cung Cấp"}</h2>
                   <p>
                     {modalMode === "add"
                       ? "Thiết lập đối tác cung cấp nhạc cụ, linh kiện cho hệ thống PianoBeauty"
@@ -950,6 +959,7 @@ export default function SupplierManagement() {
               <button
                 type="button"
                 className="supplier-modal-close-btn"
+                aria-label="Đóng form nhà cung cấp"
                 onClick={() => setIsFormOpen(false)}
               >
                 <X size={18} />
@@ -1128,14 +1138,14 @@ export default function SupplierManagement() {
       {/* Modal: Xem Chi Tiết Hồ Sơ Nhà Cung Cấp */}
       {isDetailOpen && detailItem && (
         <div className="supplier-modal-backdrop">
-          <div className="supplier-modal-card" style={{ maxWidth: 620 }}>
+          <div className="supplier-modal-card" role="dialog" aria-modal="true" aria-labelledby="supplier-detail-title" style={{ maxWidth: 620 }}>
             <div className="supplier-modal-header">
               <div className="supplier-modal-header-info">
                 <div className="supplier-modal-icon-badge">
                   <Building2 size={22} />
                 </div>
                 <div className="supplier-modal-title-group">
-                  <h2>Hồ Sơ Nhà Cung Cấp</h2>
+                  <h2 id="supplier-detail-title">Hồ Sơ Nhà Cung Cấp</h2>
                   <p>Thông tin định danh và liên hệ chính thức của đối tác</p>
                 </div>
               </div>
@@ -1143,6 +1153,7 @@ export default function SupplierManagement() {
               <button
                 type="button"
                 className="supplier-modal-close-btn"
+                aria-label="Đóng hồ sơ nhà cung cấp"
                 onClick={() => setIsDetailOpen(false)}
               >
                 <X size={18} />

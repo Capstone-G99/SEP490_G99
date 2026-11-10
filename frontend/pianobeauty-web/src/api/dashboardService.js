@@ -5,6 +5,17 @@ import { receivingService } from './supplyService';
 import { API_ENDPOINTS } from './endpoints';
 
 const dashboardService = {
+  async getStatistics() {
+    // A failed source must be shown as an error, never a false zero total.
+    const [instruments, brands, models, types, receiving] = await Promise.all([
+      instrumentService.getEveryItem(),
+      brandService.getAll(),
+      instrumentModelService.getAll(),
+      instrumentTypeService.getAll(),
+      receivingService.getAll({ page: 1, pageSize: 1 }),
+    ]);
+    return { instruments, brands, models, types, receiving };
+  },
   async getOverview() {
     const [instruments, brands, models, types, warehouses, locations, repairOrders, receiving] = await Promise.all([
       instrumentService.getEveryItem(),

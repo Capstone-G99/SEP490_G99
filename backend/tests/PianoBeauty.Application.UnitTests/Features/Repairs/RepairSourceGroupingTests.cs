@@ -28,10 +28,16 @@ public class RepairSourceGroupingTests
         handovers.Setup(x => x.GetAllAsync(null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<OrderHandover> { current, old });
 
-        var result = await new GetAllRepairOrdersQueryHandler(repairs.Object, outbounds.Object, handovers.Object)
+        var details = new Mock<IRepairDetailRepository>();
+        details.Setup(x => x.GetLatestTypesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<long> ids, CancellationToken _) =>
+                ids.Contains(111) ? new Dictionary<long, string?> { [111] = "REPAIRABLE" } : []);
+
+        var result = await new GetAllRepairOrdersQueryHandler(repairs.Object, outbounds.Object, handovers.Object, details.Object)
             .Handle(new(), default);
 
         result.Data.Should().ContainSingle().Which.SourceHandoverCode.Should().Be("BG-OLD");
         result.Data!.Single().SourceOutboundOrderId.Should().Be(10);
+        result.Data!.Single().LatestRepairType.Should().Be(status == "APPROVED" ? "REPAIRABLE" : null);
     }
 }

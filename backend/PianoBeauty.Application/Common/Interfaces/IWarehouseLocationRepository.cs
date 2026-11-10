@@ -26,6 +26,7 @@ public interface IWarehouseLocationRepository
     Task<IReadOnlyList<WarehouseLocation>> GetByWarehouseIdAndStatusAsync(long warehouseId, bool isActive);
     /// <summary>Lấy locations kèm số lượng Instrument và Box/Container, sort tăng dần theo số lượng.</summary>
     Task<IReadOnlyList<(WarehouseLocation Location, int InstrumentCount, int BoxCount)>> GetWithCountAsync();
+    Task<IReadOnlyDictionary<long, PianoBeauty.Application.Features.WarehouseLocations.DTOs.InstrumentLocationHoldDto>> GetInstrumentHoldsAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<(WarehouseLocation Location, int InstrumentCount, int BoxCount)>> GetByWarehouseIdWithCountAsync(long warehouseId);
     Task<WarehouseLocation> AddAsync(WarehouseLocation location);
     Task UpdateAsync(WarehouseLocation location);

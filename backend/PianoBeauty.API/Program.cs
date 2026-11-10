@@ -63,7 +63,7 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 // ============================================================
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<PianoBeauty.API.Services.WarehouseTransferTaskStore>();
-builder.Services.AddSingleton<PianoBeauty.API.Services.InventoryAuditStore>();
+builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditStore>();
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -195,6 +195,11 @@ var app = builder.Build();
 using (var schemaScope = app.Services.CreateScope())
 {
     var schemaDb = schemaScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+    if (schemaDb.Database.IsRelational())
+    {
+        await schemaDb.Database.ExecuteSqlRawAsync(InventoryAuditTaskSchema.CreateSql);
+        await schemaDb.Database.ExecuteSqlRawAsync(WarehouseFloorPlanSchema.CreateSql);
+    }
     await OrderHandoverAccessorySchema.EnsureAsync(schemaDb);
     await OutboundOrderRemarksSchema.EnsureAsync(schemaDb);
     var recoveredRepairs = await new DetachedRepairRecovery(schemaDb,
@@ -222,7 +227,7 @@ if (app.Environment.IsDevelopment())
     await DevelopmentDataSeeder.SeedAsync(app.Services);
     using var auditScope = app.Services.CreateScope();
     await new InventoryAuditStockUpdater(auditScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>())
-        .ReconcileApproved(app.Services.GetRequiredService<InventoryAuditStore>(), app.Logger);
+        .ReconcileApproved(auditScope.ServiceProvider.GetRequiredService<InventoryAuditStore>(), app.Logger);
 }
 
 // ============================================================

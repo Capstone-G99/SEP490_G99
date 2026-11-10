@@ -117,11 +117,42 @@ public class InvoicesController : ControllerBase
             return BadRequest(new { error = new { code = "INVALID_INVOICE_NO", message = "Mã số hóa đơn không được để trống" } });
         }
 
+        invoice.InvoiceNo = invoice.InvoiceNo.Trim();
+        invoice.ContractNo = invoice.ContractNo?.Trim();
+        var invoiceNo = invoice.InvoiceNo.ToLower();
+        var contractNo = invoice.ContractNo?.ToLower();
         var existing = await _dbContext.CommercialInvoices
-            .FirstOrDefaultAsync(i => i.InvoiceId == invoice.InvoiceId || (i.InvoiceNo.ToLower() == invoice.InvoiceNo.ToLower() && i.ContractNo == invoice.ContractNo));
+            .FirstOrDefaultAsync(i => (invoice.InvoiceId > 0 && i.InvoiceId == invoice.InvoiceId)
+                || (i.InvoiceNo.Trim().ToLower() == invoiceNo
+                    && (i.ContractNo == null ? contractNo == null : i.ContractNo.Trim().ToLower() == contractNo)));
+
+        // A fresh import replaces the cancelled invoice for this contract,
+        // including legacy records whose invoice number differs.
+        if (existing == null && !string.IsNullOrWhiteSpace(contractNo))
+        {
+            existing = await _dbContext.CommercialInvoices
+                .Where(i => i.ContractNo != null && i.ContractNo.Trim().ToLower() == contractNo
+                    && i.Status.ToLower() == "cancelled")
+                .OrderByDescending(i => i.UpdatedAt)
+                .FirstOrDefaultAsync();
+        }
 
         if (existing != null)
         {
+            if (string.Equals(existing.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(invoice.Status, "PendingConfirmation", StringComparison.OrdinalIgnoreCase))
+            {
+                existing.PaymentNoteJson = null;
+                existing.FinalTotalAmount = null;
+                existing.ShortageResolution = null;
+                existing.ShortageDeductedAmount = null;
+                existing.ExchangeRate = null;
+                existing.ReceivingRecordId = null;
+                existing.ReceivingCode = null;
+                existing.ReceivingRecordJson = null;
+                existing.CompensationStatus = null;
+                existing.CompensationNote = null;
+            }
             existing.ContractNo = invoice.ContractNo;
             existing.ContractId = invoice.ContractId;
             existing.InvoiceDate = invoice.InvoiceDate;
@@ -282,6 +313,12 @@ public class InvoicesController : ControllerBase
             return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
         }
 
+        if (string.Equals(invoice.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+            && ((!string.IsNullOrWhiteSpace(dto.Status) && !string.Equals(dto.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrWhiteSpace(dto.ContractStatus) && !string.Equals(dto.ContractStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))))
+        {
+            return Conflict(new { error = new { code = "INVOICE_REIMPORT_REQUIRED", message = "Invoice đã bị hủy. Vui lòng import lại Invoice để đối chiếu." } });
+        }
         if (!string.IsNullOrWhiteSpace(dto.Status)) invoice.Status = dto.Status;
         if (dto.FinalTotalAmount.HasValue) invoice.FinalTotalAmount = dto.FinalTotalAmount.Value;
         if (dto.ShortageResolution != null) invoice.ShortageResolution = dto.ShortageResolution;
@@ -430,6 +467,11 @@ public class InvoicesController : ControllerBase
             return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
         }
 
+        if (string.Equals(invoice.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(dto.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+        {
+            return Conflict(new { error = new { code = "INVOICE_REIMPORT_REQUIRED", message = "Invoice đã bị hủy. Vui lòng import lại Invoice để đối chiếu." } });
+        }
         invoice.Status = dto.Status;
         invoice.UpdatedAt = DateTime.UtcNow;
 

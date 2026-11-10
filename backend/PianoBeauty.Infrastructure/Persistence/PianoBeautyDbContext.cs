@@ -28,6 +28,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<Instrument> Instruments { get; set; } = null!;
         public DbSet<InstrumentSellingPriceGroup> InstrumentSellingPriceGroups { get; set; } = null!;
         public DbSet<WarehouseLocation> WarehouseLocations { get; set; } = null!;
+        public DbSet<WarehouseFloorPlan> WarehouseFloorPlans => Set<WarehouseFloorPlan>();
         public DbSet<InventoryTransaction> InventoryTransactions { get; set; } = null!;
         public DbSet<Inspection> Inspections { get; set; } = null!;
         public DbSet<InspectionItem> InspectionItems { get; set; } = null!;
@@ -52,6 +53,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<Accessory> Accessories => Set<Accessory>();
         public DbSet<SparePartPurchaseReceipt> SparePartPurchaseReceipts => Set<SparePartPurchaseReceipt>();
         public DbSet<InventoryAuditStockApplication> InventoryAuditStockApplications => Set<InventoryAuditStockApplication>();
+        public DbSet<InventoryAuditTask> InventoryAuditTasks => Set<InventoryAuditTask>();
         public DbSet<OrderHandover> OrderHandovers => Set<OrderHandover>();
         public DbSet<OrderHandoverItem> OrderHandoverItems => Set<OrderHandoverItem>();
 
@@ -62,6 +64,8 @@ namespace PianoBeauty.Infrastructure.Persistence
             BusinessOperationsModel.Configure(modelBuilder);
             SparePartPurchaseSchema.Configure(modelBuilder);
             InventoryAuditStockSchema.Configure(modelBuilder);
+            InventoryAuditTaskSchema.Configure(modelBuilder);
+            WarehouseFloorPlanSchema.Configure(modelBuilder);
 
             modelBuilder.Entity<SalesContract>(entity =>
             {
