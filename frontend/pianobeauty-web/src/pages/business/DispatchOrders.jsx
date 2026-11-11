@@ -352,7 +352,7 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
 
   return (
     <div className="dispatch-modal-backdrop" onClick={close}>
-      <div className="dispatch-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="dispatch-modal dispatch-direct-return-modal" onClick={(e) => e.stopPropagation()}>
         <div className="dispatch-modal-header">
           <h3>
             <RotateCcw size={20} /> Yêu cầu Hoàn hàng trực tiếp
@@ -983,7 +983,7 @@ function LegacyReturnInspectionReportModal({ isOpen, onClose, onSubmit, order, l
 }
 
 // 2. Modal phân công Repair Technician đi sửa chữa cho khách
-function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = [], order }) {
+function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = [], order, request }) {
   const [selectedInstrumentIds, setSelectedInstrumentIds] = useState([]);
   const [saving, setSaving] = useState(false);
   const [selectedStaffId, setSelectedStaffId] = useState('');
@@ -995,13 +995,13 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
   useEffect(() => {
     if (isOpen) {
       setSelectedStaffId(technicianUsers[0]?.userId || technicianUsers[0]?.id || '');
-      setSelectedInstrumentIds([]);
-      setIssueDescription('');
-      setDeadline('');
-      setNotes('');
+      setSelectedInstrumentIds(request?.instrumentIds || []);
+      setIssueDescription(request?.issueDescription || '');
+      setDeadline(request?.deadline || '');
+      setNotes(request?.notes || '');
       setError('');
     }
-  }, [isOpen, technicianUsers]);
+  }, [isOpen, technicianUsers, request]);
 
   if (!isOpen) return null;
 
@@ -1016,7 +1016,9 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
     setError('');
     try {
       const saved = await onSubmit({
-      status: 'Requested',
+      ...request,
+      status: request ? 'Assigned' : 'Requested',
+      ...(request ? { staffId: Number(selectedStaffId) } : {}),
       instrumentIds: selectedInstrumentIds,
       issueDescription: issueDescription.trim() || 'Khách yêu cầu kiểm tra xử lý sự cố nhạc cụ',
       deadline: deadline || null,
@@ -1041,7 +1043,7 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
             <p className="dispatch-modal-hint">
-              Chọn đàn cần sửa và mô tả sự cố. Yêu cầu được gửi đến Owner để phân công KTV.
+              Sales ghi nhận sự cố, sau đó chọn KTV phụ trách để giao sửa chữa tại nhà khách.
             </p>
             {error && (
               <div className="dispatch-form-error">
@@ -1060,7 +1062,14 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
               />
             </div>
 
-            <fieldset className="dispatch-form-group assign-repair-instruments" disabled={saving}>
+            {request && <div className="dispatch-form-group">
+              <label htmlFor="onsite-technician">KTV phụ trách <span className="req">*</span></label>
+              <select id="onsite-technician" required value={selectedStaffId} onChange={event => setSelectedStaffId(event.target.value)}>
+                <option value="">— Chọn KTV —</option>
+                {technicianUsers.map(user => <option key={user.userId || user.id} value={user.userId || user.id}>{user.fullName || user.username}</option>)}
+              </select>
+            </div>}
+            <fieldset className="dispatch-form-group assign-repair-instruments" disabled={saving || Boolean(request)}>
               <legend>Chọn đàn cần sửa <span className="req">*</span>
                 <span className="assign-repair-count">Đã chọn {selectedInstrumentIds.length}/{order.items?.length || 0}</span>
               </legend>
@@ -1103,7 +1112,7 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
           <div className="dispatch-modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>Hủy</button>
             <button type="submit" className="btn-primary" disabled={saving}>
-              <Wrench size={16} /> {saving ? 'Đang gửi...' : 'Gửi yêu cầu cho Owner'}
+              <Wrench size={16} /> {saving ? 'Đang lưu...' : request ? 'Giao KTV sửa chữa' : 'Ghi nhận yêu cầu'}
             </button>
           </div>
         </form>
@@ -1409,7 +1418,7 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
                         -
                       </button>
                       <input
-                        type="number"
+                        type="number" inputMode="numeric"
                         min="1"
                         max={selectedPartObj?.stockQuantity != null && selectedPartObj.stockQuantity > 0 ? selectedPartObj.stockQuantity : undefined}
                         className="part-stepper-input"
@@ -1538,8 +1547,8 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
                         <tbody>
                           {selectedParts.map((p, idx) => (
                             <tr key={idx}>
-                              <td style={{ textAlign: 'center', color: '#64748b' }}>{idx + 1}</td>
-                              <td>
+                              <td data-label="STT" style={{ textAlign: 'center', color: '#64748b' }}>{idx + 1}</td>
+                              <td data-label="Tên & Mã linh kiện">
                                 <strong style={{ color: '#0f172a', fontSize: '13.5px' }}>{p.partName}</strong>
                                 <div style={{ fontSize: '11px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
                                   <span style={{ fontFamily: 'monospace', fontWeight: 600, color: '#2563eb' }}>{p.partCode || '—'}</span>
@@ -1551,7 +1560,7 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
                                   )}
                                 </div>
                               </td>
-                              <td style={{ textAlign: 'center' }}>
+                              <td data-label="SL mang theo" style={{ textAlign: 'center' }}>
                                 <div className="part-stepper-control" style={{ height: '30px' }}>
                                   <button
                                     type="button"
@@ -1563,7 +1572,7 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
                                     -
                                   </button>
                                   <input
-                                    type="number"
+                                    type="number" inputMode="numeric"
                                     min="1"
                                     className="part-stepper-input"
                                     style={{ width: '45px', fontSize: '13px' }}
@@ -1585,7 +1594,7 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
                                   </button>
                                 </div>
                               </td>
-                              <td>
+                              <td data-label="Ghi chú">
                                 <input
                                   type="text"
                                   placeholder="Ghi chú vị trí lắp / mục đích..."
@@ -1594,7 +1603,7 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
                                   style={{ width: '100%', height: '30px', padding: '0 8px', fontSize: '12px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                                 />
                               </td>
-                              <td style={{ textAlign: 'center' }}>
+                              <td data-label="Xóa" style={{ textAlign: 'center' }}>
                                 <button
                                   type="button"
                                   className="btn-icon-danger"
@@ -1612,7 +1621,7 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
                             <td colSpan={2} style={{ padding: '10px 12px', color: '#1e293b' }}>
                               Tổng cộng: {selectedParts.length} loại linh kiện mang theo
                             </td>
-                            <td style={{ textAlign: 'center', padding: '10px 12px', color: '#2563eb', fontSize: '14px' }}>
+                            <td data-label="Tổng số lượng" style={{ textAlign: 'center', padding: '10px 12px', color: '#2563eb', fontSize: '14px' }}>
                               {totalQuantity} cái
                             </td>
                             <td colSpan={2} style={{ padding: '10px 12px', color: '#64748b', fontSize: '12px', fontStyle: 'italic' }}>
@@ -1738,18 +1747,18 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
               <option value="">-- Chọn kết quả --</option><option value="Repaired">Đã sửa chữa thành công</option><option value="Unrepairable">Không thể sửa chữa</option>
             </select></div>
           {issued.length ? <div className="selected-parts-table-wrap"><table className="parts-mini-table"><thead><tr><th>Linh kiện</th><th>Dùng cho đàn này</th><th>Ghi chú vị trí lắp</th></tr></thead><tbody>
-            {report.parts.map(part => <tr key={part.sparePartId}><td><strong>{part.partName}</strong><br />{part.partCode}</td>
-              <td><input aria-label={`Số ${part.partName} dùng cho serial ${report.serialNumber}`} type="number" min="0" step="1" required
+            {report.parts.map(part => <tr key={part.sparePartId}><td data-label="Linh kiện"><strong>{part.partName}</strong><br />{part.partCode}</td>
+              <td data-label="Dùng cho đàn này"><input aria-label={`Số ${part.partName} dùng cho serial ${report.serialNumber}`} type="number" inputMode="numeric" min="0" step="1" required
                 max={issued.find(p => p.sparePartId === part.sparePartId)?.quantity} value={part.usedQuantity}
                 onChange={event => updatePart(report.instrumentId, part.sparePartId, { usedQuantity: event.target.value })} /></td>
-              <td><input aria-label={`Ghi chú ${part.partName} cho serial ${report.serialNumber}`} value={part.note} placeholder="Vị trí lắp / thao tác..."
+              <td data-label="Ghi chú vị trí lắp"><input aria-label={`Ghi chú ${part.partName} cho serial ${report.serialNumber}`} value={part.note} placeholder="Vị trí lắp / thao tác..."
                 onChange={event => updatePart(report.instrumentId, part.sparePartId, { note: event.target.value })} /></td></tr>)}
           </tbody></table></div> : <p>Không mang theo linh kiện — chỉ kiểm tra và cân chỉnh.</p>}
           <div className="dispatch-form-group"><label>{report.repairResult === 'Unrepairable' ? 'Lý do không thể sửa và công việc đã thực hiện' : 'Công việc đã thực hiện'} <span className="req">*</span></label>
             <textarea required rows={2} value={report.reportNotes} onChange={event => updateReport(report.instrumentId, { reportNotes: event.target.value })} /></div>
         </fieldset>)}
         {totals.length > 0 && <section className="onsite-instrument-report"><h4>Đối soát tổng linh kiện</h4><div className="selected-parts-table-wrap"><table className="parts-mini-table"><thead><tr><th>Linh kiện</th><th>Mang theo</th><th>Tổng đã dùng</th><th>Cần hoàn kho</th></tr></thead><tbody>
-          {totals.map(part => <tr key={part.sparePartId}><td>{part.partName}</td><td>{part.quantity}</td><td className={part.usedQuantity > part.quantity ? 'onsite-result-failed' : ''}>{part.usedQuantity}</td><td>{Math.max(0, Number(part.quantity) - part.usedQuantity)}</td></tr>)}
+          {totals.map(part => <tr key={part.sparePartId}><td data-label="Linh kiện">{part.partName}</td><td data-label="Mang theo">{part.quantity}</td><td data-label="Tổng đã dùng" className={part.usedQuantity > part.quantity ? 'onsite-result-failed' : ''}>{part.usedQuantity}</td><td data-label="Cần hoàn kho">{Math.max(0, Number(part.quantity) - part.usedQuantity)}</td></tr>)}
         </tbody></table></div></section>}
         {error && <p className="dispatch-form-error" role="alert">{error}</p>}
       </div><div className="dispatch-modal-footer"><button type="button" className="btn-secondary" onClick={close} disabled={saving}>Hủy</button><button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Đang lưu...' : 'Hoàn tất và duyệt báo cáo'}</button></div></form>
@@ -1925,14 +1934,14 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                           const surplus = p.issuedQuantity - used;
                           return (
                             <tr key={idx}>
-                              <td><strong>{p.partName}</strong></td>
-                              <td>{p.partCode || '—'}</td>
-                              <td style={{ textAlign: 'center' }}>
+                              <td data-label="Tên linh kiện"><strong>{p.partName}</strong></td>
+                              <td data-label="Mã LK">{p.partCode || '—'}</td>
+                              <td data-label="Đã xuất mang theo" style={{ textAlign: 'center' }}>
                                 <span style={{ fontWeight: 600, color: '#475569' }}>{p.issuedQuantity}</span>
                               </td>
-                              <td style={{ textAlign: 'center' }}>
+                              <td data-label="Thực tế đã dùng" style={{ textAlign: 'center' }}>
                                 <input
-                                  type="number"
+                                  type="number" inputMode="numeric"
                                   min="0"
                                   max={p.issuedQuantity}
                                   value={p.usedQuantity}
@@ -1947,7 +1956,7 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                                   }}
                                 />
                               </td>
-                              <td style={{ textAlign: 'center' }}>
+                              <td data-label="Xuất thừa (Hoàn kho)" style={{ textAlign: 'center' }}>
                                 {surplus > 0 ? (
                                   <span style={{
                                     display: 'inline-flex',
@@ -1975,7 +1984,7 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                                   </span>
                                 )}
                               </td>
-                              <td>
+                              <td data-label="Ghi chú vị trí lắp">
                                 <input
                                   type="text"
                                   placeholder="Vị trí lắp, ghi chú..."
@@ -2113,9 +2122,9 @@ export function ConfirmReturnSurplusPartsModal({ isOpen, onClose, onSubmit, onSi
                 <tbody>
                   {surplusParts.map((p, idx) => (
                     <tr key={idx}>
-                      <td><strong>{p.partName}</strong></td>
-                      <td>{p.partCode || '—'}</td>
-                      <td style={{ textAlign: 'center' }}>
+                      <td data-label="Tên linh kiện"><strong>{p.partName}</strong></td>
+                      <td data-label="Mã LK">{p.partCode || '—'}</td>
+                      <td data-label="SL hoàn kho" style={{ textAlign: 'center' }}>
                         <strong style={{ color: '#dc2626', fontSize: '14px' }}>{p.surplusQuantity} cái</strong>
                       </td>
                     </tr>
@@ -2807,10 +2816,13 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
 
       {/* Banner Sửa chữa tận nơi của Repair Technician */}
       {isSale && onSiteRepair && <section className="repair-approved-summary" aria-label="Yêu cầu sửa chữa của khách">
-        <strong>Yêu cầu sửa chữa: {onSiteRepair.issueDescription || 'Đã gửi Owner xử lý'}</strong>
-        <p>{onSiteRepair.status === 'Requested' ? 'Đã gửi yêu cầu đến Owner.'
+        <strong>Yêu cầu sửa chữa: {onSiteRepair.issueDescription || 'Đã ghi nhận yêu cầu'}</strong>
+        <p>{onSiteRepair.status === 'Requested' ? 'Chờ Sales phân công KTV.'
           : onSiteRepair.status === 'Approved' ? `Đã có kết quả: ${onSiteRepair.repairResult === 'Repaired' ? 'Đã sửa chữa' : 'Không thể sửa chữa'}.`
-            : 'Owner đang xử lý yêu cầu sửa chữa.'}</p>
+            : `KTV phụ trách: ${onSiteRepair.staffName || 'Đang xử lý'}.`}</p>
+        {onSiteRepair.status === 'Requested' && <button type="button" className="dispatch-action-btn primary" onClick={() => setShowAssignRepairModal(true)}>
+          <Wrench size={16} /> Giao KTV sửa chữa
+        </button>}
       </section>}
       {!isSale && onSiteRepair && (
         <details open={!['Approved', 'Cancelled'].includes(onSiteRepair.status) || (onSiteRepair.hasSurplusParts && !onSiteRepair.sparePartsReturned)} className={`dispatch-repair-banner dispatch-workflow-details repair-status-${onSiteRepair.status?.toLowerCase()} ${onSiteRepair.repairResult === 'Unrepairable' ? 'unrepairable' : ''}`}>
@@ -2828,7 +2840,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
               </div>
             </div>
             <span className={`repair-status-pill tag-${onSiteRepair.status?.toLowerCase()} ${onSiteRepair.repairResult === 'Unrepairable' ? 'tag-unrepairable' : ''}`}>
-              {onSiteRepair.status === 'Requested' && 'Chờ Owner phân công KTV'}
+              {onSiteRepair.status === 'Requested' && 'Chờ Sales phân công KTV'}
               {onSiteRepair.status === 'Assigned' && 'Chờ xuất LK mang theo'}
               {onSiteRepair.status === 'MaterialsIssued' && 'Đã xuất LK (Đang sửa tận nơi)'}
               {onSiteRepair.status === 'Reported' && 'Đã có báo cáo'}
@@ -3175,7 +3187,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                 title={
                   isReturnInProgress
                     ? "Đang trong quy trình hoàn hàng trực tiếp — Không thể giao việc sửa chữa tận nơi"
-                    : "Gửi yêu cầu sửa chữa đến Owner"
+                    : "Ghi nhận yêu cầu sửa chữa"
                 }
               >
                 <Wrench size={16} /> Yêu cầu KTV sửa chữa
@@ -3313,6 +3325,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         onClose={() => setShowAssignRepairModal(false)}
         onSubmit={handleAssignRepairSubmit}
         technicianUsers={effectiveTechnicians}
+        request={onSiteRepair?.status === 'Requested' ? onSiteRepair : null}
         order={order}
       />
 
@@ -3809,10 +3822,6 @@ export default function DispatchOrders({ embedded = false }) {
                 // Kiểm tra sự kiện sửa chữa tận nơi
                 if (changes.onSiteRepair) {
                   const repairData = typeof changes.onSiteRepair === 'string' ? JSON.parse(changes.onSiteRepair) : changes.onSiteRepair;
-                  if (repairData.status === 'Requested') {
-                    notificationService.add({ type: 'AFTER_SALES_REPAIR_REQUESTED', role: 'OWNER', title: 'Yêu cầu sửa chữa sau giao hàng',
-                      desc: `Đơn ${item.orderCode} chờ Owner phân công KTV.`, data: { url: '/after-sales' } });
-                  }
                   if (repairData.status === 'Assigned' && repairData.staffId) {
                     notificationService.add({
                       type: 'DISPATCH_ON_SITE_REPAIR',

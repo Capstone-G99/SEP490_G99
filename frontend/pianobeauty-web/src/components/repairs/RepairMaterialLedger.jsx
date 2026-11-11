@@ -145,8 +145,8 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
 
               return (
                 <tr key={row.repairMaterialAllocationId} className={isReported ? 'rml-row-done' : 'rml-row-pending'}>
-                  <td className="rml-cell-index">{idx + 1}</td>
-                  <td>
+                  <td data-label="STT" className="rml-cell-index">{idx + 1}</td>
+                  <td data-label="Linh kiện">
                     <div className="rml-part-info">
                       <strong className="rml-part-name">{row.partName}</strong>
                       <div className="rml-part-tags">
@@ -160,7 +160,7 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                       </div>
                     </div>
                   </td>
-                  <td>
+                  <td data-label="Thùng & vị trí kho">
                     <span className="rml-box-chip">
                       📦 {row.containerName || 'Kệ chung'}
                     </span>
@@ -179,12 +179,12 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                     </div>
                     <small className="rml-stock-caption">Tồn trong thùng: <strong>{row.remainingQuantity != null ? `${row.remainingQuantity} cái` : '—'}</strong></small>
                   </td>
-                  <td style={{ textAlign: 'center' }}>
+                  <td data-label="Đã nhận" style={{ textAlign: 'center' }}>
                     <span className="rml-qty-badge received">
                       {row.quantity} cái
                     </span>
                   </td>
-                  <td style={{ textAlign: 'center' }}>
+                  <td data-label="Thực dùng" style={{ textAlign: 'center' }}>
                     {isReported ? (
                       <span className={`rml-qty-badge ${row.usedQuantity === 0 ? 'zero' : 'used'}`}>
                         {row.usedQuantity === 0 ? '0 cái' : `✓ ${row.usedQuantity} cái`}
@@ -200,7 +200,7 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                           <input
                             aria-label={`Thực dùng ${row.partName} ${row.containerName}`}
                             aria-invalid={currentInput !== '' && !isValidInput}
-                            type="number" min="0" max={row.quantity} step="1"
+                            type="number" inputMode="numeric" min="0" max={row.quantity} step="1"
                             disabled={busy} placeholder="—"
                             value={currentInput}
                             onChange={e => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: e.target.value }))}
@@ -218,7 +218,7 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                       <span className="rml-qty-badge pending">Chưa chốt</span>
                     )}
                   </td>
-                  <td style={{ textAlign: 'center' }}>
+                  <td data-label="Hoàn dư" style={{ textAlign: 'center' }}>
                     {isReported ? (
                       row.returnedQuantity > 0 ? (
                         <span className="rml-qty-badge returned" title="Đã hoàn trả về kho">
@@ -233,7 +233,12 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                       <span className="rml-qty-muted">—</span>
                     )}
                   </td>
-                  <td style={{ textAlign: 'center' }}>
+                  <td data-label="Thành tiền" style={{ textAlign: 'right' }}>
+                    <strong className={isReported ? (row.usedQuantity === 0 || isOutsidePo ? 'rml-cost-free' : 'rml-cost-active') : 'rml-cost-muted'}>
+                      {!isReported ? 'Chưa chốt' : isOutsidePo ? '0 ₫' : money(row.usedQuantity * row.unitCost)}
+                    </strong>
+                  </td>
+                  <td data-label="Đối chiếu" style={{ textAlign: 'center' }}>
                     {canReport && !isReported ? (
                       <div className="rml-action-form">
                         <div className="rml-quick-buttons">

@@ -362,7 +362,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
         catch (System.Text.Json.JsonException) { return null; }
         if (source == null) return null;
         var visible = section == "ON_SITE_REPAIR"
-            ? new[] { "status", "issueDescription", "requestedAt", "repairResult", "approvedAt", "hasSurplusParts", "sparePartsReturned" }
+            ? new[] { "status", "issueDescription", "instrumentIds", "requestedAt", "staffId", "staffName", "assignedAt", "deadline", "repairResult", "approvedAt", "hasSurplusParts", "sparePartsReturned" }
             : new[] { "status", "reason", "instrumentIds", "accessoryItems", "arrivedAt", "arrivedBy", "storedAt" };
         var summary = new JsonObject();
         foreach (var key in visible)
@@ -751,7 +751,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 var oldRepair = DispatchOrderCompletionPolicy.ReadSection(order.Remarks, "ON_SITE_REPAIR");
                 if (repairData["status"]?.ToString() == "Assigned")
                 {
-                    if (!IsAfterSalesOwner()) { failure = Forbid(); return; }
+                    if (!new[] { "SALE_STAFF", "SALE" }.Any(User.IsInRole)) { failure = Forbid(); return; }
                     if (oldRepair?["status"]?.ToString() != "Requested") { failure = Conflict("Chưa có yêu cầu sửa chữa chờ phân công."); return; }
                     var technicianId = JsonInteger(repairData["staffId"]);
                     var assignedTechnician = await db.Users.Include(u => u.Role).SingleOrDefaultAsync(u => u.UserId == technicianId, ct);

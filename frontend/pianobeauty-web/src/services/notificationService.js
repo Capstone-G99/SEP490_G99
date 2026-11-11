@@ -1,37 +1,17 @@
-// Centralized notification service supporting localStorage persistence,
-// cross-tab synchronization, and reactive CustomEvents.
+import { notificationKey } from "./notificationRules.js";
+
+// Shared notification cache and read-state service used by business screens.
+// Cross-browser delivery uses Socket.IO via notificationRealtime.js; these
+// CustomEvents and storage listeners keep the current browser's tabs in sync.
 
 const NOTIFICATIONS_STORAGE_KEY = "pb_notifications";
 const NOTIFICATION_EVENT = "pb_notification_updated";
 const PORT_MODAL_EVENT = "pb_port_modal_alert";
 
-const getContractNoFallback = () => {
-  try {
-    const rawInv = localStorage.getItem("pb_commercial_invoices");
-    if (rawInv) {
-      const invoices = JSON.parse(rawInv);
-      if (Array.isArray(invoices) && invoices.length > 0) {
-        const found = invoices.find((i) => i.contractNo)?.contractNo;
-        if (found) return found;
-      }
-    }
-    const rawContracts = localStorage.getItem("pb_sales_contracts");
-    if (rawContracts) {
-      const contracts = JSON.parse(rawContracts);
-      if (Array.isArray(contracts) && contracts.length > 0) {
-        const found = contracts.find((c) => c.contractNo)?.contractNo;
-        if (found) return found;
-      }
-    }
-  } catch {}
-  return "EP-260925";
-};
-
-const DEFAULT_NOTIFICATIONS = [
-  { id: 1, title: 'Lô hàng mới', desc: 'Lô hàng theo hợp đồng EP-260925 vừa về kho.', time: '5 phút trước', isRead: false },
-];
+const DEFAULT_NOTIFICATIONS = [];
 
 const isLegacyDemoNotification = (item) => (
+  String(item.id) === "1" ||
   (String(item.id) === '2'
     && item.title === 'Đơn sửa chữa hoàn tất'
     && item.desc === 'Đàn Korg LP-380 đã được sửa xong.')
@@ -43,17 +23,8 @@ const isLegacyDemoNotification = (item) => (
 export const notificationService = {
   getAll() {
     try {
-      const contractNo = getContractNoFallback();
       const raw = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
-      let list;
-      if (!raw) {
-        list = [
-          { id: 1, title: 'Lô hàng mới', desc: `Lô hàng theo hợp đồng ${contractNo} vừa về kho.`, time: '5 phút trước', isRead: false },
-        ];
-        localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(list));
-      } else {
-        list = JSON.parse(raw);
-      }
+      let list = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(list)) list = DEFAULT_NOTIFICATIONS;
 
       // Remove demo notifications already cached by older versions.
@@ -68,23 +39,10 @@ export const notificationService = {
       if (withoutRetiredHandoverApprovals.length !== list.length) changed = true;
       list = withoutRetiredHandoverApprovals;
 
-      // Migrate existing notification id 1 or notifications containing product names instead of contract numbers
       if (list.some((item) => item.type === "TRANSFER_TASK_CREATED")) {
         list = list.filter((item) => item.type !== "TRANSFER_TASK_CREATED");
         changed = true;
       }
-      list = list.map((item) => {
-        if (item.id === 1 || (item.title === 'Lô hàng mới' && /yamaha|u3h|piano/i.test(item.desc || ""))) {
-          changed = true;
-          return {
-            ...item,
-            title: 'Lô hàng mới',
-            desc: `Lô hàng theo hợp đồng ${contractNo} vừa về kho.`,
-          };
-        }
-        return item;
-      });
-
       // Đồng bộ thông báo cho các nhiệm vụ điều chuyển kho đang Pending
       try {
         const rawTasks = localStorage.getItem("pb_warehouse_transfer_tasks");
@@ -275,11 +233,8 @@ export const notificationService = {
       ...notification,
     };
 
-    // Avoid duplicate notifications with same dedupKey
-    if (notification.dedupKey) {
-      const exists = list.some((n) => n.dedupKey === notification.dedupKey);
-      if (exists) return newNotif;
-    }
+    const existing = list.find(n => notificationKey(n) === notificationKey(newNotif));
+    if (existing) return existing;
 
     const updated = [newNotif, ...list];
     this.saveAll(updated);
@@ -288,13 +243,16 @@ export const notificationService = {
 
   markAsRead(id) {
     const list = this.getAll();
-    const updated = list.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+    const selected = list.find(n => String(n.id) === String(id));
+    if (!selected) return;
+    const updated = list.map(n => notificationKey(n) === notificationKey(selected) ? { ...n, isRead: true } : n);
     this.saveAll(updated);
   },
 
-  markAllAsRead() {
+  markAllAsRead(ids) {
     const list = this.getAll();
-    const updated = list.map((n) => ({ ...n, isRead: true }));
+    const keys = ids && new Set(list.filter(n => ids.includes(n.id)).map(notificationKey));
+    const updated = list.map(n => !keys || keys.has(notificationKey(n)) ? { ...n, isRead: true } : n);
     this.saveAll(updated);
   },
 

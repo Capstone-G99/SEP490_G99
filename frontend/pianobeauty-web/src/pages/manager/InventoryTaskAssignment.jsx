@@ -52,6 +52,7 @@ import modal from "../../services/modalService";
 import InventoryAuditItemHistory from "../../components/admin/InventoryAuditItemHistory.jsx";
 import { auditItemKey, getAuditItemResult, getAuditLocation, getReportVersions, getTaskAuditHistory, formatAuditTime } from "../../services/inventoryAuditReview.js";
 import "./InventoryTaskAssignment.css";
+import "../inventory/InventoryAuditResponsive.css";
 
 // Helpers to accurately determine Zone and Aisle matching WarehouseLocation
 export const getCategoryKey = (loc) => {
@@ -1087,7 +1088,7 @@ export default function InventoryTaskAssignment() {
   }
 
   return (
-    <div className="personnel-layout">
+    <div className="personnel-layout inventory-audit-page">
       <Sidebar />
 
       <main className="personnel-main">
@@ -1261,13 +1262,13 @@ export default function InventoryTaskAssignment() {
 
                     return (
                       <tr key={task.id} className={`${isSubmitted ? "row-submitted" : ""} ${overdue ? "row-overdue" : ""}`}>
-                        <td>
+                        <td data-label="Mã nhiệm vụ">
                           <span className="task-id-code">{task.id}</span>
                           <div className="task-created-time">
                             {formatDateTime(task.createdAt)}
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Nhiệm vụ & Vị trí">
                           <div className="task-title-cell">
                             <strong>{task.title}</strong>
                             <div className="task-loc-chips">
@@ -1284,20 +1285,20 @@ export default function InventoryTaskAssignment() {
                             </div>
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Nhân viên phụ trách">
                           <div className="staff-cell">
                             <Users size={14} />
                             <span>{task.staffName || "Chưa phân công"}</span>
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Hạn hoàn thành">
                           <div className={`deadline-cell ${overdue ? "text-danger" : ""}`}>
                             <Clock size={13} />
                             <span>{formatDateTime(task.deadline)}</span>
                           </div>
                         </td>
-                        <td>{getStatusBadge(task.status, task)}</td>
-                        <td>
+                        <td data-label="Trạng thái">{getStatusBadge(task.status, task)}</td>
+                        <td data-label="Kết quả phát hiện">
                           {task.status === "pending" || task.status === "in_progress" ? (
                             <span className="findings-hint text-muted">Đang chờ thực hiện...</span>
                           ) : damagedCount > 0 || lostCount > 0 ? (
@@ -1319,7 +1320,7 @@ export default function InventoryTaskAssignment() {
                             </span>
                           )}
                         </td>
-                        <td style={{ textAlign: "right" }}>
+                        <td data-label="Thao tác" style={{ textAlign: "right" }}>
                           <div className="row-actions">
                             {isSubmitted ? (
                               <button
@@ -1366,7 +1367,7 @@ export default function InventoryTaskAssignment() {
 
       {/* MODAL 1: GIAO NHIỆM VỤ KIỂM KÊ (MULTI-LOCATION ASSIGNMENT) */}
       {showCreateModal && (
-        <div className="stocktake-modal-overlay">
+        <div className="stocktake-modal-overlay inventory-audit-overlay">
           <div className="stocktake-modal-card modal-large assignment-create-modal" role="dialog" aria-modal="true" aria-labelledby="assignment-create-title">
             <div className="modal-header">
               <div>
@@ -1794,7 +1795,7 @@ export default function InventoryTaskAssignment() {
 
       {/* MODAL 2: XEM & DUYỆT BÁO CÁO KIỂM KÊ (MANAGER REVIEW & APPROVAL) */}
       {reviewTask && (
-        <div className="stocktake-modal-overlay">
+        <div className="stocktake-modal-overlay inventory-audit-overlay">
           <div className="stocktake-modal-card modal-large review-modal-card">
             <div className="modal-header">
               <div>
@@ -2071,16 +2072,16 @@ export default function InventoryTaskAssignment() {
                             return (
                               <Fragment key={`${key}-${idx}`}>
                                 <tr className={`row-item-${status}`}>
-                                  <td>
+                                  <td data-label="Loại">
                                     <span className={`pill-type ${isInst ? "type-inst" : isAccessory ? "type-acc" : "type-part"}`}>
                                       {isInst ? "Đàn piano" : isAccessory ? "Phụ kiện" : "Linh kiện"}
                                     </span>
                                   </td>
-                                  <td>
+                                  <td data-label="Vị trí">
                                     <strong className="item-pos-name">{position.name}</strong>
                                     <span className="zone-sub">{position.detail}</span>
                                   </td>
-                                  <td>
+                                  <td data-label="Vật phẩm">
                                     {isInst ? (
                                       <strong className="mono-serial">{it.serialNumber || it.inventoryNumber || "—"}</strong>
                                     ) : (
@@ -2090,18 +2091,18 @@ export default function InventoryTaskAssignment() {
                                       </>
                                     )}
                                   </td>
-                                  <td className="text-center font-medium">{result.expected}</td>
-                                  <td className="text-center"><strong>{result.actual ?? '—'}</strong></td>
-                                  <td>
+                                  <td data-label="SL hệ thống" className="text-center font-medium">{result.expected}</td>
+                                  <td data-label="SL thực tế" className="text-center"><strong>{result.actual ?? '—'}</strong></td>
+                                  <td data-label="Tình trạng">
                                     <span className={badgeClass}>
                                       <StatusIcon size={13} aria-hidden="true" />
                                       <span>{label}</span>
                                     </span>
                                   </td>
-                                  <td>
+                                  <td data-label="Ghi chú">
                                     <span className="item-note-text" title={result.note || ""}>{result.note || '—'}</span>
                                   </td>
-                                  <td className="text-center">
+                                  <td data-label="Truy vết" className="text-center">
                                     <button
                                       type="button"
                                       className="audit-history-link"

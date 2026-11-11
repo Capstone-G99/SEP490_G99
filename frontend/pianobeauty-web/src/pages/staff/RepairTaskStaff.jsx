@@ -51,6 +51,7 @@ import {
   ReturnInspectionReportModal
 } from "../business/DispatchOrders";
 import "./RepairTaskStaff.css";
+import "./RepairTaskMobile.css";
 
 const STATUS_FILTERS = [
   { value: "ALL", label: "Tất cả" },
@@ -122,6 +123,14 @@ export default function RepairTaskStaff() {
   const initialReturnTaskId = isReturnTab || searchParams.get('returnId') ? Number(searchParams.get('id') || searchParams.get('returnId')) : null;
 
   const [taskCategory, setTaskCategory] = useState(initialCategory);
+  const [showMobileTaskList, setShowMobileTaskList] = useState(false);
+  const workspaceRef = useRef(null);
+  const openMobileWorkspace = () => {
+    setShowMobileTaskList(false);
+    if (window.matchMedia('(max-width: 1024px)').matches) {
+      workspaceRef.current?.scrollIntoView({ block: 'start' });
+    }
+  };
   const [tasks, setTasks] = useState([]);
   const [onSiteTasks, setOnSiteTasks] = useState([]);
   const [returnInspectionTasks, setReturnInspectionTasks] = useState([]);
@@ -1413,7 +1422,7 @@ export default function RepairTaskStaff() {
             <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#1e40af', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <RotateCcw size={16} /> Thông tin hoàn trả từ khách hàng
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '13px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '10px', fontSize: '13px' }}>
               <div>Lý do khách hàng hoàn: <strong style={{ color: '#0f172a' }}>"{ret.reason || 'Khách không ưng ý / lỗi kỹ thuật'}"</strong></div>
               <div>Hàng về xưởng lúc: <strong>{formatDateTime(ret.arrivedAt)}</strong></div>
               <div>Người nhận hoàn tại kho: <strong>{ret.arrivedBy || 'Nhân viên kho'}</strong></div>
@@ -1430,7 +1439,7 @@ export default function RepairTaskStaff() {
             <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Package size={16} /> Nhạc cụ xuất đi ban đầu (Cần đối soát tại xưởng)
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', fontSize: '13px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '12px', fontSize: '13px' }}>
               <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                 <span style={{ fontSize: '12px', color: '#64748b', display: 'block' }}>Số Serial ban đầu</span>
                 <strong style={{ fontSize: '15px', color: '#0f172a' }}>{item.serialNumber || 'Chưa có serial'}</strong>
@@ -1507,7 +1516,7 @@ export default function RepairTaskStaff() {
   }
 
   return (
-    <div className="personnel-layout">
+    <div className="personnel-layout technician-repair-page">
       <Sidebar />
       <main className="personnel-main repair-task-page">
         <Header />
@@ -1537,6 +1546,7 @@ export default function RepairTaskStaff() {
             <button
               type="button"
               className={`repair-cat-btn ${taskCategory === 'WORKSHOP' ? 'active' : ''}`}
+              aria-pressed={taskCategory === 'WORKSHOP'}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -1554,7 +1564,9 @@ export default function RepairTaskStaff() {
               }}
               onClick={() => { setTaskCategory('WORKSHOP'); setSearch(''); }}
             >
-              <Wrench size={15} /> Nhiệm vụ tại xưởng ({tasks.length + returnInspectionTasks.length})
+              <Wrench size={15} aria-hidden="true" />
+              <span className="repair-category-label"><span className="repair-category-desktop-prefix">Nhiệm vụ </span>Tại xưởng</span>
+              <span className="repair-category-total">{tasks.length + returnInspectionTasks.length}</span>
               {pendingReturnCount > 0 && (
                 <span style={{
                   background: '#ef4444',
@@ -1571,6 +1583,7 @@ export default function RepairTaskStaff() {
             <button
               type="button"
               className={`repair-cat-btn ${taskCategory === 'ONSITE' ? 'active' : ''}`}
+              aria-pressed={taskCategory === 'ONSITE'}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -1588,7 +1601,9 @@ export default function RepairTaskStaff() {
               }}
               onClick={() => { setTaskCategory('ONSITE'); setSearch(''); }}
             >
-              <Truck size={15} /> Sửa chữa tận nơi (Khách hàng) ({onSiteTasks.length})
+              <Truck size={15} aria-hidden="true" />
+              <span className="repair-category-label"><span className="repair-category-desktop-prefix">Sửa chữa </span>Tận nơi</span>
+              <span className="repair-category-total">{onSiteTasks.length}</span>
               {onSitePendingCount > 0 && (
                 <span style={{
                   background: taskCategory === 'ONSITE' ? '#fff' : '#ef4444',
@@ -1665,7 +1680,12 @@ export default function RepairTaskStaff() {
           <div className="repair-task-split-view">
             
             {/* Left Column: Task List */}
-            <aside className="repair-task-sidebar-card">
+            <aside className={`repair-task-sidebar-card ${showMobileTaskList ? 'mobile-expanded' : ''}`}>
+              <button type="button" className="repair-mobile-task-toggle"
+                aria-expanded={showMobileTaskList} aria-controls="technician-task-list"
+                onClick={() => setShowMobileTaskList(previous => !previous)}>
+                <Layers size={18} /> {showMobileTaskList ? 'Thu gọn danh sách' : 'Chọn / đổi nhiệm vụ'}
+              </button>
               <div className="repair-task-search-bar">
                 <Search size={16} color="#64748b" />
                 <input
@@ -1676,7 +1696,11 @@ export default function RepairTaskStaff() {
                 />
               </div>
 
-              <div className="repair-task-list-container">
+              <div className="repair-task-list-container" id="technician-task-list"
+                onClick={event => {
+                  const card = event.target.closest('.repair-task-item-card');
+                  if (card && card.getAttribute('aria-disabled') !== 'true' && !event.target.closest('button')) openMobileWorkspace();
+                }}>
                 {taskCategory === 'WORKSHOP' ? (
                   <>
                     {loading && (
@@ -1700,6 +1724,16 @@ export default function RepairTaskStaff() {
                         <div
                           key={`return-${task.dispatchOrderId}`}
                           className={`repair-task-item-card ${isSelected ? 'selected' : ''}`}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={event => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              setSelectedReturnTaskId(task.dispatchOrderId);
+                              setSelectedTaskId(null);
+                              openMobileWorkspace();
+                            }
+                          }}
                           style={{ borderLeft: isSelected ? '4px solid #2563eb' : '4px solid #7e22ce' }}
                           onClick={() => {
                             setSelectedReturnTaskId(task.dispatchOrderId);
@@ -1784,6 +1818,7 @@ export default function RepairTaskStaff() {
                                       event.preventDefault();
                                       setSelectedTaskId(task.repairOrderId);
                                       setSelectedReturnTaskId(null);
+                                      openMobileWorkspace();
                                     }
                                   }}
                                 >
@@ -1832,6 +1867,15 @@ export default function RepairTaskStaff() {
                         <div
                           key={task.dispatchOrderId}
                           className={`repair-task-item-card onsite-task-list-card ${isSelected ? 'selected' : ''}`}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={event => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              setSelectedOnSiteId(task.dispatchOrderId);
+                              openMobileWorkspace();
+                            }
+                          }}
                           onClick={() => setSelectedOnSiteId(task.dispatchOrderId)}
                         >
                           <div className="repair-task-item-header">
@@ -1890,7 +1934,7 @@ export default function RepairTaskStaff() {
             </aside>
 
             {/* Right Column: Task Detail Workspace */}
-            <section className="repair-task-workspace-card">
+            <section className="repair-task-workspace-card" ref={workspaceRef} aria-label="Chi tiết công việc kỹ thuật">
               {taskCategory === 'WORKSHOP' ? (
                 selectedReturnTaskId && selectedReturnTask ? (
                   renderReturnInspectionWorkspace()
@@ -2229,13 +2273,13 @@ export default function RepairTaskStaff() {
 
                                           return (
                                             <tr key={idx}>
-                                              <td>
+                                              <td data-label="Linh kiện">
                                                 <div className="repair-history-part"><strong>{item.partName}</strong><code>{partCodeDisplay}</code></div>
                                               </td>
-                                              <td style={{ textAlign: 'center' }}>
+                                              <td data-label="Đã nhận" style={{ textAlign: 'center' }}>
                                                 <strong style={{ color: '#334155' }}>{issuedQty} cái</strong>
                                               </td>
-                                              <td style={{ textAlign: 'center' }}>
+                                              <td data-label="Thực Dùng" style={{ textAlign: 'center' }}>
                                                 {hasUsage ? (
                                                   <strong style={{ color: usedQty > 0 ? '#1d4ed8' : '#64748b' }}>
                                                     {usedQty} cái
@@ -2244,7 +2288,7 @@ export default function RepairTaskStaff() {
                                                   <span style={{ color: '#94a3b8', fontSize: '12px' }}>Chưa chốt</span>
                                                 )}
                                               </td>
-                                              <td style={{ textAlign: 'center' }}>
+                                              <td data-label="Hoàn Trả Kho" style={{ textAlign: 'center' }}>
                                                 {returnedQty > 0 ? (
                                                   <span style={{
                                                     background: '#ecfdf5',
@@ -2266,7 +2310,7 @@ export default function RepairTaskStaff() {
                                                   <span style={{ color: '#cbd5e1', fontSize: '12px' }}>—</span>
                                                 )}
                                               </td>
-                                              <td>
+                                              <td data-label="Thùng & vị trí kho">
                                                 <span className="repair-box-badge">
                                                   📦 {item.containerName || 'Kệ chung'}
                                                 </span>
@@ -2275,7 +2319,7 @@ export default function RepairTaskStaff() {
                                                   {item.locationFull && <small>{item.locationFull}</small>}
                                                 </div>
                                               </td>
-                                              <td>
+                                              <td data-label="Chỉ Dẫn & Trạng Thái">
                                                 {returnedQty > 0 && usedQty === 0 ? (
                                                   <span style={{ background: '#ecfdf5', color: '#047857', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #a7f3d0' }}>
                                                     ✓ Đã hoàn trả kho 100%
@@ -2693,7 +2737,7 @@ export default function RepairTaskStaff() {
                       {!(isReported && repair.instrumentReports?.length) && <div style={{ marginBottom: '20px' }}>
                         <h4 style={{ fontSize: '14px', margin: '0 0 8px', color: '#0f172a' }}>Nhạc cụ cần kiểm tra trong đơn ({selectedOnSiteTask.items?.length || 0})</h4>
                         <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                          <table className="repair-onsite-instruments-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                             <thead>
                               <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
                                 <th style={{ padding: '8px 12px' }}>STT</th>
@@ -2705,10 +2749,10 @@ export default function RepairTaskStaff() {
                             <tbody>
                               {selectedOnSiteTask.items?.map((item, idx) => (
                                 <tr key={item.outboundOrderItemId || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                  <td style={{ padding: '8px 12px' }}><strong>{idx + 1}</strong></td>
-                                  <td style={{ padding: '8px 12px' }}><span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{item.serialNumber || `ID #${item.instrumentId}`}</span></td>
-                                  <td style={{ padding: '8px 12px' }}><strong>{item.brandName}</strong> {item.modelName}</td>
-                                  <td style={{ padding: '8px 12px' }}>
+                                  <td data-label="STT" style={{ padding: '8px 12px' }}><strong>{idx + 1}</strong></td>
+                                  <td data-label="Mã đàn / Serial" style={{ padding: '8px 12px' }}><span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{item.serialNumber || `ID #${item.instrumentId}`}</span></td>
+                                  <td data-label="Thương hiệu & Model" style={{ padding: '8px 12px' }}><strong>{item.brandName}</strong> {item.modelName}</td>
+                                  <td data-label="Tình trạng" style={{ padding: '8px 12px' }}>
                                     <span style={{ fontSize: '12px', padding: '2px 8px', borderRadius: '4px', background: '#f1f5f9', color: '#334155' }}>
                                       {item.condition || 'Đàn đang giao'}
                                     </span>
@@ -2783,10 +2827,10 @@ export default function RepairTaskStaff() {
           {/* Modal Tạo Báo Cáo Kiểm Định */}
           {showReportModal && (
             <div className="repair-task-modal-backdrop" onMouseDown={() => setShowReportModal(false)}>
-              <div className="repair-task-modal" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="repair-task-modal" role="dialog" aria-modal="true" aria-labelledby="technician-report-title" onMouseDown={(e) => e.stopPropagation()}>
                 <div className="repair-task-modal-header">
-                  <h3>
-                    Tạo báo cáo kiểm định · Đơn #{selectedTaskId}
+                  <h3 id="technician-report-title">
+                    {reportType === 'SUPPLEMENT' ? 'Đề xuất bổ sung linh kiện' : 'Tạo báo cáo kiểm định'} · Đơn #{selectedTaskId}
                     {details?.serialNumber && (
                       <span style={{ display: 'block', marginTop: '4px', fontSize: '13px', fontWeight: 600, color: '#64748b' }}>
                         Serial: {details.serialNumber}
@@ -2808,7 +2852,7 @@ export default function RepairTaskStaff() {
                     <label style={{ marginBottom: '8px', display: 'block', fontWeight: 'bold' }}>
                       Kết luận kiểm định <span style={{ color: 'red' }}>*</span>
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '12px' }}>
                       <label style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -2929,7 +2973,7 @@ export default function RepairTaskStaff() {
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
                           {reportParts.map((p, idx) => (
-                            <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            <div key={idx} className="repair-report-part-row" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                               <select
                                 style={{ flex: 1 }}
                                 value={p.sparePartId}
@@ -2943,8 +2987,8 @@ export default function RepairTaskStaff() {
                                 ))}
                               </select>
                               <input
-                                aria-label="Số lượng đề xuất"
-                                type="number"
+                                aria-label={reportType === 'SUPPLEMENT' ? 'Số lượng cấp thêm' : 'Số lượng đề xuất'}
+                                type="number" inputMode="numeric"
                                 min="1"
                                 step="1"
                                 value={p.quantity}

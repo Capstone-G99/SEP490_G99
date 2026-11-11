@@ -224,8 +224,10 @@ public partial class BusinessOperationsTests
         System.Text.Json.JsonSerializer.Serialize(ownerResponse.Value).Should().Contain("PRIVATE-RETURN-NOTE").And.Contain("PRIVATE-ONSITE-NOTE");
     }
 
-    [Fact]
-    public async Task SalesRequestsOnSiteRepairAndOnlyOwnerCanAssignTechnician()
+    [Theory]
+    [InlineData("SALE_STAFF")]
+    [InlineData("SALE")]
+    public async Task SalesRequestsOnSiteRepairAndOnlySalesCanAssignTechnician(string salesRole)
     {
         await using var db = Database(); var id = await SeedDispatch(db, "Delivering");
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
@@ -234,12 +236,20 @@ public partial class BusinessOperationsTests
         var itemId = dispatch.OutboundOrder.Items.Single().InstrumentId;
         var request = new JsonObject { ["status"] = "Requested", ["issueDescription"] = "Stuck key",
             ["instrumentIds"] = new JsonArray(JsonValue.Create(itemId)) };
-        var sale = As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF");
+        var sale = As(new DispatchOrdersController(db, new Actor(1)), salesRole);
         (await sale.Update(id, new(0, OnSiteRepair: request.ToJsonString()), default)).Should().BeOfType<OkObjectResult>();
         request["status"] = "Assigned"; request["staffId"] = 1;
-        (await sale.Update(id, new(1, OnSiteRepair: request.ToJsonString()), default)).Should().BeOfType<ForbidResult>();
-        var owner = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
-        (await owner.Update(id, new(1, OnSiteRepair: request.ToJsonString()), default)).Should().BeOfType<OkObjectResult>();
+        foreach (var role in new[] { "BUSINESS_OWNER", "ADMIN", "WAREHOUSE_STAFF", "TECHNICIAN" })
+        {
+            var other = As(new DispatchOrdersController(db, new Actor(1)), role);
+            (await other.Update(id, new(1, OnSiteRepair: request.ToJsonString()), default)).Should().BeOfType<ForbidResult>();
+        }
+        var summary = (OkObjectResult)await sale.GetAll(default);
+        var response = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(summary.Value))!.AsArray();
+        var visibleRequest = JsonNode.Parse(response.Single()!["OnSiteRepair"]!.GetValue<string>())!.AsObject();
+        visibleRequest["instrumentIds"].Should().NotBeNull();
+        visibleRequest["status"] = "Assigned"; visibleRequest["staffId"] = 1;
+        (await sale.Update(id, new(1, OnSiteRepair: visibleRequest.ToJsonString()), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear();
         var data = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.SingleAsync()).Remarks, "ON_SITE_REPAIR");
         data!["status"]!.ToString().Should().Be("Assigned");

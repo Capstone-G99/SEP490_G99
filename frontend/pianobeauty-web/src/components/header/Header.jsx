@@ -17,7 +17,10 @@ import {
   buildHandoverUpdatedForOwnerNotification,
 } from "../../services/handoverNotificationRules";
 import { buildRepairNotFoundNotification, buildRepairReworkNotification } from "../../services/repairNotificationRules";
-import { Ship, X, ArrowRight, ClipboardList, PackageCheck, Wrench, Send, Truck } from "lucide-react";
+import { Ship, X, ArrowRight } from "lucide-react";
+import NotificationCenter from "./NotificationCenter";
+import { visibleNotificationsFor } from "../../services/notificationRules";
+import { subscribeNotificationChanges } from "../../services/notificationRealtime";
 import "./Header.css";
 
 export function Header() {
@@ -27,17 +30,23 @@ export function Header() {
   const notificationRef = useRef(null);
   const [user, setUser] = useState(() => getCurrentUser());
   const [notifications, setNotifications] = useState(() => notificationService.getAll());
+  const [notificationsReady, setNotificationsReady] = useState(false);
   const [portModalAlert, setPortModalAlert] = useState(null);
 
   useEffect(() => {
     if (!user) return;
-    const refreshTasks = async () => {
+    let disposed = false;
+    let inFlight = false;
+    let queued = false;
+    let debounce;
+    setNotificationsReady(false);
+    const loadTasks = async () => {
       const role = String(user?.role || user?.roleCode || user?.roleName || "").trim().toUpperCase();
       const userId = user?.userId ?? user?.id;
       const isRepairTechnicianAccount = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(role);
       const isWarehouseStaffAccount = ["WAREHOUSE_STAFF", "STAFF"].includes(role)
         || role.includes("WAREHOUSE") || role.includes("KHO");
-      const isOwnerAccount = ["BUSINESS_OWNER", "OWNER"].includes(role);
+      const isOwnerAccount = ["BUSINESS_OWNER", "OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(role);
 
       // Assignment notifications must be reconstructed from server-backed orders.
       // notificationService uses browser-local storage, so a notification created
@@ -306,14 +315,14 @@ export function Header() {
         const orders = await businessGet('dispatch-orders');
         for (const order of Array.isArray(orders) ? orders : []) {
           const returned = parse(order.directReturn); const repair = parse(order.onSiteRepair);
-          const ownerRequest = isOwnerAccount && (returned?.status === 'ArrivedAtWarehouse' || repair?.status === 'Requested');
+          const ownerRequest = isOwnerAccount && returned?.status === 'ArrivedAtWarehouse';
           const storageTask = isWarehouseStaffAccount && returned?.status === 'RepairAssigned' && Number(returned.warehouseStaffId) === Number(userId);
           const onsiteTask = isRepairTechnicianAccount && repair?.status === 'Assigned' && Number(repair.staffId) === Number(userId);
           if (!ownerRequest && !storageTask && !onsiteTask) continue;
           notificationService.add({ dedupKey: `after_sales_${order.dispatchOrderId}_${orderRequestKey(returned, repair)}_${userId}`,
             type: 'AFTER_SALES_TASK', role, targetUserId: userId,
             title: ownerRequest ? 'Yêu cầu sau bán hàng chờ phân công' : storageTask ? 'Nhiệm vụ cất hàng hoàn sau sửa' : 'Nhiệm vụ sửa tại nhà khách',
-            desc: `Đơn ${order.orderCode}: ${ownerRequest ? 'Owner cần phân công người phụ trách.' : storageTask ? 'Chờ KTV sửa xong để xác nhận cất hàng.' : 'Owner đã phân công bạn sửa chữa.'}`,
+            desc: `Đơn ${order.orderCode}: ${ownerRequest ? 'Owner cần phân công người phụ trách.' : storageTask ? 'Chờ KTV sửa xong để xác nhận cất hàng.' : 'Sales đã phân công bạn sửa chữa.'}`,
             data: { url: onsiteTask ? '/staff/repair-tasks?type=onsite' : storageTask ? '/staff/return-storage' : '/after-sales' } });
         }
       };
@@ -328,12 +337,33 @@ export function Header() {
       ]);
       results.forEach(result => { if (result.status === "rejected") console.warn("Không thể đồng bộ nhiệm vụ kho:", result.reason); });
     };
+    const refreshTasks = async () => {
+      if (disposed) return;
+      if (inFlight) { queued = true; return; }
+      inFlight = true;
+      try { await loadTasks(); }
+      finally {
+        inFlight = false;
+        if (!disposed) {
+          setNotifications(notificationService.getAll());
+          setNotificationsReady(true);
+          if (queued) { queued = false; clearTimeout(debounce); debounce = setTimeout(refreshTasks, 250); }
+        }
+      }
+    };
+    const scheduleRefresh = () => { clearTimeout(debounce); debounce = setTimeout(refreshTasks, 250); };
+    const unsubscribeRealtime = subscribeNotificationChanges(scheduleRefresh);
     refreshTasks();
-    const interval = setInterval(refreshTasks, 15000);
-    window.addEventListener("focus", refreshTasks);
+    const interval = setInterval(() => { if (document.visibilityState !== 'hidden') refreshTasks(); }, 15000);
+    window.addEventListener("focus", scheduleRefresh);
+    window.addEventListener("online", scheduleRefresh);
     return () => {
+      disposed = true;
+      unsubscribeRealtime();
+      clearTimeout(debounce);
       clearInterval(interval);
-      window.removeEventListener("focus", refreshTasks);
+      window.removeEventListener("focus", scheduleRefresh);
+      window.removeEventListener("online", scheduleRefresh);
     };
   }, [user?.userId, user?.id, user?.role, user?.roleCode, user?.roleName, user?.username]);
 
@@ -395,21 +425,29 @@ export function Header() {
         setShowNotifications(false);
       }
     };
+    const handleEscape = event => {
+      if (event.key === 'Escape' && notificationRef.current?.querySelector('.nc-panel')) {
+        setShowNotifications(false);
+        notificationRef.current.querySelector('.header-action-button')?.focus();
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, []);
 
   const markAllAsRead = () => {
-    notificationService.markAllAsRead();
+    notificationService.markAllAsRead(visibleNotifications.map(n => n.id));
   };
 
   const userRole = (user?.role || user?.roleCode || user?.roleName || "").trim().toUpperCase().replace(/\s+/g, "_");
   const isWarehouseStaff = ["WAREHOUSE_STAFF", "STAFF"].includes(userRole) || userRole.includes("WAREHOUSE") || userRole.includes("KHO");
-  const isOwner = (!userRole && !user) || ["BUSINESS_OWNER", "OWNER", "ADMIN", "ADMINISTRATOR", "WAREHOUSE_MANAGER", "MANAGER"].includes(userRole) || userRole.includes("OWNER") || userRole.includes("ADMIN") || userRole.includes("QUAN_LY") || userRole.includes("QUẢN_LÝ");
   const isTechnician = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(userRole) || userRole.includes("TECH") || userRole.includes("THUAT");
   const isSaleStaff = ["SALE_STAFF", "SALE"].includes(userRole) || userRole.includes("SALE");
   const currentUserId = String(user?.userId || user?.id || "");
-  const currentUsername = String(user?.username || "").toLowerCase();
 
   const handleNotificationClick = (n) => {
     if (n.type === 'AFTER_SALES_TASK' || n.type === 'AFTER_SALES_ASSIGNED' || n.type === 'RETURN_ARRIVED' || n.type === 'AFTER_SALES_REPAIR_REQUESTED') {
@@ -524,27 +562,7 @@ export function Header() {
     }
   };
 
-  // Filter notifications visible to user role
-  const visibleNotifications = notifications.filter((n) => {
-    if (!n.role || n.role === "ALL") return true;
-
-    // Nếu thông báo có targetUserId cụ thể hoặc targetUsername cụ thể
-    if (n.targetUserId != null || n.assignedToStaffId != null || n.targetUsername != null) {
-      const targetId = n.targetUserId ?? n.assignedToStaffId;
-      const matchId = currentUserId && String(targetId) === currentUserId;
-      const matchName = targetId == null && currentUsername && n.targetUsername && String(n.targetUsername).toLowerCase() === currentUsername;
-      if (matchId || matchName) return true;
-      return false;
-    }
-
-    // Thông báo theo Role (không có targetUserId cụ thể)
-    if (isOwner && n.role === "OWNER") return true;
-    if (isWarehouseStaff && (n.role === "WAREHOUSE_STAFF" || n.role === "STAFF")) return true;
-    if (isTechnician && (n.role === "REPAIR_TECHNICIAN" || n.role === "TECHNICIAN" || n.role === "KY_THUAT_VIEN")) return true;
-    if (isSaleStaff && (n.role === "SALE_STAFF" || n.role === "SALE")) return true;
-
-    return false;
-  });
+  const visibleNotifications = visibleNotificationsFor(notifications, user);
 
   const unreadCount = visibleNotifications.filter((n) => !n.isRead).length;
 
@@ -573,7 +591,9 @@ export function Header() {
               <button 
                 type="button" 
                 className="header-action-button" 
-                aria-label="Thông báo"
+                aria-label={unreadCount ? `Thông báo, ${unreadCount} chưa đọc` : 'Thông báo'}
+                aria-expanded={showNotifications}
+                aria-haspopup="dialog"
                 onClick={() => {
                   setNotifications(notificationService.getAll());
                   setShowNotifications((prev) => !prev);
@@ -582,52 +602,12 @@ export function Header() {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
                 </svg>
-                {unreadCount > 0 && <span className="header-notification-dot">{unreadCount}</span>}
+                {unreadCount > 0 && <span className="header-notification-dot">{unreadCount > 99 ? "99+" : unreadCount}</span>}
               </button>
 
-              {showNotifications && (
-                <div className="notification-dropdown">
-                  <div className="notification-header">
-                    <h3>Thông báo</h3>
-                    {unreadCount > 0 && (
-                      <button onClick={markAllAsRead}>Đánh dấu đã đọc</button>
-                    )}
-                  </div>
-                  <div className="notification-list">
-                    {visibleNotifications.length === 0 ? (
-                      <div style={{ padding: "20px", textAlign: "center", color: "#94a3b8", fontSize: "13px" }}>
-                        Không có thông báo mới nào.
-                      </div>
-                    ) : (
-                      visibleNotifications.map((n) => (
-                        <div
-                          key={n.id}
-                          className={`notification-item ${n.isRead ? "" : "unread"}`}
-                          onClick={() => handleNotificationClick(n)}
-                          style={{ cursor: "pointer" }}
-                        >
-                          <div className="notification-title" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                            {n.type?.includes("PORT") && <Ship size={14} color="#0284c7" />}
-                            {(n.id === 1 || n.title?.includes("Lô hàng") || n.type === "BATCH_ARRIVED") && <Truck size={14} color="#0284c7" />}
-                            {n.type === "INVENTORY_TASK_ASSIGNED" && <ClipboardList size={14} color="#2563eb" />}
-                            {n.type === "INVENTORY_TASK_SUBMITTED" && <PackageCheck size={14} color="#16a34a" />}
-                            {n.type === "TRANSFER_TASK_CANCELLED" && <X size={14} color="#dc2626" />}
-                            {n.type === "TRANSFER_TASK_COMPLETED" && <PackageCheck size={14} color="#16a34a" />}
-                            {n.type?.startsWith("TRANSFER_TASK_") && n.type !== "TRANSFER_TASK_CANCELLED" && n.type !== "TRANSFER_TASK_COMPLETED" && <ArrowRight size={14} color="#2563eb" />}
-                            {n.type?.startsWith("REPAIR_ORDER_") && <Wrench size={14} color="#7c3aed" />}
-                            {(n.type === "ORDER_HANDOVER_SUBMITTED" || n.type === "HANDOVER_ORDER_CREATED") && <Send size={14} color="#ea580c" />}
-                            {(n.type === "OUTBOUND_ORDER_ASSIGNED" || n.type === "OUTBOUND_TASK_ASSIGNED") && <Truck size={14} color="#2563eb" />}
-                            {n.type === "OUTBOUND_ORDER_APPROVED" && <PackageCheck size={14} color="#16a34a" />}
-                            <span>{n.title}</span>
-                          </div>
-                          <div className="notification-desc">{n.desc}</div>
-                          <div className="notification-time">{n.time}</div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
+              <NotificationCenter notifications={visibleNotifications} open={showNotifications}
+                onClose={() => { setShowNotifications(false); notificationRef.current?.querySelector('.header-action-button')?.focus(); }} onSelect={handleNotificationClick} onMarkAllRead={markAllAsRead}
+                accountKey={currentUserId + ':' + userRole} liveReady={notificationsReady} />
             </div>
 
             <div className="header-divider" />

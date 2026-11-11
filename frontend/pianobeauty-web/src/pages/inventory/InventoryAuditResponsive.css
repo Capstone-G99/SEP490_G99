@@ -1,0 +1,137 @@
+/* Shared by assignment, inspection and report review. Keep overrides local to audits. */
+.inventory-audit-page .personnel-content,
+.inventory-audit-page .personnel-content *,
+.inventory-audit-overlay * { box-sizing: border-box; }
+
+.staff-field-progress {
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  display: grid;
+  gap: 10px;
+}
+.staff-field-progress > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; }
+.staff-field-progress span, .staff-field-progress small { color: #64748b; line-height: 1.5; }
+.staff-field-progress progress { width: 100%; height: 8px; border: 0; border-radius: 8px; overflow: hidden; background: #e2e8f0; accent-color: #15803d; }
+.staff-field-progress progress::-webkit-progress-bar { background: #e2e8f0; }
+.staff-field-progress progress::-webkit-progress-value { background: #15803d; border-radius: 8px; }
+.staff-field-progress progress::-moz-progress-bar { background: #15803d; }
+.staff-field-progress .draft-warning { color: #b45309; }
+.staff-location-completion { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; background: #f1f5f9; color: #475569; font-size: 12px; }
+.staff-location-completion.is-complete { color: #166534; background: #dcfce7; }
+.inventory-audit-page .inspection-locations-container { scroll-margin-top: 90px; }
+
+@media (max-width: 1024px) {
+  .inventory-audit-page .stocktake-heading { align-items: flex-start; flex-wrap: wrap; }
+  .inventory-audit-page .stocktake-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .inventory-audit-page .stocktake-filter-bar { flex-wrap: wrap; }
+  .inventory-audit-page .filter-search-box { min-width: 0; flex-basis: 100%; }
+  .inventory-audit-page .stocktake-table-card { overflow-x: auto; }
+}
+
+@media (max-width: 768px) {
+  /* The sidebar overlays the workspace on phones, including when restored open. */
+  .personnel-layout.inventory-audit-page { padding: 0; }
+  .personnel-layout.inventory-audit-page > .personnel-main { width: 100%; margin-left: 0; scrollbar-gutter: auto; }
+  .inventory-audit-page .stocktake-staff,
+  .inventory-audit-page .stocktake-manager { padding: 16px 12px max(20px, env(safe-area-inset-bottom)); }
+  .inventory-audit-page .stocktake-heading h1 { font-size: 18px; line-height: 1.4; }
+  .inventory-audit-page .stocktake-nav-tabs { margin-bottom: 14px; max-width: 100%; }
+  .inventory-audit-page .stocktake-staff .stocktake-nav-tabs { display: none; }
+  .inventory-audit-page .stocktake-heading { margin-bottom: 16px; gap: 12px; }
+  .inventory-audit-page .stocktake-heading-actions,
+  .inventory-audit-page .stocktake-heading-actions button { width: 100%; }
+  .inventory-audit-page .stocktake-staff input,
+  .inventory-audit-page .stocktake-staff select,
+  .inventory-audit-page .stocktake-staff textarea,
+  .inventory-audit-page .stocktake-manager input,
+  .inventory-audit-page .stocktake-manager select,
+  .inventory-audit-overlay input,
+  .inventory-audit-overlay select,
+  .inventory-audit-overlay textarea { font-size: 16px; min-height: 48px; }
+  .inventory-audit-page .stocktake-staff button,
+  .inventory-audit-page .stocktake-manager button,
+  .inventory-audit-overlay button { min-height: 44px; }
+  .inventory-audit-page button, .inventory-audit-overlay button { touch-action: manipulation; }
+  .inventory-audit-page .stocktake-staff .staff-tasks-sidebar { max-height: min(460px, 60dvh); }
+  .inventory-audit-page .staff-tasks-sidebar:not(.expanded) .sidebar-search,
+  .inventory-audit-page .staff-tasks-sidebar:not(.expanded) .tasks-list-scroll { display: none; }
+  .inventory-audit-page .staff-toggle-tasks { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; }
+  .inventory-audit-page .staff-current-task-mobile { display: block; font-size: 13px; color: #64748b; overflow-wrap: anywhere; }
+  .inventory-audit-page .staff-location-selectors { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .inventory-audit-page .staff-location-field:last-child { grid-column: 1 / -1; }
+  .inventory-audit-page .staff-location-select-arrow { display: none; }
+  .inventory-audit-page .staff-location-navigator { padding: 14px; }
+  .inventory-audit-page .stocktake-staff .condition-toggle-buttons { flex-wrap: wrap; gap: 8px; }
+  .inventory-audit-page .stocktake-staff .cond-btn { flex: 1 1 100px; white-space: normal; padding: 10px 8px; }
+  .inventory-audit-page .stocktake-staff .qty-input { max-width: 100%; font-size: 16px; font-weight: 600; }
+  .inventory-audit-page .stocktake-staff .staff-submit-bar { bottom: 0; margin: 0 -12px; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; flex-wrap: wrap; gap: 10px; }
+  .inventory-audit-page .staff-submit-caption { width: 100%; }
+  .inventory-audit-page .stocktake-staff .submit-action-right,
+  .inventory-audit-page .stocktake-staff .submit-audit-btn { width: 100%; justify-content: center; }
+  .inventory-audit-page .staff-location-pagination { display: grid; grid-template-columns: 1fr auto 1fr; }
+  .inventory-audit-page .staff-location-pagination button { justify-content: center; padding: 8px; }
+  .inventory-audit-page .stocktake-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .inventory-audit-page .stocktake-stat-card { min-width: 0; padding: 12px; gap: 8px; }
+  .inventory-audit-page .stocktake-stat-card p { font-size: 12px; white-space: normal; }
+  .inventory-audit-page .stocktake-stat-icon { width: 32px; height: 32px; flex-shrink: 0; }
+  .inventory-audit-page .filter-selects { width: 100%; flex-wrap: wrap; }
+  .inventory-audit-page .filter-selects select { width: 100%; min-width: 0; }
+
+  /* Task cards retain the same actions and DOM order as the desktop table. */
+  .inventory-audit-page .stocktake-table,
+  .inventory-audit-page .stocktake-table tbody { display: block; width: 100%; min-width: 0; }
+  .inventory-audit-page .stocktake-table thead,
+  .inventory-audit-overlay .review-items-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .inventory-audit-page .stocktake-table-card { overflow: hidden; background: transparent; border: 0; box-shadow: none; }
+  .inventory-audit-page .stocktake-table tbody > tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 16px; margin-bottom: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+  .inventory-audit-page .stocktake-table td { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: left !important; }
+  .inventory-audit-page .stocktake-table td::before,
+  .inventory-audit-overlay .review-items-table td[data-label]::before { content: attr(data-label); color: #64748b; font-size: 12px; font-weight: 500; }
+  .inventory-audit-page .stocktake-table td:nth-child(2),
+  .inventory-audit-page .stocktake-table td:last-child,
+  .inventory-audit-page .stocktake-table td[colspan] { grid-column: 1 / -1; }
+  .inventory-audit-page .stocktake-table .row-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .inventory-audit-page .stocktake-table .row-actions > button:first-child { flex: 1; }
+
+  .inventory-audit-overlay.stocktake-modal-overlay { padding: 0; }
+  .inventory-audit-overlay .stocktake-modal-card { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+  .inventory-audit-overlay .modal-header { padding: 14px; flex-shrink: 0; gap: 12px; }
+  .inventory-audit-overlay .modal-header h2 { font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+  .inventory-audit-overlay .modal-close-btn { min-width: 44px; flex-shrink: 0; }
+  .inventory-audit-overlay .modal-body-form,
+  .inventory-audit-overlay .modal-body-review { min-height: 0; overflow-y: auto; padding: 14px; }
+  .inventory-audit-overlay .assignment-create-modal .modal-body-form { padding: 0; }
+  .inventory-audit-overlay .form-meta-grid { grid-template-columns: minmax(0, 1fr); }
+  .inventory-audit-overlay .modal-footer { flex-shrink: 0; flex-wrap: wrap; gap: 10px; padding: 12px 14px max(12px, env(safe-area-inset-bottom)); }
+  .inventory-audit-overlay .footer-approval-actions { width: 100%; flex-wrap: wrap; gap: 8px; }
+  .inventory-audit-overlay .footer-approval-actions button { flex: 1 1 130px; white-space: normal; }
+  .inventory-audit-overlay .review-items-header { flex-wrap: wrap; gap: 8px; }
+  .inventory-audit-overlay .review-items-table-wrap { overflow: visible; }
+  .inventory-audit-overlay .review-items-table,
+  .inventory-audit-overlay .review-items-table tbody { display: block; min-width: 0; width: 100%; }
+  .inventory-audit-overlay .review-items-table colgroup { display: none; }
+  .inventory-audit-overlay .review-items-table tbody > tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; border-bottom: 1px solid #e2e8f0; }
+  .inventory-audit-overlay .review-items-table td { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0; border: 0; text-align: left; overflow-wrap: anywhere; }
+  .inventory-audit-overlay .review-items-table td:nth-child(3),
+  .inventory-audit-overlay .review-items-table td:nth-child(7),
+  .inventory-audit-overlay .review-items-table td[colspan] { grid-column: 1 / -1; }
+  .inventory-audit-overlay .review-items-table .item-note-text { white-space: normal; max-height: none; }
+  .inventory-audit-overlay .callout-table-wrap { overflow-x: auto; }
+  .inventory-audit-overlay .mini-audit-table { min-width: 580px; }
+  .inventory-audit-page .stocktake-manager,
+  .inventory-audit-overlay { font-size: 13px; line-height: 1.5; }
+  .inventory-audit-page .stocktake-manager button,
+  .inventory-audit-overlay button { font-size: 13px; line-height: 1.4; padding: 8px 12px; }
+  .inventory-audit-overlay :is(h3, h4) { font-size: 14px; line-height: 1.5; }
+  .inventory-audit-overlay :is(.review-items-table td, .mini-audit-table td, .item-name, .item-pos-name, .mono-serial) { font-size: 13px; }
+  .inventory-audit-page .stocktake-manager .stocktake-stat-card strong { font-size: 20px; }
+  .inventory-audit-page .stocktake-manager .stocktake-table td { font-size: 13px; }
+  .inventory-audit-overlay .assignment-details { padding: 12px; }
+}
+
+@media (max-width: 360px) {
+  .inventory-audit-page .staff-location-selectors { grid-template-columns: minmax(0, 1fr); }
+  .inventory-audit-page .stocktake-stat-grid { grid-template-columns: minmax(0, 1fr); }
+}

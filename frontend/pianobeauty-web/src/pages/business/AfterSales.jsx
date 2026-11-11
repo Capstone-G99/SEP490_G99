@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
 import BusinessLayout from './BusinessLayout';
 import { currentRole, useBusinessLoad } from './businessHooks';
-import { businessGet, businessPost, businessPut, businessDate } from '../../api/businessService';
+import { businessGet, businessPost, businessDate } from '../../api/businessService';
 import userService from '../../api/userService';
 import { warehouseLocationService } from '../../api/masterDataService';
 import { availableInstrumentLocations } from '../../utils/storageLocations';
@@ -118,9 +118,9 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     const stage = getStage(request, type);
     const messages = {
       transit: ['Sales Staff', 'Chờ xác nhận hàng đã về kho', 'Sales Staff xác nhận “Đơn hoàn đã về đến kho” tại đơn đang xuất. Sau đó Owner mới phân công người xử lý.'],
-      waiting: ['Owner', type === 'return' ? 'Cần giao KTV sửa và Staff cất hàng' : 'Cần phân công KTV sửa tại nhà khách', type === 'return'
+      waiting: [type === 'return' ? 'Owner' : 'Sales Staff', type === 'return' ? 'Cần giao KTV sửa và Staff cất hàng' : 'Chờ Sales phân công KTV sửa tại nhà khách', type === 'return'
         ? 'Chọn đủ KTV, Staff và vị trí chờ sửa ở biểu mẫu bên dưới. Staff sẽ cất hàng sau khi KTV xử lý xong.'
-        : 'Chọn KTV phụ trách ở biểu mẫu bên dưới để chuyển yêu cầu thành nhiệm vụ sửa chữa.'],
+        : 'Sales chọn KTV phụ trách tại đơn đang xuất để giao nhiệm vụ sửa chữa tại nhà khách.'],
       processing: [type === 'return' ? request.technicianName || 'KTV' : request.staffName || 'KTV', request.status === 'Approved' && request.hasSurplusParts ? 'KTV cần hoàn trả linh kiện dư' : 'KTV đang xử lý nhiệm vụ', type === 'return'
         ? 'Theo dõi trạng thái từng đàn và báo cáo của KTV. Chưa thể xác nhận cất hàng khi còn đàn chưa xử lý xong.'
         : 'KTV sửa tại nhà khách, cập nhật kết quả và linh kiện thực dùng. Nhiệm vụ chỉ kết thúc khi linh kiện dư đã được hoàn trả (nếu có).'],
@@ -273,15 +273,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
             <div className="after-sales-request-heading"><h3><Wrench size={18} /> Sửa tại nhà khách</h3><span className={`after-sales-badge ${getStage(repair, 'onsite')}`}>{labels[repair.status] || repair.status}</span></div>
             {guidance(repair, 'onsite')}
             <div className="after-sales-key-grid"><div><span>Sự cố / Yêu cầu của khách</span><p>{repair.issueDescription || 'Chưa có mô tả sự cố.'}</p></div><div><span>KTV phụ trách</span><strong>{repair.staffName || 'Chưa phân công'}</strong></div></div>
-            {owner && repair.status === 'Requested' ? <form className="after-sales-form" onSubmit={event => {
-              event.preventDefault(); state.run(async () => {
-                const technician = technicians.find(t => Number(t.userId) === Number(form.onSiteTechnicianId));
-                await businessPut(`dispatch-orders/${key}`, { revision: order.revision, onSiteRepair: JSON.stringify({ ...repair,
-                  status: 'Assigned', staffId: Number(form.onSiteTechnicianId), staffName: technician?.fullName, assignedAt: new Date().toISOString() }) });
-                notify('Nhiệm vụ sửa chữa tại nhà khách', order, 'REPAIR_TECHNICIAN', Number(form.onSiteTechnicianId));
-              });
-            }}>{select(key, 'onSiteTechnicianId', 'KTV phụ trách', people(technicians))}<button type="submit">Giao KTV sửa chữa</button></form>
-              : <div className="after-sales-meta"><span><UserRound size={15} /> KTV: {repair.staffName || 'Chờ Owner phân công'}</span></div>}
+            <div className="after-sales-meta"><span><UserRound size={15} /> KTV: {repair.staffName || 'Chờ Sales phân công'}</span></div>
             <details className="after-sales-report" open={Boolean(repair.reportedAt || repair.reportNotes || repair.instrumentReports?.length)}>
               <summary>Xem tiến độ và báo cáo</summary>
               <p>Trạng thái: {labels[repair.status] || repair.status}</p>

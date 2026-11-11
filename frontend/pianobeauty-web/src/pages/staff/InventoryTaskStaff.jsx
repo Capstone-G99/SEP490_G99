@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   ClipboardCheck,
@@ -41,6 +41,8 @@ import { formatDateTime } from "../../utils/dateUtils";
 import { changeInspectionStatus, changeInspectionQuantity, getExpectedQuantity, isInspectionResultValid,
   getInspectionUnit, getInspectionInstrumentDetails, groupInspectionLocations } from "../../services/inventoryInspectionRules.js";
 import "./InventoryTaskStaff.css";
+import "../inventory/InventoryAuditResponsive.css";
+import "./InventoryTaskWorkbench.css";
 
 function InspectionStatusSelect({ value, onChange, disabled, label, expectedQuantity, accessory = false }) {
   const legacyAccessoryStatus = accessory && ['damaged', 'damaged_box', 'lost'].includes(value);
@@ -134,6 +136,11 @@ export default function InventoryTaskStaff() {
   const [syncError, setSyncError] = useState("");
   const [activeLocationId, setActiveLocationId] = useState("");
   const [showTaskList, setShowTaskList] = useState(false);
+  const inspectionAreaRef = useRef(null);
+  const openInspectionLocation = (locationId) => {
+    setActiveLocationId(String(locationId));
+    inspectionAreaRef.current?.scrollIntoView({ block: "start" });
+  };
 
   const [liveLocations, setLiveLocations] = useState([]);
   const [liveSpareParts, setLiveSpareParts] = useState([]);
@@ -150,6 +157,7 @@ export default function InventoryTaskStaff() {
 
   const [generalNote, setGeneralNote] = useState("");
   const [initializedDraftTaskId, setInitializedDraftTaskId] = useState("");
+  const [draftSaved, setDraftSaved] = useState(false);
 
   // Load and refresh tasks
   const refreshData = () => {
@@ -227,6 +235,7 @@ export default function InventoryTaskStaff() {
   useEffect(() => {
     if (!selectedTask) return;
     setActiveLocationId("");
+    setDraftSaved(false);
 
     // If report exists (already submitted or approved), load its data
     if (selectedReport) {
@@ -294,7 +303,9 @@ export default function InventoryTaskStaff() {
         locationSummaries,
         generalNote,
       }));
+      setDraftSaved(true);
     } catch (error) {
+      setDraftSaved(false);
       console.warn("Không thể lưu bản nháp kiểm kê:", error);
     }
   }, [selectedTask?.id, isReadOnly, initializedDraftTaskId, currentUser, instrumentResults, containerResults, locationSummaries, generalNote]);
@@ -851,25 +862,13 @@ export default function InventoryTaskStaff() {
   }
 
   return (
-    <div className="personnel-layout">
+    <div className="personnel-layout inventory-audit-page">
       <Sidebar />
 
       <main className="personnel-main">
         <Header />
 
         <div className="personnel-content stocktake-staff">
-          {/* Unified Branch Navigation Tabs */}
-          <div className="stocktake-nav-tabs">
-            <button
-              type="button"
-              className="stocktake-nav-tab active"
-              onClick={() => navigate("/staff/inventory-stocktake")}
-            >
-              <PackageCheck size={16} />
-              <span>Nhiệm vụ kiểm kê</span>
-            </button>
-          </div>
-
           {/* Heading */}
           <div className="stocktake-heading">
             <div>
@@ -961,6 +960,7 @@ export default function InventoryTaskStaff() {
                 </div>
               ) : (
                 <form onSubmit={handleSubmitReport} className="execution-form-wrap">
+                  <div className="staff-task-overview">
                   {/* Active Task Banner */}
                   <div className="active-task-banner">
                     <div className="banner-left">
@@ -976,6 +976,18 @@ export default function InventoryTaskStaff() {
                       {selectedTask.note && <p className="banner-notes">{selectedTask.note}</p>}
                     </div>
 
+                  </div>
+
+                  <section className="staff-field-progress" aria-label="Tiến độ kiểm kê">
+                    <div>
+                      <strong>{progress.completedChecks}/{progress.totalChecks} mục đã kiểm</strong>
+                      <span>{progress.completedLocations}/{groupedLocations.length} vị trí hoàn tất</span>
+                    </div>
+                    <progress max="100" value={progress.percent} aria-label="Phần trăm hoàn thành kiểm kê" />
+                    {!isReadOnly && <small className={draftSaved ? "" : "draft-warning"} role="status">
+                      {draftSaved ? "Bản nháp đã lưu trên thiết bị này · Chưa gửi quản lý" : "Bản nháp chưa lưu được trên thiết bị. Giữ màn hình mở để tránh mất dữ liệu."}
+                    </small>}
+                  </section>
                   </div>
 
                   {/* Status Notices */}
@@ -1026,7 +1038,7 @@ export default function InventoryTaskStaff() {
                   <section className="staff-location-navigator" aria-label="Chọn vị trí kiểm kê">
                     <div className="staff-section-heading">
                       <h3>Kiểm tra từng vị trí</h3>
-                      {nextIncompleteLocation && <button type="button" className="staff-text-action" onClick={() => setActiveLocationId(String(nextIncompleteLocation.locationId))}>
+                      {nextIncompleteLocation && <button type="button" className="staff-text-action" onClick={() => openInspectionLocation(nextIncompleteLocation.locationId)}>
                         Đến vị trí chưa xong <ChevronRight size={15} />
                       </button>}
                     </div>
@@ -1074,7 +1086,7 @@ export default function InventoryTaskStaff() {
                   </section>
 
                   {/* Keep inspection state for every location while showing one work area. */}
-                  <div className="inspection-locations-container">
+                  <div className="inspection-locations-container" ref={inspectionAreaRef}>
                     {(activeLocation ? [activeLocation] : []).map((loc) => {
                       const isInstLoc = loc.locationType === "INSTRUMENT";
                       const isAccLoc = loc.locationType === "ACCESSORY" || (loc.accessoryItems && loc.accessoryItems.length > 0);
@@ -1090,6 +1102,10 @@ export default function InventoryTaskStaff() {
                               </span>
                               <h3>{loc.locationCode}<small>{loc.locationName || "Vị trí kho"}</small></h3>
                               <span className="zone-pill">Khu: {loc.zone || "—"}</span>
+                              <span className={`staff-location-completion ${progress.byLocation[String(loc.locationId)]?.isComplete ? "is-complete" : ""}`}>
+                                {progress.byLocation[String(loc.locationId)]?.isComplete ? <CheckCircle2 size={16} /> : <ClipboardCheck size={16} />}
+                                {progress.byLocation[String(loc.locationId)]?.completed}/{progress.byLocation[String(loc.locationId)]?.total} mục
+                              </span>
                             </div>
 
                             {/* For spare part locations: check if enough containers at this location */}
@@ -1101,6 +1117,10 @@ export default function InventoryTaskStaff() {
                                   <span>Thực tế:</span>
                                   <input
                                     type="number"
+
+                                    inputMode="numeric"
+
+                                    step="1"
                                     min="0"
                                     readOnly
                                     placeholder="Tự động"
@@ -1300,6 +1320,10 @@ export default function InventoryTaskStaff() {
                                           <td data-label="Số lượng thực tế *">
                                             <input
                                               type="number"
+
+                                              inputMode="numeric"
+
+                                              step="1"
                                               min="0"
                                               disabled={isReadOnly}
                                               className="qty-input"
@@ -1382,6 +1406,10 @@ export default function InventoryTaskStaff() {
                                           <td data-label="Số lượng thực tế *">
                                             <input
                                               type="number"
+
+                                              inputMode="numeric"
+
+                                              step="1"
                                               min="0"
                                               disabled={isReadOnly}
                                               className="qty-input"
@@ -1428,29 +1456,30 @@ export default function InventoryTaskStaff() {
                   </div>
 
                   {groupedLocations.length > 1 && <div className="staff-location-pagination">
-                    <button type="button" disabled={activeLocationIndex <= 0} onClick={() => setActiveLocationId(String(orderedLocations[activeLocationIndex - 1].locationId))}>
+                    <button type="button" disabled={activeLocationIndex <= 0} onClick={() => openInspectionLocation(orderedLocations[activeLocationIndex - 1].locationId)}>
                       <ChevronLeft size={16} /> Vị trí trước
                     </button>
                     <span>{activeLocationIndex + 1} / {groupedLocations.length}</span>
-                    <button type="button" disabled={activeLocationIndex >= groupedLocations.length - 1} onClick={() => setActiveLocationId(String(orderedLocations[activeLocationIndex + 1].locationId))}>
+                    <button type="button" disabled={activeLocationIndex >= groupedLocations.length - 1} onClick={() => openInspectionLocation(orderedLocations[activeLocationIndex + 1].locationId)}>
                       Vị trí tiếp <ChevronRight size={16} />
                     </button>
                   </div>}
 
                   {/* General Staff Note & Submit Bar */}
-                  <section className="staff-report-note">
+                  <details className="staff-report-note" key={`note-${selectedTask.id}`} open={generalNote ? true : undefined}>
+                    <summary>Ghi chú tổng kết (tùy chọn)</summary>
                     <div className="general-note-field">
-                      <label htmlFor="staff-audit-summary-note">Ghi chú tổng kết (tùy chọn)</label>
                       <textarea
                         id="staff-audit-summary-note"
+                        aria-label="Ghi chú tổng kết (tùy chọn)"
                         rows={2}
                         disabled={isReadOnly}
-                        placeholder="Nhập tổng kết quá trình kiểm đếm, các phát sinh đặc biệt hoặc đề xuất xử lý (tùy chọn)..."
+                        placeholder="Ghi chú phát sinh hoặc đề xuất xử lý..."
                         value={generalNote}
                         onChange={(e) => setGeneralNote(e.target.value)}
                       />
                     </div>
-                  </section>
+                  </details>
 
                   {!isReadOnly && <div className="staff-submit-bar">
                       <div className="staff-submit-caption">

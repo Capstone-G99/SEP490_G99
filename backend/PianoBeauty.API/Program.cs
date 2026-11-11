@@ -38,6 +38,8 @@ if (!string.IsNullOrWhiteSpace(connectionString))
         || localConnection.Server.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase))
     {
         localConnection.SslMode = MySqlConnector.MySqlSslMode.None;
+        // MySQL 8 caching_sha2_password needs the server RSA key without TLS.
+        localConnection.AllowPublicKeyRetrieval = true;
         connectionString = localConnection.ConnectionString;
     }
 }
@@ -62,6 +64,10 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 // Application & Infrastructure Services
 // ============================================================
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<NotificationChangeFeed>();
+builder.Services.AddHttpClient(nameof(NotificationSocketRelay));
+if (!builder.Environment.IsEnvironment("Testing"))
+    builder.Services.AddHostedService<NotificationSocketRelay>();
 builder.Services.AddSingleton<PianoBeauty.API.Services.WarehouseTransferTaskStore>();
 builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditStore>();
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
@@ -259,6 +265,17 @@ app.UseCors("AllowAllDev");
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.Use(async (context, next) =>
+{
+    await next(context);
+    if (context.User.Identity?.IsAuthenticated == true
+        && context.Request.Path.StartsWithSegments("/api/v1")
+        && !context.Request.Path.StartsWithSegments("/api/v1/auth")
+        && context.Request.Method is "POST" or "PUT" or "PATCH" or "DELETE"
+        && context.Response.StatusCode is >= 200 and < 300)
+        context.RequestServices.GetRequiredService<NotificationChangeFeed>().Publish();
+});
 
 app.MapControllers();
 
