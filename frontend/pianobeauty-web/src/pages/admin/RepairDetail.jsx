@@ -1,5 +1,7 @@
 import RepairReviewWarning from "../business/RepairReviewWarning";
 import RepairHistoryModal from "../../components/repairs/RepairHistoryModal";
+import RepairDeadlinePanel from "../../components/repairs/RepairDeadlinePanel";
+import { useRepairClock } from "../../utils/repairDeadline";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
@@ -111,7 +113,10 @@ export default function RepairDetail() {
   const { repairOrderId } = useParams();
   const navigate = useNavigate();
   const currentUser = getCurrentUser();
+  const now = useRepairClock();
+  const canResolveDeadline = ['BUSINESS_OWNER', 'OWNER'].includes(String(currentUser?.roleCode || currentUser?.role || '').toUpperCase());
   const canViewHistory = ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(String(currentUser?.roleCode || currentUser?.role || '').toUpperCase());
+  const [deadlineRevision, setDeadlineRevision] = useState(0);
   const [order, setOrder] = useState(null);
   const [parts, setParts] = useState([]);
   const [cost, setCost] = useState(null);
@@ -220,7 +225,7 @@ export default function RepairDetail() {
 
     loadDetail();
     return () => { active = false; };
-  }, [repairOrderId]);
+  }, [repairOrderId, deadlineRevision]);
 
   const isUnrepairableOrder = useMemo(() => {
     if (!order) return false;
@@ -1267,7 +1272,7 @@ export default function RepairDetail() {
                   <div className="repair-detail-icon"><Wrench size={26} /></div>
                   <div>
                     <span>CHI TIẾT ĐƠN SỬA CHỮA</span>
-                    <div className="repair-detail-titleline"><h1>Đơn #{order.repairOrderId}</h1>
+                    <div className="repair-detail-titleline"><h1>{order.repairAssignmentId ? `Đơn SC-${order.repairAssignmentId}` : `Đơn #${order.repairOrderId}`}</h1>
                       <span className={`repair-detail-status repair-detail-status-${displayStatus === 'REPORT_SUBMITTED' ? 'approved' : displayStatus?.toLowerCase()}`}>{STATUS_LABELS[displayStatus] || displayStatus}</span>
                       {order.isSourceCancelled && order.status !== 'CANCELLED' && <span className="repair-detail-status repair-detail-status-cancelled">Đã hủy</span>}
                       {order.isSourceCancelled && order.canContinueAfterCancellation
@@ -1399,6 +1404,8 @@ export default function RepairDetail() {
                 </div>
               </section>
 
+              {canResolveDeadline && <RepairDeadlinePanel key={order.repairAssignmentId} order={order} owner now={now}
+                onChanged={() => setDeadlineRevision(revision => revision + 1)} />}
               <section className="repair-summary-grid">
                 <article>
                   <UserRound size={19} />
@@ -1406,7 +1413,7 @@ export default function RepairDetail() {
                   <strong>{order.technicianName?.trim() || order.technicianUsername || "Chưa phân công"}</strong>
                 </article>
                 <article><CalendarDays size={19} /><span>Ngày bắt đầu</span><strong>{formatDate(order.startDate)}</strong></article>
-                <article><CalendarDays size={19} /><span>{order.status === 'COMPLETED' ? 'Ngày hoàn thành' : 'Hạn hoàn thành dự kiến'}</span><strong>{formatDate(order.completionDate)}</strong></article>
+                {(order.status === 'COMPLETED' || !order.deadline) && <article><CalendarDays size={19} /><span>{order.status === 'COMPLETED' ? 'Ngày hoàn thành' : 'Hạn hoàn thành dự kiến'}</span><strong>{formatDate(order.completionDate)}</strong></article>}
                 <article><ClipboardList size={19} /><span>Số hạng mục</span><strong>{order.details?.length || 0}</strong></article>
               </section>
 

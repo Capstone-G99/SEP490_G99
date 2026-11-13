@@ -135,3 +135,35 @@
   .inventory-audit-page .staff-location-selectors { grid-template-columns: minmax(0, 1fr); }
   .inventory-audit-page .stocktake-stat-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+@media (max-width: 900px) {
+  .review-modal-card .audit-review-tools,
+  .review-modal-card .audit-item-history-columns { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@media (max-width: 768px) {
+  .inventory-audit-overlay .review-modal-card .audit-review-meta { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 12px; }
+  .inventory-audit-overlay .review-modal-card .audit-review-meta > div { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
+  .inventory-audit-overlay .audit-review-meta dt { flex-shrink: 0; margin: 0; }
+  .inventory-audit-overlay .audit-review-meta dd { text-align: right; font-size: 12px; }
+  .inventory-audit-overlay .audit-result-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .inventory-audit-overlay .audit-result-overview > div { padding: 12px; }
+  .inventory-audit-overlay .audit-result-overview strong { font-size: 22px; }
+  .inventory-audit-overlay .audit-review-history { padding: 12px; }
+  .inventory-audit-overlay .audit-result-filters { gap: 6px; }
+  .inventory-audit-overlay .audit-result-filters button { flex: 1 1 auto; padding: 7px 9px; font-size: 12px; justify-content: center; }
+  .inventory-audit-overlay .review-modal-card .review-items-table-wrap { max-height: none; overflow: visible; }
+  .inventory-audit-overlay .review-modal-card .review-items-table tbody > tr { margin-bottom: 10px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; }
+  .inventory-audit-overlay .review-modal-card .review-items-table td { padding: 0; border: 0; background: transparent; }
+  .inventory-audit-overlay .review-modal-card .review-items-table td:nth-child(2),
+  .inventory-audit-overlay .review-modal-card .review-items-table td:nth-child(6) { grid-column: 1 / -1; }
+  .inventory-audit-overlay .review-modal-card .review-items-table tbody > .audit-history-row,
+  .inventory-audit-overlay .review-modal-card .review-items-table tbody > .audit-empty-row { display: block; padding: 0; border: 0; }
+  .inventory-audit-overlay .review-modal-card .review-items-table .audit-history-row > td,
+  .inventory-audit-overlay .review-modal-card .review-items-table .audit-empty-row > td { display: block; width: 100%; padding: 0 !important; border: 0 !important; }
+  .inventory-audit-overlay .review-modal-card .audit-item-history { padding: 12px; }
+  .inventory-audit-overlay .review-modal-card .audit-item-history-columns > section { padding: 10px; }
+  .inventory-audit-overlay .review-modal-card .manager-action-section { padding: 12px; }
+  .inventory-audit-overlay .ilt-readonly .ilt-observation,
+  .inventory-audit-overlay .ilt-readonly .ilt-steps > li > small { margin-left: 0; }
+  .inventory-audit-overlay .audit-review-code { font-size: 10px; }
+}

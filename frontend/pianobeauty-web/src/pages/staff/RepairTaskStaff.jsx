@@ -41,6 +41,8 @@ import { getCurrentUser } from "../../api/authService";
 import { parsePickingSlip, autoAllocateContainers, serverPickingSlip, issueMaterialsPayload, findMatchingMaterial } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
 import { formatDateTime } from "../../utils/dateUtils";
+import { isRepairOverdue, useRepairClock } from '../../utils/repairDeadline';
+import RepairDeadlinePanel from '../../components/repairs/RepairDeadlinePanel';
 import { getRepairDisplayStatus, hasReworkRequest } from "../../utils/repairDisplayStatus";
 import { businessGet, businessPost, businessPut, businessError } from "../../api/businessService";
 import {
@@ -248,9 +250,8 @@ export default function RepairTaskStaff() {
 
       setTasks(enrichedTasks);
       window.dispatchEvent(new CustomEvent('repair-task-updated'));
-      if (enrichedTasks.length > 0 && !selectedTaskId) {
-        setSelectedTaskId(enrichedTasks[0].repairOrderId);
-      }
+      setSelectedTaskId(current => enrichedTasks.some(task => task.repairOrderId === current)
+        ? current : (enrichedTasks[0]?.repairOrderId ?? null));
     } catch (err) {
       setError(apiErrorMessage(err, "Không thể tải danh sách nhiệm vụ."));
     } finally {
@@ -646,7 +647,29 @@ export default function RepairTaskStaff() {
   }, [selectedTaskId]);
 
   const selectedTask = tasks.find(t => t.repairOrderId === selectedTaskId);
-  const details = taskDetails[selectedTaskId] || selectedTask;
+  const cachedDetail = taskDetails[selectedTaskId];
+  const details = useMemo(() => selectedTask && (cachedDetail
+    ? { ...cachedDetail, deadline: selectedTask.deadline, overdueReason: selectedTask.overdueReason,
+      overdueRequestedAt: selectedTask.overdueRequestedAt, repairAssignmentId: selectedTask.repairAssignmentId }
+    : selectedTask), [cachedDetail, selectedTask]);
+  const now = useRepairClock();
+  const overdue = isRepairOverdue(details, now);
+  useEffect(() => {
+    if (!overdue || !selectedTaskId) return;
+    let active = true;
+    const timer = setInterval(async () => {
+      try {
+        const latest = await repairService.getOrderById(selectedTaskId);
+        if (active && (latest.deadline !== details.deadline || latest.status !== details.status ||
+          latest.overdueRequestedAt !== details.overdueRequestedAt)) {
+          await Promise.all([loadTasks(), loadTaskDetails(selectedTaskId, true)]);
+        }
+      } catch (cause) {
+        if (active && [403, 404].includes(cause.response?.status)) await loadTasks();
+      }
+    }, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [overdue, selectedTaskId, details?.deadline, details?.status, details?.overdueRequestedAt]);
   const canReportUnrepairable = !hasReworkRequest(details);
   const storageLocation = details?.storageLocation || orderStorageLocation(details);
   const storageLocationLabel = formatInstrumentLocation(storageLocation);
@@ -1282,10 +1305,12 @@ export default function RepairTaskStaff() {
     const groups = new Map();
     filteredTasks.forEach((task) => {
       const sourceId = task.sourceOutboundOrderId;
-      const key = sourceId ? `outbound-${sourceId}` : `repair-${task.repairOrderId}`;
+      const key = task.repairAssignmentId ? `assignment-${task.repairAssignmentId}`
+        : sourceId ? `outbound-${sourceId}` : `repair-${task.repairOrderId}`;
       if (!groups.has(key)) {
         groups.set(key, {
           key,
+          assignmentId: task.repairAssignmentId,
           sourceOutboundOrderId: sourceId || null,
           sourceOutboundOrderCode: task.sourceOutboundOrderCode || null,
           sourceHandoverCode: task.sourceHandoverCode || null,
@@ -1780,14 +1805,14 @@ export default function RepairTaskStaff() {
 
                     {/* Danh sách nhiệm vụ sửa chữa xưởng thông thường */}
                     {statusFilter !== 'RETURN_INSPECTION' && groupedWorkshopTasks.map((group) => {
-                      const isHandoverGroup = Boolean(group.sourceOutboundOrderId);
+                      const isHandoverGroup = Boolean(group.assignmentId || group.sourceOutboundOrderId);
                       return (
                         <div key={group.key} className={`repair-task-group ${isHandoverGroup ? 'handover' : 'single'}`}>
                           {isHandoverGroup && (
                             <div className="repair-task-group-header">
                               <div>
-                                <span>Đơn xuất hàng</span>
-                                <strong>{group.sourceHandoverCode || group.sourceOutboundOrderCode || `#${group.sourceOutboundOrderId}`}</strong>
+                                <span>{group.assignmentId ? 'Đơn sửa chữa' : 'Đơn xuất hàng'}</span>
+                                <strong>{group.assignmentId ? `SC-${group.assignmentId}` : group.sourceHandoverCode || group.sourceOutboundOrderCode || `#${group.sourceOutboundOrderId}`}</strong>
                               </div>
                               <span className="repair-task-group-count">{group.tasks.length} đàn</span>
                             </div>
@@ -1945,7 +1970,7 @@ export default function RepairTaskStaff() {
                   <div className="repair-task-workspace-header repair-workshop-header">
                     <div>
                       <div className="repair-workshop-heading">
-                        <h2>Đơn sửa chữa #{details.repairOrderId}</h2>
+                        <h2>{details.repairAssignmentId ? `Đơn sửa chữa SC-${details.repairAssignmentId}` : `Đơn sửa chữa #${details.repairOrderId}`}</h2>
                         {getTaskStatusBadge(details)}
                       </div>
                       <dl className="repair-workshop-meta">
@@ -1970,7 +1995,7 @@ export default function RepairTaskStaff() {
                     </div>
 
                     {/* Action buttons */}
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <fieldset disabled={overdue} className="repair-deadline-actions">
                       {details.status === "PENDING" && (
                         <>
                           {!details.isSourceCancelled && ['repaired', 'đã sửa chữa'].includes(String(details.instrumentCondition || '').trim().toLowerCase()) && (
@@ -2089,10 +2114,12 @@ export default function RepairTaskStaff() {
                           <FileText size={15} /> Gửi báo cáo QC
                         </button>
                       )}
-                    </div>
+                    </fieldset>
                   </div>
 
                   <div className="repair-task-workspace-body">
+                    <RepairDeadlinePanel key={details.repairAssignmentId} order={details} now={now}
+                      onChanged={() => Promise.all([loadTasks(), loadTaskDetails(selectedTaskId, true)])} />
                     {isPreparingReportMaterials && !reportPartsReady && <div className="repair-picking-box">
                       <p>Đang chờ dữ liệu linh kiện của báo cáo.</p>
                       <button type="button" className="repair-task-btn secondary"
@@ -2105,7 +2132,7 @@ export default function RepairTaskStaff() {
                         Tải lại tồn kho
                       </button>
                     </div>}
-                    {needsMaterialSelection && materialLocations !== null && <RepairMaterialPickList
+                    {!overdue && needsMaterialSelection && materialLocations !== null && <RepairMaterialPickList
                       key={activeDetail.repairDetailId}
                       parts={requestedStockParts}
                       stock={sparePartsDb}

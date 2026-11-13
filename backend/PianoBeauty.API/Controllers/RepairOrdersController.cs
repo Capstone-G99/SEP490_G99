@@ -17,7 +17,7 @@ namespace PianoBeauty.API.Controllers;
 [ApiController]
 [Route("api/v1/repair-orders")]
 [PermissionAuthorize(PermissionCodes.RepairRead)]
-public sealed class RepairOrdersController : ControllerBase
+public sealed partial class RepairOrdersController : ControllerBase
 {
     public sealed record RepairableReportPart(long SparePartId, int Quantity);
     public sealed record RepairableReportInput(string Description, string? Notes, List<RepairableReportPart> Items);
@@ -67,7 +67,7 @@ public sealed class RepairOrdersController : ControllerBase
         if (User.IsInRole("REPAIR_TECHNICIAN"))
         {
             var order = await _orders.GetByIdAsync(id, cancellationToken);
-            if (!_actor.UserId.HasValue || order?.TechnicianId != _actor.UserId.Value) return Forbid();
+            if (order?.IsAssignedTo(_actor.UserId) != true) return Forbid();
         }
 
         var result = await _mediator.Send(
@@ -80,7 +80,7 @@ public sealed class RepairOrdersController : ControllerBase
     }
 
     [HttpGet("{id:long}/history")]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
+    [Authorize(Roles = "BUSINESS_OWNER,OWNER,ADMIN")]
     public async Task<IActionResult> GetHistory(long id, [FromServices] PianoBeautyDbContext db,
         CancellationToken cancellationToken)
     {
@@ -117,7 +117,8 @@ public sealed class RepairOrdersController : ControllerBase
         if (User.IsInRole("REPAIR_TECHNICIAN"))
         {
             var order = await _orders.GetByIdAsync(id, cancellationToken);
-            if (order?.TechnicianId != _actor.UserId || dto.TechnicianId != _actor.UserId) return Forbid();
+            if (order?.IsAssignedTo(_actor.UserId) != true || dto.TechnicianId != _actor.UserId) return Forbid();
+            if (order!.IsOverdue(DateTime.UtcNow)) return Conflict(Error(RepairOrder.OverdueMessage));
         }
         var result = await _mediator.Send(
             new UpdateRepairOrderCommand(id, dto),
@@ -136,7 +137,12 @@ public sealed class RepairOrdersController : ControllerBase
         [FromBody] CompleteRepairDto dto,
         CancellationToken cancellationToken)
     {
-        if (User.IsInRole("REPAIR_TECHNICIAN") && (await _orders.GetByIdAsync(id, cancellationToken))?.TechnicianId != _actor.UserId) return Forbid();
+        if (User.IsInRole("REPAIR_TECHNICIAN"))
+        {
+            var order = await _orders.GetByIdAsync(id, cancellationToken);
+            if (order?.IsAssignedTo(_actor.UserId) != true) return Forbid();
+            if (order.IsOverdue(DateTime.UtcNow)) return Conflict(Error(RepairOrder.OverdueMessage));
+        }
         var result = await _mediator.Send(
             new CompleteRepairCommand(id, dto),
             cancellationToken);
@@ -164,10 +170,12 @@ public sealed class RepairOrdersController : ControllerBase
             db.ChangeTracker.Clear();
             await using var tx = db.Database.IsRelational()
                 ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
-            var order = await db.RepairOrders.SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
+            var order = await db.RepairOrders.Include(o => o.AssignmentItem).ThenInclude(item => item!.Assignment)
+                .SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
             if (order is null) return NotFound(Error("Không tìm thấy đơn sửa chữa."));
-            if (User.IsInRole("REPAIR_TECHNICIAN") && order.TechnicianId != _actor.UserId) return Forbid();
+            if (User.IsInRole("REPAIR_TECHNICIAN") && !order.IsAssignedTo(_actor.UserId)) return Forbid();
             var now = DateTime.UtcNow;
+            if (User.IsInRole("REPAIR_TECHNICIAN") && order.IsOverdue(now)) return Conflict(Error(RepairOrder.OverdueMessage));
             if (input == null)
             {
                 var report = await db.RepairDetails.Where(d => d.RepairOrderId == id)
@@ -223,6 +231,13 @@ public sealed class RepairOrdersController : ControllerBase
         long id,
         CancellationToken cancellationToken)
     {
+        if (User.IsInRole("REPAIR_TECHNICIAN"))
+        {
+            var order = await _orders.GetByIdAsync(id, cancellationToken);
+            if (order?.IsAssignedTo(_actor.UserId) != true) return Forbid();
+            if (order.IsOverdue(DateTime.UtcNow)) return Conflict(Error(RepairOrder.OverdueMessage));
+        }
+
         var result = await _mediator.Send(
             new DeleteRepairOrderCommand(id),
             cancellationToken);

@@ -1,4 +1,30 @@
 /* Compact staff workbench. Keep the larger mobile touch targets. */
+.stocktake-staff .audit-extension-request {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #fed7aa;
+  border-radius: 10px;
+  background: #fffbeb;
+  overflow-wrap: anywhere;
+}
+.stocktake-staff .audit-extension-request h3,
+.stocktake-staff .audit-extension-request p { margin: 0; }
+.stocktake-staff .audit-extension-request h3 { font-size: 14px; color: #92400e; }
+.stocktake-staff .audit-extension-request label { font-weight: 600; }
+.stocktake-staff .audit-extension-request textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}
+.stocktake-staff .audit-extension-request button { justify-self: start; white-space: normal; min-height: 44px; }
+.stocktake-staff .audit-extension-request [role="status"] { display: grid; gap: 8px; }
 .inventory-audit-page .stocktake-staff {
   padding: 20px 24px;
   font-size: 13px;
@@ -64,6 +90,8 @@
 .stocktake-staff .condition-toggle-buttons { gap: 6px; flex-wrap: wrap; }
 .stocktake-staff .cond-btn { font-size: 12px; font-weight: 550; border-radius: 6px; gap: 5px; }
 .stocktake-staff .cond-btn svg { width: 14px; height: 14px; }
+.stocktake-staff .cond-btn.btn-misplaced.active { border-color: #f59e0b; background: #fffbeb; color: #92400e; }
+.stocktake-staff .staff-check-table .row-misplaced { border-color: #fcd34d; background: #fffdf5; }
 .stocktake-staff .staff-report-note { padding: 12px 14px; border-radius: 10px; }
 .stocktake-staff .staff-report-note > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #475569; }
 .stocktake-staff .staff-report-note[open] > summary { margin-bottom: 8px; }
@@ -74,6 +102,15 @@
 .stocktake-staff .staff-submit-caption strong { font-size: 12px; font-weight: 650; }
 .stocktake-staff .staff-submit-readiness { font-size: 11px; }
 .stocktake-staff .submit-audit-btn { padding: 8px 14px !important; font-size: 12px !important; font-weight: 600 !important; box-shadow: none !important; border-radius: 7px; }
+.stocktake-staff .submit-audit-btn:disabled {
+  background: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+  color: #64748b !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
+  opacity: 0.6;
+  transform: none;
+}
 .stocktake-staff .status-notice { padding: 10px 12px; font-size: 12px; gap: 8px; }
 .stocktake-staff .status-notice strong { font-size: 12px; }
 

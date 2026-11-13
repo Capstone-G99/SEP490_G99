@@ -45,11 +45,13 @@ import instrumentService from "../../api/instrumentService.js";
 import sparePartService from "../../api/sparePartService.js";
 import accessoryService from "../../api/accessoryService.js";
 import { formatDateTime } from "../../utils/dateUtils";
+import { getAuditDateTimeInputValue, parseAuditDeadlineInput, parseAuditDeadline, isTaskOverdue } from "../../utils/inventoryAuditDeadline.js";
 import userService from "../../api/userService.js";
 import { getCurrentUser } from "../../api/authStorage.js";
 import { notificationService } from "../../services/notificationService";
 import modal from "../../services/modalService";
 import InventoryAuditItemHistory from "../../components/admin/InventoryAuditItemHistory.jsx";
+import InstrumentLocationTrace from "../../components/inventory/InstrumentLocationTrace.jsx";
 import { auditItemKey, getAuditItemResult, getAuditLocation, getReportVersions, getTaskAuditHistory, formatAuditTime } from "../../services/inventoryAuditReview.js";
 import "./InventoryTaskAssignment.css";
 import "../inventory/InventoryAuditResponsive.css";
@@ -125,20 +127,6 @@ export const getContainerBadgeClass = (rawStatus) => {
   return "res-badge res-box";
 };
 
-const getLocalDateInputValue = (date = new Date()) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-
-const isValidDateInputValue = (value) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
-};
-
 const getAssignmentErrorMessage = (error) => {
   const responseData = error?.response?.data;
   return responseData?.error?.message
@@ -146,12 +134,6 @@ const getAssignmentErrorMessage = (error) => {
     || error?.message
     || "Không thể giao nhiệm vụ kiểm kê. Vui lòng thử lại.";
 };
-
-const isTaskOverdue = (task) => Boolean(
-  task?.deadline
-  && task.deadline < getLocalDateInputValue()
-  && !["approved", "completed", "cancelled", "canceled"].includes(task.status)
-);
 
 export default function InventoryTaskAssignment() {
   const navigate = useNavigate();
@@ -202,8 +184,10 @@ export default function InventoryTaskAssignment() {
   const [reviewTask, setReviewTask] = useState(null); // Task being viewed or reviewed
   const [selectedReportId, setSelectedReportId] = useState("");
   const [expandedHistoryKey, setExpandedHistoryKey] = useState("");
+  const [reviewItemFilter, setReviewItemFilter] = useState("all");
   const [managerNotes, setManagerNotes] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
+  const [recheckDeadline, setRecheckDeadline] = useState("");
   const [showRejectInput, setShowRejectInput] = useState(false);
   const [extensionDeadline, setExtensionDeadline] = useState("");
   const [extensionReason, setExtensionReason] = useState("");
@@ -260,7 +244,9 @@ export default function InventoryTaskAssignment() {
 
   const refreshTasks = () => {
     setSyncError("");
-    setTasks(inventoryAuditService.getTasks());
+    const nextTasks = inventoryAuditService.getTasks();
+    setTasks(nextTasks);
+    setReviewTask(previous => previous ? nextTasks.find(task => task.id === previous.id) || previous : null);
     setReports(inventoryAuditService.getReports());
   };
 
@@ -287,6 +273,8 @@ export default function InventoryTaskAssignment() {
     return locations.map((loc) => {
       // 1. Strict separation: SPARE_PART is ONLY when locationType is explicitly 'SPARE_PART'
       const isSparePart = (loc.locationType || "").toUpperCase() === "SPARE_PART";
+      const isRepairWorkspace = (loc.locationType || "").toUpperCase() === "REPAIR_WORKSPACE"
+        || ["WORK_ACOUSTIC", "WORK_ELECTRIC"].includes((loc.locationCode || "").toUpperCase());
 
       let isAccessory = false;
       let isInst = false;
@@ -409,6 +397,7 @@ export default function InventoryTaskAssignment() {
         locationType: normalizedType,
         isAccessory,
         isSparePart,
+        isRepairWorkspace,
         isInstrument: isInst,
         zone: zoneName,
         aisle: aisleName,
@@ -422,25 +411,41 @@ export default function InventoryTaskAssignment() {
         containers,
         containerCount,
         totalPartQuantity,
+        hasProducts: isSparePart ? totalPartQuantity > 0 : isAccessory ? totalAccessoryStock > 0 : locInstruments.length > 0,
       };
     });
   }, [locations, instruments, spareParts, accessories]);
 
+  const assignmentLocations = useMemo(() => enrichedLocations.filter(
+    (loc) => !loc.isRepairWorkspace && getCategoryKey(loc) !== "LIQUIDATION"
+  ), [enrichedLocations]);
+
+  const selectableLocationIds = useMemo(() => new Set(
+    assignmentLocations.filter((loc) => loc.hasProducts).map((loc) => loc.locationId)
+  ), [assignmentLocations]);
+
+  useEffect(() => {
+    setSelectedLocationIds((prev) => {
+      const next = new Set([...prev].filter((id) => selectableLocationIds.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [selectableLocationIds]);
+
   // Unique Zones for filter dropdown
   const zones = useMemo(() => {
     const set = new Set();
-    enrichedLocations.forEach((loc) => {
+    assignmentLocations.forEach((loc) => {
       if (loc.zone) set.add(loc.zone);
     });
     return Array.from(set).sort();
-  }, [enrichedLocations]);
+  }, [assignmentLocations]);
 
   // Hierarchical Grouping for Zone - Aisle (Đàn & Phụ kiện) + Spare Part Racks
   const groupedZones = useMemo(() => {
     const q = locationSearch.trim().toLowerCase();
 
     // 1. Non-spare parts: Đàn & Phụ kiện (Gom theo Khu vực -> Dãy)
-    const instAccLocs = enrichedLocations.filter((loc) => {
+    const instAccLocs = assignmentLocations.filter((loc) => {
       if (loc.locationType === "SPARE_PART") return false;
       if (locationZoneFilter !== "ALL" && loc.zone !== locationZoneFilter) return false;
       if (q) {
@@ -482,7 +487,7 @@ export default function InventoryTaskAssignment() {
         // Sort locations within this aisle naturally by rack / locationCode
         a.locations.sort((l1, l2) => (l1.rack || l1.locationCode || '').localeCompare(l2.rack || l2.locationCode || '', 'vi', { numeric: true }));
 
-        const locIds = a.locations.map((l) => l.locationId);
+        const locIds = a.locations.filter((l) => l.hasProducts).map((l) => l.locationId);
         const selectedCount = locIds.filter((id) => selectedLocationIds.has(id)).length;
         const isSelected = locIds.length > 0 && selectedCount === locIds.length;
         const isPartial = selectedCount > 0 && selectedCount < locIds.length;
@@ -526,7 +531,7 @@ export default function InventoryTaskAssignment() {
         isAccessory: z.isAccessory,
         aisles,
         allLocationIds: allLocIds,
-        totalLocations: allLocIds.length,
+        totalLocations: aisles.reduce((sum, a) => sum + a.locations.length, 0),
         selectedCount: allSelectedCount,
         isAllSelected,
         isPartial,
@@ -553,7 +558,7 @@ export default function InventoryTaskAssignment() {
     });
 
     // 2. Spare Part Locations (Kệ linh kiện ONLY)
-    const sparePartLocs = enrichedLocations.filter((loc) => {
+    const sparePartLocs = assignmentLocations.filter((loc) => {
       if (loc.locationType !== "SPARE_PART") return false;
       if (locationZoneFilter !== "ALL" && loc.zone !== locationZoneFilter) return false;
       if (q) {
@@ -577,10 +582,11 @@ export default function InventoryTaskAssignment() {
       instAccZones: zonesList,
       sparePartLocs,
     };
-  }, [enrichedLocations, locationZoneFilter, locationSearch, selectedLocationIds]);
+  }, [assignmentLocations, locationZoneFilter, locationSearch, selectedLocationIds]);
 
   // Toggle selection for an entire Aisle (Dãy)
   const toggleAisle = (aisle) => {
+    if (aisle.locationIds.length === 0) return;
     setSelectedLocationIds((prev) => {
       const next = new Set(prev);
       const isAllSelected = aisle.locationIds.every((id) => next.has(id));
@@ -595,6 +601,7 @@ export default function InventoryTaskAssignment() {
 
   // Toggle selection for an entire Zone (Khu vực)
   const toggleZone = (zone) => {
+    if (zone.allLocationIds.length === 0) return;
     setSelectedLocationIds((prev) => {
       const next = new Set(prev);
       const isAllSelected = zone.allLocationIds.every((id) => next.has(id));
@@ -609,6 +616,7 @@ export default function InventoryTaskAssignment() {
 
   // Toggle single location
   const toggleLocation = (locId) => {
+    if (!selectableLocationIds.has(locId)) return;
     setSelectedLocationIds((prev) => {
       const next = new Set(prev);
       if (next.has(locId)) {
@@ -641,7 +649,7 @@ export default function InventoryTaskAssignment() {
 
     const selectedAisleKeys = new Set();
 
-    enrichedLocations.forEach((loc) => {
+    assignmentLocations.forEach((loc) => {
       if (selectedLocationIds.has(loc.locationId)) {
         if (loc.locationType === "INSTRUMENT") {
           instCount += loc.instrumentCount || 0;
@@ -668,24 +676,27 @@ export default function InventoryTaskAssignment() {
       accCount,
       boxCount,
     };
-  }, [enrichedLocations, selectedLocationIds]);
+  }, [assignmentLocations, selectedLocationIds]);
 
   // Handle Create Task
   const handleCreateTask = async (e) => {
     e.preventDefault();
 
-    const today = getLocalDateInputValue();
+    const deadline = parseAuditDeadlineInput(formDeadline);
     const validationErrors = [];
 
     if (!formStaffId) validationErrors.push("Vui lòng chọn nhân viên kho phụ trách.");
     if (!formDeadline) {
       validationErrors.push("Vui lòng chọn hạn hoàn thành.");
-    } else if (!isValidDateInputValue(formDeadline)) {
+    } else if (!deadline) {
       validationErrors.push("Hạn hoàn thành không hợp lệ.");
-    } else if (formDeadline < today) {
+    } else if (deadline < new Date()) {
       validationErrors.push("Hạn hoàn thành không được là ngày trong quá khứ.");
     }
     if (selectedLocationIds.size === 0) validationErrors.push("Vui lòng chọn ít nhất 1 vị trí để kiểm kê.");
+    if ([...selectedLocationIds].some((id) => !selectableLocationIds.has(id))) {
+      validationErrors.push("Vui lòng chỉ chọn vị trí có sản phẩm để kiểm kê.");
+    }
 
     if (validationErrors.length > 0) {
       await modal.alert(validationErrors.join("\n"), "Vui lòng kiểm tra thông tin", { variant: "warning" });
@@ -701,7 +712,7 @@ export default function InventoryTaskAssignment() {
     const staffName = assignedStaff?.fullName || assignedStaff?.username || "Nhân viên kho";
 
     // Gather selected locations and snapshots of items
-    const selectedLocs = enrichedLocations.filter((loc) => selectedLocationIds.has(loc.locationId));
+    const selectedLocs = assignmentLocations.filter((loc) => selectedLocationIds.has(loc.locationId));
     const snapshotItems = [];
 
     selectedLocs.forEach((loc) => {
@@ -784,7 +795,7 @@ export default function InventoryTaskAssignment() {
       title: formTitle.trim() || defaultTitle,
       staffId: formStaffId,
       staffName,
-      deadline: formDeadline,
+      deadline: deadline.toISOString(),
       note: formNote,
       selectedLocations: selectedLocs.map((l) => ({
         locationId: l.locationId,
@@ -867,9 +878,11 @@ export default function InventoryTaskAssignment() {
       const report = reports.find((r) => r.taskId === task.id);
       const hasDamaged = (report?.findings?.damagedCount || task.findingsSummary?.damagedCount || 0) > 0;
       const hasLost = (report?.findings?.lostCount || task.findingsSummary?.lostCount || 0) > 0;
+      const hasMisplaced = (report?.findings?.wrongLocationCount || task.findingsSummary?.wrongLocationCount || 0) > 0;
+      const hasFoundElsewhere = (report?.findings?.foundElsewhereCount || task.findingsSummary?.foundElsewhereCount || 0) > 0;
 
-      if (resultFilter === "has_issues" && !hasDamaged && !hasLost) return false;
-      if (resultFilter === "matched" && (hasDamaged || hasLost)) return false;
+      if (resultFilter === "has_issues" && !hasDamaged && !hasLost && !hasMisplaced && !hasFoundElsewhere) return false;
+      if (resultFilter === "matched" && (hasDamaged || hasLost || hasMisplaced || hasFoundElsewhere)) return false;
 
       if (q) {
         const matchId = (task.id || "").toLowerCase().includes(q);
@@ -889,8 +902,10 @@ export default function InventoryTaskAssignment() {
     setReviewTask(task);
     setSelectedReportId("");
     setExpandedHistoryKey("");
+    setReviewItemFilter("all");
     setManagerNotes(task.managerNotes || "");
     setRejectionReason("");
+    setRecheckDeadline("");
     setShowRejectInput(false);
     setExtensionDeadline("");
     setExtensionReason("");
@@ -912,11 +927,15 @@ export default function InventoryTaskAssignment() {
   // Approve Report
   const handleApproveReport = async () => {
     if (!reviewTask || !isLatestReport || !latestReport || actionLoading) return;
+    const hasLocationComparison = Object.values(latestReport.instrumentResults || {}).some(result =>
+      result.locationTrace?.enabled && ['found', 'not_found'].includes(result.locationTrace.outcome));
     const confirmMsg =
       "Xác nhận phê duyệt kết quả kiểm kê?\n\n" +
       "Hệ thống sẽ tự động cập nhật:\n" +
       "- Các cây đàn mới bị hỏng -> Phân loại 'Đàn cũ' & Trạng thái 'Chưa sửa chữa'\n" +
-      "- Các cây đàn bị mất -> Trạng thái 'Bị mất'\n" +
+      ((latestReport.findings?.lostCount || 0) > 0 ? "- Các cây đàn bị mất trong báo cáo cũ -> Trạng thái 'Bị mất'\n" : "") +
+      ((latestReport.findings?.wrongLocationCount || 0) > 0 ? "- Ghi nhận đàn không tìm thấy tại vị trí lưu kho để kiểm tra lại\n" : "") +
+      (hasLocationComparison ? "- Cập nhật vị trí thực tế của toàn bộ đàn trong chuỗi đối chiếu và ghi lịch sử vị trí. Đàn chưa tìm thấy sẽ chuyển sang chưa xác định vị trí\n" : "") +
       "- Tồn từng thùng linh kiện, tổng tồn linh kiện và phụ kiện -> Số lượng thực tế đã kiểm kê";
 
     const confirmed = await modal.confirm({ title: "Phê duyệt kết quả kiểm kê", message: confirmMsg, variant: "warning", confirmText: "Xác nhận duyệt" });
@@ -930,13 +949,18 @@ export default function InventoryTaskAssignment() {
 
       const damagedCount = res.updatedPianos.filter((p) => p.type === "damaged").length;
       const lostCount = res.updatedPianos.filter((p) => p.type === "lost").length;
+      const correctedLocations = (res.stockChanges || []).filter(change => change.status === 'location_corrected').length;
+      const unconfirmedLocations = (res.stockChanges || []).filter(change => change.status === 'location_unconfirmed').length;
 
       await modal.alert(
         `Phê duyệt thành công!\n\n` +
         `Đã tự động cập nhật:\n` +
-        `• ${damagedCount} đàn mới bị hỏng -> Chuyển thành Đàn cũ (Chưa sửa chữa)\n` +
-        `• ${lostCount} đàn bị mất -> Chuyển trạng thái Bị mất\n` +
-        `• ${(res.stockChanges || []).filter(change => change.before !== change.after).length} dòng linh kiện/phụ kiện đã cập nhật số tồn thực tế`,
+        (damagedCount > 0 ? `• ${damagedCount} đàn mới bị hỏng -> Chuyển thành Đàn cũ (Chưa sửa chữa)\n` : "") +
+        (lostCount > 0 ? `• ${lostCount} đàn bị mất -> Chuyển trạng thái Bị mất\n` : "") +
+        ((latestReport.findings?.wrongLocationCount || 0) > 0 ? `• ${latestReport.findings.wrongLocationCount} đàn không tìm thấy đã được ghi nhận\n` : "") +
+        (correctedLocations > 0 ? `• ${correctedLocations} đàn đã cập nhật vị trí thực tế và ghi lịch sử\n` : "") +
+        (unconfirmedLocations > 0 ? `• ${unconfirmedLocations} đàn chưa xác định vị trí; đã bỏ vị trí cũ và ghi lịch sử đối chiếu\n` : "") +
+        `• ${(res.stockChanges || []).filter(change => !change.instrumentId && change.before !== change.after).length} dòng linh kiện/phụ kiện đã cập nhật số tồn thực tế`,
         "Phê duyệt thành công",
         { variant: "success" }
       );
@@ -971,10 +995,15 @@ export default function InventoryTaskAssignment() {
       await modal.alert("Vui lòng nhập lý do yêu cầu kiểm tra lại.", "Thông báo", { variant: "warning" });
       return;
     }
+    const deadline = parseAuditDeadlineInput(recheckDeadline);
+    if (!deadline || deadline <= new Date()) {
+      await modal.alert("Vui lòng chọn ngày, giờ và phút hoàn thành kiểm kê lại trong tương lai.", "Thời hạn không hợp lệ", { variant: "warning" });
+      return;
+    }
 
     setActionLoading(true);
     try {
-      await inventoryAuditService.rejectReport(reviewTask.id, rejectionReason);
+      await inventoryAuditService.rejectReport(reviewTask.id, rejectionReason, deadline.toISOString());
       refreshTasks();
 
       // Gửi thông báo yêu cầu kiểm lại đến nhân viên kho phụ trách
@@ -986,7 +1015,7 @@ export default function InventoryTaskAssignment() {
           targetUserId: reviewTask.staffId,
           targetUsername: reviewTask.staffName,
           title: "Yêu cầu kiểm tra lại kho",
-          desc: `Quản lý yêu cầu kiểm tra lại nhiệm vụ "${reviewTask.title}". Lý do: "${rejectionReason.trim()}".`,
+          desc: `Quản lý yêu cầu kiểm tra lại nhiệm vụ "${reviewTask.title}". Lý do: "${rejectionReason.trim()}". Hạn hoàn thành mới: ${formatDateTime(deadline)}.`,
           time: "Vừa xong",
           data: { taskId: reviewTask.id },
         });
@@ -1025,11 +1054,15 @@ export default function InventoryTaskAssignment() {
       await modal.alert("Vui lòng chọn thời hạn mới.", "Thiếu thông tin", { variant: "warning" });
       return;
     }
-    if (extensionDeadline <= reviewTask.deadline || extensionDeadline < getLocalDateInputValue()) {
+    const deadline = parseAuditDeadlineInput(extensionDeadline);
+    const currentDeadline = parseAuditDeadline(reviewTask.deadline);
+    if (!deadline || !currentDeadline || deadline <= currentDeadline || deadline < new Date()) {
       await modal.alert("Thời hạn mới phải sau thời hạn hiện tại và không nằm trong quá khứ.", "Thời hạn không hợp lệ", { variant: "warning" });
       return;
     }
-    if (!extensionReason.trim()) {
+    const reason = (reviewTask.extensionRequest?.status === "pending"
+      ? reviewTask.extensionRequest.reason : extensionReason)?.trim() || "";
+    if (!reason) {
       await modal.alert("Vui lòng nhập lý do gia hạn.", "Thiếu lý do gia hạn", { variant: "warning" });
       return;
     }
@@ -1037,8 +1070,8 @@ export default function InventoryTaskAssignment() {
     setActionLoading(true);
     try {
       const updatedTask = await inventoryAuditService.updateTask(reviewTask.id, {
-        deadline: extensionDeadline,
-        extensionReason: extensionReason.trim(),
+        deadline: deadline.toISOString(),
+        extensionReason: reason,
       });
       setReviewTask(updatedTask);
       setExtensionDeadline("");
@@ -1052,9 +1085,25 @@ export default function InventoryTaskAssignment() {
     }
   };
 
+  const handleRejectExtension = async () => {
+    if (!reviewTask || actionLoading || reviewTask.extensionRequest?.status !== "pending") return;
+    setActionLoading(true);
+    try {
+      const updatedTask = await inventoryAuditService.rejectDeadlineExtension(reviewTask.id);
+      setReviewTask(updatedTask);
+      refreshTasks();
+      await modal.alert("Đã từ chối gia hạn và tự động gửi các kết quả kiểm kê đã có.", "Đã xử lý", { variant: "success" });
+    } catch (error) {
+      await modal.alert(getAssignmentErrorMessage(error), "Không thể từ chối gia hạn", { variant: "danger" });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const getStatusBadge = (status, task = null) => {
     if (task && isTaskOverdue(task)) {
-      const overdueLabel = status === "submitted" ? "Quá hạn · Chờ Owner duyệt" : "Quá hạn";
+      const overdueLabel = status === "submitted" ? "Quá hạn · Chờ Owner duyệt"
+        : task.extensionRequest?.status === "pending" ? "Quá hạn · Chờ gia hạn" : "Quá hạn";
       return <span className="audit-badge badge-rejected"><AlertTriangle size={12} /> {overdueLabel}</span>;
     }
     switch (status) {
@@ -1079,7 +1128,7 @@ export default function InventoryTaskAssignment() {
   const activeReport = reportVersions.find(report => report.id === selectedReportId) || latestReport;
   const isLatestReport = Boolean(latestReport && activeReport?.id === latestReport.id);
   const taskHistory = getTaskAuditHistory(reviewTask, latestReport);
-  const historyActionNames = { assigned: "Giao nhiệm vụ", in_progress: "Bắt đầu / tiếp tục kiểm kê", submitted: "Gửi kết quả — Chờ Owner duyệt", rejected: "Yêu cầu kiểm lại", approved: "Owner phê duyệt", deadline_extended: "Gia hạn nhiệm vụ" };
+  const historyActionNames = { assigned: "Giao nhiệm vụ", in_progress: "Bắt đầu / tiếp tục kiểm kê", submitted: "Gửi kết quả — Chờ Owner duyệt", rejected: "Yêu cầu kiểm lại", approved: "Owner phê duyệt", extension_requested: "Nhân viên xin gia hạn", extension_rejected: "Owner từ chối gia hạn", deadline_extended: "Gia hạn nhiệm vụ" };
   const reviewLocations = activeReport?.locations || reviewTask?.locations || [];
   const locationDisplay = item => getAuditLocation(item, reviewLocations, enrichedLocations);
 
@@ -1214,7 +1263,7 @@ export default function InventoryTaskAssignment() {
 
               <select value={resultFilter} onChange={(e) => setResultFilter(e.target.value)}>
                 <option value="all">Tất cả kết quả</option>
-                <option value="has_issues">Có sự cố (Hỏng / Mất đàn)</option>
+                <option value="has_issues">Có sai lệch / sự cố</option>
                 <option value="matched">Số lượng khớp 100%</option>
               </select>
             </div>
@@ -1257,6 +1306,8 @@ export default function InventoryTaskAssignment() {
                     const damagedCount = taskReport?.findings?.damagedCount || task.findingsSummary?.damagedCount || 0;
                     const newDamagedCount = taskReport?.findings?.newDamagedCount || task.findingsSummary?.newDamagedCount || 0;
                     const lostCount = taskReport?.findings?.lostCount || task.findingsSummary?.lostCount || 0;
+                    const misplacedCount = taskReport?.findings?.wrongLocationCount || task.findingsSummary?.wrongLocationCount || 0;
+                    const foundElsewhereCount = taskReport?.findings?.foundElsewhereCount || task.findingsSummary?.foundElsewhereCount || 0;
                     const isSubmitted = task.status === "submitted";
                     const overdue = isTaskOverdue(task);
 
@@ -1301,7 +1352,7 @@ export default function InventoryTaskAssignment() {
                         <td data-label="Kết quả phát hiện">
                           {task.status === "pending" || task.status === "in_progress" ? (
                             <span className="findings-hint text-muted">Đang chờ thực hiện...</span>
-                          ) : damagedCount > 0 || lostCount > 0 ? (
+                          ) : damagedCount > 0 || lostCount > 0 || misplacedCount > 0 || foundElsewhereCount > 0 ? (
                             <div className="findings-badges">
                               {newDamagedCount > 0 && (
                                 <span className="finding-badge badge-damaged" title="Đàn mới bị hỏng">
@@ -1313,7 +1364,11 @@ export default function InventoryTaskAssignment() {
                                   ❌ {lostCount} đàn mất
                                 </span>
                               )}
+                              {misplacedCount > 0 && <span className="finding-badge badge-damaged"><MapPin size={12} /> {misplacedCount} đàn không tìm thấy</span>}
+                              {foundElsewhereCount > 0 && <span className="finding-badge badge-damaged"><MapPin size={12} /> {foundElsewhereCount} đàn tìm thấy ở vị trí khác</span>}
                             </div>
+                          ) : taskReport?.isPartial ? (
+                            <span className="finding-badge badge-pending">Tự động gửi kết quả đã có</span>
                           ) : (
                             <span className="finding-badge badge-matched">
                               <Check size={12} /> Khớp hoàn toàn
@@ -1426,8 +1481,9 @@ export default function InventoryTaskAssignment() {
                   <input
                     id="assignment-deadline"
                     required
-                    type="date"
-                    min={getLocalDateInputValue()}
+                    type="datetime-local"
+                    step={60}
+                    min={getAuditDateTimeInputValue()}
                     value={formDeadline}
                     onChange={(e) => setFormDeadline(e.target.value)}
                   />
@@ -1456,6 +1512,7 @@ export default function InventoryTaskAssignment() {
                 </div>
 
                 {/* Sub-filters for locations */}
+                <p className="assignment-location-hint">Chỉ có thể chọn vị trí có sản phẩm. Chọn cả khu vực hoặc dãy sẽ bỏ qua vị trí trống.</p>
                 <div className="location-sub-filters">
                   <div className="type-toggle-group">
                     <button
@@ -1463,21 +1520,21 @@ export default function InventoryTaskAssignment() {
                       className={`type-toggle-btn ${locationTypeFilter === "ALL" ? "active" : ""}`}
                       onClick={() => setLocationTypeFilter("ALL")}
                     >
-                      Tất cả ({enrichedLocations.length})
+                      Tất cả ({assignmentLocations.length})
                     </button>
                     <button
                       type="button"
                       className={`type-toggle-btn ${locationTypeFilter === "INST_ACC" ? "active" : ""}`}
                       onClick={() => setLocationTypeFilter("INST_ACC")}
                     >
-                      Đàn & Phụ kiện ({enrichedLocations.filter((l) => l.locationType !== "SPARE_PART").length})
+                      Đàn & Phụ kiện ({assignmentLocations.filter((l) => l.locationType !== "SPARE_PART").length})
                     </button>
                     <button
                       type="button"
                       className={`type-toggle-btn ${locationTypeFilter === "SPARE_PART" ? "active" : ""}`}
                       onClick={() => setLocationTypeFilter("SPARE_PART")}
                     >
-                      Kệ linh kiện ({enrichedLocations.filter((l) => l.locationType === "SPARE_PART").length})
+                      Kệ linh kiện ({assignmentLocations.filter((l) => l.locationType === "SPARE_PART").length})
                     </button>
                   </div>
 
@@ -1520,24 +1577,14 @@ export default function InventoryTaskAssignment() {
                             <div className="picker-zone-title-group">
                               <span className="zone-icon">{zone.isAccessory ? "📦" : "🎹"}</span>
                               <h4 className="picker-zone-title">{zone.zoneName}</h4>
-                              <span className="picker-zone-meta">
-                                ({zone.aisles.length} dãy • {zone.totalLocations} ô vị trí
-                                {zone.isAccessory
-                                  ? ` • ${zone.totalAccessoryStock} sản phẩm phụ kiện`
-                                  : ` • ${zone.totalInstruments} cây đàn (${zone.newInstCount} mới, ${zone.usedInstCount} cũ)`}
-                                {zone.selectedCount > 0 && (
-                                  <strong className="text-primary" style={{ marginLeft: "6px" }}>
-                                    • Đã chọn {zone.selectedCount}/{zone.totalLocations} ô
-                                  </strong>
-                                )}
-                                )
-                              </span>
                             </div>
 
                             <button
                               type="button"
                               className={`zone-toggle-btn ${zone.isAllSelected ? "selected" : ""}`}
                               aria-pressed={zone.isAllSelected}
+                              disabled={zone.allLocationIds.length === 0}
+                              title={zone.allLocationIds.length === 0 ? "Khu vực không có sản phẩm" : undefined}
                               onClick={() => toggleZone(zone)}
                             >
                               {zone.isAllSelected ? (
@@ -1565,6 +1612,7 @@ export default function InventoryTaskAssignment() {
                                 <div
                                   key={aisle.aisleKey}
                                   className={`aisle-card ${aisle.isSelected ? "selected" : aisle.isPartial ? "partial" : ""}`}
+                                  data-empty={aisle.locationIds.length === 0}
                                   onClick={() => toggleAisle(aisle)}
                                 >
                                   <div className="aisle-card-header">
@@ -1572,6 +1620,8 @@ export default function InventoryTaskAssignment() {
                                       <input
                                         type="checkbox"
                                         checked={aisle.isSelected}
+                                        disabled={aisle.locationIds.length === 0}
+                                        title={aisle.locationIds.length === 0 ? "Dãy không có sản phẩm" : undefined}
                                         ref={input => { if (input) input.indeterminate = aisle.isPartial; }}
                                         aria-label={`Chọn ${aisle.aisleName}, ${zone.zoneName}`}
                                         onClick={event => event.stopPropagation()}
@@ -1639,7 +1689,9 @@ export default function InventoryTaskAssignment() {
                                               className={`drawer-cell-item ${isLocSelected ? "selected" : ""}`}
                                               role="checkbox"
                                               aria-checked={isLocSelected}
-                                              tabIndex={0}
+                                              aria-disabled={!loc.hasProducts}
+                                              title={!loc.hasProducts ? "Vị trí không có sản phẩm" : undefined}
+                                              tabIndex={loc.hasProducts ? 0 : -1}
                                               onKeyDown={event => {
                                                 if (event.key === ' ' || event.key === 'Enter') {
                                                   event.preventDefault();
@@ -1651,7 +1703,6 @@ export default function InventoryTaskAssignment() {
                                               <span className="cell-checkbox">
                                                 {isLocSelected ? <CheckSquare size={14} className="text-primary" /> : <Square size={14} />}
                                               </span>
-                                              <span className="cell-code">{loc.locationCode}</span>
                                               <span className="cell-name">{loc.locationName}</span>
 
                                               {loc.instruments?.length > 0 && (
@@ -1659,12 +1710,12 @@ export default function InventoryTaskAssignment() {
                                                   {loc.instruments.map((i) => `${i.modelName || i.model?.modelName || "Chưa có model"} - ${i.serialNumber || "Chưa có serial"}`).join(", ")}
                                                 </span>
                                               )}
-                                              {loc.accessories?.length > 0 && (
+                                              {loc.totalAccessoryStock > 0 && (
                                                 <span className="cell-items-tag">
-                                                  {loc.accessories.map((a) => `${a.accessoryName || a.name} (x${a.stockQuantity || a.quantity || 1})`).join(", ")}
+                                                  {loc.accessories.map((a) => `${a.accessoryName || a.name} (x${a.stockQuantity ?? a.quantity ?? a.stock ?? 0})`).join(", ")}
                                                 </span>
                                               )}
-                                              {loc.instruments?.length === 0 && loc.accessories?.length === 0 && (
+                                              {!loc.hasProducts && (
                                                 <span className="cell-empty-tag">(Ô trống)</span>
                                               )}
                                             </div>
@@ -1699,14 +1750,17 @@ export default function InventoryTaskAssignment() {
                       ) : (
                         groupedZones.sparePartLocs.map((loc) => {
                           const isSelected = selectedLocationIds.has(loc.locationId);
+                          const locationLabel = loc.locationName || (loc.rack ? `Kệ ${loc.rack}` : "Kệ linh kiện");
                           return (
                             <div
                               key={loc.locationId}
                               className={`loc-card-item ${isSelected ? "selected" : ""} type-SPARE_PART`}
                               role="checkbox"
                               aria-checked={isSelected}
-                              aria-label={`Chọn ${loc.locationName || loc.locationCode}`}
-                              tabIndex={0}
+                              aria-disabled={!loc.hasProducts}
+                              title={!loc.hasProducts ? "Vị trí không có sản phẩm" : undefined}
+                              aria-label={`Chọn ${locationLabel}`}
+                              tabIndex={loc.hasProducts ? 0 : -1}
                               onKeyDown={event => {
                                 if (event.key === ' ' || event.key === 'Enter') {
                                   event.preventDefault();
@@ -1720,9 +1774,8 @@ export default function InventoryTaskAssignment() {
                                   {isSelected ? <CheckSquare size={18} className="text-primary" /> : <Square size={18} />}
                                 </span>
                                 <span className="loc-type-tag tag-SPARE_PART">📦 Kệ linh kiện</span>
-                                <span className="loc-code-label">{loc.locationCode}</span>
                               </div>
-                              <div className="loc-card-title">{loc.locationName || `Kệ ${loc.locationCode}`}</div>
+                              <div className="loc-card-title">{locationLabel}</div>
                               <div className="loc-card-meta">
                                 <span>Khu: <strong>{loc.zone || "—"}</strong></span>
                                 {loc.aisle && <span>Dãy: <strong>{loc.aisle}</strong></span>}
@@ -1796,23 +1849,25 @@ export default function InventoryTaskAssignment() {
       {/* MODAL 2: XEM & DUYỆT BÁO CÁO KIỂM KÊ (MANAGER REVIEW & APPROVAL) */}
       {reviewTask && (
         <div className="stocktake-modal-overlay inventory-audit-overlay">
-          <div className="stocktake-modal-card modal-large review-modal-card">
+          <div className="stocktake-modal-card modal-large review-modal-card" role="dialog" aria-modal="true" aria-labelledby="audit-review-title">
             <div className="modal-header">
               <div>
                 <div className="modal-eyebrow-row">
-                  <span className="code-pill">{reviewTask.id}</span>
+                  <span className="audit-review-eyebrow">Kết quả kiểm kê</span>
                   {getStatusBadge(reviewTask.status, reviewTask)}
                 </div>
-                <h2>{reviewTask.title}</h2>
-                <p>
-                  Nhân viên: <strong>{reviewTask.staffName}</strong> • Giao lúc:{" "}
-                  {formatDateTime(reviewTask.createdAt)} • Hạn:{" "}
-                  {formatDateTime(reviewTask.deadline)}
-                </p>
+                <h2 id="audit-review-title">{reviewTask.title}</h2>
+                <p className="audit-review-code">Mã nhiệm vụ: {reviewTask.id}</p>
+                <dl className="audit-review-meta">
+                  <div><dt>Nhân viên kiểm kê</dt><dd>{reviewTask.staffName}</dd></div>
+                  <div><dt>Thời gian giao</dt><dd>{formatDateTime(reviewTask.createdAt)}</dd></div>
+                  <div><dt>Hạn hoàn thành</dt><dd>{formatDateTime(reviewTask.deadline)}</dd></div>
+                </dl>
               </div>
               <button
                 type="button"
                 className="modal-close-btn"
+                aria-label="Đóng kết quả kiểm kê"
                 onClick={() => setReviewTask(null)}
               >
                 <X size={20} />
@@ -1827,42 +1882,72 @@ export default function InventoryTaskAssignment() {
                 <section className="assignment-details" aria-labelledby="deadline-extension-title">
                   <h3 id="deadline-extension-title"><Clock size={18} /> Xử lý nhiệm vụ quá hạn</h3>
                   <p className="audit-history-hint">
-                    Nhiệm vụ vẫn giữ trạng thái hiện tại. Nhân viên có thể tiếp tục kiểm kê; Owner có thể đặt thời hạn mới bên dưới.
+                    Nhân viên cần được gia hạn trước khi gửi kết quả kiểm kê. Owner đặt thời hạn mới bên dưới.
                   </p>
+                  {reviewTask.extensionRequest?.status === "pending" && (
+                    <div className="audit-history-hint" role="status">
+                      <strong>Yêu cầu gia hạn từ {reviewTask.extensionRequest.requestedBy}</strong>
+                      <p>Gửi lúc {formatDateTime(reviewTask.extensionRequest.requestedAt)}</p>
+                      <p>Duyệt gia hạn để nhân viên tiếp tục kiểm kê. Nếu từ chối, hệ thống tự động gửi các kết quả đã có.</p>
+                    </div>
+                  )}
                   <div className="form-meta-grid">
                     <div className="form-field">
                       <label htmlFor="extension-deadline">Thời hạn mới <span className="assignment-required">*</span></label>
                       <input
                         id="extension-deadline"
-                        type="date"
-                        min={getLocalDateInputValue()}
+                        type="datetime-local"
+                        step={60}
+                        min={getAuditDateTimeInputValue()}
                         value={extensionDeadline}
                         onChange={(event) => setExtensionDeadline(event.target.value)}
                       />
                     </div>
                     <div className="form-field">
-                      <label htmlFor="extension-reason">Lý do gia hạn <span className="assignment-required">*</span></label>
-                      <input
+                      <label htmlFor="extension-reason">
+                        {reviewTask.extensionRequest?.status === "pending" ? "Lý do gia hạn nhân viên gửi" : "Lý do gia hạn"}
+                        {reviewTask.extensionRequest?.status !== "pending" && <span className="assignment-required"> *</span>}
+                      </label>
+                      {reviewTask.extensionRequest?.status === "pending" ? (
+                        <textarea id="extension-reason" rows={3} readOnly value={reviewTask.extensionRequest.reason || ""} />
+                      ) : <input
                         id="extension-reason"
                         type="text"
                         maxLength={500}
                         placeholder="Nhập lý do cần gia hạn nhiệm vụ..."
                         value={extensionReason}
                         onChange={(event) => setExtensionReason(event.target.value)}
-                      />
+                      />}
                     </div>
                     <div className="form-field">
                       <label>&nbsp;</label>
                       <button type="button" className="stocktake-primary-btn" disabled={actionLoading} onClick={handleExtendDeadline}>
-                        <Clock size={15} /> {actionLoading ? "Đang cập nhật..." : "Cập nhật thời hạn"}
+                        <Clock size={15} /> {actionLoading ? "Đang cập nhật..." : reviewTask.extensionRequest?.status === "pending" ? "Duyệt và gia hạn" : "Cập nhật thời hạn"}
                       </button>
+                      {reviewTask.extensionRequest?.status === "pending" && (
+                        <button type="button" className="stocktake-secondary-btn" disabled={actionLoading} onClick={handleRejectExtension}>
+                          Từ chối và gửi kết quả đã có
+                        </button>
+                      )}
                     </div>
                   </div>
                 </section>
               )}
               <section className="audit-review-history" aria-label="Lịch sử kiểm kê">
-                <h3><History size={18} aria-hidden="true" /> Lịch sử & truy vết</h3>
-                <details>
+                <div className="audit-review-tools">
+                <div>
+                <h3><FileText size={18} aria-hidden="true" /> Báo cáo đang xem</h3>
+                {reportVersions.length > 0 && <label className="audit-version-picker">
+                  <span>Lần gửi kết quả</span>
+                  <select value={activeReport?.id || ''} onChange={event => { setSelectedReportId(event.target.value); setExpandedHistoryKey(''); setReviewItemFilter('all'); }}>
+                    {reportVersions.map((report, index) => <option key={report.id} value={report.id}>
+                      {index === 0 ? 'Mới nhất' : `Lần gửi trước ${reportVersions.length - index}`} · {formatAuditTime(report.submittedAt)} · {report.submittedBy}
+                    </option>)}
+                  </select>
+                </label>}
+                {!isLatestReport && <p className="audit-report-archive-notice" role="status">Đang xem báo cáo cũ. Chọn bản mới nhất để duyệt hoặc yêu cầu kiểm lại.</p>}
+                </div>
+                <details className="audit-task-timeline">
                   <summary>Lịch sử xử lý nhiệm vụ ({taskHistory.length} mốc)</summary>
                   <ol className="audit-history-list">
                     {taskHistory.map(event => <li key={event.id}>
@@ -1872,16 +1957,7 @@ export default function InventoryTaskAssignment() {
                     </li>)}
                   </ol>
                 </details>
-                {reportVersions.length > 0 && <label className="audit-version-picker">
-                  <span>Xem lần gửi kết quả</span>
-                  <select value={activeReport?.id || ''} onChange={event => { setSelectedReportId(event.target.value); setExpandedHistoryKey(''); }}>
-                    {reportVersions.map((report, index) => <option key={report.id} value={report.id}>
-                      {index === 0 ? 'Mới nhất' : `Lần gửi trước ${reportVersions.length - index}`} · {formatAuditTime(report.submittedAt)} · {report.submittedBy}
-                    </option>)}
-                  </select>
-                </label>}
-                {!isLatestReport && <p className="audit-history-hint">Đang xem báo cáo cũ. Chọn bản mới nhất để duyệt hoặc yêu cầu kiểm lại.</p>}
-                <p className="audit-history-hint">Mở “Lịch sử” ở từng vật phẩm để đối chiếu nhập/xuất kho, di chuyển, sửa chữa và các lần kiểm kê đã lưu.</p>
+                </div>
               </section>
               {/* Alert Callouts if there are Damaged New Pianos or Lost Pianos */}
               {activeReport && (
@@ -1992,7 +2068,22 @@ export default function InventoryTaskAssignment() {
                 </>
               )}
 
+              {(activeReport?.findings?.wrongLocationCount || 0) > 0 && (
+                <div className="audit-critical-callout callout-warning">
+                  <h4><MapPin size={18} /> {activeReport.findings.wrongLocationCount} đàn không tìm thấy</h4>
+                  <p>Cần kiểm tra lại các đàn chưa tìm thấy tại vị trí được giao:</p>
+                  <ul>{(activeReport.findings.wrongLocationInstruments || []).map(item => (
+                    <li key={item.instrumentId}>
+                      <strong>{item.name || item.serialNumber}</strong> · Serial: {item.serialNumber || '—'}
+                      {item.note && <span> · {item.note}</span>}
+                    </li>
+                  ))}</ul>
+                </div>
+              )}
               {/* Full Details of Items in Task */}
+              {activeReport?.isPartial && <p className="audit-history-hint" role="status">
+                Báo cáo được tự động gửi sau khi Owner từ chối gia hạn, gồm các kết quả đã có. Mục chưa kiểm tra không được tự tính là thiếu hoặc mất hàng.
+              </p>}
               {(() => {
                 const items = [...(activeReport?.items || reviewTask.items || [])];
                 // If spare part locations don't have container items in older snapshots, enrich from enrichedLocations
@@ -2026,46 +2117,68 @@ export default function InventoryTaskAssignment() {
                   }
                 });
 
+                const rows = items.map(item => ({ item, result: getAuditItemResult(item, activeReport) }));
+                const incomplete = row => !row.result.status || row.result.status === 'trace_pending' || row.result.actual == null;
+                const needsAttention = row => !incomplete(row) && !['normal', 'good'].includes(row.result.status);
+                const attentionCount = rows.filter(needsAttention).length;
+                const incompleteCount = rows.filter(incomplete).length;
+                const matchingCount = rows.length - attentionCount - incompleteCount;
+                const visibleRows = rows.filter(row => reviewItemFilter === 'attention' ? needsAttention(row)
+                  : reviewItemFilter === 'incomplete' ? incomplete(row) : true);
+                const foundCount = rows.filter(row => row.result.status === 'found_elsewhere').length;
                 return (
                   <div className="review-items-container">
-                    <div className="review-items-header">
-                      <h3>Danh sách toàn bộ các vị trí & vật phẩm trong đợt kiểm kê</h3>
-                      <span className="review-items-count">({items.length} mục)</span>
+                    <div className="audit-result-overview" aria-label="Tổng quan kết quả">
+                      <div><span>Tổng vật phẩm</span><strong>{items.length}<small> mục</small></strong></div>
+                      <div className="overview-matched"><span>Khớp hệ thống</span><strong>{matchingCount}<small> mục</small></strong></div>
+                      <div className="overview-attention"><span>Cần chú ý</span><strong>{attentionCount}<small> mục</small></strong></div>
+                      <div><span>Chưa hoàn tất</span><strong>{incompleteCount}<small> mục</small></strong></div>
                     </div>
+                    {foundCount > 0 && <p className="audit-found-notice"><MapPin size={18} aria-hidden="true" /><span><strong>{foundCount} đàn được tìm thấy tại vị trí khác.</strong> Xem vị trí tìm thấy và chuỗi đối chiếu ngay bên dưới từng đàn.</span></p>}
+                    <div className="review-items-header">
+                      <h3>Chi tiết kết quả kiểm kê</h3>
+                      <span className="review-items-count">{visibleRows.length} / {items.length} mục</span>
+                    </div>
+                    <div className="audit-result-filters" role="group" aria-label="Lọc kết quả kiểm kê">
+                      {[['all', 'Tất cả', items.length], ['attention', 'Cần chú ý', attentionCount], ['incomplete', 'Chưa hoàn tất', incompleteCount]].map(([value, text, count]) =>
+                        <button key={value} type="button" aria-pressed={reviewItemFilter === value} onClick={() => setReviewItemFilter(value)}>{text}<span>{count}</span></button>)}
+                    </div>
+                    <p className="audit-quantity-explanation">SL thực tế được ghi nhận tại vị trí kiểm kê. Đàn tìm thấy ở vị trí khác có SL tại ô ban đầu là 0, không phải báo mất đàn.</p>
                     <div className="review-items-table-wrap">
                       <table className="review-items-table">
                         <colgroup>
-                          <col style={{ width: "11%" }} />
-                          <col style={{ width: "15%" }} />
+                          <col style={{ width: "10%" }} />
+                          <col style={{ width: "18%" }} />
+                          <col style={{ width: "17%" }} />
+                          <col style={{ width: "7%" }} />
+                          <col style={{ width: "8%" }} />
                           <col style={{ width: "20%" }} />
-                          <col style={{ width: "8%" }} />
-                          <col style={{ width: "8%" }} />
-                          <col style={{ width: "15%" }} />
-                          <col style={{ width: "13%" }} />
+                          <col style={{ width: "10%" }} />
                           <col style={{ width: "10%" }} />
                         </colgroup>
                         <thead>
                           <tr>
                             <th>Loại</th>
-                            <th>Vị trí</th>
+                            <th>Vị trí theo hệ thống</th>
                             <th>Số Serial / Vật phẩm</th>
                             <th className="text-center">SL hệ thống</th>
-                            <th className="text-center">SL thực tế</th>
+                            <th className="text-center">SL thực tế tại vị trí</th>
                             <th>Tình trạng</th>
                             <th>Ghi chú</th>
                             <th className="text-center">Truy vết</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {items.map((it, idx) => {
+                          {!visibleRows.length && <tr className="audit-empty-row"><td colSpan={8}>Không có vật phẩm trong nhóm kết quả này.</td></tr>}
+                          {visibleRows.map(({ item: it, result }, idx) => {
                             const isInst = it.type === "INSTRUMENT";
                             const isAccessory = it.type === "ACCESSORY";
-                            const result = getAuditItemResult(it, activeReport);
                             const status = result.status;
-                            const StatusIcon = ({ normal: CheckCircle2, good: PackageCheck, shortage: PackageMinus,
+                            const StatusIcon = ({ normal: CheckCircle2, wrong_location: MapPin, found_elsewhere: MapPin, trace_pending: Clock, good: PackageCheck, shortage: PackageMinus,
                               surplus: PackagePlus, damaged: AlertTriangle, damaged_box: AlertTriangle, lost: PackageX })[status] || Clock;
-                            const label = isInst ? ({ normal: 'Bình thường', damaged: 'Bị hỏng', lost: 'Bị mất' })[status] || 'Chưa kiểm tra' : formatContainerStatus(status);
-                            const badgeClass = status === 'normal' ? 'res-badge res-ok' : getContainerBadgeClass(status);
+                            const label = isInst ? ({ normal: 'Đúng vị trí', wrong_location: 'Không tìm thấy', found_elsewhere: 'Tìm thấy tại vị trí khác', trace_pending: 'Đối chiếu chưa hoàn tất', damaged: 'Bị hỏng', lost: 'Bị mất (báo cáo cũ)' })[status] || 'Chưa kiểm tra' : formatContainerStatus(status);
+                            const badgeClass = status === 'found_elsewhere' ? 'res-badge res-found' : status === 'trace_pending' ? 'res-badge res-pending'
+                              : status === 'normal' ? 'res-badge res-ok' : status === 'wrong_location' ? 'res-badge res-damaged' : getContainerBadgeClass(status);
                             const position = locationDisplay(it);
                             const key = auditItemKey(it);
                             const expanded = expandedHistoryKey === key;
@@ -2077,13 +2190,14 @@ export default function InventoryTaskAssignment() {
                                       {isInst ? "Đàn piano" : isAccessory ? "Phụ kiện" : "Linh kiện"}
                                     </span>
                                   </td>
-                                  <td data-label="Vị trí">
+                                  <td data-label="Vị trí theo hệ thống">
                                     <strong className="item-pos-name">{position.name}</strong>
                                     <span className="zone-sub">{position.detail}</span>
                                   </td>
                                   <td data-label="Vật phẩm">
                                     {isInst ? (
-                                      <strong className="mono-serial">{it.serialNumber || it.inventoryNumber || "—"}</strong>
+                                      <><strong className="mono-serial">{it.serialNumber || it.inventoryNumber || "—"}</strong>
+                                      {(it.modelName || it.name) && <span className="zone-sub">{it.modelName || it.name}</span>}</>
                                     ) : (
                                       <>
                                         <strong className="item-name">{it.name || it.accessoryName || it.sparePartName}</strong>
@@ -2092,12 +2206,13 @@ export default function InventoryTaskAssignment() {
                                     )}
                                   </td>
                                   <td data-label="SL hệ thống" className="text-center font-medium">{result.expected}</td>
-                                  <td data-label="SL thực tế" className="text-center"><strong>{result.actual ?? '—'}</strong></td>
+                                  <td data-label="SL thực tế tại vị trí" className={`text-center audit-actual-quantity ${result.actual != null && Number(result.actual) !== Number(result.expected) ? 'quantity-different' : ''}`}><strong>{result.actual ?? '—'}</strong></td>
                                   <td data-label="Tình trạng">
                                     <span className={badgeClass}>
                                       <StatusIcon size={13} aria-hidden="true" />
                                       <span>{label}</span>
                                     </span>
+                                    {status === 'found_elsewhere' && <span className="audit-found-location"><MapPin size={13} aria-hidden="true" />{result.locationTrace.foundLocationLabel || result.locationTrace.steps?.at(-1)?.locationLabel}</span>}
                                   </td>
                                   <td data-label="Ghi chú">
                                     <span className="item-note-text" title={result.note || ""}>{result.note || '—'}</span>
@@ -2115,10 +2230,14 @@ export default function InventoryTaskAssignment() {
                                     </button>
                                   </td>
                                 </tr>
+                                {isInst && result.locationTrace?.enabled && <tr className="audit-history-row audit-trace-row"><td colSpan={8}>
+                                  <InstrumentLocationTrace instrument={it} location={reviewLocations.find(loc => String(loc.locationId) === String(it.locationId)) || it}
+                                    trace={result.locationTrace} locations={enrichedLocations} readOnly />
+                                </td></tr>}
                                 {expanded && (
                                   <tr className="audit-history-row">
                                     <td colSpan={8}>
-                                      <InventoryAuditItemHistory item={it} taskId={reviewTask.id} tasks={tasks} reports={reports} locations={enrichedLocations} />
+                                      <InventoryAuditItemHistory item={it} taskId={reviewTask.id} currentReportId={activeReport?.id} tasks={tasks} reports={reports} locations={enrichedLocations} />
                                     </td>
                                   </tr>
                                 )}
@@ -2160,8 +2279,9 @@ export default function InventoryTaskAssignment() {
               {/* Manager Feedback Input for Submitted Tasks */}
               {reviewTask.status === "submitted" && isLatestReport && (
                 <div className="manager-action-section">
-                  <label>Ý kiến chỉ đạo / Ghi chú phê duyệt của Quản lý</label>
+                  <label htmlFor="audit-manager-note">Ý kiến của Quản lý <span className="audit-optional-label">(tùy chọn)</span></label>
                   <textarea
+                    id="audit-manager-note"
                     rows={2}
                     placeholder="Nhập ý kiến chỉ đạo, yêu cầu chuyển sửa chữa hoặc lưu ý nhập hàng bổ sung..."
                     value={managerNotes}
@@ -2170,12 +2290,24 @@ export default function InventoryTaskAssignment() {
 
                   {showRejectInput && (
                     <div className="reject-reason-box mt-3">
-                      <label className="text-danger">Lý do yêu cầu kiểm tra lại *</label>
+                      <label htmlFor="recheck-reason" className="text-danger">Lý do yêu cầu kiểm tra lại *</label>
                       <input
+                        id="recheck-reason"
                         type="text"
+                        maxLength={500}
                         placeholder="VD: Số lượng tại Kệ A-01 chưa khớp với phiếu nhập sáng nay, vui lòng kiểm lại..."
                         value={rejectionReason}
                         onChange={(e) => setRejectionReason(e.target.value)}
+                      />
+                      <label htmlFor="recheck-deadline" className="text-danger">Hạn hoàn thành kiểm kê lại *</label>
+                      <input
+                        id="recheck-deadline"
+                        type="datetime-local"
+                        step={60}
+                        required
+                        min={getAuditDateTimeInputValue()}
+                        value={recheckDeadline}
+                        onChange={event => setRecheckDeadline(event.target.value)}
                       />
                     </div>
                   )}

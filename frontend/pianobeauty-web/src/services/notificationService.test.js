@@ -44,3 +44,22 @@ test('cross-tab storage changes notify subscribers without a page reload', () =>
   assert.equal(received[0].id, 'incoming');
   unsubscribe();
 });
+
+test('extension requests notify the task owner once and preserve the reason and task link', () => {
+  values.clear();
+  localStorage.setItem('pb_inventory_audit_tasks_v2', JSON.stringify([{
+    id: 'KK-EXTENSION', serverBacked: true, staffId: 7, createdById: 1, staffName: 'Nhân viên A',
+    title: 'Kiểm kê A1', status: 'in_progress', deadline: '2000-01-01T00:00:00Z',
+    extensionRequest: { id: 'request-1', status: 'pending', reason: 'Cần đối chiếu lại thùng hàng',
+      requestedBy: 'Nhân viên A', requestedAt: new Date().toISOString() },
+  }]));
+  const requested = notificationService.getAll().filter(n => n.type === 'INVENTORY_TASK_EXTENSION_REQUESTED');
+  assert.equal(requested.length, 1);
+  assert.equal(requested[0].targetUserId, 1);
+  assert.equal(requested[0].data.taskId, 'KK-EXTENSION');
+  assert.match(requested[0].desc, /Cần đối chiếu lại thùng hàng/);
+  notificationService.markAsRead(requested[0].id);
+  const repeated = notificationService.getAll().filter(n => n.type === 'INVENTORY_TASK_EXTENSION_REQUESTED');
+  assert.equal(repeated.length, 1);
+  assert.equal(repeated[0].isRead, true);
+});

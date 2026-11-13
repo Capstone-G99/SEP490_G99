@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useId } from "react";
 import { ChevronDown, Check } from "lucide-react";
+import "./MobileSelect.css";
 
-export default function MobileSelect({ value, onChange, options, label }) {
+export default function MobileSelect({ value, onChange, options, label, id }) {
   const selectedIndex = Math.max(0, options.findIndex(option => option.value === value));
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(selectedIndex);
@@ -21,7 +22,14 @@ export default function MobileSelect({ value, onChange, options, label }) {
   }, [open]);
 
   useEffect(() => {
-    if (open) listRef.current?.children[activeIndex]?.scrollIntoView({ block: "nearest" });
+    if (!open) return;
+    const list = listRef.current;
+    const option = list?.children[activeIndex];
+    if (!option) return;
+    const listRect = list.getBoundingClientRect();
+    const optionRect = option.getBoundingClientRect();
+    if (optionRect.top < listRect.top) list.scrollTop += optionRect.top - listRect.top;
+    else if (optionRect.bottom > listRect.bottom) list.scrollTop += optionRect.bottom - listRect.bottom;
   }, [activeIndex, open]);
 
   const choose = index => {
@@ -35,6 +43,7 @@ export default function MobileSelect({ value, onChange, options, label }) {
       if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}>
       <button
+        id={id}
         type="button"
         ref={triggerRef}
         className="sc-status-filter sc-mobile-status-trigger"
@@ -79,8 +88,9 @@ export default function MobileSelect({ value, onChange, options, label }) {
               role="option"
               aria-selected={option.value === value}
               className={`sc-mobile-status-option ${index === activeIndex ? "is-active" : ""}`}
+              onMouseDown={event => event.preventDefault()}
               onClick={() => choose(index)}
-              onPointerMove={() => setActiveIndex(index)}
+              onPointerMove={event => { if (event.pointerType === "mouse") setActiveIndex(index); }}
             >
               <span>{option.label}</span>{option.value === value && <Check size={16} aria-hidden="true" />}
             </div>

@@ -70,6 +70,23 @@ public sealed class InventoryAuditStockUpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task PartialAutoSubmittedReportAdjustsOnlyValidInspectedItems()
+    {
+        var report = await SeedReport();
+        report["isPartial"] = true;
+        var results = report["containerResults"]!.AsObject();
+        results.Remove("LOT-3");
+        results["LOT-4"] = new JsonObject { ["status"] = "", ["actualQuantity"] = "" };
+        results["LOT-5"] = new JsonObject { ["status"] = "", ["actualQuantity"] = 0 };
+        results.Remove("1");
+        var application = await new InventoryAuditStockUpdater(db).Apply(TaskData, report, 1);
+        (await db.SparePartLots.OrderBy(l => l.SparePartLotId).Select(l => l.RemainingQuantity).ToListAsync())
+            .Should().Equal(33, 33, 55, 66, 77, 10);
+        (await db.Accessories.FindAsync(1L))!.StockQuantity.Should().Be(60);
+        JsonNode.Parse(application.ChangesJson)!.AsArray().Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task RetryingAfterCommittedApprovalDoesNotReapplyCountsOverLaterMovements()
     {
         var report = await SeedReport();

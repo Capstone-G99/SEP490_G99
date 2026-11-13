@@ -22,6 +22,14 @@ namespace PianoBeauty.Domain.Entities
 
         public Instrument Instrument { get; set; } = null!;
         public User Technician { get; set; } = null!;
+        public RepairAssignmentItem? AssignmentItem { get; set; }
+
+        public static readonly string[] ClosedStatuses = ["COMPLETED", "CANCELLED", "REJECTED", "UNREPAIRABLE"];
+        public bool IsUnassigned() => AssignmentItem?.Assignment?.UnassignedAt != null && !ClosedStatuses.Contains(Status);
+        public bool IsAssignedTo(long? technicianId) => TechnicianId == technicianId && !IsUnassigned();
+        public bool IsOverdue(DateTime utcNow) => AssignmentItem?.Assignment is { } assignment
+            && assignment.Deadline <= utcNow && !ClosedStatuses.Contains(Status);
+        public const string OverdueMessage = "Đơn sửa chữa đã quá hạn. Vui lòng gửi lý do và chờ Owner xử lý.";
 
         public bool HasReworkRequest() => Notes?.Contains(ReworkRequestMarker, StringComparison.Ordinal) == true;
     }

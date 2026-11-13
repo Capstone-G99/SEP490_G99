@@ -38,7 +38,7 @@ public class CreateSupplierCommandHandler : IRequestHandler<CreateSupplierComman
             Phone = request.Dto.Phone,
             Email = request.Dto.Email,
             Address = request.Dto.Address,
-            Status = request.Dto.Status ?? "Active"
+            Status = "Active"
         };
 
         var created = await _repository.AddAsync(supplier);
@@ -82,7 +82,7 @@ public class CreateSupplierCommandValidator : AbstractValidator<CreateSupplierCo
             .MaximumLength(500).WithMessage("Địa chỉ không được vượt quá 500 ký tự");
 
         RuleFor(x => x.Dto.Status)
-            .Must(s => s == "Active" || s == "Inactive")
-            .WithMessage("Trạng thái phải là Active hoặc Inactive");
+            .Equal("Active")
+            .WithMessage("Nhà cung cấp mới phải có trạng thái Đang hợp tác");
     }
 }

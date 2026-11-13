@@ -2185,6 +2185,29 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.ToTable("RepairMaterialAllocations");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.RepairAssignment", b =>
+                {
+                    b.Property<long>("RepairAssignmentId").ValueGeneratedOnAdd().HasColumnType("bigint");
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("RepairAssignmentId"));
+                    b.Property<DateTime>("Deadline").HasColumnType("datetime(6)");
+                    b.Property<string>("OverdueReason").HasMaxLength(1000).HasColumnType("varchar(1000)");
+                    b.Property<DateTime?>("OverdueRequestedAt").HasColumnType("datetime(6)");
+                    b.Property<long?>("OverdueRequestedBy").HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UnassignedAt").HasColumnType("datetime(6)");
+                    b.HasKey("RepairAssignmentId");
+                    b.ToTable("RepairAssignments");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.RepairAssignmentItem", b =>
+                {
+                    b.Property<long>("RepairOrderId").HasColumnType("bigint");
+                    b.Property<long>("RepairAssignmentId").HasColumnType("bigint");
+                    b.HasKey("RepairOrderId");
+                    b.HasIndex("RepairAssignmentId").HasDatabaseName("ix_repair_assignment");
+                    b.ToTable("RepairAssignmentItems");
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.RepairOrder", b =>
                 {
                     b.Property<long>("RepairOrderId")
@@ -3982,6 +4005,19 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("RepairPart");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.RepairAssignmentItem", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.RepairAssignment", "Assignment")
+                        .WithMany("Items").HasForeignKey("RepairAssignmentId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                    b.HasOne("PianoBeauty.Domain.Entities.RepairOrder", "RepairOrder")
+                        .WithOne("AssignmentItem").HasForeignKey("PianoBeauty.Domain.Entities.RepairAssignmentItem", "RepairOrderId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                    b.Navigation("Assignment");
+                    b.Navigation("RepairOrder");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.RepairAssignment", b => b.Navigation("Items"));
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.RepairOrder", b =>
                 {
                     b.HasOne("PianoBeauty.Domain.Entities.Instrument", "Instrument")
@@ -3999,6 +4035,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("Instrument");
 
                     b.Navigation("Technician");
+                    b.Navigation("AssignmentItem");
                 });
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.RepairPart", b =>

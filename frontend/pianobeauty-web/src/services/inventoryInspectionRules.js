@@ -74,7 +74,9 @@ export function groupInspectionLocations(locations, masterLocations = []) {
     if (!zones.get(zone).has(aisle)) zones.get(zone).set(aisle, []);
     const rack = loc.rack || master.rack;
     const prefix = loc.locationType === 'SPARE_PART' ? 'Kệ' : 'Ô';
-    const label = rack ? (/^(ô|kệ)\s/i.test(rack) ? rack : `${prefix} ${rack}`) : `${prefix} ${loc.locationCode}`;
+    const name = loc.locationName || master.locationName;
+    const label = rack ? (/^(ô|kệ)\s/i.test(rack) ? rack : `${prefix} ${rack}`)
+      : name && name !== loc.locationCode ? name : `${prefix} chưa có tên`;
     zones.get(zone).get(aisle).push({ ...loc, positionLabel: label });
   }
   const compare = (a, b) => a.localeCompare(b, 'vi', { numeric: true });

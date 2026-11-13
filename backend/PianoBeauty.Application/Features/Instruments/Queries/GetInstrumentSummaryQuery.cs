@@ -2,6 +2,7 @@ using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Instruments.DTOs;
+using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Instruments.Queries;
 
@@ -109,10 +110,39 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
             OutForRepair = outForRepair,
             Reserved = reserved,
             Damaged = damaged,
-            Lost = lost
+            Lost = lost,
+            Statuses = instruments.Select(GetFilterStatus)
+                .OfType<string>()
+                .Where(status => !string.IsNullOrWhiteSpace(status))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(status => status, StringComparer.OrdinalIgnoreCase)
+                .ToArray()
         };
 
         return Result<InstrumentStatsDto>.Success(stats);
+    }
+
+    private static string? GetFilterStatus(Instrument instrument)
+    {
+        var status = instrument.Status?.Trim();
+        var code = status?.ToLowerInvariant();
+        if (string.Equals(instrument.Condition, "Used", StringComparison.OrdinalIgnoreCase) &&
+            (code is null or "" or "available" or "có sẵn"))
+        {
+            return "Out-for-repair";
+        }
+
+        return code switch
+        {
+            "available" or "có sẵn" => "Available",
+            "reserved" or "chờ xuất" => "Reserved",
+            "lost" or "bị mất" => "Lost",
+            "out-for-repair" or "chờ sửa chữa" or "chưa sửa chữa" => "Out-for-repair",
+            "under-repair" or "in-repair" or "đang sửa chữa" => "Under-repair",
+            "repaired" or "đã sửa chữa" => "Repaired",
+            "pendingdisposal" or "chờ thanh lý" => "PendingDisposal",
+            _ => status
+        };
     }
 }
 

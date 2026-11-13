@@ -10,11 +10,58 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
     public sealed record InstrumentSnapshot(long InstrumentId, string SerialNumber, string? ModelName,
         string? MakerName, string? Condition, string? Status, string? Location);
     public sealed record HistoryEvent(string Id, DateTime? At, string Action, string? Actor,
-        string? Reference, string? Note, string? FromLocation = null, string? ToLocation = null);
+        string? Reference, string? Note, string? FromLocation = null, string? ToLocation = null,
+        string? InstrumentLabel = null);
     public sealed record RelatedOrder(long OutboundOrderId, string OrderCode, string Status,
         string? HandoverCode, string? CreatedBy, string? AssignedStaff);
     public sealed record Result(long RepairOrderId, string Status, InstrumentSnapshot Instrument,
         List<HistoryEvent> Events, List<RelatedOrder> RelatedOrders, string? Notes);
+    public sealed record AssignmentResult(long RepairAssignmentId, int InstrumentCount, List<HistoryEvent> Events,
+        List<RelatedOrder> RelatedOrders);
+
+    private static bool IsAssignmentEvent(HistoryEvent entry) => entry.Id.StartsWith("repair-deadline-", StringComparison.Ordinal);
+
+    public async Task<AssignmentResult?> ReadAssignment(long assignmentId, CancellationToken ct)
+    {
+        var orderIds = await db.Set<RepairAssignmentItem>().AsNoTracking()
+            .Where(item => item.RepairAssignmentId == assignmentId)
+            .Select(item => item.RepairOrderId).OrderBy(id => id).ToListAsync(ct);
+        if (orderIds.Count == 0) return null;
+
+        var events = new List<HistoryEvent>();
+        var initialAssignments = new List<HistoryEvent>();
+        var decisions = new HashSet<(DateTime?, string, string?, string?)>();
+        var relatedOrders = new Dictionary<long, RelatedOrder>();
+        foreach (var orderId in orderIds)
+        {
+            var history = await Read(orderId, ct);
+            if (history == null) continue;
+            var label = string.Join(" · ", new[] { history.Instrument.ModelName, history.Instrument.SerialNumber }
+                .Where(value => !string.IsNullOrWhiteSpace(value)));
+            foreach (var entry in history.Events)
+            {
+                if (entry.Id == $"repair-{orderId}")
+                    initialAssignments.Add(entry with { InstrumentLabel = label });
+                else if (!IsAssignmentEvent(entry))
+                    events.Add(entry with { InstrumentLabel = label });
+                else if (decisions.Add((entry.At, entry.Action, entry.Actor, entry.Note)))
+                    events.Add(entry);
+            }
+            foreach (var source in history.RelatedOrders) relatedOrders.TryAdd(source.OutboundOrderId, source);
+        }
+
+        if (initialAssignments.Count > 0)
+        {
+            var actors = initialAssignments.Select(entry => entry.Actor).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct();
+            var notes = initialAssignments.Select(entry => entry.Note).Where(note => !string.IsNullOrWhiteSpace(note)).Distinct();
+            events.Add(new($"repair-assignment-{assignmentId}", initialAssignments.Min(entry => entry.At), "Giao sửa chữa",
+                string.Join(", ", actors), $"SC-{assignmentId}", string.Join("\n", notes),
+                InstrumentLabel: string.Join(", ", initialAssignments.Select(entry => entry.InstrumentLabel))));
+        }
+
+        return new(assignmentId, orderIds.Count, events.OrderByDescending(e => e.At).ThenBy(e => e.Id).ToList(),
+            relatedOrders.Values.ToList());
+    }
 
     private static string StatusLabel(string status) => status switch
     {
@@ -73,13 +120,48 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
         var materialLogs = await db.BusinessAuditEntries.AsNoTracking()
             .Where(a => a.EntityType == "RepairOrder" && a.EntityId == repairOrderId
                 && (a.Action == "RepairMaterialUsage" || a.Action == "RepairMaterialSupplement"
-                    || a.Action == "RepairMaterialPickOverride"))
+                    || a.Action == "RepairMaterialPickOverride" || a.Action.StartsWith("RepairDeadline")))
             .ToListAsync(ct);
+        var assignments = materialLogs.Where(a => a.Action is "RepairDeadlineReassigned" or "RepairDeadlineUnassigned" or "RepairDeadlineAssigned")
+            .OrderBy(a => a.OccurredAt).ThenBy(a => a.BusinessAuditEntryId).ToList();
+        string? TechnicianAt(DateTime? at)
+        {
+            var nextChange = assignments.FirstOrDefault(a => a.OccurredAt > at);
+            return nextChange == null ? order.Technician?.FullName ?? order.Technician?.Username
+                : string.IsNullOrWhiteSpace(nextChange.BeforeValue) ? null : nextChange.BeforeValue;
+        }
+
+        if (materialLogs.Any(a => a.Action == "RepairDeadlineCreated"))
+            events.RemoveAll(e => e.Id == $"repair-{repairOrderId}");
+        for (var i = 0; i < events.Count; i++)
+        {
+            var entry = events[i];
+            if (entry.Id == $"repair-{repairOrderId}" || entry.Id == $"repair-start-{repairOrderId}"
+                || entry.Id == $"repair-done-{repairOrderId}" || entry.Id.StartsWith("repair-report-", StringComparison.Ordinal))
+                events[i] = entry with { Actor = TechnicianAt(entry.At) };
+        }
         var performerIds = materialLogs.Select(a => a.PerformedBy).Distinct().ToList();
         var performers = await db.Users.AsNoTracking().Where(u => performerIds.Contains(u.UserId))
             .ToDictionaryAsync(u => u.UserId, u => u.FullName ?? u.Username, ct);
         foreach (var log in materialLogs)
         {
+            if (log.Action.StartsWith("RepairDeadline", StringComparison.Ordinal))
+            {
+                var deadlineAction = log.Action switch
+                {
+                    "RepairDeadlineCreated" => "Owner phân công đơn sửa chữa",
+                    "RepairDeadlineRequested" => "KTV gửi lý do quá hạn",
+                    "RepairDeadlineExtended" => "Owner gia hạn đơn sửa chữa",
+                    "RepairDeadlineReassigned" => "Owner giao lại đơn sửa chữa",
+                    "RepairDeadlineUnassigned" => "Owner hủy phân công KTV",
+                    "RepairDeadlineAssigned" => "Owner phân công KTV",
+                    "RepairDeadlineCancelled" => "Owner hủy đơn sửa chữa quá hạn",
+                    _ => "Cập nhật hạn sửa chữa"
+                };
+                events.Add(new($"repair-deadline-{log.BusinessAuditEntryId}", DateTime.SpecifyKind(log.OccurredAt, DateTimeKind.Utc),
+                    deadlineAction, performers.GetValueOrDefault(log.PerformedBy), null, log.AfterValue));
+                continue;
+            }
             var value = JsonNode.Parse(log.AfterValue);
             var action = log.Action switch
             {

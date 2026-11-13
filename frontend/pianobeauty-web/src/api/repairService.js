@@ -17,8 +17,28 @@ const repairService = {
     return data;
   },
 
+  async getAssignmentHistory(assignmentId) {
+    const { data } = await axiosClient.get(`${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/history`);
+    return data;
+  },
+
   async createOrder(payload) {
     const { data } = await axiosClient.post(API_ENDPOINTS.repairOrders, payload);
+    return data;
+  },
+
+  async createAssignment(payload) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/assignments`, payload);
+    return data;
+  },
+
+  async requestOverdue(assignmentId, reason) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/overdue-request`, { reason });
+    return data;
+  },
+
+  async resolveOverdue(assignmentId, payload) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/overdue-resolution`, payload);
     return data;
   },
 

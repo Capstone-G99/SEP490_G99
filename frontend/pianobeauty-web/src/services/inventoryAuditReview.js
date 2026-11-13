@@ -5,9 +5,14 @@ export function getAuditItemResult(item, report) {
   const instrument = item.type === 'INSTRUMENT';
   const key = instrument ? (item.instrumentId ?? item.id) : (item.containerId ?? item.accessoryId ?? item.id);
   const result = instrument ? report?.instrumentResults?.[key] : report?.containerResults?.[key];
-  const status = instrument ? result?.conditionStatus : result?.status;
-  return { status: status || '', note: result?.note || '', expected: item.expectedQuantity ?? item.stockQuantity ?? 1,
-    actual: instrument ? (status === 'lost' ? 0 : ['normal', 'damaged'].includes(status) ? 1 : null)
+  let status = instrument ? result?.conditionStatus : result?.status;
+  if (instrument && result?.locationTrace?.enabled && ['wrong_location', 'lost'].includes(status)) {
+    if (result.locationTrace.outcome === 'found') status = 'found_elsewhere';
+    else if (result.locationTrace.outcome === 'pending') status = 'trace_pending';
+  }
+  return { status: status || '', note: result?.note || '', ...(result?.locationTrace ? { locationTrace: result.locationTrace } : {}),
+    expected: item.expectedQuantity ?? item.stockQuantity ?? 1,
+    actual: instrument ? (['lost', 'wrong_location', 'found_elsewhere'].includes(status) ? 0 : ['normal', 'damaged'].includes(status) ? 1 : null)
       : result?.actualQuantity === '' ? null : result?.actualQuantity ?? null };
 }
 
@@ -20,6 +25,7 @@ export function getAuditLocation(item, snapshots = [], masterLocations = []) {
   const names = { ACOUSTIC: 'Khu vực Đàn cơ', ELECTRIC: 'Khu vực Đàn điện', NEW: 'Khu vực Đàn Mới', USED: 'Khu vực Đàn Cũ', LIQUIDATION: 'Khu vực Đàn Thanh Lý',
     ACCESSORY: 'Khu vực Phụ Kiện', SPARE_PART: 'Khu vực Linh Kiện' };
   const name = names[String(zone).toUpperCase()] || zone || snapshot.locationName || master.locationName || 'Chưa có tên khu vực';
+  if (item.type === 'ACCESSORY') return { name, detail: '' };
   const aisle = item.aisle || snapshot.aisle || master.aisle;
   const rack = item.rack || snapshot.rack || master.rack;
   const rackLabel = rack && (/^(ô|kệ)\s/i.test(rack) ? rack : `${item.type === 'INSTRUMENT' || item.type === 'ACCESSORY' ? 'Ô' : 'Kệ'} ${rack}`);

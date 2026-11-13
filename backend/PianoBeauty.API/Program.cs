@@ -206,6 +206,7 @@ using (var schemaScope = app.Services.CreateScope())
         await schemaDb.Database.ExecuteSqlRawAsync(InventoryAuditTaskSchema.CreateSql);
         await schemaDb.Database.ExecuteSqlRawAsync(WarehouseFloorPlanSchema.CreateSql);
     }
+    await RepairAssignmentSchema.EnsureAsync(schemaDb);
     await OrderHandoverAccessorySchema.EnsureAsync(schemaDb);
     await OutboundOrderRemarksSchema.EnsureAsync(schemaDb);
     var recoveredRepairs = await new DetachedRepairRecovery(schemaDb,

@@ -10,6 +10,8 @@ let syncing = null;
 let cacheRevision = 0;
 const accountKey = () => String(getCurrentUser()?.userId ?? getCurrentUser()?.id ?? '');
 const cacheKey = key => key + ':' + accountKey();
+const normalizeInstrumentResults = (results = {}) => Object.fromEntries(Object.entries(results || {}).map(([key, result]) => [key,
+  result?.conditionStatus === 'lost' ? { ...result, conditionStatus: 'wrong_location' } : result]));
 const isOwner = () => ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(String(getCurrentUser()?.roleCode || getCurrentUser()?.role || '').toUpperCase());
 export const isAuditTaskAssignedToUser = (task, user) => {
   const id = user?.userId ?? user?.id;
@@ -110,6 +112,29 @@ export const inventoryAuditService = {
     return data;
   },
 
+  async requestDeadlineExtension(taskId, reason, draft = {}) {
+    const account = accountKey();
+    const { data } = await axiosClient.post(`${URL}/${encodeURIComponent(taskId)}/extension-request`, {
+      reason: reason.trim(), draft: { ...draft, instrumentResults: normalizeInstrumentResults(draft.instrumentResults) },
+    });
+    if (accountKey() === account) {
+      cacheRevision++;
+      saveServerData(this.getTasks().map(task => task.id === taskId ? data : task), this.getReports());
+    }
+    return data;
+  },
+
+  async rejectDeadlineExtension(taskId) {
+    const account = accountKey();
+    const { data } = await axiosClient.post(`${URL}/${encodeURIComponent(taskId)}/extension-request/reject`);
+    if (accountKey() === account) {
+      cacheRevision++;
+      saveServerData(this.getTasks().map(task => task.id === taskId ? data.task : task),
+        [data.report, ...this.getReports().filter(report => report.taskId !== taskId)]);
+    }
+    return data.task;
+  },
+
   // Start task by staff
   async startTask(taskId) {
     const task = this.getTaskById(taskId);
@@ -141,15 +166,18 @@ export const inventoryAuditService = {
     const damagedInstruments = [];
     const lostInstruments = [];
     const normalInstruments = [];
+    const misplacedInstruments = [];
+    const foundElsewhereInstruments = [];
+    const normalizedInstrumentResults = normalizeInstrumentResults(instrumentResults);
 
-    Object.entries(instrumentResults || {}).forEach(([instId, res]) => {
+    Object.entries(normalizedInstrumentResults).forEach(([instId, res]) => {
       const originalItem = (task.items || []).find((it) => String(it.instrumentId || it.id) === String(instId));
       const isNew = String(originalItem?.condition || '').toLowerCase() === 'new' || 
                     String(originalItem?.condition || '').toLowerCase().includes('mới');
-      const isLost = res.conditionStatus === 'lost';
+      const isMisplaced = res.conditionStatus === 'wrong_location';
       // Đàn cũ không có trường hợp bị hỏng
-      const isDamaged = !isLost && isNew && res.conditionStatus === 'damaged';
-      const safeConditionStatus = isLost ? 'lost' : (isDamaged ? 'damaged' : 'normal');
+      const isDamaged = isNew && res.conditionStatus === 'damaged';
+      const safeConditionStatus = isMisplaced ? 'wrong_location' : (isDamaged ? 'damaged' : 'normal');
 
       const itemDetail = {
         instrumentId: instId,
@@ -160,14 +188,16 @@ export const inventoryAuditService = {
         originalStatus: originalItem?.status || 'Available',
         conditionStatus: safeConditionStatus,
         isNewDamaged: isDamaged && isNew,
-        isLost,
+        isLost: false,
         note: res.note || '',
         locationCode: originalItem?.locationCode || '',
         rawItem: originalItem,
       };
 
-      if (isLost) {
-        lostInstruments.push(itemDetail);
+      if (isMisplaced && res.locationTrace?.enabled && res.locationTrace.outcome === 'found') {
+        foundElsewhereInstruments.push(itemDetail);
+      } else if (isMisplaced && !(res.locationTrace?.enabled && res.locationTrace.outcome === 'pending')) {
+        misplacedInstruments.push(itemDetail);
       } else if (isDamaged) {
         damagedInstruments.push(itemDetail);
       } else {
@@ -183,13 +213,17 @@ export const inventoryAuditService = {
       submittedBy: submitter,
       submittedAt: new Date().toISOString(),
       generalNote: (generalNote || '').trim(),
-      instrumentResults,
+      instrumentResults: normalizedInstrumentResults,
       containerResults,
       locationSummaries,
       findings: {
         damagedCount: damagedInstruments.length,
         newDamagedCount: damagedInstruments.filter((d) => d.isNewDamaged).length,
         lostCount: lostInstruments.length,
+        wrongLocationCount: misplacedInstruments.length,
+        wrongLocationInstruments: misplacedInstruments,
+        foundElsewhereCount: foundElsewhereInstruments.length,
+        foundElsewhereInstruments,
         damagedInstruments,
         lostInstruments,
       },
@@ -341,12 +375,13 @@ export const inventoryAuditService = {
   },
 
   // Manager requests recheck / rejects report
-  async rejectReport(taskId, reason = '') {
+  async rejectReport(taskId, reason = '', deadline) {
     const currentUser = getCurrentUser();
     const managerName = currentUser?.fullName || currentUser?.username || 'Quản lý kho';
 
     await this.updateTask(taskId, {
       status: 'rejected',
+      deadline,
       rejectedAt: new Date().toISOString(),
       rejectedBy: managerName,
       rejectionReason: (reason || '').trim() || 'Quản lý yêu cầu kiểm tra lại số liệu.',

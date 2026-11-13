@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { notificationKey } from '../services/notificationRules.js';
 
 const serviceSource = fs.readFileSync(new URL('./inventoryAuditService.js', import.meta.url), 'utf8')
   .replace(/^import .*;\r?\n/gm, '').replace(/export const /g, 'const ')
   .replace('export default inventoryAuditService;', 'inventoryAuditService;');
 const notificationSource = fs.readFileSync(new URL('../services/notificationService.js', import.meta.url), 'utf8')
+  .replace(/^import .*;\r?\n/gm, '')
   .replace('export const notificationService', 'const notificationService');
 const owner = { userId: 1, role: 'BUSINESS_OWNER' };
 const staff = { userId: 7, role: 'WAREHOUSE_STAFF', fullName: 'Staff' };
@@ -64,7 +66,7 @@ function server() {
 function browser(api, initialUser, storage = new Map()) {
   let user = initialUser;
   const events = [];
-  const context = vm.createContext({ console, getCurrentUser: () => user, axiosClient: api.client(() => user), instrumentService: {},
+  const context = vm.createContext({ console, notificationKey, getCurrentUser: () => user, axiosClient: api.client(() => user), instrumentService: {},
     localStorage: { getItem: k => storage.get(k) || null, setItem: (k, v) => storage.set(k, v) },
     window: { dispatchEvent: event => events.push(event.type) },
     Event: class { constructor(type) { this.type = type; } },
@@ -74,6 +76,54 @@ function browser(api, initialUser, storage = new Map()) {
   return { storage, events, context, service: vm.runInContext(serviceSource, context),
     notifications: () => context.notificationService.getAll(), setUser: next => { user = next; } };
 }
+
+test('extension request saves draft and rejection synchronizes the automatic report to both accounts', async () => {
+  const api = server(), a = browser(api, owner), b = browser(api, staff);
+  const task = await a.service.createTask(assignment);
+  await b.service.syncWithBackend();
+  const draft = { instrumentResults: { 20: { conditionStatus: 'normal', note: 'Đã kiểm' } }, generalNote: 'Còn các mục khác' };
+  b.context.axiosClient.post = async (url, payload) => {
+    assert.equal(url, `/api/v1/inventory-audit-tasks/${task.id}/extension-request`);
+    assert.equal(payload.reason, 'Cần thêm thời gian');
+    assert.equal(payload.draft.instrumentResults[20].conditionStatus, 'normal');
+    api.tasks[0].extensionRequest = { id: 'request-1', status: 'pending', reason: payload.reason, draft: payload.draft,
+      requestedBy: 'Staff', requestedAt: new Date().toISOString() };
+    return { data: structuredClone(api.tasks[0]) };
+  };
+  await b.service.requestDeadlineExtension(task.id, '  Cần thêm thời gian  ', draft);
+  assert.equal(b.service.getTasks()[0].extensionRequest.status, 'pending');
+  await a.service.syncWithBackend();
+  assert.equal(a.notifications().filter(n => n.type === 'INVENTORY_TASK_EXTENSION_REQUESTED').length, 1);
+  a.context.axiosClient.post = async url => {
+    assert.equal(url, `/api/v1/inventory-audit-tasks/${task.id}/extension-request/reject`);
+    Object.assign(api.tasks[0], { status: 'submitted', reportId: 'RP-EXTENSION' });
+    Object.assign(api.tasks[0].extensionRequest, { status: 'rejected', resolvedAt: new Date().toISOString() });
+    const report = { ...draft, id: 'RP-EXTENSION', taskId: task.id, isPartial: true };
+    api.reports.push(report);
+    return { data: structuredClone({ task: api.tasks[0], report }) };
+  };
+  await a.service.rejectDeadlineExtension(task.id);
+  assert.equal(a.service.getTasks()[0].status, 'submitted');
+  assert.equal(a.service.getReports()[0].instrumentResults[20].note, 'Đã kiểm');
+  await b.service.syncWithBackend();
+  assert.equal(b.service.getTasks()[0].extensionRequest.status, 'rejected');
+  assert.equal(b.service.getReports()[0].isPartial, true);
+  assert.equal(b.notifications().filter(n => n.type === 'INVENTORY_TASK_EXTENSION_REJECTED').length, 1);
+});
+
+test('new reports record wrong piano locations separately and normalize old draft lost selections', async () => {
+  const api = server(), a = browser(api, owner), b = browser(api, staff);
+  const task = await a.service.createTask({ ...assignment, items: [{ type: 'INSTRUMENT', instrumentId: 20, condition: 'Used' }] });
+  await b.service.syncWithBackend();
+  const report = await b.service.submitReport({ taskId: task.id, instrumentResults: { 20: { conditionStatus: 'lost', note: 'Ở vị trí khác' } }, containerResults: {} });
+  assert.equal(report.instrumentResults[20].conditionStatus, 'wrong_location');
+  assert.equal(report.findings.wrongLocationCount, 1);
+  assert.equal(report.findings.lostCount, 0);
+  assert.equal(report.findings.lostInstruments.length, 0);
+  await a.service.syncWithBackend();
+  await a.service.approveReport(task.id);
+  assert.equal(a.service.getTaskById(task.id).status, 'approved');
+});
 
 test('assignment reaches assigned staff in a separate empty browser with exactly one notification', async () => {
   const api = server(), a = browser(api, owner), b = browser(api, staff), c = browser(api, other);
@@ -126,8 +176,10 @@ test('submitted reports, recheck requests, and approvals synchronize between bro
   await a.service.syncWithBackend();
   assert.equal(a.service.getReports().length, 1);
   assert.equal(a.notifications().filter(n => n.type === 'INVENTORY_TASK_SUBMITTED').length, 1);
-  await a.service.rejectReport(task.id, 'Kiểm lại'); await b.service.syncWithBackend();
+  const recheckDeadline = new Date(Date.now() + 3600000).toISOString();
+  await a.service.rejectReport(task.id, 'Kiểm lại', recheckDeadline); await b.service.syncWithBackend();
   assert.equal(b.service.getTaskById(task.id).status, 'rejected');
+  assert.equal(b.service.getTaskById(task.id).deadline, recheckDeadline);
   assert.equal(b.notifications().filter(n => n.type === 'INVENTORY_TASK_REJECTED').length, 1);
   await b.service.submitReport({ taskId: task.id, instrumentResults: {}, containerResults: {} });
   await a.service.syncWithBackend(); await a.service.approveReport(task.id);

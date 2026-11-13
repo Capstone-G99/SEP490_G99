@@ -99,6 +99,16 @@ export function Header() {
           if (orderId == null) continue;
 
           if (isOwnerAccount) {
+            if (order.repairAssignmentId && order.overdueRequestedAt
+                && !['COMPLETED', 'CANCELLED', 'REJECTED', 'UNREPAIRABLE'].includes(order.status)) {
+              notificationService.add({
+                dedupKey: `repair_deadline_request_${order.repairAssignmentId}_${order.overdueRequestedAt}`,
+                type: 'REPAIR_ORDER_OVERDUE', role: 'OWNER',
+                title: 'Đơn sửa chữa quá hạn cần xử lý',
+                desc: `${order.technicianName || order.technicianUsername || 'Kỹ thuật viên'} đã gửi lý do quá hạn cho đơn SC-${order.repairAssignmentId}.`,
+                createdAt: order.overdueRequestedAt, data: { repairOrderId: orderId },
+              });
+            }
             const notFoundNotification = buildRepairNotFoundNotification(order);
             if (notFoundNotification) {
               notificationService.add(notFoundNotification);
@@ -124,6 +134,16 @@ export function Header() {
               },
             });
             continue;
+          }
+
+          if (order.repairAssignmentId && !['COMPLETED', 'CANCELLED', 'REJECTED', 'UNREPAIRABLE'].includes(order.status)) {
+            notificationService.add({
+              dedupKey: `repair_assignment_${order.repairAssignmentId}_${userId}_${Date.parse(order.deadline)}`,
+              type: 'REPAIR_ORDER_ASSIGNED', role: 'REPAIR_TECHNICIAN', targetUserId: userId,
+              title: `Đơn sửa chữa SC-${order.repairAssignmentId}`,
+              desc: 'Đơn thuộc danh sách công việc của bạn. Mở đơn để xem nhạc cụ và hạn hoàn thành.',
+              createdAt: order.updatedAt || order.createdAt, data: { repairOrderId: orderId },
+            });
           }
 
           if (String(order.status || "").toUpperCase() === "CANCELLED") {
@@ -243,6 +263,7 @@ export function Header() {
             continue;
           }
 
+          if (order.repairAssignmentId) continue;
           notificationService.add({
             dedupKey: `repair_order_assigned_${orderId}`,
             type: "REPAIR_ORDER_ASSIGNED",

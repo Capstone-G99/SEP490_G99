@@ -956,10 +956,23 @@
 /* Detail modal */
 .spm-detail-modal {
   max-width: 560px;
+  position: relative;
+}
+
+.spm-detail-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  color: #fff;
+}
+
+.spm-detail-close:hover {
+  background: rgb(255 255 255 / 15%);
 }
 
 .spm-detail-header {
   padding: 24px;
+  flex-shrink: 0;
   background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
   color: white;
   text-align: center;
@@ -989,6 +1002,8 @@
 
 .spm-detail-list {
   padding: 16px 24px 24px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .spm-detail-row {
@@ -1259,5 +1274,119 @@
   background: #d1fae5;
   color: #065f46;
   border-color: #6ee7b7;
+}
+
+.spm-mobile-action-label { display: none; }
+
+@media (max-width: 768px) {
+  .spm-page > .personnel-main { scrollbar-gutter: auto; }
+  .spm-page .spm-main-content { padding: 16px 12px 24px; }
+  .spm-page .spm-header { flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .spm-page .spm-title { font-size: clamp(19px, 5vw, 23px); }
+
+  .spm-page .spm-filter-bar { display: grid; gap: 10px; padding: 12px; }
+  .spm-page .spm-search-box, .spm-page .spm-category-filter { min-width: 0; }
+  .spm-page .spm-search-input { box-sizing: border-box; padding-right: 48px; }
+  .spm-page .spm-search-clear { right: 0; width: 44px; }
+  .spm-page .spm-filter-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .spm-page .spm-category-filter { grid-column: 1 / -1; }
+  .spm-page .spm-filter-controls > .spm-btn:only-of-type { grid-column: 1 / -1; }
+
+  .spm-page .sc-mobile-status-menu {
+    position: static;
+    margin-top: 6px;
+    box-shadow: none;
+  }
+  .spm-page :is(.spm-search-input, .spm-input, .spm-textarea, .sc-mobile-status-trigger) { font-size: 16px; }
+  .spm-page :is(.spm-btn, .spm-search-input, .spm-search-clear, .spm-icon-btn, .spm-toggle-btn,
+    .spm-note-btn, .spm-close-btn, .spm-page-btn, .spm-input) { min-height: 44px; box-sizing: border-box; }
+
+  .spm-mobile-group-controls { display: flex; justify-content: flex-end; padding: 10px 10px 0; }
+  .spm-page .spm-table-responsive { overflow: visible; }
+  .spm-page :is(.spm-table, .spm-branches-subtable) { display: block; min-width: 0; }
+  /* Preserve the column headers for assistive technology. */
+  .spm-page :is(.spm-table, .spm-branches-subtable) > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .spm-page .spm-table > tbody { display: grid; gap: 10px; padding: 10px; background: #f8fafc; }
+  .spm-page .spm-parent-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 10px 12px;
+    padding: 12px;
+    border: 1px solid var(--spm-border);
+    border-radius: 10px;
+    background: #fff;
+  }
+  .spm-page .spm-parent-row:hover { background: #fff; }
+  .spm-page .spm-parent-row > td,
+  .spm-page .spm-branches-subtable td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left !important;
+    overflow-wrap: anywhere;
+  }
+  .spm-page td[data-label]::before {
+    content: attr(data-label) / "";
+    display: block;
+    margin-bottom: 4px;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .spm-page :is(.spm-group-name, .spm-group-status, .spm-group-actions) { grid-column: 1 / -1; }
+  .spm-page .spm-group-name { grid-row: 1; }
+  .spm-page .spm-group-code { grid-area: 2 / 1; align-self: center; }
+  .spm-page .spm-group-toggle { grid-area: 2 / 2; justify-self: end; }
+  .spm-page .spm-toggle-btn { min-width: 44px; gap: 4px; padding-inline: 8px; background: #f1f5f9; }
+  .spm-page .spm-part-desc { max-width: none; white-space: normal; }
+  .spm-page .spm-stock-cell { align-items: flex-start; }
+  .spm-page .spm-group-status > div { align-items: flex-start !important; }
+  .spm-page .spm-note-btn { max-width: 100%; white-space: normal; }
+  .spm-page .spm-parent-row > .spm-group-actions { padding-top: 10px; border-top: 1px solid #e2e8f0; }
+  .spm-page .spm-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .spm-page .spm-actions .spm-icon-btn { width: 100%; height: auto; padding: 6px 3px; gap: 4px; border: 1px solid var(--spm-border); }
+  .spm-page .spm-mobile-action-label { display: block; font-size: 11px; font-weight: 600; }
+
+  .spm-page .spm-branch-expansion-row { display: block; margin-top: -4px; }
+  .spm-page .spm-branch-expansion-cell { display: block; padding: 0 !important; border: 0 !important; }
+  .spm-page .spm-branches-container { padding: 10px; }
+  .spm-page .spm-branches-title { flex-wrap: wrap; text-transform: none; }
+  .spm-page .spm-branches-subtable > tbody { display: grid; padding: 0; }
+  .spm-page .spm-branches-subtable tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+    padding: 9px;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .spm-page .spm-branches-subtable tr:last-child { border-bottom: 0; }
+  .spm-page .spm-branches-subtable td[data-mobile-hidden] { display: none; }
+  .spm-page .spm-table > tbody > tr:has(> :is(.spm-loading-row, .spm-empty)),
+  .spm-page .spm-table > tbody > tr > :is(.spm-loading-row, .spm-empty) { display: block; }
+
+  .spm-page .spm-pagination-bar { flex-direction: column; gap: 10px; text-align: center; }
+  .spm-page .spm-page-btn, .spm-page .spm-close-btn { min-width: 44px; }
+  .spm-page .spm-modal-overlay { box-sizing: border-box; padding: 12px; }
+  .spm-page .spm-modal { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-wrap: anywhere; }
+  .spm-page :is(.spm-modal-header, .spm-modal-footer) { flex-shrink: 0; padding: 12px 14px; }
+  .spm-page .spm-modal-footer { flex-wrap: wrap; }
+  .spm-page .spm-modal-footer .spm-btn { white-space: normal; text-align: center; }
+  .spm-page :is(.spm-modal-body, .spm-detail-list) { min-height: 0; padding: 14px; overscroll-behavior: contain; }
+  .spm-page .spm-detail-header { padding: 16px 54px; }
+  .spm-page .spm-detail-row { flex-wrap: wrap; gap: 6px; }
+  .spm-page .spm-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .spm-page :is(.spm-form-group, .spm-input, .spm-textarea) { min-width: 0; }
+}
+
+@media (max-width: 600px) {
+  .spm-page .spm-form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 

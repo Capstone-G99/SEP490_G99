@@ -52,6 +52,12 @@ test('recorded discrepancies count as inspected without requiring matching quant
   assert.equal(result.completedLocations, 3);
 });
 
+test('wrong piano location is a completed inspection result', () => {
+  const result = getInventoryInspectionProgress([locations[0]], { 10: { conditionStatus: 'wrong_location' } }, {}, {});
+  assert.equal(result.completedChecks, 1);
+  assert.equal(result.byLocation['1'].isComplete, true);
+});
+
 test('an empty piano location needs no item entries, but an empty shelf requires its count', () => {
   const result = getInventoryInspectionProgress([
     { locationId: 1, locationType: 'INSTRUMENT' }, { locationId: 2, locationType: 'SPARE_PART' },

@@ -70,7 +70,8 @@ public sealed class InventoryAuditItemHistory(PianoBeautyDbContext db)
             foreach (var movement in movements)
                 events.Add(new($"movement-{movement.InventoryTransactionId}", movement.TransactionDate, movement.TransactionType,
                     movement.PerformedByUser?.FullName ?? $"Người dùng #{movement.PerformedBy}",
-                    $"{movement.ReferenceType} #{movement.ReferenceId}", movement.Notes, 1, movement.FromLocationId, movement.ToLocationId));
+                    movement.ReferenceType == "InventoryAudit" ? "Đối chiếu sau kiểm kê" : $"{movement.ReferenceType} #{movement.ReferenceId}",
+                    movement.Notes, 1, movement.FromLocationId, movement.ToLocationId));
             var repairs = await db.RepairOrders.AsNoTracking().Include(r => r.Technician)
                 .Where(r => r.InstrumentId == instrumentId).ToListAsync(ct);
             events.AddRange(await ReadRepairEvents(repairs, ct));

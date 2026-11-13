@@ -71,6 +71,10 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
         return Ok(receipts.Select(View));
     }
 
+    [HttpGet("count")]
+    public async Task<IActionResult> Count(CancellationToken ct) =>
+        Ok(new { Total = await db.SparePartPurchaseReceipts.CountAsync(ct) });
+
     [HttpGet("lots")]
     public async Task<IActionResult> Lots(CancellationToken ct) => Ok(await db.SparePartLots.AsNoTracking()
         .Where(l => l.RemainingQuantity > 0).OrderBy(l => l.ReceivedAt).Select(l => new

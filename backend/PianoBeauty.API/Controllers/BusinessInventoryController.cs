@@ -82,9 +82,11 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
             await using var tx = db.Database.IsRelational()
                 ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
                 : await db.Database.BeginTransactionAsync(ct);
-            var order = await db.RepairOrders.SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
+            var order = await db.RepairOrders.Include(o => o.AssignmentItem).ThenInclude(item => item!.Assignment)
+                .SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
             if (order is null) { failure = NotFound(); return; }
-            if (User.IsInRole("REPAIR_TECHNICIAN") && order.TechnicianId != actor.UserId) { failure = Forbid(); return; }
+            if (User.IsInRole("REPAIR_TECHNICIAN") && !order.IsAssignedTo(actor.UserId)) { failure = Forbid(); return; }
+            if (order.IsOverdue(DateTime.UtcNow)) { failure = Conflict(new { error = new { message = RepairOrder.OverdueMessage } }); return; }
             if (order.Status != "APPROVED" || order.IsMaterialsIssued) { failure = Conflict("Đơn chưa duyệt hoặc linh kiện đã bàn giao."); return; }
             var details = await db.RepairDetails.Where(d => d.RepairOrderId == id).OrderByDescending(d => d.RepairDetailId).ToListAsync(ct);
             var activeDetail = details.FirstOrDefault(d => d.Status == "APPROVED") ?? details.FirstOrDefault();
@@ -168,7 +170,10 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     {
         var onlyMine = User.IsInRole("REPAIR_TECHNICIAN");
         return Ok(await db.RepairMaterialAllocations.AsNoTracking()
-            .Where(a => (!onlyMine || a.RepairPart.RepairDetail.RepairOrder.TechnicianId == actor.UserId)
+            .Where(a => (!onlyMine || a.RepairPart.RepairDetail.RepairOrder.TechnicianId == actor.UserId
+                && (a.RepairPart.RepairDetail.RepairOrder.AssignmentItem == null
+                    || a.RepairPart.RepairDetail.RepairOrder.AssignmentItem.Assignment.UnassignedAt == null
+                    || RepairOrder.ClosedStatuses.Contains(a.RepairPart.RepairDetail.RepairOrder.Status)))
                 && (!repairOrderId.HasValue || a.RepairPart.RepairDetail.RepairOrderId == repairOrderId))
             .Select(a => new { a.RepairMaterialAllocationId, a.RepairPartId, a.RepairPart.RepairDetailId, a.RepairPart.RepairDetail.RepairOrderId,
                 a.SparePartLotId, a.Lot.SparePartId, a.Lot.LocationId, a.Lot.ReceivingQuantityEntryId,
@@ -187,13 +192,17 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var allocation = await db.RepairMaterialAllocations.Include(a => a.Lot).ThenInclude(l => l.SparePart)
-                .Include(a => a.RepairPart).ThenInclude(p => p.RepairDetail).ThenInclude(d => d.RepairOrder).SingleOrDefaultAsync(a => a.RepairMaterialAllocationId == id, ct);
+                .Include(a => a.RepairPart).ThenInclude(p => p.RepairDetail).ThenInclude(d => d.RepairOrder)
+                    .ThenInclude(o => o.AssignmentItem).ThenInclude(i => i!.Assignment)
+                .SingleOrDefaultAsync(a => a.RepairMaterialAllocationId == id, ct);
             if (allocation is null) { failure = NotFound(); return; }
-            if (!User.IsInRole("ADMIN") && allocation.RepairPart.RepairDetail.RepairOrder.TechnicianId != actor.UserId) { failure = Forbid(); return; }
-            if (allocation.UsedQuantity != null || allocation.RepairPart.RepairDetail.RepairOrder.Status is not ("IN_PROGRESS" or "PENDING_QA"))
+            var order = allocation.RepairPart.RepairDetail.RepairOrder;
+            if (User.IsInRole("REPAIR_TECHNICIAN") && !order.IsAssignedTo(actor.UserId)) { failure = Forbid(); return; }
+            if (User.IsInRole("REPAIR_TECHNICIAN") && order.IsOverdue(DateTime.UtcNow))
+            { failure = Conflict(new { error = new { message = RepairOrder.OverdueMessage } }); return; }
+            if (allocation.UsedQuantity != null || order.Status is not ("IN_PROGRESS" or "PENDING_QA"))
             { failure = Conflict("Đã chốt tiêu hao hoặc đơn không đang sửa."); return; }
             if (input.UsedQuantity < 0 || input.UsedQuantity > allocation.Quantity) { failure = BadRequest("Số lượng thực dùng vượt số bàn giao."); return; }
-            var order = allocation.RepairPart.RepairDetail.RepairOrder;
             var now = DateTime.UtcNow;
             RecordMaterialUsage(allocation, input.UsedQuantity, order, now);
             var other = await db.RepairMaterialAllocations.Where(a => a.RepairPartId == allocation.RepairPartId && a.RepairMaterialAllocationId != id).ToListAsync(ct);
@@ -344,9 +353,15 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
         if (instrument.Status is "Sold" or "Lost" or "Scrapped" or "Dispatching" or "Reserved" or "PendingDisposal") return Conflict("Nhạc cụ không ở trạng thái kiểm định.");
         if (input.RepairOrderId.HasValue)
         {
-            var order = await db.RepairOrders.AsNoTracking().SingleOrDefaultAsync(o => o.RepairOrderId == input.RepairOrderId && o.InstrumentId == input.InstrumentId
+            var order = await db.RepairOrders.AsNoTracking().Include(o => o.AssignmentItem).ThenInclude(i => i!.Assignment)
+                .SingleOrDefaultAsync(o => o.RepairOrderId == input.RepairOrderId && o.InstrumentId == input.InstrumentId
                 && (o.TechnicianId == actor.UserId || User.IsInRole("ADMIN") || User.IsInRole("BUSINESS_OWNER") || User.IsInRole("MANAGER") || User.IsInRole("WAREHOUSE_MANAGER")) && o.Status != "COMPLETED" && o.Status != "CANCELLED", ct);
             if (order is null) return BadRequest("Đơn sửa chữa không thuộc kỹ thuật viên/nhạc cụ này.");
+            if (User.IsInRole("REPAIR_TECHNICIAN"))
+            {
+                if (!order.IsAssignedTo(actor.UserId)) return Forbid();
+                if (order.IsOverdue(DateTime.UtcNow)) return Conflict(new { error = new { message = RepairOrder.OverdueMessage } });
+            }
             if (input.IsUnrepairable && order.HasReworkRequest()) return Conflict(RepairOrder.ReworkUnrepairableMessage);
         }
         

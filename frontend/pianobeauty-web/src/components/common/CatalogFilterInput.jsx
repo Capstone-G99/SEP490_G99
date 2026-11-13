@@ -15,7 +15,12 @@ export default function CatalogFilterInput({ label, placeholder, value, options,
   const [popupStyle, setPopupStyle] = useState(null);
   const isForm = variant === "form";
   const selected = options.find((option) => String(option.value) === String(value));
-  const matches = options.filter((option) => normalize(option.label).includes(normalize(query)));
+  const normalizedQuery = normalize(query);
+  const matches = options.filter((option) => {
+    if (!option.searchText) return normalize(option.label).includes(normalizedQuery);
+    const searchable = normalize(`${option.label} ${option.searchText}`);
+    return normalizedQuery.split(/\s+/).every((word) => searchable.includes(word));
+  });
 
   useLayoutEffect(() => {
     if (!open || !isForm || disabled) return undefined;
@@ -44,7 +49,13 @@ export default function CatalogFilterInput({ label, placeholder, value, options,
   }, [open, isForm, disabled, matches.length]);
 
   useEffect(() => {
-    if (open) optionRefs.current[highlight]?.scrollIntoView({ block: "nearest" });
+    const option = open && optionRefs.current[highlight];
+    const list = option?.parentElement;
+    if (!list) return;
+    const optionRect = option.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    if (optionRect.top < listRect.top) list.scrollTop += optionRect.top - listRect.top;
+    else if (optionRect.bottom > listRect.bottom) list.scrollTop += optionRect.bottom - listRect.bottom;
   }, [highlight, open, query]);
 
   const showOptions = () => { setQuery(""); setHighlight(0); setOpen(true); };

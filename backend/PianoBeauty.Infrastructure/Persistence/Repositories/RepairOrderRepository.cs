@@ -22,6 +22,7 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
         CancellationToken cancellationToken = default)
     {
         var query = _context.RepairOrders
+            .Include(order => order.AssignmentItem).ThenInclude(item => item!.Assignment)
             .Include(order => order.Instrument)
                 .ThenInclude(instrument => instrument.Model)
                     .ThenInclude(model => model.Brand)
@@ -38,7 +39,9 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
 
         if (technicianId.HasValue)
         {
-            query = query.Where(order => order.TechnicianId == technicianId.Value);
+            query = query.Where(order => order.TechnicianId == technicianId.Value &&
+                (order.AssignmentItem == null || order.AssignmentItem.Assignment.UnassignedAt == null ||
+                    RepairOrder.ClosedStatuses.Contains(order.Status)));
         }
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -77,6 +80,7 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
         CancellationToken cancellationToken = default)
     {
         return _context.RepairOrders
+            .Include(order => order.AssignmentItem).ThenInclude(item => item!.Assignment)
             .Include(order => order.Instrument)
                 .ThenInclude(instrument => instrument.Model)
                     .ThenInclude(model => model.Brand)
@@ -223,7 +227,7 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
             await _context.SaveChangesAsync(cancellationToken);
         }
 
-        if (_context.Database.CurrentTransaction != null)
+        if (_context.Database.CurrentTransaction != null || !_context.Database.IsRelational())
         {
             await ApplyUpdateAsync();
             return;

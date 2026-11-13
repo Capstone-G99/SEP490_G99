@@ -1262,6 +1262,8 @@
 .supplier-detail-title-large,
 .supplier-modal-title-group p { overflow-wrap: anywhere; }
 .sup-radio-cards-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sup-radio-cards-row.sup-status-fixed { grid-template-columns: minmax(0, 1fr); }
+.sup-status-fixed .sup-radio-card { cursor: default; }
 .sup-radio-card { min-width: 0; gap: 6px; padding: 10px 8px; }
 .sup-radio-card svg { flex-shrink: 0; }
 .sup-input-box input { min-width: 0; }

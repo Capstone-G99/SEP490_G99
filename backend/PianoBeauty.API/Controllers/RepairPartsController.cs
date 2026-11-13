@@ -1,10 +1,12 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using PianoBeauty.API.Authorization;
+using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Repairs.Commands;
 using PianoBeauty.Application.Features.Repairs.DTOs;
 using PianoBeauty.Application.Features.Repairs.Queries;
+using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -57,8 +59,14 @@ public sealed class RepairPartsController : ControllerBase
     [ProducesResponseType(typeof(RepairPartDto), StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(
         [FromBody] CreateRepairPartDto dto,
+        [FromServices] PianoBeautyDbContext db,
+        [FromServices] ICurrentUserService actor,
         CancellationToken cancellationToken)
     {
+        var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, actor.UserId,
+            db.RepairDetails.Where(detail => detail.RepairDetailId == dto.RepairDetailId).Select(detail => detail.RepairOrder), cancellationToken);
+        if (blocked != null) return blocked;
+
         var result = await _mediator.Send(
             new CreateRepairPartCommand(dto),
             cancellationToken);
@@ -74,8 +82,14 @@ public sealed class RepairPartsController : ControllerBase
     public async Task<IActionResult> Update(
         long id,
         [FromBody] UpdateRepairPartDto dto,
+        [FromServices] PianoBeautyDbContext db,
+        [FromServices] ICurrentUserService actor,
         CancellationToken cancellationToken)
     {
+        var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, actor.UserId,
+            db.RepairParts.Where(part => part.RepairPartId == id).Select(part => part.RepairDetail.RepairOrder), cancellationToken);
+        if (blocked != null) return blocked;
+
         var result = await _mediator.Send(
             new UpdateRepairPartCommand(id, dto),
             cancellationToken);
@@ -90,8 +104,14 @@ public sealed class RepairPartsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Delete(
         long id,
+        [FromServices] PianoBeautyDbContext db,
+        [FromServices] ICurrentUserService actor,
         CancellationToken cancellationToken)
     {
+        var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, actor.UserId,
+            db.RepairParts.Where(part => part.RepairPartId == id).Select(part => part.RepairDetail.RepairOrder), cancellationToken);
+        if (blocked != null) return blocked;
+
         var result = await _mediator.Send(
             new DeleteRepairPartCommand(id),
             cancellationToken);

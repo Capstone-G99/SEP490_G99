@@ -64,7 +64,8 @@
 .return-receiving-guide p { margin: 8px 0 0; }
 .return-receiving-guide p svg { vertical-align: middle; margin-right: 4px; }
 .return-receiving-filters { grid-template-columns: minmax(220px, 2fr) minmax(180px, 1fr); padding-top: 16px; }
-.return-receiving-layout td > div { margin-top: 8px; color: #667085; font-size: 12px; }
+.return-receiving-secondary { margin-top: 8px; color: #667085; font-size: 12px; }
+.return-receiving-label { display: none; }
 .after-sales-customer { display: flex; align-items: center; gap: 9px; color: #667085; font-size: 12px; }
 .after-sales-customer small { display: block; margin-top: 4px; color: #98a2b3; font-size: 11px; }
 .after-sales-request { padding: 22px 24px; }
@@ -121,6 +122,72 @@
   .after-sales-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .after-sales-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+@media (max-width: 768px) {
+  .return-receiving-layout .business-heading > button,
+  .return-receiving-layout .return-receiving-filters :is(input, select) { min-height: 44px; }
+  .return-receiving-layout .return-receiving-filters :is(input, select) { font-size: 16px; }
+
+  .return-receiving-layout .return-receiving-table {
+    margin: 0;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .business-content .return-receiving-table table { display: block; min-width: 0; background: transparent; }
+
+  /* Keep column headers available to assistive technology in the card layout. */
+  .return-receiving-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .return-receiving-table tbody { display: grid; gap: 12px; }
+  .return-receiving-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid #e8e9f1;
+    border-radius: 13px;
+    background: #fff;
+  }
+
+  .business-content .return-receiving-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .business-content .return-receiving-table tbody tr:hover td { background: transparent; }
+  .return-receiving-table .return-receiving-label { display: block; margin-bottom: 4px; color: #667085; font-size: 11px; font-weight: 700; }
+  .return-receiving-table .return-receiving-secondary { margin-top: 4px; }
+
+  .return-receiving-table :is(.return-receiving-order, .return-receiving-reason, .return-receiving-receipt, .return-receiving-empty) { grid-column: 1 / -1; }
+  .return-receiving-table .return-receiving-order { padding-bottom: 10px; border-bottom: 1px solid #eff0f5; }
+  .return-receiving-table .return-receiving-order strong { color: #344054; font-size: 16px; }
+  .return-receiving-table .return-receiving-receipt { padding-top: 10px; border-top: 1px solid #eff0f5; }
+  .return-receiving-table .return-receiving-receipt a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    max-width: 100%;
+    padding: 8px 12px;
+    border: 1px solid #e9ddff;
+    border-radius: 8px;
+    background: #f7f3ff;
+  }
+  .return-receiving-table .return-receiving-empty { padding: 10px 0; text-align: center; }
+}
+
 @media (max-width: 600px) {
   .after-sales-key-grid { grid-template-columns: minmax(0, 1fr); }
   .after-sales-action-note { padding: 14px; gap: 10px; }
@@ -135,6 +202,11 @@
   .after-sales-stat-label { font-size: 11px; }
   .after-sales-filters { padding: 14px 14px 0; }
   .after-sales-filter-grid { grid-template-columns: minmax(0, 1fr); }
+  .return-receiving-guide { gap: 10px; padding: 14px; margin-bottom: 14px; }
+  .return-receiving-guide > svg { width: 20px; height: 20px; }
+  .return-receiving-layout .after-sales-filters { margin-bottom: 14px; }
+  .return-receiving-filters { padding-top: 0; }
+  .return-receiving-layout .after-sales-results { margin-top: 14px; }
   .after-sales-card-header { flex-direction: column; align-items: flex-start; padding: 16px; }
   .after-sales-request { padding: 18px 16px; }
   .after-sales-order h2 { font-size: 15px; }
@@ -145,4 +217,8 @@
   .after-sales-flow svg { display: none; }
   .after-sales-customer { padding-left: 54px; }
   .after-sales-card > .after-sales-notice { margin: 0 16px 16px; }
+}
+
+@media (max-width: 360px) {
+  .return-receiving-table tbody tr { grid-template-columns: minmax(0, 1fr); }
 }

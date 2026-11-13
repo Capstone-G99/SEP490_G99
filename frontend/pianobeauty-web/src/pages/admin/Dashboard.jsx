@@ -70,7 +70,7 @@ export default function Dashboard() {
 
   const instruments = overview?.instruments;
   const total = instruments?.length ?? 0;
-  const receivingTotal = overview?.receiving?.total ?? 0;
+  const receivingTotal = overview?.receivingTotal ?? 0;
   const waitingRepairCount = (instruments || []).filter((item) =>
     getInstrumentStatusLabel(item.status) === "CHỜ SỬA CHỮA"
   ).length;
@@ -100,17 +100,10 @@ export default function Dashboard() {
       });
   }, [overview]);
 
-  const hasAllVisibleCosts = latestInstruments.every((item) =>
-    item.cost != null && item.cost !== "" && Number.isFinite(Number(item.cost))
-  );
-  const visibleCostTotal = hasAllVisibleCosts
-    ? latestInstruments.reduce((sum, item) => sum + Number(item.cost), 0)
-    : null;
-
   const stats = [
     { title: "Tổng nhạc cụ", value: total, description: "Toàn bộ nhạc cụ đã ghi nhận", icon: Package },
     { title: "Chờ sửa chữa", value: waitingRepairCount, description: "Nhạc cụ đang chờ sửa chữa", icon: Wrench },
-    { title: "Phiếu tiếp nhận", value: receivingTotal, description: "Tổng phiếu đã ghi nhận", icon: PackageCheck },
+    { title: "Phiếu tiếp nhận", value: receivingTotal, description: "Gồm phiếu nhập nhạc cụ, linh kiện và phụ kiện", icon: PackageCheck },
   ];
   const empty = !loading && !error && total === 0 && receivingTotal === 0;
 
@@ -177,7 +170,7 @@ export default function Dashboard() {
                     <td><span className={`statistics-badge statistics-badge-${item.tone}`}>{item.status}</span></td>
                   </tr>)}</tbody>
                 </table></div>
-                <footer className="statistics-table-foot"><span>{latestInstruments.length} trong {numberFormat.format(total)} nhạc cụ</span>{latestInstruments.length > 0 && <span className="statistics-cost-total">Tổng giá vốn {latestInstruments.length} đàn <strong>{formatCost(visibleCostTotal)}</strong></span>}</footer>
+                <footer className="statistics-table-foot">{latestInstruments.length} trong {numberFormat.format(total)} nhạc cụ</footer>
               </>}
             </section>
             <section className="statistics-panel statistics-links-area" aria-labelledby="statistics-links-heading">

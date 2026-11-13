@@ -161,14 +161,14 @@ export const notificationService = {
             targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã được duyệt",
             desc: `Kết quả nhiệm vụ "${task.title}" đã được phê duyệt và hoàn tất.`, createdAt: task.approvedAt,
           });
-          const today = new Date();
-          const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
           const terminalStatuses = ["approved", "completed", "cancelled", "canceled"];
-          const overdue = task.deadline && task.deadline < localToday && !terminalStatuses.includes(task.status);
+          const deadline = task.deadline && new Date(/^\d{4}-\d{2}-\d{2}$/.test(task.deadline)
+            ? `${task.deadline}T23:59:59.999+07:00` : task.deadline);
+          const overdue = deadline && deadline < new Date() && !terminalStatuses.includes(task.status);
           if (overdue && task.status !== "submitted") events.push({
             key: `audit_overdue_staff_${task.id}_${task.deadline}`, type: "INVENTORY_TASK_OVERDUE", role: "WAREHOUSE_STAFF",
             targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã quá hạn",
-            desc: `Nhiệm vụ "${task.title}" đã quá hạn ${task.deadline}. Vui lòng tiếp tục và hoàn thành phần còn lại.`, createdAt: new Date().toISOString(),
+            desc: `Nhiệm vụ "${task.title}" đã quá hạn. Vui lòng gửi lý do xin gia hạn cho Owner trước khi gửi kết quả.`, createdAt: new Date().toISOString(),
           });
           if (overdue) events.push({
             key: `audit_overdue_owner_${task.id}_${task.deadline}`, type: "INVENTORY_TASK_OVERDUE", role: "OWNER",
@@ -179,6 +179,19 @@ export const notificationService = {
             createdAt: new Date().toISOString(),
           });
           const latestExtension = task.deadlineExtensions?.[task.deadlineExtensions.length - 1];
+          const extensionRequest = task.extensionRequest;
+          if (extensionRequest?.status === "pending") events.push({
+            key: `audit_extension_requested_${task.id}_${extensionRequest.id}`, type: "INVENTORY_TASK_EXTENSION_REQUESTED", role: "OWNER",
+            targetUserId: task.createdById, title: "Nhân viên xin gia hạn kiểm kê",
+            desc: `${extensionRequest.requestedBy || task.staffName} xin gia hạn nhiệm vụ "${task.title}". Lý do: ${extensionRequest.reason}`,
+            createdAt: extensionRequest.requestedAt,
+          });
+          if (extensionRequest?.status === "rejected") events.push({
+            key: `audit_extension_rejected_${task.id}_${extensionRequest.id}`, type: "INVENTORY_TASK_EXTENSION_REJECTED", role: "WAREHOUSE_STAFF",
+            targetUserId: task.staffId, title: "Yêu cầu gia hạn đã bị từ chối",
+            desc: `Owner đã từ chối gia hạn nhiệm vụ "${task.title}". Các kết quả kiểm kê đã có được tự động gửi để xem xét.`,
+            createdAt: extensionRequest.resolvedAt,
+          });
           if (latestExtension) events.push({
             key: `audit_extended_${task.id}_${latestExtension.id || latestExtension.extendedAt}`, type: "INVENTORY_TASK_EXTENDED", role: "WAREHOUSE_STAFF",
             targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã được gia hạn",

@@ -23,6 +23,24 @@ const order = {
 const build = (transactions, orders, instrument = item) =>
   buildInstrumentLocationTimeline(instrument, { apiTransactions: transactions, repairOrders: orders }, [], 'EP-260707');
 
+test('approved stocktake location correction keeps both positions and the approving account', () => {
+  const movement = { inventoryTransactionId: 80, transactionType: 'AuditLocationCorrection', transactionDate: '2026-11-11T17:00:00Z',
+    fromLocationId: 47, fromLocationLabel: slot, toLocationId: 48, toLocationLabel: 'Khu vực Đàn cơ › Dãy Model 2 › Ô 2',
+    performedByFullName: 'Local Owner', notes: 'Đối chiếu vị trí theo nhiệm vụ KK-TEST' };
+  const result = build([receipt, movement], [], { ...item, locationId: 48 });
+  assert.equal(result[0].typeLabel, 'Đối chiếu vị trí sau kiểm kê');
+  assert.equal(result[0].from, slot);
+  assert.equal(result[0].to, movement.toLocationLabel);
+  assert.equal(result[0].performedBy, 'Local Owner');
+  assert.equal(result[0].isCurrent, true);
+  assert.equal(result[0].notes, 'Cập nhật vị trí thực tế sau kiểm kê.');
+  const unconfirmed = build([{ ...movement, transactionType: 'AuditLocationUnconfirmed', toLocationId: null, toLocationLabel: null }], [], { ...item, locationId: null });
+  assert.equal(unconfirmed[0].to, 'Chưa xác định vị trí');
+  assert.equal(unconfirmed[0].notes, 'Chưa tìm thấy đàn sau đối chiếu kiểm kê.');
+  const custom = build([{ ...movement, notes: 'Kiểm tra lại tem Serial trước khi chuyển vị trí.' }], []);
+  assert.equal(custom[0].notes, 'Kiểm tra lại tem Serial trước khi chuyển vị trí.');
+});
+
 test('a real receipt supplies the initial location and timestamp without an extra receipt card', () => {
   const events = build([receipt], []);
   assert.equal(events.length, 1);

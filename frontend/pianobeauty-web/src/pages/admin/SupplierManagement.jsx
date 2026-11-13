@@ -330,7 +330,7 @@ export default function SupplierManagement() {
       phone: formData.phone.trim() || null,
       email: formData.email.trim() || null,
       address: formData.address.trim() || null,
-      status: formData.status || "Active",
+      status: modalMode === "add" ? "Active" : (formData.status || "Active"),
     };
 
     setSubmitting(true);
@@ -1018,16 +1018,16 @@ export default function SupplierManagement() {
                 {/* Trạng thái hợp tác */}
                 <div className="sup-field-group">
                   <label className="sup-field-label">Trạng thái hợp tác</label>
-                  <div className="sup-radio-cards-row">
+                  <div className={`sup-radio-cards-row${modalMode === "add" ? " sup-status-fixed" : ""}`}>
                     <div
-                      className={`sup-radio-card ${formData.status === "Active" ? "selected card-active" : ""}`}
-                      onClick={() => setFormData({ ...formData, status: "Active" })}
+                      className={`sup-radio-card ${modalMode === "add" || formData.status === "Active" ? "selected card-active" : ""}`}
+                      onClick={modalMode === "edit" ? () => setFormData({ ...formData, status: "Active" }) : undefined}
                     >
                       <CheckCircle2 size={16} />
                       <span>Đang hợp tác</span>
                     </div>
 
-                    {(() => {
+                    {modalMode === "edit" && (() => {
                       const editingSupplier = editingId ? suppliers.find((s) => s.supplierId === editingId) : null;
                       const { hasActive, activeContracts, activeInvoices } = getActiveSupplierWorkflows(editingSupplier);
                       const activeDetails = [

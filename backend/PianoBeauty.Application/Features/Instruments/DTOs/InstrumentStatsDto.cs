@@ -11,5 +11,6 @@ public class InstrumentStatsDto
     public int Reserved { get; set; }
     public int Damaged { get; set; }
     public int Lost { get; set; }
+    public IReadOnlyList<string> Statuses { get; set; } = Array.Empty<string>();
 }
 
