@@ -13,8 +13,7 @@ import {
   FileText,
   CheckCircle2,
   ChevronDown,
-  RotateCcw,
-  Clock
+  RotateCcw
 } from 'lucide-react';
 import { businessGet } from '../../api/businessService';
 import instrumentService from '../../api/instrumentService';
@@ -22,25 +21,13 @@ import outboundOrderService from '../../api/outboundOrderService';
 import orderHandoverService from '../../api/orderHandoverService';
 import userService from '../../api/userService';
 import { notificationService } from '../../services/notificationService';
-import modal from '../../services/modalService';
 import { instrumentModelService, warehouseLocationService, warehouseService } from '../../api/masterDataService';
 import { apiErrorMessage } from '../../api/apiError';
 import { getCurrentUser } from '../../api/authService';
-import { isOwner } from '../business/businessHooks';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
 import { formatDate } from '../../utils/dateUtils';
 import './OutboundOrderManagement.css';
-
-const getReceivedTimestamp = (item) => {
-  const dateStr = item?.receivedAt || item?.receivedDate || item?.createdAt;
-  if (!dateStr) return Number.POSITIVE_INFINITY;
-  const time = new Date(dateStr).getTime();
-  return isNaN(time) ? Number.POSITIVE_INFINITY : time;
-};
-
-const compareFifo = (a, b) => (getReceivedTimestamp(a) - getReceivedTimestamp(b))
-  || Number(a.instrumentId) - Number(b.instrumentId);
 
 export default function OutboundOrderCreate() {
   const navigate = useNavigate();
@@ -81,7 +68,6 @@ export default function OutboundOrderCreate() {
   const [warehouses, setWarehouses] = useState([]);
   const [selectedIds, setSelectedIds] = useState(isEditMode ? Array.from(new Set((editOrder.items || []).map(i => i.instrumentId))) : []);
   const [referenceDocument, setReferenceDocument] = useState(isEditMode ? editOrder.orderCode : '');
-  const [remarks, setRemarks] = useState(isEditMode ? (editOrder.remarks || '') : '');
   const [staffId, setStaffId] = useState(isEditMode ? (editOrder.assignedTo || '') : '');
   const [technicianId, setTechnicianId] = useState('');
   const [staffMembers, setStaffMembers] = useState([]);
@@ -146,11 +132,6 @@ export default function OutboundOrderCreate() {
             setHandover(loadedHandover);
             if (!isEditMode) {
               setReferenceDocument(loadedHandover.handoverCode ? `PXK-${loadedHandover.handoverCode}` : '');
-              const notes = [];
-              if (loadedHandover.customerName) notes.push(`Khách hàng: ${loadedHandover.customerName}${loadedHandover.customerPhone ? ` - SĐT: ${loadedHandover.customerPhone}` : ''}`);
-              if (loadedHandover.deliveryAddress) notes.push(`Địa chỉ giao: ${loadedHandover.deliveryAddress}`);
-              if (loadedHandover.notes) notes.push(`Ghi chú Sale: ${loadedHandover.notes}`);
-              setRemarks(notes.join('\n'));
               if (loadedHandover.items && loadedHandover.items.length > 0) {
                 setSelectedIds(loadedHandover.items.map(i => i.instrumentId));
               }
@@ -199,9 +180,6 @@ export default function OutboundOrderCreate() {
           seenInstrumentIds.add(item.instrumentId);
           return true;
         });
-
-        // Sắp xếp danh sách nhạc cụ theo thứ tự nhập kho lâu nhất đến mới nhất (FIFO)
-        exportableInstruments.sort(compareFifo);
 
         setInstruments(exportableInstruments);
         setModels(Array.isArray(modelData) ? modelData : (modelData?.items || []));
@@ -381,12 +359,8 @@ export default function OutboundOrderCreate() {
 
     return [...groups.values()].map((group) => ({
       ...group,
-      instruments: group.instruments.sort(compareFifo),
-      models: [...group.models.values()].map((model) => ({
-        ...model,
-        instruments: model.instruments.sort(compareFifo),
-      })).sort((a, b) => compareFifo(a.instruments[0], b.instruments[0])),
-    })).sort((a, b) => compareFifo(a.instruments[0], b.instruments[0]));
+      models: [...group.models.values()]
+    }));
   }, [visibleInstruments, models]);
 
   const selectedInstruments = useMemo(() => {
@@ -436,12 +410,6 @@ export default function OutboundOrderCreate() {
       const ho = await orderHandoverService.getById(hoId);
       setHandover(ho);
       setReferenceDocument(ho.handoverCode ? `PXK-${ho.handoverCode}` : '');
-      const notes = [];
-      if (ho.customerName) notes.push(`Khách hàng: ${ho.customerName}${ho.customerPhone ? ` - SĐT: ${ho.customerPhone}` : ''}`);
-      if (ho.deliveryAddress) notes.push(`Địa chỉ giao: ${ho.deliveryAddress}`);
-      if (ho.notes) notes.push(`Ghi chú Sale: ${ho.notes}`);
-      setRemarks(notes.join('\n'));
-
       if (ho.items && ho.items.length > 0) {
         setSelectedIds(ho.items.map((i) => i.instrumentId));
       }
@@ -481,7 +449,6 @@ export default function OutboundOrderCreate() {
           orderCode: referenceDocument.trim(),
           outboundDate: editOrder.outboundDate,
           status: nextStatus,
-          remarks: remarks.trim() || null,
           assignedTo: Number(staffId),
           instrumentIds: selectedIds
         });
@@ -492,24 +459,10 @@ export default function OutboundOrderCreate() {
           isLiquidation, 
           instrumentIds: selectedIds, 
           referenceDocument: referenceDocument.trim(), 
-          remarks: remarks.trim() || null, 
           assignedTo: Number(staffId),
           handoverId: (selectedHandoverId || handoverId) ? Number(selectedHandoverId || handoverId) : undefined
         };
-        try {
-          await outboundOrderService.create(payload);
-        } catch (cause) {
-          if (cause?.response?.data?.error?.code !== 'FIFO_CONFIRMATION_REQUIRED' || !isOwner()) throw cause;
-          const warning = apiErrorMessage(cause);
-          const confirmed = await modal.confirm({
-            title: 'Xác nhận tạo đơn xuất (Cảnh báo FIFO)',
-            message: `${warning}.\n\nBạn có xác nhận tiếp tục tạo phiếu xuất với các nhạc cụ đã chọn không?`,
-            variant: 'warning',
-            confirmText: 'Tiếp tục tạo',
-          });
-          if (!confirmed) return;
-          await outboundOrderService.create({ ...payload, confirmFifoOverride: true });
-        }
+        await outboundOrderService.create(payload);
       }
 
       // Gửi thông báo phân công và thông báo duyệt đơn
@@ -726,15 +679,6 @@ export default function OutboundOrderCreate() {
                 </div>
               )}
 
-              <label style={{ gridColumn: 'span 2' }}>
-                <span>Ghi chú phiếu xuất</span>
-                <textarea
-                  value={remarks}
-                  onChange={(event) => setRemarks(event.target.value)}
-                  rows="3"
-                  placeholder="Thông tin giao nhận, địa chỉ giao hàng hoặc các lưu ý đặc biệt..."
-                />
-              </label>
             </div>
           </section>
 
@@ -747,7 +691,7 @@ export default function OutboundOrderCreate() {
                 </div>
                 <div>
                   <h3>Danh sách nhạc cụ xuất kho</h3>
-                  <p>Chọn các nhạc cụ có sẵn trong kho theo tiêu chuẩn FIFO (nhập trước xuất trước)</p>
+                  <p>Chọn các nhạc cụ có sẵn trong kho để tạo đơn xuất</p>
                 </div>
               </div>
               <div className="outbound-card-header-right">
@@ -965,10 +909,9 @@ export default function OutboundOrderCreate() {
                           </summary>
 
                           <div className="outbound-instrument-grid">
-                            {group.instruments.map((item, idx) => {
+                            {group.instruments.map((item) => {
                               const selected = selectedIds.includes(item.instrumentId);
                               const st = statusTag(item);
-                              const isFifoOldest = idx === 0;
                               return (
                                 <button
                                   type="button"
@@ -1004,13 +947,6 @@ export default function OutboundOrderCreate() {
                                     </div>
                                   </div>
 
-                                  {isFifoOldest && (
-                                    <div className="outbound-instrument-footer">
-                                      <span className="outbound-fifo-badge" title="Nhập kho sớm nhất trong model này - Ưu tiên xuất theo tiêu chuẩn FIFO">
-                                        <Clock size={11} /> Ưu tiên FIFO
-                                      </span>
-                                    </div>
-                                  )}
                                 </button>
                               );
                             })}

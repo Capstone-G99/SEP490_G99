@@ -66,7 +66,7 @@ async function main() {
 
       const [outboundResult] = await connection.query(
         `INSERT INTO OutboundOrders
-          (OrderCode, OutboundDate, Status, Remarks, CreatedBy, CreatedAt, UpdatedAt,
+          (OrderCode, OutboundDate, Status, WorkflowData, CreatedBy, CreatedAt, UpdatedAt,
            AssignedTo, DeliveredAt, IsBusinessCompleted, IsLiquidation, Revision, SalesChannel)
          VALUES (?, ?, 'PendingReview', ?, ?, ?, ?, NULL, NULL, 0, 0, 0, 'Retail')`,
         [outboundCode, expectedDeliveryDate, `${SEED_TAG} Chờ phân công KTV kiểm tra đàn cũ.`, saleUser.UserId, createdAt, createdAt],

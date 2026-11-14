@@ -1,34 +1,50 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using PianoBeauty.Domain.Entities;
+using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.Services;
 
 // Shared by every authenticated session. Atomic replacement keeps a restart
 // from leaving a partially written task file.
-public sealed class WarehouseTransferTaskStore(IWebHostEnvironment environment)
+public sealed class WarehouseTransferTaskStore(PianoBeautyDbContext db, IWebHostEnvironment environment)
 {
-    private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly string path = Path.Combine(environment.ContentRootPath, "App_Data", "warehouse-transfer-tasks.json");
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    private const string StateKey = "warehouse-transfer-tasks";
+    private readonly string legacyPath = Path.Combine(environment.ContentRootPath, "App_Data", "warehouse-transfer-tasks.json");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public async Task<T> Access<T>(Func<List<WarehouseTransferTask>, Task<T>> action, bool save = false)
     {
-        await gate.WaitAsync();
+        await Gate.WaitAsync();
         try
         {
-            var tasks = File.Exists(path)
-                ? JsonSerializer.Deserialize<List<WarehouseTransferTask>>(await File.ReadAllTextAsync(path), Json) ?? []
-                : [];
+            var record = await db.OperationalStates.SingleOrDefaultAsync(x => x.StateKey == StateKey);
+            var tasks = record is not null
+                ? JsonSerializer.Deserialize<List<WarehouseTransferTask>>(record.PayloadJson, Json) ?? []
+                : File.Exists(legacyPath)
+                    ? JsonSerializer.Deserialize<List<WarehouseTransferTask>>(await File.ReadAllTextAsync(legacyPath), Json) ?? []
+                    : [];
             var result = await action(tasks);
-            if (save)
+            if (save || record is null)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                var temporary = path + ".tmp";
-                await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(tasks, Json));
-                File.Move(temporary, path, true);
+                if (record is null)
+                {
+                    record = new OperationalState { StateKey = StateKey };
+                    db.OperationalStates.Add(record);
+                }
+                else if (db.Entry(record).State == EntityState.Detached)
+                {
+                    db.OperationalStates.Attach(record);
+                }
+                record.PayloadJson = JsonSerializer.Serialize(tasks, Json);
+                record.Revision++;
+                record.UpdatedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
             }
             return result;
         }
-        finally { gate.Release(); }
+        finally { Gate.Release(); }
     }
 }
 

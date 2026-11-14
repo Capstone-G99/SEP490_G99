@@ -37,7 +37,7 @@ public partial class BusinessOperationsTests
         var data = new JsonObject { ["status"] = "ReturnRequested", ["reason"] = "Customer returned",
             ["instrumentIds"] = new JsonArray(dispatch.OutboundOrder.Items.Select(i => (JsonNode?)JsonValue.Create(i.InstrumentId)).ToArray()),
             ["accessoryItems"] = new JsonArray(new JsonObject { ["orderHandoverItemId"] = handover.Items.Single().OrderHandoverItemId, ["quantity"] = 2 }) };
-        dispatch.OutboundOrder.Remarks = $"[DIRECT_RETURN:{data.ToJsonString()}:DIRECT_RETURN]";
+        dispatch.OutboundOrder.WorkflowData = $"[DIRECT_RETURN:{data.ToJsonString()}:DIRECT_RETURN]";
         await Save(db); return id;
     }
 
@@ -117,7 +117,7 @@ public partial class BusinessOperationsTests
         db.ChangeTracker.Clear();
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
         dispatch.Status.Should().Be("Returned"); dispatch.PaymentStatus.Should().Be("Unpaid");
-        DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.Remarks, "DIRECT_RETURN")!["status"]!.ToString().Should().Be("Completed");
+        DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN")!["status"]!.ToString().Should().Be("Completed");
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.Status == "Available" && i.Condition == "Repaired" && i.LocationId == i.InstrumentId + 4);
         (await db.Accessories.SingleAsync()).StockQuantity.Should().Be(4);
         (await db.InventoryTransactions.CountAsync(t => t.TransactionType == "ReturnStored")).Should().Be(2);
@@ -157,9 +157,9 @@ public partial class BusinessOperationsTests
             new RepairDetail { RepairOrderId = task.RepairOrderId, RepairType = "Repair", Status = "COMPLETED",
                 Description = "Final report", Notes = "Final technician note\nSecond line" });
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
-        var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.Remarks, "DIRECT_RETURN")!;
+        var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN")!;
         data["status"] = "Completed";
-        dispatch.OutboundOrder.Remarks = $"[DIRECT_RETURN:{data.ToJsonString()}:DIRECT_RETURN]";
+        dispatch.OutboundOrder.WorkflowData = $"[DIRECT_RETURN:{data.ToJsonString()}:DIRECT_RETURN]";
         await Save(db);
         var response = (OkObjectResult)await owner.GetReturnTasks(id, default);
         var json = System.Text.Json.JsonSerializer.Serialize(response.Value);
@@ -173,13 +173,13 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database(); await SeedAfterSales(db);
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
-        var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.Remarks, "DIRECT_RETURN")!;
+        var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN")!;
         data["notes"] = "PRIVATE-RETURN-NOTE";
         data["inspectionResults"] = new JsonArray(new JsonObject { ["notes"] = "PRIVATE-INSPECTION" });
         var onsite = new JsonObject { ["status"] = "Approved", ["issueDescription"] = "Customer issue",
             ["repairResult"] = "Repaired", ["reportNotes"] = "PRIVATE-ONSITE-NOTE",
             ["instrumentReports"] = new JsonArray(new JsonObject { ["reportNotes"] = "PRIVATE-SERIAL-NOTE" }) };
-        dispatch.OutboundOrder.Remarks = $"[DIRECT_RETURN:{data.ToJsonString()}:DIRECT_RETURN]\n[ON_SITE_REPAIR:{onsite.ToJsonString()}:ON_SITE_REPAIR]";
+        dispatch.OutboundOrder.WorkflowData = $"[DIRECT_RETURN:{data.ToJsonString()}:DIRECT_RETURN]\n[ON_SITE_REPAIR:{onsite.ToJsonString()}:ON_SITE_REPAIR]";
         await Save(db);
         var sale = As(new DispatchOrdersController(db, new Actor(3)), "SALE_STAFF");
         var saleResponse = (OkObjectResult)await sale.GetAll(default);
@@ -195,7 +195,7 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database(); var id = await SeedDispatch(db, "Delivering");
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
-        dispatch.OutboundOrder.Remarks = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow:O}\"}}:DELIVERY_INFO]";
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow:O}\"}}:DELIVERY_INFO]";
         await Save(db);
         var itemId = dispatch.OutboundOrder.Items.Single().InstrumentId;
         var request = new JsonObject { ["status"] = "Requested", ["issueDescription"] = "Stuck key",
@@ -207,7 +207,7 @@ public partial class BusinessOperationsTests
         var owner = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
         (await owner.Update(id, new(1, OnSiteRepair: request.ToJsonString()), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear();
-        var data = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.SingleAsync()).Remarks, "ON_SITE_REPAIR");
+        var data = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.SingleAsync()).WorkflowData, "ON_SITE_REPAIR");
         data!["status"]!.ToString().Should().Be("Assigned");
         data["staffName"]!.ToString().Should().Be("Tech");
     }
@@ -233,7 +233,7 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database(); await SeedDispatch(db, "Delivering");
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
-        dispatch.OutboundOrder.Remarks = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddDays(-8):O}\"}}:DELIVERY_INFO]"
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddDays(-8):O}\"}}:DELIVERY_INFO]"
             + (waitingForOwner ? "[ON_SITE_REPAIR:{\"status\":\"Requested\"}:ON_SITE_REPAIR]" : "");
         await Save(db);
         (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, DateTime.UtcNow, default)).Should().Be(expected);

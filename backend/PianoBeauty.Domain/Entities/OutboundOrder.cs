@@ -11,7 +11,11 @@ public class OutboundOrder
     public DateTime? DeliveredAt { get; set; }
     public bool IsBusinessCompleted { get; set; }
     public int Revision { get; set; }
-    public string? Remarks { get; set; }
+    /// <summary>
+    /// Internal workflow metadata used by delivery, payment and return flows.
+    /// This value is not exposed as an outbound-order remark through the API.
+    /// </summary>
+    public string? WorkflowData { get; set; }
     public long CreatedBy { get; set; }
     public long? AssignedTo { get; set; }
     public DateTime CreatedAt { get; set; }

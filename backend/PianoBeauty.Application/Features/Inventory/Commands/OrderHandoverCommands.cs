@@ -90,7 +90,7 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
             Status = "PendingReview", // Chờ xem xét
             SalesChannel = string.IsNullOrWhiteSpace(request.Dto.SalesChannel) ? "Retail" : request.Dto.SalesChannel.Trim(),
             IsLiquidation = instruments.Any(i => InventoryLifecycle.NormalizeCondition(i.Condition) == "Unrepairable"),
-            Remarks = $"[Bàn giao #{code} từ Sale: {staff?.FullName ?? staff?.Username ?? "Sale Staff"}]\n" +
+            WorkflowData = $"[Bàn giao #{code} từ Sale: {staff?.FullName ?? staff?.Username ?? "Sale Staff"}]\n" +
                       $"Khách hàng: {request.Dto.CustomerName.Trim()}" +
                       (string.IsNullOrWhiteSpace(request.Dto.CustomerPhone) ? "" : $" - SĐT: {request.Dto.CustomerPhone.Trim()}") +
                       (string.IsNullOrWhiteSpace(request.Dto.DeliveryAddress) ? "" : $"\nĐịa chỉ nhận: {request.Dto.DeliveryAddress.Trim()}") +
@@ -101,7 +101,7 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
             UpdatedAt = now
         };
 
-        outboundOrder.Remarks = OrderHandoverDeliveryInfo.Apply(outboundOrder.Remarks, request.Dto);
+        outboundOrder.WorkflowData = OrderHandoverDeliveryInfo.Apply(outboundOrder.WorkflowData, request.Dto);
 
         var handover = new OrderHandover
         {
@@ -179,7 +179,7 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
             CustomerName = handover.CustomerName,
             CustomerPhone = handover.CustomerPhone,
             DeliveryAddress = handover.DeliveryAddress,
-            DeliveryInfo = OrderHandoverDeliveryInfo.Read(outboundOrder.Remarks),
+            DeliveryInfo = OrderHandoverDeliveryInfo.Read(outboundOrder.WorkflowData),
             SalesChannel = handover.SalesChannel,
             ExpectedDeliveryDate = handover.ExpectedDeliveryDate,
             Status = handover.Status,
@@ -280,7 +280,6 @@ public sealed class FinalizeOrderHandoverCommandHandler : IRequestHandler<Finali
             OrderCode = outbound.OrderCode,
             OutboundDate = outbound.OutboundDate,
             Status = status,
-            Remarks = outbound.Remarks,
             AssignedTo = outbound.AssignedTo,
             Items = activeItems.Select(item => new UpdateOutboundOrderItemDto
             {
@@ -445,8 +444,8 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
                 var legacyInstrument = legacyItem.Instrument ?? await _uow.Instruments.GetByIdAsync(legacyItem.InstrumentId);
                 var legacyCode = legacyInstrument?.SerialNumber ?? legacyInstrument?.InventoryNumber;
                 var reportSaysMissing = !string.IsNullOrWhiteSpace(legacyCode)
-                    && (outbound.Remarks?.Contains($"[{legacyCode}: Còn thiếu", StringComparison.OrdinalIgnoreCase) == true
-                        || outbound.Remarks?.Contains($"[{legacyCode}: Bị mất", StringComparison.OrdinalIgnoreCase) == true);
+                    && (outbound.WorkflowData?.Contains($"[{legacyCode}: Còn thiếu", StringComparison.OrdinalIgnoreCase) == true
+                        || outbound.WorkflowData?.Contains($"[{legacyCode}: Bị mất", StringComparison.OrdinalIgnoreCase) == true);
                 if (!reportSaysMissing || legacyInstrument is null) continue;
                 var previousLocationId = legacyInstrument.LocationId ?? legacyItem.FromLocationId;
                 legacyItem.Status = "missing";
@@ -477,8 +476,8 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
                     && (string.Equals(outbound.Status, "Inspected", StringComparison.OrdinalIgnoreCase)
                         || item.Notes?.Contains("[OUTBOUND_PICKING:status=pass;", StringComparison.OrdinalIgnoreCase) == true
                         || (!string.IsNullOrWhiteSpace(item.Accessory?.AccessoryCode)
-                            && outbound.Remarks?.Contains(item.Accessory.AccessoryCode, StringComparison.OrdinalIgnoreCase) == true
-                            && outbound.Remarks.Contains("Khớp hàng (Đạt)", StringComparison.OrdinalIgnoreCase))))
+                            && outbound.WorkflowData?.Contains(item.Accessory.AccessoryCode, StringComparison.OrdinalIgnoreCase) == true
+                            && outbound.WorkflowData.Contains("Khớp hàng (Đạt)", StringComparison.OrdinalIgnoreCase))))
                 .ToList();
             var currentActiveItems = outbound.Items.Where(item => !item.ReplacedByItemId.HasValue
                 && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true).ToList();
@@ -499,8 +498,8 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
                 var itemCode = instrument?.SerialNumber ?? instrument?.InventoryNumber;
                 var reportedMissing = InventoryLifecycle.IsLostReport(item.Status)
                     || (!string.IsNullOrWhiteSpace(itemCode)
-                        && (outbound.Remarks?.Contains($"[{itemCode}: Còn thiếu", StringComparison.OrdinalIgnoreCase) == true
-                            || outbound.Remarks?.Contains($"[{itemCode}: Bị mất", StringComparison.OrdinalIgnoreCase) == true));
+                        && (outbound.WorkflowData?.Contains($"[{itemCode}: Còn thiếu", StringComparison.OrdinalIgnoreCase) == true
+                            || outbound.WorkflowData?.Contains($"[{itemCode}: Bị mất", StringComparison.OrdinalIgnoreCase) == true));
                 var wasPickedSuccessfully = string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase);
                 if (reportedMissing)
                 {
@@ -733,7 +732,7 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
             handover.ExpectedDeliveryDate = request.Dto.ExpectedDeliveryDate;
             handover.Notes = request.Dto.Notes?.Trim();
             handover.UpdatedAt = now;
-            outbound.Remarks = OrderHandoverDeliveryInfo.Apply(outbound.Remarks, request.Dto);
+            outbound.WorkflowData = OrderHandoverDeliveryInfo.Apply(outbound.WorkflowData, request.Dto);
             outbound.OutboundDate = request.Dto.ExpectedDeliveryDate ?? outbound.OutboundDate;
             if (hasAddedInstruments || hasAddedAccessories)
             {
@@ -762,7 +761,7 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
             OrderHandoverId = handover.OrderHandoverId, HandoverCode = handover.HandoverCode,
             SaleStaffId = handover.SaleStaffId, CustomerName = handover.CustomerName,
             CustomerPhone = handover.CustomerPhone, DeliveryAddress = handover.DeliveryAddress,
-            DeliveryInfo = OrderHandoverDeliveryInfo.Read(outbound.Remarks),
+            DeliveryInfo = OrderHandoverDeliveryInfo.Read(outbound.WorkflowData),
             SalesChannel = handover.SalesChannel, ExpectedDeliveryDate = handover.ExpectedDeliveryDate,
             Status = handover.Status, Notes = handover.Notes, OutboundOrderId = handover.OutboundOrderId,
             OutboundOrderCode = outbound.OrderCode, ItemCount = handover.Items.Sum(item => item.Quantity),

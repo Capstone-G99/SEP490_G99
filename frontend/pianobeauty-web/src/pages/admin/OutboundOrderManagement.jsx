@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { displayOutboundRemarks } from '../../utils/outboundRemarks';
 import {
   CheckCircle2,
   ChevronLeft,
@@ -461,7 +460,6 @@ export default function OutboundOrderManagement() {
         orderCode: order.orderCode,
         status: newStatus,
         outboundDate: order.outboundDate,
-        remarks: order.remarks,
       });
       await loadOrders();
       if (detail && detail.outboundOrderId === order.outboundOrderId) {
@@ -1442,13 +1440,6 @@ export default function OutboundOrderManagement() {
                         <strong>{detail.itemCount}</strong>
                       </div>
                     </div>
-
-                    {displayOutboundRemarks(detail.remarks) && (
-                      <div className="outbound-detail-note">
-                        <span>Ghi chú</span>
-                        <p>{displayOutboundRemarks(detail.remarks)}</p>
-                      </div>
-                    )}
 
                     <div className="outbound-detail-items">
                       <h3>Danh sách nhạc cụ</h3>

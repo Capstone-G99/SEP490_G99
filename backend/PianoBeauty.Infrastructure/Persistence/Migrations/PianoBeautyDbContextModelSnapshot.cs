@@ -1310,6 +1310,32 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.ToTable("orderhandoveritems", (string)null);
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.OperationalState", b =>
+                {
+                    b.Property<string>("StateKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)")
+                        .HasColumnName("state_key");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("payload_json");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("StateKey");
+
+                    b.ToTable("operational_states", (string)null);
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.OutboundOrder", b =>
                 {
                     b.Property<long>("OutboundOrderId")
@@ -1344,7 +1370,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("OutboundDate")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<string>("Remarks")
+                    b.Property<string>("WorkflowData")
                         .HasMaxLength(4000)
                         .HasColumnType("varchar(4000)");
 

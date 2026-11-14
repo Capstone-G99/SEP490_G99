@@ -22,6 +22,7 @@ import { isOwner } from '../business/businessHooks';
 import outboundOrderService from '../../api/outboundOrderService';
 import instrumentService from '../../api/instrumentService';
 import orderHandoverService from '../../api/orderHandoverService';
+import repairService from '../../api/repairService';
 import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
 import { getHandoverCancellationReason } from '../../utils/handoverCancellation';
 import userService from '../../api/userService';
@@ -29,7 +30,6 @@ import modal from '../../services/modalService';
 import { notificationService } from '../../services/notificationService';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime } from '../../utils/dateUtils';
-import { displayOutboundRemarks } from '../../utils/outboundRemarks';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
 import RepairDetailModal from './RepairDetailModal';
@@ -239,38 +239,6 @@ const getRepairTechnicianNames = (order) => {
   return [...new Set(names.filter(Boolean))];
 };
 
-const cleanRemarks = (text) => {
-  if (!text) return '';
-  const lines = text.split('\n');
-  const seenLines = new Set();
-  const result = [];
-  let lastInspectionLine = null;
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) {
-      if (result.length > 0 && result[result.length - 1] !== '') {
-        result.push('');
-      }
-      continue;
-    }
-    if (trimmed.startsWith('Kết quả kiểm hàng:')) {
-      lastInspectionLine = trimmed;
-    } else {
-      if (!seenLines.has(trimmed)) {
-        seenLines.add(trimmed);
-        result.push(trimmed);
-      }
-    }
-  }
-
-  if (lastInspectionLine) {
-    result.push(lastInspectionLine);
-  }
-
-  return result.join('\n').trim();
-};
-
 export default function OutboundOrderDetail() {
   const { orderId } = useParams();
   const navigate = useNavigate();
@@ -302,6 +270,7 @@ export default function OutboundOrderDetail() {
   const [loadingInstruments, setLoadingInstruments] = useState(false);
   const [locations, setLocations] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
+  const [repairOrders, setRepairOrders] = useState([]);
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [selectedWarehouseStaffId, setSelectedWarehouseStaffId] = useState('');
   const [showApproveModal, setShowApproveModal] = useState(false);
@@ -368,7 +337,6 @@ export default function OutboundOrderDetail() {
       const linkedHandover = (Array.isArray(handovers) ? handovers : []).find((handover) =>
         Number(handover.outboundOrderId) === Number(data.outboundOrderId)
         || handover.outboundOrderCode === data.orderCode
-        || (data.remarks && data.remarks.includes(handover.handoverCode))
       );
       let accessoryItems = [];
       if (linkedHandover?.orderHandoverId) {
@@ -517,15 +485,19 @@ export default function OutboundOrderDetail() {
 
   useEffect(() => {
     if (!isOwner()) return;
-    userService
-      .getEveryUser()
-      .then((userData) => {
+    Promise.all([
+      userService.getEveryUser(),
+      repairService.getOrders(),
+    ])
+      .then(([userData, repairOrderData]) => {
         const list = userData?.items || userData || [];
         setAllUsers(Array.isArray(list) ? list : []);
+        setRepairOrders(Array.isArray(repairOrderData) ? repairOrderData : []);
       })
       .catch((err) => {
-        console.warn('Không thể tải danh sách người dùng:', err);
+        console.warn('Không thể tải danh sách nhân sự và đơn sửa chữa:', err);
         setAllUsers([]);
+        setRepairOrders([]);
       });
   }, []);
 
@@ -575,6 +547,16 @@ export default function OutboundOrderDetail() {
     );
   }, [allUsers, hasUsedUnrepaired]);
 
+  const activeRepairCountByTechnician = useMemo(() => {
+    const terminalStatuses = new Set(['COMPLETED', 'CANCELLED', 'UNREPAIRABLE', 'REJECTED', 'NOT_FOUND']);
+    return repairOrders.reduce((counts, order) => {
+      if (terminalStatuses.has(String(order.status || '').trim().toUpperCase())) return counts;
+      const technicianId = String(order.technicianId || '');
+      if (technicianId) counts[technicianId] = (counts[technicianId] || 0) + 1;
+      return counts;
+    }, {});
+  }, [repairOrders]);
+
   useEffect(() => {
     if (hasUsedUnrepaired && assignedRepairTechnician) {
       setSelectedStaffId(String(assignedRepairTechnician.userId));
@@ -607,8 +589,7 @@ export default function OutboundOrderDetail() {
         ? handovers.find(
             (h) =>
               Number(h.outboundOrderId) === Number(detail?.outboundOrderId) ||
-              (h.outboundOrderCode && h.outboundOrderCode === detail?.orderCode) ||
-              (detail?.remarks && detail.remarks.includes(h.handoverCode))
+              (h.outboundOrderCode && h.outboundOrderCode === detail?.orderCode)
           )
         : null;
 
@@ -629,23 +610,6 @@ export default function OutboundOrderDetail() {
         saleStaffId = matchedCreator.userId;
         saleStaffUsername = matchedCreator.username;
         saleStaffFullName = matchedCreator.fullName;
-      }
-    }
-
-    // Ưu tiên 3: Quét tên Sale trong remarks ("[Bàn giao #... từ Sale: ...]")
-    if (!saleStaffId && detail?.remarks) {
-      const match = detail.remarks.match(/từ Sale:\s*([^\]\n]+)/);
-      if (match && match[1]) {
-        const saleNameInRemarks = match[1].trim().toLowerCase();
-        const matchedUser = allUsers.find((u) =>
-          (u.fullName && u.fullName.toLowerCase().includes(saleNameInRemarks)) ||
-          (u.fullName && saleNameInRemarks.includes(u.fullName.toLowerCase()))
-        );
-        if (matchedUser) {
-          saleStaffId = matchedUser.userId;
-          saleStaffUsername = matchedUser.username;
-          saleStaffFullName = matchedUser.fullName;
-        }
       }
     }
 
@@ -675,7 +639,6 @@ export default function OutboundOrderDetail() {
         orderCode: detail.orderCode,
         outboundDate: detail.outboundDate,
         status: 'Assigned',
-        remarks: detail.remarks,
         assignedTo: primaryAssigneeId,
         technicianId: hasUsedUnrepaired ? Number(targetStaffId) : null,
         instrumentIds: (detail.items || []).filter(i => !i.removedFromHandover).map(i => i.instrumentId),
@@ -689,7 +652,6 @@ export default function OutboundOrderDetail() {
           orderCode: detail.orderCode,
           outboundDate: detail.outboundDate,
           status: 'Picking',
-          remarks: detail.remarks,
           assignedTo: primaryAssigneeId,
           technicianId: null,
         });
@@ -784,49 +746,13 @@ export default function OutboundOrderDetail() {
     }
   };
 
-  const updateOrderStatus = async (newStatus, extraRemarks = '') => {
+  const updateOrderStatus = async (newStatus) => {
     if (!detail) return;
     setUpdating(true);
     setError('');
     setSuccessMsg('');
 
     try {
-      // Build summary of inspection reasons
-      const itemIssueSummaries = Object.entries(itemInspections)
-        .filter(([, val]) => val.status || val.reason.trim())
-        .map(([itemId, val]) => {
-          const matchedItem = detail.items?.find((i) => String(i.outboundOrderItemId) === String(itemId));
-          const code = matchedItem?.serialNumber || 'Chưa có serial';
-          const statusText = val.status === 'damaged' ? 'Hư hỏng/Trầy xước' : val.status === 'missing' ? 'Thiếu hàng' : val.status === 'pass' ? 'Khớp hàng (Đạt)' : 'Chưa kiểm';
-          return `[${code}: ${statusText}${val.reason ? ` - ${val.reason.trim()}` : ''}]`;
-        });
-      const accessoryIssueSummaries = Object.entries(accessoryInspections)
-        .filter(([, val]) => val.status || val.reason?.trim())
-        .map(([itemId, val]) => {
-          const matchedItem = accessoryItems.find((item, index) =>
-            String(item.orderHandoverItemId || item.accessoryId || index) === String(itemId));
-          const code = matchedItem?.accessoryCode || matchedItem?.accessoryName || `Phụ kiện #${itemId}`;
-          const statusText = val.status === 'missing'
-            ? `Thiếu hàng (đang có ${val.availableQuantity}/${Number(matchedItem?.quantity || 1)})`
-            : val.status === 'pass' ? 'Khớp hàng (Đạt)' : 'Chưa kiểm';
-          return `[${code}: ${statusText}${val.reason ? ` - ${val.reason.trim()}` : ''}]`;
-        });
-      itemIssueSummaries.push(...accessoryIssueSummaries);
-
-      let baseRemarks = cleanRemarks(detail.remarks || '');
-      const filteredRemarksLines = baseRemarks.split('\n').filter(line => !line.trim().startsWith('Kết quả kiểm hàng:'));
-      let combinedRemarks = filteredRemarksLines.join('\n').trim();
-
-      if (itemIssueSummaries.length > 0) {
-        combinedRemarks += (combinedRemarks ? '\n' : '') + `Kết quả kiểm hàng: ${itemIssueSummaries.join('; ')}`;
-      }
-      if (extraRemarks) {
-        combinedRemarks += (combinedRemarks ? '\n' : '') + extraRemarks;
-      }
-      if (combinedRemarks.length > 3800) {
-        combinedRemarks = combinedRemarks.slice(-3800);
-      }
-
       const currentUser = getCurrentUser();
       const currentUserId = currentUser?.userId ? Number(currentUser.userId) : null;
 
@@ -834,7 +760,6 @@ export default function OutboundOrderDetail() {
         orderCode: detail.orderCode,
         outboundDate: detail.outboundDate,
         status: newStatus,
-        remarks: combinedRemarks,
         items: buildItemsPayload(),
         accessoryItems: accessoryItems.filter((item) => !isRemovedAccessory(item)).map((item, index) => {
           const key = String(item.orderHandoverItemId || item.accessoryId || index);
@@ -1424,7 +1349,9 @@ export default function OutboundOrderDetail() {
                     </option>
                     {eligibleStaffMembers.map((u) => (
                       <option key={u.userId} value={u.userId}>
-                        {u.fullName || u.username} ({u.roleCode || u.role})
+                        {hasUsedUnrepaired
+                          ? `${u.fullName || u.username} (Số lượng đang sửa chữa: ${activeRepairCountByTechnician[String(u.userId)] || 0})`
+                          : `${u.fullName || u.username} (${u.roleCode || u.role})`}
                       </option>
                     ))}
                   </select>
@@ -1519,18 +1446,6 @@ export default function OutboundOrderDetail() {
                   </div>
                 </div>
 
-                {detail.status === 'Cancelled' && (
-                  <div className="outbound-detail-note">
-                    <span>Lý do hủy</span>
-                    <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{detail.cancellationReason || 'Không có lý do được ghi nhận'}</p>
-                  </div>
-                )}
-                {displayOutboundRemarks(detail.remarks) && (
-                  <div className="outbound-detail-note">
-                    <span>Ghi chú & Lịch sử báo cáo</span>
-                    <p>{displayOutboundRemarks(cleanRemarks(detail.remarks))}</p>
-                  </div>
-                )}
               </section>
 
                             <section className="outbound-detail-page-card outbound-detail-items">
@@ -2093,7 +2008,9 @@ export default function OutboundOrderDetail() {
                       </option>
                       {eligibleStaffMembers.map((u) => (
                         <option key={u.userId} value={u.userId}>
-                          {u.fullName || u.username} ({u.roleCode || u.role})
+                          {hasUsedUnrepaired
+                            ? `${u.fullName || u.username} (Số lượng đang sửa chữa: ${activeRepairCountByTechnician[String(u.userId)] || 0})`
+                            : `${u.fullName || u.username} (${u.roleCode || u.role})`}
                         </option>
                       ))}
                     </select>

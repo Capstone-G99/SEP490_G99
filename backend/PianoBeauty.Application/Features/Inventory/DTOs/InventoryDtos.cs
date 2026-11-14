@@ -35,7 +35,6 @@ public class CreateOutboundTransactionDto
 {
     public List<long> InstrumentIds { get; set; } = [];
     public string ReferenceDocument { get; set; } = null!;
-    public string? Remarks { get; set; }
 }
 
 /// <summary>Result of a completed multi-instrument outbound issue.</summary>
@@ -67,7 +66,6 @@ public class OutboundOrderSummaryDto
     public DateTime? IssuedAt { get; set; }
     public string Status { get; set; } = null!;
     public string? ReturnStatus { get; set; }
-    public string? Remarks { get; set; }
     public int ItemCount { get; set; }
     public List<long> InstrumentIds { get; set; } = [];
     public DateTime CreatedAt { get; set; }
@@ -82,10 +80,8 @@ public class CreateOutboundOrderDto
 {
     public string SalesChannel { get; set; } = "Retail";
     public bool IsLiquidation { get; set; }
-    public bool ConfirmFifoOverride { get; set; }
     public List<long> InstrumentIds { get; set; } = [];
     public string ReferenceDocument { get; set; } = null!;
-    public string? Remarks { get; set; }
     public long AssignedTo { get; set; }
     public long? HandoverId { get; set; }
     public long? TechnicianId { get; set; }
@@ -96,7 +92,6 @@ public class UpdateOutboundOrderDto
     public string OrderCode { get; set; } = null!;
     public DateTime OutboundDate { get; set; }
     public string Status { get; set; } = null!;
-    public string? Remarks { get; set; }
     public long? AssignedTo { get; set; }
     public long? TechnicianId { get; set; }
     public List<UpdateOutboundOrderItemDto>? Items { get; set; }

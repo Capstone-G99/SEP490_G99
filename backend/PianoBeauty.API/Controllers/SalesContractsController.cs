@@ -12,7 +12,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/sales-contracts")]
-[AllowAnonymous]
+[Authorize]
 public class SalesContractsController : ControllerBase
 {
     private readonly PianoBeautyDbContext _dbContext;

@@ -84,14 +84,12 @@ public sealed class CreateOutboundTransactionCommandHandler
 
         var performedBy = _currentUser.UserId.Value;
         var issuedAt = DateTime.UtcNow;
-        var remarks = request.Dto.Remarks?.Trim();
         var createdTransactions = new List<InventoryTransaction>(instruments.Count);
         var order = new OutboundOrder
         {
             OrderCode = referenceDocument,
             OutboundDate = issuedAt,
             Status = "Completed",
-            Remarks = remarks,
             CreatedBy = performedBy,
             CreatedAt = issuedAt,
             UpdatedAt = issuedAt
@@ -118,7 +116,7 @@ public sealed class CreateOutboundTransactionCommandHandler
                         ReferenceId = order.OutboundOrderId,
                         PerformedBy = performedBy,
                         TransactionDate = issuedAt,
-                        Notes = remarks
+                        Notes = null
                     }, ct);
 
                 createdTransactions.Add(transaction);
@@ -173,7 +171,5 @@ public sealed class CreateOutboundTransactionCommandValidator
             .NotEmpty().WithMessage("Số chứng từ xuất kho không được để trống")
             .MaximumLength(100).WithMessage("Số chứng từ không được vượt quá 100 ký tự");
 
-        RuleFor(x => x.Dto.Remarks)
-            .MaximumLength(1000).WithMessage("Ghi chú không được vượt quá 1000 ký tự");
     }
 }

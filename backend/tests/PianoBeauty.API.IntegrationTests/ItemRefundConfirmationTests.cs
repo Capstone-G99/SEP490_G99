@@ -57,7 +57,7 @@ public partial class BusinessOperationsTests
 
         (await Confirm(ids[0])).Should().BeOfType<OkObjectResult>();
         (await db.DispatchOrders.AsNoTracking().SingleAsync()).PaymentStatus.Should().Be("Paid");
-        var first = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.AsNoTracking().SingleAsync()).Remarks, "REFUND_CONFIRMATION")!;
+        var first = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.AsNoTracking().SingleAsync()).WorkflowData, "REFUND_CONFIRMATION")!;
         first["status"]!.ToString().Should().Be("PartiallyRefunded");
         (await UpdateDispatch(db, id, payment: "Refunded", role: "SALE_STAFF")).Should().BeOfType<ConflictObjectResult>();
         var timestamp = first["items"]![0]!["refundConfirmedAt"]!.ToString();
@@ -73,11 +73,11 @@ public partial class BusinessOperationsTests
             Status = "Inspected", ReceivedAt = DateTime.UtcNow, CreatedBy = 1 });
         var parent = await db.OutboundOrders.SingleAsync();
         // A later round waiting for inspection must not block an earlier inspected piano.
-        parent.Remarks += "\n[DIRECT_RETURN:{\"status\":\"InspectionAssigned\"}:DIRECT_RETURN]";
+        parent.WorkflowData += "\n[DIRECT_RETURN:{\"status\":\"InspectionAssigned\"}:DIRECT_RETURN]";
         await Save(db);
         (await Confirm(ids[1])).Should().BeOfType<OkObjectResult>();
         (await db.DispatchOrders.AsNoTracking().SingleAsync()).PaymentStatus.Should().Be("Paid");
-        var partial = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.AsNoTracking().SingleAsync()).Remarks, "REFUND_CONFIRMATION")!;
+        var partial = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.AsNoTracking().SingleAsync()).WorkflowData, "REFUND_CONFIRMATION")!;
         partial["items"]!.AsArray().Count.Should().Be(2);
 
         var third = await db.OutboundOrderItems.Include(i => i.Instrument).SingleAsync(i => i.InstrumentId == ids[2]);
@@ -93,7 +93,7 @@ public partial class BusinessOperationsTests
         await Save(db);
         (await Confirm(ids[2])).Should().BeOfType<OkObjectResult>();
         (await db.DispatchOrders.AsNoTracking().SingleAsync()).PaymentStatus.Should().Be("Refunded");
-        var full = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.AsNoTracking().SingleAsync()).Remarks, "REFUND_CONFIRMATION")!;
+        var full = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.AsNoTracking().SingleAsync()).WorkflowData, "REFUND_CONFIRMATION")!;
         full["items"]!.AsArray().Count.Should().Be(3);
         full["items"]![0]!["refundConfirmedAt"]!.ToString().Should().Be(timestamp);
         (await db.InventoryTransactions.CountAsync()).Should().Be(0);

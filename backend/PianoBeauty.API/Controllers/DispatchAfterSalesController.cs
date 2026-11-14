@@ -25,7 +25,7 @@ public partial class DispatchOrdersController
         if (actor.UserId == null) return Unauthorized();
         var dispatch = await Query().AsNoTracking().SingleOrDefaultAsync(d => d.DispatchOrderId == id, ct);
         if (dispatch == null) return NotFound();
-        var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.Remarks, "DIRECT_RETURN");
+        var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN");
         var isAssignedStaff = new[] { "WAREHOUSE_STAFF", "STAFF" }.Any(User.IsInRole)
             && JsonInteger(data?["warehouseStaffId"]) == actor.UserId;
         if (!IsAfterSalesOwner() && !isAssignedStaff) return Forbid();
@@ -54,11 +54,11 @@ public partial class DispatchOrdersController
             var dispatch = await Query().SingleOrDefaultAsync(d => d.DispatchOrderId == id, ct);
             if (dispatch == null) { failure = NotFound(); return; }
             if (dispatch.Revision != revision) { failure = Conflict("Đơn đã thay đổi. Vui lòng tải lại."); return; }
-            var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.Remarks, "DIRECT_RETURN");
+            var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN");
             if (data == null) { failure = Conflict("Đơn chưa có yêu cầu hoàn hàng."); return; }
             failure = await change(dispatch, data, ct);
             if (failure != null) return;
-            dispatch.OutboundOrder.Remarks = UpsertSection(dispatch.OutboundOrder.Remarks, "DIRECT_RETURN", data.ToJsonString());
+            dispatch.OutboundOrder.WorkflowData = UpsertSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN", data.ToJsonString());
             dispatch.Revision++; dispatch.UpdatedAt = DateTime.UtcNow;
             dispatch.OutboundOrder.Revision++; dispatch.OutboundOrder.UpdatedAt = dispatch.UpdatedAt;
             db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "DispatchOrder", EntityId = id,

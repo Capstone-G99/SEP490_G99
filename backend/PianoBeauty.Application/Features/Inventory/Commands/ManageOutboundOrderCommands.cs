@@ -228,10 +228,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         order.OrderCode = code;
         order.OutboundDate = request.Dto.OutboundDate;
         order.Status = newStatus;
-        var savedDeliveryInfo = OrderHandoverDeliveryInfo.Read(order.Remarks);
-        order.Remarks = request.Dto.Remarks?.Trim();
-        if (savedDeliveryInfo != null && OrderHandoverDeliveryInfo.Read(order.Remarks) == null)
-            order.Remarks = OrderHandoverDeliveryInfo.Write(order.Remarks, savedDeliveryInfo);
         order.Revision++;
 
         if (request.Dto.AssignedTo.HasValue && request.Dto.AssignedTo.Value > 0 && _users != null)
@@ -659,7 +655,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                                 ReferenceId = order.OutboundOrderId,
                                 PerformedBy = actor,
                                 TransactionDate = now,
-                                Notes = order.Remarks
+                                Notes = order.WorkflowData
                             }, ct);
 
                             item.InventoryTransactionId = tx.InventoryTransactionId;
@@ -772,8 +768,8 @@ public sealed class ConfirmOutboundRestockCommandHandler : IRequestHandler<Confi
             if (InventoryLifecycle.IsLostReport(item.Status)) return true;
             var code = item.Instrument?.SerialNumber ?? item.Instrument?.InventoryNumber;
             return !string.IsNullOrWhiteSpace(code)
-                && (order.Remarks?.Contains($"[{code}: Còn thiếu", StringComparison.OrdinalIgnoreCase) == true
-                    || order.Remarks?.Contains($"[{code}: Bị mất", StringComparison.OrdinalIgnoreCase) == true);
+                && (order.WorkflowData?.Contains($"[{code}: Còn thiếu", StringComparison.OrdinalIgnoreCase) == true
+                    || order.WorkflowData?.Contains($"[{code}: Bị mất", StringComparison.OrdinalIgnoreCase) == true);
         }
         var pendingItems = order.Items.Where(item => !WasReportedMissing(item) && (
             string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
@@ -1053,10 +1049,10 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
             targetItem.ReplacedByItemId = newItem.OutboundOrderItemId;
 
             var swapLog = $"[ĐỔI NHẠC CỤ - {now:dd/MM/yyyy HH:mm}]: Đã đổi nhạc cụ {targetInstrument?.InventoryNumber} (Serial: {targetInstrument?.SerialNumber ?? "—"}) sang {replacementInstrument.InventoryNumber} (Serial: {replacementInstrument.SerialNumber ?? "—"}).";
-            order.Remarks = string.IsNullOrWhiteSpace(order.Remarks) ? swapLog : $"{order.Remarks}\n{swapLog}";
-            if (order.Remarks.Length > 3900)
+            order.WorkflowData = string.IsNullOrWhiteSpace(order.WorkflowData) ? swapLog : $"{order.WorkflowData}\n{swapLog}";
+            if (order.WorkflowData.Length > 3900)
             {
-                order.Remarks = order.Remarks[^3900..];
+                order.WorkflowData = order.WorkflowData[^3900..];
             }
 
             order.Status = "Assigned";
@@ -1105,7 +1101,6 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
             SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
         Status = order.Status,
-            Remarks = order.Remarks,
             ItemCount = activeDtos.Count > 0 ? activeDtos.Count : order.Items.Count,
             CreatedBy = order.CreatedBy,
             CreatedAt = order.CreatedAt,
@@ -1138,6 +1133,5 @@ public sealed class UpdateOutboundOrderCommandValidator : AbstractValidator<Upda
         RuleFor(x => x.Dto.OrderCode).NotEmpty().MaximumLength(100);
         RuleFor(x => x.Dto.OutboundDate).NotEmpty();
         RuleFor(x => x.Dto.Status).Must(status => Statuses.Contains(status, StringComparer.OrdinalIgnoreCase));
-        RuleFor(x => x.Dto.Remarks).MaximumLength(4000);
     }
 }

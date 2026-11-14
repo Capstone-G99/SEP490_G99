@@ -72,8 +72,10 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
         [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] IssueMaterialsInput? input = null)
     {
         IActionResult? failure = null;
-        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        try
         {
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var order = await db.RepairOrders.SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
             if (order is null) { failure = NotFound(); return; }
@@ -92,8 +94,13 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
             { failure = BadRequest("Dòng soạn linh kiện không thuộc đợt sửa chữa hiện tại."); return; }
             foreach (var part in parts) await InventoryValuation.ConsumeAsync(db, part, ct, input?.Picks);
             order.IsMaterialsIssued = true; order.MaterialsIssuedBy = actor.UserId; order.MaterialsIssuedAt = DateTime.UtcNow; order.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
-        });
+                await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
+            });
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict("Tồn kho linh kiện vừa thay đổi hoặc đơn này đã được người khác lấy linh kiện. Vui lòng tải lại và thử lại.");
+        }
         return failure ?? Ok();
     }
 

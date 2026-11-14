@@ -62,8 +62,8 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 // Application & Infrastructure Services
 // ============================================================
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddSingleton<PianoBeauty.API.Services.WarehouseTransferTaskStore>();
-builder.Services.AddSingleton<PianoBeauty.API.Services.InventoryAuditStore>();
+builder.Services.AddScoped<PianoBeauty.API.Services.WarehouseTransferTaskStore>();
+builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditStore>();
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -196,7 +196,7 @@ using (var schemaScope = app.Services.CreateScope())
 {
     var schemaDb = schemaScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
     await OrderHandoverAccessorySchema.EnsureAsync(schemaDb);
-    await OutboundOrderRemarksSchema.EnsureAsync(schemaDb);
+    await OutboundOrderWorkflowDataSchema.EnsureAsync(schemaDb);
     var recoveredRepairs = await new DetachedRepairRecovery(schemaDb,
         schemaScope.ServiceProvider.GetRequiredService<PianoBeauty.Application.Common.Interfaces.IRepairPartRepository>())
         .RunAsync();
@@ -217,12 +217,13 @@ if (app.Environment.IsDevelopment())
         {
             await db.Database.ExecuteSqlRawAsync(SparePartPurchaseSchema.CreateSql);
             await db.Database.ExecuteSqlRawAsync(InventoryAuditStockSchema.CreateSql);
+            await db.Database.ExecuteSqlRawAsync(OperationalStateSchema.CreateSql);
         }
     }
     await DevelopmentDataSeeder.SeedAsync(app.Services);
     using var auditScope = app.Services.CreateScope();
     await new InventoryAuditStockUpdater(auditScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>())
-        .ReconcileApproved(app.Services.GetRequiredService<InventoryAuditStore>(), app.Logger);
+        .ReconcileApproved(auditScope.ServiceProvider.GetRequiredService<InventoryAuditStore>(), app.Logger);
 }
 
 // ============================================================

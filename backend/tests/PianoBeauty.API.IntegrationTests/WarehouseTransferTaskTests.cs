@@ -17,7 +17,7 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "pb-transfer-tests-" + Guid.NewGuid());
     private readonly PianoBeautyDbContext db = new(new DbContextOptionsBuilder<PianoBeautyDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-    private WarehouseTransferTaskStore Store() => new(new TestEnvironment { ContentRootPath = root });
+    private WarehouseTransferTaskStore Store() => new(db, new TestEnvironment { ContentRootPath = root });
     private WarehouseTransferTasksController Controller(long id, string role)
     {
         var controller = new WarehouseTransferTasksController(Store(), db, new Actor(id), null!);

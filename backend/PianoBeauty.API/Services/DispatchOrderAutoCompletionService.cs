@@ -80,12 +80,12 @@ public sealed class DispatchOrderAutoCompletionService(
     public static async Task<int> CompleteDueOrdersAsync(PianoBeautyDbContext db, DateTime utcNow, CancellationToken ct)
     {
         var candidates = await db.DispatchOrders.AsNoTracking()
-            .Where(d => d.Status == "Delivering")
-            .Select(d => new { d.DispatchOrderId, d.OutboundOrder.Remarks }).ToListAsync(ct);
+            .Where(d => d.Status == "Delivering" && d.PaymentStatus == "Paid")
+            .Select(d => new { d.DispatchOrderId, d.OutboundOrder.WorkflowData }).ToListAsync(ct);
         var completed = 0;
         foreach (var candidate in candidates)
         {
-            if (DispatchOrderCompletionPolicy.Deadline(candidate.Remarks) is not { } deadline || deadline > utcNow) continue;
+            if (DispatchOrderCompletionPolicy.Deadline(candidate.WorkflowData) is not { } deadline || deadline > utcNow) continue;
             try
             {
                 await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -95,16 +95,16 @@ public sealed class DispatchOrderAutoCompletionService(
                     var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder)
                         .ThenInclude(o => o.Items).ThenInclude(i => i.Instrument)
                         .SingleOrDefaultAsync(d => d.DispatchOrderId == candidate.DispatchOrderId, ct);
-                    if (dispatch is null || dispatch.Status != "Delivering"
-                        || DispatchOrderCompletionPolicy.Deadline(dispatch.OutboundOrder.Remarks) is not { } currentDeadline
-                        || currentDeadline > utcNow || DispatchOrderCompletionPolicy.HasBlockingAfterSales(dispatch.OutboundOrder.Remarks)) return;
+                    if (dispatch is null || dispatch.Status != "Delivering" || dispatch.PaymentStatus != "Paid"
+                        || DispatchOrderCompletionPolicy.Deadline(dispatch.OutboundOrder.WorkflowData) is not { } currentDeadline
+                        || currentDeadline > utcNow || DispatchOrderCompletionPolicy.HasBlockingAfterSales(dispatch.OutboundOrder.WorkflowData)) return;
                     var order = dispatch.OutboundOrder;
                     var issued = order.Items.Where(i => !i.ReplacedByItemId.HasValue
                         && (i.Notes == null || !i.Notes.Contains("[REMOVED_FROM_HANDOVER]"))
                         && i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) != true
                         && (i.WasIssued || i.Status == "pass")).ToList();
                     if (issued.Count == 0 || issued.Any(i => i.Instrument.Status != "Dispatching")) return;
-                    var receivedAt = DispatchOrderCompletionPolicy.CustomerReceivedAt(order.Remarks)!.Value;
+                    var receivedAt = DispatchOrderCompletionPolicy.CustomerReceivedAt(order.WorkflowData)!.Value;
                     dispatch.Status = "Delivered"; dispatch.DeliveredAt = receivedAt;
                     dispatch.UpdatedAt = utcNow; dispatch.Revision++;
                     order.Status = "Completed"; order.DeliveredAt = receivedAt;

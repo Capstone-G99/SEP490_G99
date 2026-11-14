@@ -8,7 +8,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/invoices")]
-[AllowAnonymous]
+[Authorize]
 public class InvoicesController : ControllerBase
 {
     private readonly PianoBeautyDbContext _dbContext;

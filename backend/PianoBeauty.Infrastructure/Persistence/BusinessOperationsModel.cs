@@ -44,6 +44,7 @@ internal static class BusinessOperationsModel
             b.HasKey(x => x.SparePartLotId);
             b.Property(x => x.ContainerName).HasMaxLength(200);
             b.Property(x => x.Revision).IsConcurrencyToken();
+            b.Property(x => x.RemainingQuantity).IsConcurrencyToken();
             b.HasIndex(x => new { x.SparePartId, x.UnitCost });
             b.HasOne(x => x.SparePart).WithMany().HasForeignKey(x => x.SparePartId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.BatchItem).WithMany().HasForeignKey(x => x.BatchItemId).OnDelete(DeleteBehavior.Restrict);
@@ -136,7 +137,9 @@ internal static class BusinessOperationsModel
         model.Entity<Instrument>().Property(x => x.CostBasisAdjustment).HasPrecision(28, 2);
         model.Entity<ReceivingRecord>().Property(x => x.Status).IsConcurrencyToken();
         model.Entity<SparePart>().Property(x => x.UpdatedAt).IsConcurrencyToken();
+        model.Entity<SparePart>().Property(x => x.StockQuantity).IsConcurrencyToken();
         model.Entity<RepairOrder>().Property(x => x.UpdatedAt).IsConcurrencyToken();
+        model.Entity<RepairOrder>().Property(x => x.IsMaterialsIssued).IsConcurrencyToken();
         model.Entity<Batch>().Property(x => x.UpdatedAt).IsConcurrencyToken();
         model.Entity<ReceivingQuantityEntry>().Property(x => x.PurchaseUnitPrice).HasPrecision(18, 2);
         var businessTypes = new[] { typeof(InstrumentPriceVersion), typeof(SparePartLot), typeof(RepairMaterialAllocation),

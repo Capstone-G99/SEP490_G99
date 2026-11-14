@@ -60,6 +60,7 @@ namespace PianoBeauty.Infrastructure.Persistence
             BusinessOperationsModel.Configure(modelBuilder);
             SparePartPurchaseSchema.Configure(modelBuilder);
             InventoryAuditStockSchema.Configure(modelBuilder);
+            OperationalStateSchema.Configure(modelBuilder);
 
             modelBuilder.Entity<SalesContract>(entity =>
             {
@@ -140,5 +141,6 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<StocktakeSession> StocktakeSessions => Set<StocktakeSession>();
         public DbSet<StocktakeLine> StocktakeLines => Set<StocktakeLine>();
         public DbSet<BusinessAuditEntry> BusinessAuditEntries => Set<BusinessAuditEntry>();
+        public DbSet<OperationalState> OperationalStates => Set<OperationalState>();
     }
 }

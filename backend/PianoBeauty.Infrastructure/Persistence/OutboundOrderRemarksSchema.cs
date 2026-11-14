@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace PianoBeauty.Infrastructure.Persistence;
 
-public static class OutboundOrderRemarksSchema
+public static class OutboundOrderWorkflowDataSchema
 {
     public static async Task EnsureAsync(PianoBeautyDbContext db, CancellationToken cancellationToken = default)
     {
@@ -12,21 +12,38 @@ public static class OutboundOrderRemarksSchema
         if (openedHere) await connection.OpenAsync(cancellationToken);
         try
         {
-            string? columnType = null;
+            var hasWorkflowData = false;
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "SHOW COLUMNS FROM outboundorders LIKE 'WorkflowData'";
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                hasWorkflowData = await reader.ReadAsync(cancellationToken);
+            }
+
+            if (!hasWorkflowData)
+            {
+                await using var add = connection.CreateCommand();
+                add.CommandText = "ALTER TABLE outboundorders ADD COLUMN WorkflowData LONGTEXT NULL";
+                await add.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            var hasLegacyRemarks = false;
             await using (var command = connection.CreateCommand())
             {
                 command.CommandText = "SHOW COLUMNS FROM outboundorders LIKE 'Remarks'";
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-                if (await reader.ReadAsync(cancellationToken)) columnType = reader.GetString(1);
+                hasLegacyRemarks = await reader.ReadAsync(cancellationToken);
             }
 
-            // Widen existing databases too; changing the EF mapping alone does
-            // not change a column that has already been created.
-            if (columnType != null && !columnType.Equals("longtext", StringComparison.OrdinalIgnoreCase))
+            if (hasLegacyRemarks)
             {
-                await using var alter = connection.CreateCommand();
-                alter.CommandText = "ALTER TABLE outboundorders MODIFY COLUMN Remarks LONGTEXT NULL";
-                await alter.ExecuteNonQueryAsync(cancellationToken);
+                await using var migrate = connection.CreateCommand();
+                migrate.CommandText = "UPDATE outboundorders SET WorkflowData = Remarks WHERE WorkflowData IS NULL";
+                await migrate.ExecuteNonQueryAsync(cancellationToken);
+
+                await using var drop = connection.CreateCommand();
+                drop.CommandText = "ALTER TABLE outboundorders DROP COLUMN Remarks";
+                await drop.ExecuteNonQueryAsync(cancellationToken);
             }
         }
         finally

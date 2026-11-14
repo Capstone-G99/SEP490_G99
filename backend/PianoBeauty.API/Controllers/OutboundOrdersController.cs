@@ -31,8 +31,6 @@ public sealed class OutboundOrdersController : ControllerBase
     public async Task<IActionResult> Create([FromBody] CreateOutboundOrderDto dto, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new CreateOutboundOrderCommand(dto), cancellationToken);
-        if (!result.IsSuccess && result.StatusCode == 409 && result.Error?.StartsWith("FIFO:", StringComparison.Ordinal) == true)
-            return Conflict(new { error = new { code = "FIFO_CONFIRMATION_REQUIRED", message = result.Error } });
         return result.IsSuccess ? StatusCode(201, result.Data) : StatusCode(result.StatusCode, Error(result.Error));
     }
 

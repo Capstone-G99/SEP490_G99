@@ -14,7 +14,10 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.Property(e => e.Color).HasMaxLength(100);
             builder.Property(e => e.Size).HasMaxLength(50);
             builder.Property(e => e.Condition).HasMaxLength(50).IsRequired();
-            builder.Property(e => e.Status).HasMaxLength(50).IsRequired();
+            // Status decides whether an instrument may be reserved for an outbound
+            // order. Including it in the UPDATE predicate prevents two concurrent
+            // sales requests from reserving the same instrument.
+            builder.Property(e => e.Status).HasMaxLength(50).IsRequired().IsConcurrencyToken();
 
             builder.Property(e => e.PurchasePrice).HasColumnType("DECIMAL(18,2)");
             builder.Property(e => e.CurrentCostPrice).HasColumnType("DECIMAL(18,2)");

@@ -6,6 +6,7 @@ using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Application.Features.Inventory.Queries;
 using PianoBeauty.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 
 namespace PianoBeauty.Application.Features.Inventory.Commands;
 
@@ -82,16 +83,6 @@ public sealed class CreateOutboundOrderCommandHandler
             }
         }
 
-        var older = InventoryLifecycle.FindFifoViolation(await _uow.Instruments.GetAllAsync(), instruments);
-        if (older != null)
-        {
-            if (!request.Dto.ConfirmFifoOverride)
-                return Result<OutboundOrderSummaryDto>.Failure($"FIFO: cần ưu tiên nhạc cụ có Serial '{older.SerialNumber ?? "Chưa có serial"}' nhập kho trước", 409);
-
-            var owner = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
-            if (owner is null || !owner.IsActive || owner.Role.RoleCode is not ("BUSINESS_OWNER" or "ADMIN"))
-                return Result<OutboundOrderSummaryDto>.Failure("Chỉ Owner mới có thể xác nhận tạo phiếu xuất không theo FIFO", 403);
-        }
         var now = DateTime.UtcNow;
         var order = new OutboundOrder
         {
@@ -100,15 +91,16 @@ public sealed class CreateOutboundOrderCommandHandler
             Status = "Assigned",
             SalesChannel = request.Dto.SalesChannel,
             IsLiquidation = request.Dto.IsLiquidation || instruments.Any(i => InventoryLifecycle.NormalizeCondition(i.Condition) == "Unrepairable"),
-            Remarks = request.Dto.Remarks?.Trim(),
             CreatedBy = _currentUser.UserId.Value,
             AssignedTo = staff.UserId,
             CreatedAt = now,
             UpdatedAt = now
         };
 
-        await _uow.ExecuteInTransactionAsync(async ct =>
+        try
         {
+            await _uow.ExecuteInTransactionAsync(async ct =>
+            {
             await _uow.OutboundOrders.AddAsync(order, ct);
             foreach (var instrument in instruments)
             {
@@ -159,7 +151,14 @@ public sealed class CreateOutboundOrderCommandHandler
                     await _uow.SaveChangesAsync(ct);
                 }
             }
-        }, cancellationToken);
+            }, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result<OutboundOrderSummaryDto>.Failure(
+                "Một hoặc nhiều nhạc cụ vừa được chọn cho đơn khác. Vui lòng tải lại danh sách và chọn lại.",
+                409);
+        }
 
         order.AssignedStaff = staff;
         return Result<OutboundOrderSummaryDto>.Success(GetOutboundOrdersQueryHandler.Map(order), 201);
@@ -174,6 +173,5 @@ public sealed class CreateOutboundOrderCommandValidator : AbstractValidator<Crea
         RuleFor(x => x.Dto.ReferenceDocument).NotEmpty().MaximumLength(100);
         RuleFor(x => x.Dto.AssignedTo).GreaterThan(0);
         RuleFor(x => x.Dto.InstrumentIds).NotEmpty().Must(ids => ids.All(id => id > 0) && ids.Distinct().Count() == ids.Count);
-        RuleFor(x => x.Dto.Remarks).MaximumLength(4000);
     }
 }

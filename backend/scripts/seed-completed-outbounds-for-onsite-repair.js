@@ -15,7 +15,7 @@ async function main() {
   try {
     await db.beginTransaction();
     const [[existing]] = await db.query(
-      "SELECT COUNT(*) count FROM OutboundOrders WHERE Remarks LIKE ?",
+      "SELECT COUNT(*) count FROM OutboundOrders WHERE WorkflowData LIKE ?",
       [`${SEED_TAG}%`],
     );
     if (Number(existing.count) > 0) {
@@ -88,7 +88,7 @@ async function main() {
 
       const [outbound] = await db.query(
         `INSERT INTO OutboundOrders
-          (OrderCode,OutboundDate,Status,Remarks,CreatedBy,CreatedAt,UpdatedAt,AssignedTo,
+          (OrderCode,OutboundDate,Status,WorkflowData,CreatedBy,CreatedAt,UpdatedAt,AssignedTo,
            DeliveredAt,IsBusinessCompleted,IsLiquidation,Revision,SalesChannel)
          VALUES (?,?,'Completed',?,?,?, ?,?,?,1,0,1,'Retail')`,
         [outboundCode, dispatchedAt, remarks, sale.UserId, createdAt, deliveredAt,
