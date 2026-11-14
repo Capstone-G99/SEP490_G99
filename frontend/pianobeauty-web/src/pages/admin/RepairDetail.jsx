@@ -1,5 +1,7 @@
 import RepairReviewWarning from "../business/RepairReviewWarning";
 import RepairHistoryModal from "../../components/repairs/RepairHistoryModal";
+import RepairDeadlinePanel from "../../components/repairs/RepairDeadlinePanel";
+import { useRepairClock } from "../../utils/repairDeadline";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
@@ -15,7 +17,6 @@ import {
   AlertTriangle,
   AlertCircle,
   X,
-  Truck,
   Printer,
   ChevronDown,
   History
@@ -24,12 +25,13 @@ import repairService from "../../api/repairService";
 import sparePartService from "../../api/sparePartService";
 import { warehouseLocationService } from "../../api/masterDataService";
 import { getCurrentUser } from "../../api/authService";
-import { autoAllocateContainers, calculateRepairCostSummary, findMatchingMaterial, materialAllocationsForPart, formatLocationFull, parsePickingSlip, savePickingSlip, serverPickingSlip } from "../../utils/repairPickingHelper";
+import { autoAllocateContainers, calculateRepairCostSummary, findMatchingMaterial, materialAllocationsForPart, formatLocationFull, formatPickingLocationLabel, parsePickingSlip, savePickingSlip, serverPickingSlip } from "../../utils/repairPickingHelper";
 import repairOutboundService from "../../api/repairOutboundService";
 import { notificationService } from "../../services/notificationService";
 import modal from "../../services/modalService";
 import { apiErrorMessage } from "../../api/apiError";
 import { formatDateTime } from "../../utils/dateUtils";
+import { getRepairDisplayStatus, REWORK_REQUEST_MARKER } from "../../utils/repairDisplayStatus";
 import { businessGet, businessPost, businessError } from "../../api/businessService";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
@@ -39,7 +41,9 @@ const STATUS_LABELS = {
   NOT_FOUND: "Không tìm thấy",
   PENDING: "Chờ kiểm định",
   INSPECTING: "Đang kiểm định",
+  REWORK_REQUESTED: "Yêu cầu sửa lại",
   PENDING_REVIEW: "Chờ xem xét",
+  REPORT_SUBMITTED: "Đã gửi báo cáo",
   REJECTED: "Từ chối",
   APPROVED: "Đã duyệt (Chờ LK)",
   IN_PROGRESS: "Đang sửa chữa",
@@ -65,13 +69,16 @@ const formatRepairType = (repairType, fallback = "Hạng mục sửa chữa") =>
   const value = String(repairType || '').trim();
   if (!value) return fallback;
   if (value.toUpperCase() === 'MATERIAL_SUPPLEMENT') return 'Đề xuất bổ sung linh kiện';
+  if (value.toUpperCase() === 'REPAIRABLE') return 'Báo cáo có thể sửa chữa';
   return value.toUpperCase() === 'INSPECTION_PASS' ? 'Báo cáo kiểm định' : value;
 };
 
 const STATUS_GUIDANCE = {
   PENDING: 'Chờ kỹ thuật viên nhận và kiểm định đàn.',
   INSPECTING: 'Kỹ thuật viên đang kiểm định. Kết quả và đề xuất linh kiện sẽ xuất hiện trong báo cáo.',
+  REWORK_REQUESTED: 'Đã gửi yêu cầu sửa lại cho kỹ thuật viên. Báo cáo mới sẽ xuất hiện sau khi kỹ thuật viên gửi.',
   PENDING_REVIEW: 'Xem báo cáo mới nhất và kiểm tra linh kiện trước khi duyệt.',
+  REPORT_SUBMITTED: 'Báo cáo kiểm định đã được ghi nhận để theo dõi tiến độ sửa chữa.',
   APPROVED: 'Báo cáo đã được duyệt. Chờ bàn giao linh kiện cho kỹ thuật viên.',
   IN_PROGRESS: 'Theo dõi số lượng thực dùng, hoàn dư và các đề xuất bổ sung trong quá trình sửa.',
   PENDING_QA: 'Kỹ thuật viên đã gửi kết quả. Kiểm tra đối chiếu linh kiện trước khi nghiệm thu.',
@@ -106,7 +113,10 @@ export default function RepairDetail() {
   const { repairOrderId } = useParams();
   const navigate = useNavigate();
   const currentUser = getCurrentUser();
+  const now = useRepairClock();
+  const canResolveDeadline = ['BUSINESS_OWNER', 'OWNER'].includes(String(currentUser?.roleCode || currentUser?.role || '').toUpperCase());
   const canViewHistory = ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(String(currentUser?.roleCode || currentUser?.role || '').toUpperCase());
+  const [deadlineRevision, setDeadlineRevision] = useState(0);
   const [order, setOrder] = useState(null);
   const [parts, setParts] = useState([]);
   const [cost, setCost] = useState(null);
@@ -119,9 +129,7 @@ export default function RepairDetail() {
   const [error, setError] = useState("");
 
   // Modals state
-  const [showCancelModal, setShowCancelModal] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [cancelReason, setCancelReason] = useState("");
   const [showWarningModal, setShowWarningModal] = useState(false);
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
@@ -217,7 +225,7 @@ export default function RepairDetail() {
 
     loadDetail();
     return () => { active = false; };
-  }, [repairOrderId]);
+  }, [repairOrderId, deadlineRevision]);
 
   const isUnrepairableOrder = useMemo(() => {
     if (!order) return false;
@@ -235,7 +243,7 @@ export default function RepairDetail() {
   const handleApproveUnrepairableOrder = async () => {
     const confirmed = await modal.confirm({
       title: "Duyệt báo cáo không thể sửa chữa",
-      message: "Bạn có chắc chắn muốn duyệt kết luận không thể sửa chữa? Sau khi xác nhận, tình trạng đàn sẽ chuyển thành “Không thể sửa chữa” và trạng thái chuyển sang “Chờ thanh lý”.",
+      message: "Bạn có chắc chắn muốn duyệt kết luận không thể sửa chữa? Sau khi xác nhận, đàn sẽ được chuyển vào khu thanh lý.",
       variant: "danger",
       confirmText: "Xác nhận duyệt",
       cancelText: "Quay lại",
@@ -251,7 +259,7 @@ export default function RepairDetail() {
         }
       );
       await modal.alert(
-        "Đã duyệt báo cáo. Tình trạng đàn đã chuyển thành “Không thể sửa chữa” và trạng thái chuyển sang “Chờ thanh lý”.",
+        "Đã duyệt báo cáo và chuyển đàn vào khu thanh lý.",
         "Duyệt báo cáo thành công",
         { variant: "success" }
       );
@@ -329,6 +337,7 @@ export default function RepairDetail() {
   const activeDetail = useMemo(() => {
     if (!order?.details?.length) return null;
     const newestFirst = [...order.details].sort((a, b) => b.repairDetailId - a.repairDetailId);
+    if (newestFirst[0].repairType === 'REPAIRABLE') return newestFirst[0];
     return newestFirst.find(d => ["PENDING", "INSPECTING", "PENDING_REVIEW"].includes(d.status))
       || newestFirst[0];
   }, [order]);
@@ -1113,68 +1122,6 @@ export default function RepairDetail() {
     }
   };
 
-  // Thực thi hủy đơn sửa chữa theo yêu cầu nghiệp vụ
-  const executeCancelOrder = async () => {
-    setSubmitting(true);
-    try {
-      const outbound = repairOutboundService.getByRepairOrderId(order.repairOrderId, activeDetail?.repairDetailId, order);
-      const isPicked = order.isMaterialsIssued || ['IN_PROGRESS', 'PENDING_QA'].includes(order.status);
-
-      let cancelTypeNote = "";
-      let syncOutbound = () => {};
-      if (outbound) {
-        if (!isPicked) {
-          // Trước khi KTV nhận: Xóa lịch sử đơn xuất này khỏi quản lý xuất kho
-          syncOutbound = () => repairOutboundService.removeByRepairOrderId(order.repairOrderId, activeDetail?.repairDetailId);
-          cancelTypeNote = "[Hủy khi KTV chưa nhận hàng - Đã xóa lịch sử đơn xuất kho]";
-        } else {
-          // Sau khi KTV đã nhận, linh kiện được ghi nhận đã dùng/hao hụt và không hoàn kho.
-          syncOutbound = () => repairOutboundService.cancelWithWasted(order.repairOrderId, cancelReason, activeDetail?.repairDetailId);
-          cancelTypeNote = "[Hủy đơn sau khi KTV đã lấy linh kiện: KTV báo cáo ĐÃ DÙNG - Ghi nhận hao hụt]";
-        }
-      }
-
-      const noteParts = [
-        order.notes ? order.notes : '',
-        cancelTypeNote,
-        cancelReason.trim() ? `[Lý do hủy đơn]: ${cancelReason.trim()}` : ''
-      ].filter(Boolean).join('\n\n');
-
-      await repairService.updateOrder(order.repairOrderId, {
-        technicianId: order.technicianId,
-        status: "CANCELLED",
-        notes: noteParts
-      });
-      syncOutbound();
-
-      // Gửi thông báo hủy đơn đến Kỹ thuật viên
-      try {
-        const instSerial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
-        const instName = [order.brandName, order.modelName].filter(Boolean).join(" ") || "Đàn piano";
-        notificationService.add({
-          dedupKey: `repair_order_cancelled_${order.repairOrderId}`,
-          type: "REPAIR_ORDER_CANCELLED",
-          role: "REPAIR_TECHNICIAN",
-          targetUserId: order.technicianId,
-          targetUsername: order.technicianUsername || null,
-          title: "Phiếu kiểm định đã bị hủy",
-          desc: `Phiếu kiểm định #${order.repairOrderId} (${instName} - Serial: ${instSerial}) đã bị Owner hủy${cancelReason.trim() ? `. Lý do: ${cancelReason.trim()}` : "."}`,
-          time: "Vừa xong",
-          data: { repairOrderId: order.repairOrderId, instrumentId: order.instrumentId, technicianId: order.technicianId },
-        });
-      } catch (notifErr) {
-        console.warn("Lỗi gửi thông báo hủy đơn sửa chữa:", notifErr);
-      }
-
-      setShowCancelModal(false);
-      window.location.reload();
-    } catch (err) {
-      alert(apiErrorMessage(err, "Không thể hủy đơn sửa chữa."));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleApproveQA = async () => {
     // QA chỉ được duyệt sau khi KTV đã chủ động chốt tiêu hao của đúng đợt
     // sửa hiện tại. Không tự động lấy số cấp phát làm số thực dùng vì điều đó
@@ -1260,7 +1207,7 @@ export default function RepairDetail() {
       const updatedOrder = await repairService.updateOrder(order.repairOrderId, {
         technicianId: order.technicianId,
         status: "INSPECTING",
-        notes: (order.notes ? order.notes + "\n" : "") + "[Yêu cầu sửa lại]: " + reason.trim()
+        notes: (order.notes ? order.notes + "\n" : "") + REWORK_REQUEST_MARKER + " " + reason.trim()
       });
 
       // Gửi thông báo yêu cầu sửa lại đến Kỹ thuật viên phụ trách
@@ -1283,7 +1230,7 @@ export default function RepairDetail() {
       }
 
       await modal.alert(
-        "Đã gửi yêu cầu sửa chữa lại đến Kỹ thuật viên. Đơn sửa chữa đã chuyển về trạng thái Đang kiểm định.",
+        "Đã gửi yêu cầu sửa lại cho kỹ thuật viên. Trạng thái đơn là Yêu cầu sửa lại.",
         "Gửi yêu cầu thành công",
         { variant: "success" }
       );
@@ -1299,8 +1246,9 @@ export default function RepairDetail() {
     }
   };
 
-  const canCancel = order && !["COMPLETED", "UNREPAIRABLE", "CANCELLED"].includes(order.status);
-  const isCancelDisabled = String(order?.status || "").toUpperCase() === "IN_PROGRESS";
+
+  const displayStatus = order ? getRepairDisplayStatus(order) : '';
+  const needsReview = ['PENDING_REVIEW', 'PENDING_QA'].includes(displayStatus);
 
   return (
     <div className="personnel-layout">
@@ -1324,8 +1272,8 @@ export default function RepairDetail() {
                   <div className="repair-detail-icon"><Wrench size={26} /></div>
                   <div>
                     <span>CHI TIẾT ĐƠN SỬA CHỮA</span>
-                    <div className="repair-detail-titleline"><h1>Đơn #{order.repairOrderId}</h1>
-                      <span className={`repair-detail-status repair-detail-status-${order.status?.toLowerCase()}`}>{STATUS_LABELS[order.status] || order.status}</span>
+                    <div className="repair-detail-titleline"><h1>{order.repairAssignmentId ? `Đơn SC-${order.repairAssignmentId}` : `Đơn #${order.repairOrderId}`}</h1>
+                      <span className={`repair-detail-status repair-detail-status-${displayStatus === 'REPORT_SUBMITTED' ? 'approved' : displayStatus?.toLowerCase()}`}>{STATUS_LABELS[displayStatus] || displayStatus}</span>
                       {order.isSourceCancelled && order.status !== 'CANCELLED' && <span className="repair-detail-status repair-detail-status-cancelled">Đã hủy</span>}
                       {order.isSourceCancelled && order.canContinueAfterCancellation
                         && !['COMPLETED', 'CANCELLED', 'UNREPAIRABLE'].includes(order.status)
@@ -1383,7 +1331,7 @@ export default function RepairDetail() {
                           <X size={16} /> Từ chối (Yêu cầu kiểm định lại)
                         </button>
                       </div>
-                    ) : (
+                    ) : (isNoRepairNeededReport || activeDetail?.repairType === 'MATERIAL_SUPPLEMENT') && (
                       <button 
                         onClick={isNoRepairNeededReport ? handleApproveNoRepairNeeded : handleApproveInspectionClick} 
                         disabled={submitting || hasStockShortage}
@@ -1403,7 +1351,7 @@ export default function RepairDetail() {
                           fontSize: '13px'
                         }}
                       >
-                        <CheckCircle size={16} /> {isNoRepairNeededReport ? 'Duyệt hoàn thành' : activeDetail?.repairType === 'MATERIAL_SUPPLEMENT' ? 'Duyệt cấp bổ sung linh kiện' : 'Duyệt kiểm định để sửa chữa'}
+                        <CheckCircle size={16} /> {isNoRepairNeededReport ? 'Duyệt hoàn thành' : 'Duyệt cấp bổ sung linh kiện'}
                       </button>
                     )
                   )}
@@ -1453,50 +1401,25 @@ export default function RepairDetail() {
                     </div>
                   )}
 
-                  {/* Nút Hủy đơn sửa chữa */}
-                  {canCancel && (
-                    <button 
-                      type="button"
-                      onClick={() => setShowCancelModal(true)} 
-                      disabled={isCancelDisabled}
-                      title={isCancelDisabled ? "Không thể hủy đơn khi kỹ thuật viên đang sửa chữa" : undefined}
-                      style={{ 
-                        padding: '8px 16px', 
-                        background: isCancelDisabled ? '#f1f5f9' : '#fff',
-                        color: isCancelDisabled ? '#94a3b8' : '#b91c1c',
-                        border: `1px solid ${isCancelDisabled ? '#e2e8f0' : '#fecaca'}`,
-                        borderRadius: '6px', 
-                        cursor: isCancelDisabled ? 'not-allowed' : 'pointer',
-                        opacity: isCancelDisabled ? 0.7 : 1,
-                        display: 'flex', 
-                        alignItems: 'center', 
-                        gap: '6px', 
-                        fontWeight: 'bold',
-                        fontSize: '13px'
-                      }}
-                    >
-                      <XCircle size={16} /> Hủy đơn sửa chữa
-                    </button>
-                  )}
                 </div>
               </section>
 
+              {canResolveDeadline && <RepairDeadlinePanel key={order.repairAssignmentId} order={order} owner now={now}
+                onChanged={() => setDeadlineRevision(revision => revision + 1)} />}
               <section className="repair-summary-grid">
-                <article><UserRound size={19} /><span>Kỹ thuật viên</span><strong>{order.technicianUsername || "Chưa phân công"}</strong></article>
+                <article>
+                  <UserRound size={19} />
+                  <span>Kỹ thuật viên</span>
+                  <strong>{order.technicianName?.trim() || order.technicianUsername || "Chưa phân công"}</strong>
+                </article>
                 <article><CalendarDays size={19} /><span>Ngày bắt đầu</span><strong>{formatDate(order.startDate)}</strong></article>
-                <article><CalendarDays size={19} /><span>{order.status === 'COMPLETED' ? 'Ngày hoàn thành' : 'Hạn hoàn thành dự kiến'}</span><strong>{formatDate(order.completionDate)}</strong></article>
+                {(order.status === 'COMPLETED' || !order.deadline) && <article><CalendarDays size={19} /><span>{order.status === 'COMPLETED' ? 'Ngày hoàn thành' : 'Hạn hoàn thành dự kiến'}</span><strong>{formatDate(order.completionDate)}</strong></article>}
                 <article><ClipboardList size={19} /><span>Số hạng mục</span><strong>{order.details?.length || 0}</strong></article>
               </section>
 
-              <div className={`repair-status-guidance ${['PENDING_REVIEW', 'PENDING_QA'].includes(order.status) ? 'needs-review' : ''}`} role="status">
-                <ClipboardList size={18} /><div><strong>{['PENDING_REVIEW', 'PENDING_QA'].includes(order.status) ? 'Cần bạn xem xét' : 'Tiến độ xử lý'}</strong><p>{STATUS_GUIDANCE[order.status] || STATUS_LABELS[order.status]}</p></div>
+              <div className={`repair-status-guidance ${needsReview ? 'needs-review' : ''}`} role="status">
+                <ClipboardList size={18} /><div><strong>{needsReview ? 'Cần bạn xem xét' : 'Tiến độ xử lý'}</strong><p>{STATUS_GUIDANCE[displayStatus] || STATUS_LABELS[displayStatus]}</p></div>
               </div>
-
-              <nav className="repair-detail-nav" aria-label="Các mục trong đơn sửa chữa">
-                <a href="#repair-reports"><ClipboardList size={16} /> Báo cáo <span>{order.details?.length || 0}</span></a>
-                {allPickingSlips.some(slip => slip.items?.length) && <a href="#repair-picking"><Truck size={16} /> Phiếu xuất</a>}
-                <a href="#repair-costs"><ClipboardList size={16} /> Chi phí</a>
-              </nav>
 
               <div className="repair-review-warning"><RepairReviewWarning order={order} /></div>
 
@@ -1528,11 +1451,16 @@ export default function RepairDetail() {
                       const requestNote = index === 0
                         ? (inspectionRequestHistory.initialRequest || detail.notes || '')
                         : (inspectionRequestHistory.rejectionReasons[index - 1] || order.details[index - 1]?.notes || '');
+                      const materialsIssued = detail.status === 'APPROVED' && (
+                        repairMaterials.some(material => Number(material.repairDetailId) === Number(detail.repairDetailId))
+                        || (isLatestReport && order.isMaterialsIssued && detailParts.some(part => part.sparePartId != null))
+                      );
+                      const reportStatus = index > 0 && detail.status === 'APPROVED' ? 'REPORT_SUBMITTED' : detail.status;
                       const displayedDetailStatus = rejectedByOwner
                         ? 'Đã từ chối (Yêu cầu kiểm định lại)'
                         : alreadyInspected
                           ? 'Đã kiểm định'
-                          : (STATUS_LABELS[detail.status] || detail.status);
+                          : materialsIssued ? 'Đã xuất LK' : (STATUS_LABELS[reportStatus] || reportStatus);
                       return (
                         <article className={`repair-work-card ${isLatestReport ? 'is-latest' : 'is-historical'}`} key={detail.repairDetailId}>
                           <div className="repair-work-index">{index + 1}</div>
@@ -1550,14 +1478,14 @@ export default function RepairDetail() {
                                   <span style={{ fontSize: '11px', background: '#dbeafe', color: '#1d4ed8', padding: '2px 8px', borderRadius: '4px', fontWeight: 'bold', marginLeft: 8 }}>
                                     Mới nhất
                                   </span>
-                                ) : (
+                                ) : detailParts.length === 0 && (
                                   <span style={{ fontSize: '11px', background: '#ecfdf5', color: '#047857', padding: '2px 8px', borderRadius: '4px', fontWeight: 'bold', marginLeft: 8 }}>
-                                    {detailParts.length > 0 ? '✓ Đã duyệt & cấp LK ở lần trước' : '✓ Lần trước'}
+                                    ✓ Lần trước
                                   </span>
                                 )}
                                 <h3>{detail.description}</h3>
                               </div>
-                              <span className={`repair-work-status repair-work-status-${detail.status?.toLowerCase()}`}>
+                              <span className={`repair-work-status repair-work-status-${materialsIssued && !alreadyInspected ? 'issued' : reportStatus?.toLowerCase()}`}>
                                 {displayedDetailStatus}
                               </span>
                             </div>
@@ -1713,7 +1641,6 @@ export default function RepairDetail() {
                       </div>
 
                       <div className="repair-picking-meta-row">
-                        <div><span>Người duyệt:</span> <strong>{slip.approvedBy || "Manager"}</strong></div>
                         <div><span>Ngày tạo phiếu:</span> <strong>{formatDate(slip.createdAt)}</strong></div>
                         <div><span>Kỹ thuật viên phụ trách:</span> <strong>{order.technicianUsername || "Chưa phân công"}</strong></div>
                         <div><span>Tổng số vị trí nhặt hàng:</span> <strong>{slip.items.length} thùng/kệ</strong></div>
@@ -1723,21 +1650,21 @@ export default function RepairDetail() {
                       </div>
 
                       <div className="repair-parts-table-wrap">
-                        <table className="repair-parts-table">
-                          <thead>
-                            <tr>
+                        <table className="repair-parts-table" role="table" aria-label="Linh kiện trên phiếu xuất">
+                          <thead role="rowgroup">
+                            <tr role="row">
                               <th style={{ width: '40px' }}>STT</th>
                               <th>Linh Kiện</th>
                               <th>Mã Phụ Tùng</th>
-                              <th style={{ textAlign: 'center' }}>Số Lượng Xuất</th>
-                              <th style={{ textAlign: 'center' }}>Thực Dùng</th>
-                              <th style={{ textAlign: 'center' }}>Hoàn Kho</th>
-                              <th>Mã Thùng (Container)</th>
+                              <th>Số Lượng Xuất</th>
+                              <th>Thực Dùng</th>
+                              <th>Hoàn Kho</th>
+                              <th>Mã Thùng</th>
                               <th>Vị Trí Kệ Kho</th>
                               <th>Chỉ Dẫn &amp; Trạng Thái</th>
                             </tr>
                           </thead>
-                          <tbody>
+                          <tbody role="rowgroup">
                             {(() => {
                               const slipMaterials = repairMaterials.filter(material =>
                                 Number(material.repairDetailId) === Number(slip.repairDetailId));
@@ -1752,14 +1679,15 @@ export default function RepairDetail() {
                                 const hasReport = mat?.usedQuantity != null || item.usedQuantity != null;
                                 const usedQty = mat?.usedQuantity != null ? Number(mat.usedQuantity) : item.usedQuantity;
                                 const returnedQty = mat?.returnedQuantity != null ? Number(mat.returnedQuantity) : (item.returnedQuantity || 0);
+                                const locationLabel = formatPickingLocationLabel(item.locationCode, item.locationFull, item.locationName);
 
                                 return (
-                                  <tr key={idx}>
-                                    <td>{idx + 1}</td>
-                                    <td><strong>{item.partName}</strong></td>
-                                    <td><strong style={{ color: '#475569', letterSpacing: '0.5px' }}>{partCodeDisplay}</strong></td>
-                                    <td style={{ textAlign: 'center' }}><strong style={{ color: '#334155' }}>{issuedQty} cái</strong></td>
-                                    <td style={{ textAlign: 'center' }}>
+                                  <tr role="row" key={idx}>
+                                    <td role="cell" data-label="STT">{idx + 1}</td>
+                                    <td role="cell" data-label="Linh kiện"><strong>{item.partName}</strong></td>
+                                    <td role="cell" data-label="Mã phụ tùng"><strong style={{ color: '#475569', letterSpacing: '0.5px' }}>{partCodeDisplay}</strong></td>
+                                    <td role="cell" data-label="Số lượng xuất"><strong style={{ color: '#334155' }}>{issuedQty} cái</strong></td>
+                                    <td role="cell" data-label="Thực dùng">
                                       {hasReport ? (
                                         <strong style={{ color: usedQty > 0 ? '#1d4ed8' : '#64748b' }}>
                                           {usedQty} cái
@@ -1768,7 +1696,7 @@ export default function RepairDetail() {
                                         <span style={{ color: '#94a3b8', fontSize: '12px' }}>Chưa chốt</span>
                                       )}
                                     </td>
-                                    <td style={{ textAlign: 'center' }}>
+                                    <td role="cell" data-label="Hoàn kho">
                                       {returnedQty > 0 ? (
                                         <span style={{ 
                                           background: '#ecfdf5', 
@@ -1790,18 +1718,13 @@ export default function RepairDetail() {
                                         <span style={{ color: '#cbd5e1', fontSize: '12px' }}>—</span>
                                       )}
                                     </td>
-                                    <td>
+                                    <td role="cell" data-label="Mã thùng">
                                       <span className="repair-box-chip">
                                         📦 {item.containerName || 'Kệ chung'}
                                       </span>
                                     </td>
-                                    <td>
-                                      <div>
-                                        <strong>{item.locationCode || 'Chưa gán kệ'}</strong>
-                                        {item.locationFull && <div style={{ fontSize: '11px', color: '#64748b' }}>{item.locationFull}</div>}
-                                      </div>
-                                    </td>
-                                    <td>
+                                    <td role="cell" data-label="Vị trí kệ kho"><strong>{locationLabel}</strong></td>
+                                    <td role="cell" data-label="Chỉ dẫn & trạng thái">
                                       {returnedQty > 0 && usedQty === 0 ? (
                                         <span className="repair-deplete-badge" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
                                           ✓ Đã hoàn trả kho 100%
@@ -2214,91 +2137,7 @@ export default function RepairDetail() {
             </div>
           )}
 
-          {/* ================= MODAL XÁC NHẬN HỦY ĐƠN SỬA CHỮA ================= */}
           {showHistory && canViewHistory && order && <RepairHistoryModal repairOrderId={order.repairOrderId} onClose={() => setShowHistory(false)} />}
-
-          {showCancelModal && (() => {
-            const outbound = repairOutboundService.getByRepairOrderId(order?.repairOrderId, activeDetail?.repairDetailId, order);
-            const isPicked = order?.isMaterialsIssued || ['IN_PROGRESS', 'PENDING_QA'].includes(order?.status);
-
-            return (
-              <div className="repair-modal-overlay">
-                <div className="repair-modal-card">
-                  <div className="repair-modal-header">
-                    <h3 style={{ color: '#dc2626' }}>
-                      <XCircle size={22} color="#dc2626" />
-                      Hủy Đơn Sửa Chữa #{order.repairOrderId}
-                    </h3>
-                    <button type="button" className="repair-modal-close-btn" onClick={() => setShowCancelModal(false)}>
-                      <X size={18} />
-                    </button>
-                  </div>
-                  <div className="repair-modal-body">
-                    <p style={{ marginTop: 0 }}>
-                      Bạn có chắc chắn muốn hủy đơn sửa chữa này không? Hành động này sẽ chuyển trạng thái đơn sang <strong>ĐÃ HỦY (CANCELLED)</strong>.
-                    </p>
-
-                    {outbound && !isPicked && (
-                      <div style={{ background: '#fef3c7', border: '1px solid #fde68a', borderRadius: '8px', padding: '10px 12px', marginBottom: '14px', fontSize: '13px', color: '#92400e' }}>
-                        ℹ️ <strong>Lưu ý về xuất kho:</strong> Phiếu xuất linh kiện đang ở trạng thái <em>"Chờ repair technician nhận hàng"</em> (Kỹ thuật viên chưa lấy linh kiện). Khi hủy đơn, hệ thống sẽ <strong>tự động xóa lịch sử đơn xuất này</strong> khỏi màn hình Quản lý xuất kho.
-                      </div>
-                    )}
-
-                    {outbound && isPicked && (
-                      <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '12px 14px', marginBottom: '14px' }}>
-                        <strong style={{ display: 'block', fontSize: '13px', color: '#1e293b', marginBottom: '8px' }}>
-                          ⚠️ Kỹ thuật viên đã nhận linh kiện khỏi kho
-                        </strong>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '13px', color: '#334155' }}>
-                            <AlertTriangle size={17} color="#b91c1c" style={{ flexShrink: 0, marginTop: '2px' }} />
-                            <div>
-                              <strong style={{ color: '#b91c1c' }}>Linh kiện được ghi nhận ĐÃ DÙNG</strong>
-                              <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
-                                Đơn xuất sẽ chuyển sang trạng thái: <strong>"Hủy sửa chữa và hao hụt linh kiện"</strong> (Linh kiện không hoàn lại kho).
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    <div style={{ marginTop: 14 }}>
-                      <label style={{ display: 'block', fontWeight: 700, fontSize: '13px', marginBottom: '6px' }}>
-                        Lý do hủy đơn (tùy chọn):
-                      </label>
-                      <textarea
-                        rows="3"
-                        className="repair-form-textarea"
-                        placeholder="Nhập lý do hủy (ví dụ: Khách đổi ý, đàn không đủ điều kiện phục hồi...)"
-                        value={cancelReason}
-                        onChange={(e) => setCancelReason(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div className="repair-modal-footer">
-                    <button 
-                      type="button" 
-                      className="repair-btn-secondary" 
-                      onClick={() => setShowCancelModal(false)}
-                      disabled={submitting}
-                    >
-                      Đóng
-                    </button>
-                    <button 
-                      type="button" 
-                      className="repair-btn-primary" 
-                      style={{ background: '#dc2626' }}
-                      onClick={executeCancelOrder}
-                      disabled={submitting}
-                    >
-                      {submitting ? "Đang hủy đơn..." : "Xác nhận hủy đơn"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
 
         </div>
       </main>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   ClipboardCheck,
@@ -38,9 +38,14 @@ import { warehouseLocationService } from "../../api/masterDataService.js";
 import sparePartService from "../../api/sparePartService.js";
 import { getInventoryInspectionProgress } from "../../services/inventoryInspectionProgress";
 import { formatDateTime } from "../../utils/dateUtils";
+import { isTaskOverdue } from "../../utils/inventoryAuditDeadline.js";
+import InstrumentLocationTrace from "../../components/inventory/InstrumentLocationTrace.jsx";
+import { getLocationTraceState, isInstrumentInspectionComplete } from "../../services/inventoryLocationTrace.js";
 import { changeInspectionStatus, changeInspectionQuantity, getExpectedQuantity, isInspectionResultValid,
   getInspectionUnit, getInspectionInstrumentDetails, groupInspectionLocations } from "../../services/inventoryInspectionRules.js";
 import "./InventoryTaskStaff.css";
+import "../inventory/InventoryAuditResponsive.css";
+import "./InventoryTaskWorkbench.css";
 
 function InspectionStatusSelect({ value, onChange, disabled, label, expectedQuantity, accessory = false }) {
   const legacyAccessoryStatus = accessory && ['damaged', 'damaged_box', 'lost'].includes(value);
@@ -77,13 +82,6 @@ const getActualContainerCountFromStatuses = (location, results) => {
 const getInspectionDraftKey = (taskId, user) => {
   const userId = user?.userId || user?.id || user?.username || "warehouse-staff";
   return `inventory-audit-draft:${userId}:${taskId}`;
-};
-
-const isTaskOverdue = (task) => {
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  return Boolean(task?.deadline && task.deadline < today
-    && !["approved", "completed", "cancelled", "canceled"].includes(task.status));
 };
 
 const readInspectionDraft = (taskId, user) => {
@@ -131,15 +129,24 @@ export default function InventoryTaskStaff() {
   const [search, setSearch] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isConfirmingSubmit, setIsConfirmingSubmit] = useState(false);
+  const [extensionReason, setExtensionReason] = useState("");
+  const [extensionError, setExtensionError] = useState("");
+  const [isRequestingExtension, setIsRequestingExtension] = useState(false);
+  const [deadlineClock, setDeadlineClock] = useState(Date.now());
   const [syncError, setSyncError] = useState("");
   const [activeLocationId, setActiveLocationId] = useState("");
   const [showTaskList, setShowTaskList] = useState(false);
+  const inspectionAreaRef = useRef(null);
+  const openInspectionLocation = (locationId) => {
+    setActiveLocationId(String(locationId));
+    inspectionAreaRef.current?.scrollIntoView({ block: "start" });
+  };
 
   const [liveLocations, setLiveLocations] = useState([]);
   const [liveSpareParts, setLiveSpareParts] = useState([]);
 
   // Inspection form states for the currently selected task
-  // instrumentResults: { [instId]: { conditionStatus: 'normal' | 'damaged' | 'lost', note: '' } }
+  // instrumentResults: { [instId]: { conditionStatus: 'normal' | 'damaged' | 'wrong_location', note: '' } }
   const [instrumentResults, setInstrumentResults] = useState({});
 
   // containerResults: { [containerId]: { status: 'good' | 'shortage' | 'damaged_box' | 'lost', actualQuantity: number, note: '' } }
@@ -150,6 +157,7 @@ export default function InventoryTaskStaff() {
 
   const [generalNote, setGeneralNote] = useState("");
   const [initializedDraftTaskId, setInitializedDraftTaskId] = useState("");
+  const [draftSaved, setDraftSaved] = useState(false);
 
   // Load and refresh tasks
   const refreshData = () => {
@@ -216,7 +224,21 @@ export default function InventoryTaskStaff() {
   }, [myTasks, selectedTaskId]);
 
   // Must be initialized before effects and handlers that reference it.
-  const isReadOnly = ["submitted", "approved", "completed"].includes(selectedTask?.status);
+  const pendingExtension = selectedTask?.extensionRequest?.status === "pending";
+  const isReportReadOnly = ["submitted", "approved", "completed"].includes(selectedTask?.status);
+  const isReadOnly = isReportReadOnly || pendingExtension || isRequestingExtension;
+  const selectedTaskOverdue = isTaskOverdue(selectedTask, new Date(deadlineClock));
+  const awaitingReview = selectedTaskOverdue || pendingExtension;
+
+  useEffect(() => {
+    const timer = setInterval(() => setDeadlineClock(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    setExtensionReason("");
+    setExtensionError("");
+  }, [selectedTask?.id]);
 
   const selectedReport = useMemo(() => {
     if (!selectedTask) return null;
@@ -227,14 +249,18 @@ export default function InventoryTaskStaff() {
   useEffect(() => {
     if (!selectedTask) return;
     setActiveLocationId("");
+    setDraftSaved(false);
 
     // If report exists (already submitted or approved), load its data
     if (selectedReport) {
-      setInitializedDraftTaskId("");
-      setInstrumentResults(selectedReport.instrumentResults || {});
-      setContainerResults(selectedReport.containerResults || {});
-      setLocationSummaries(selectedReport.locationSummaries || {});
-      setGeneralNote(selectedReport.generalNote || "");
+      const savedDraft = readInspectionDraft(selectedTask.id, currentUser);
+      const recheckDraft = !isReportReadOnly && savedDraft?.recheckRequestedAt === (selectedTask.rejectedAt || null) ? savedDraft : null;
+      const initial = (pendingExtension ? selectedTask.extensionRequest.draft : recheckDraft) || selectedReport;
+      setInitializedDraftTaskId(isReportReadOnly ? "" : String(selectedTask.id));
+      setInstrumentResults(initial.instrumentResults || {});
+      setContainerResults(initial.containerResults || {});
+      setLocationSummaries(initial.locationSummaries || {});
+      setGeneralNote(initial.generalNote || "");
     } else {
       // New or in-progress inspection: initialize default values
       const initInst = {};
@@ -266,7 +292,8 @@ export default function InventoryTaskStaff() {
         };
       });
 
-      const savedDraft = readInspectionDraft(selectedTask.id, currentUser);
+      const savedDraft = pendingExtension ? selectedTask.extensionRequest.draft
+        : readInspectionDraft(selectedTask.id, currentUser) || selectedTask.extensionRequest?.draft;
 
       setInstrumentResults({ ...initInst, ...(savedDraft?.instrumentResults || {}) });
       setContainerResults({ ...initCont, ...(savedDraft?.containerResults || {}) });
@@ -275,11 +302,11 @@ export default function InventoryTaskStaff() {
       setInitializedDraftTaskId(String(selectedTask.id));
 
       // If pending, mark as in_progress
-      if (selectedTask.status === "pending") {
+      if (selectedTask.status === "pending" && !pendingExtension) {
         inventoryAuditService.startTask(selectedTask.id).catch(() => setSyncError("Không thể cập nhật trạng thái nhiệm vụ kiểm kê."));
       }
     }
-  }, [selectedTask?.id, selectedReport?.id]);
+  }, [selectedTask?.id, selectedReport?.id, selectedTask?.rejectedAt]);
 
   // Persist an in-progress inspection per user and task so work can resume after interruption.
   useEffect(() => {
@@ -289,12 +316,15 @@ export default function InventoryTaskStaff() {
       localStorage.setItem(getInspectionDraftKey(selectedTask.id, currentUser), JSON.stringify({
         version: 1,
         savedAt: new Date().toISOString(),
+        recheckRequestedAt: selectedTask.rejectedAt || null,
         instrumentResults,
         containerResults,
         locationSummaries,
         generalNote,
       }));
+      setDraftSaved(true);
     } catch (error) {
+      setDraftSaved(false);
       console.warn("Không thể lưu bản nháp kiểm kê:", error);
     }
   }, [selectedTask?.id, isReadOnly, initializedDraftTaskId, currentUser, instrumentResults, containerResults, locationSummaries, generalNote]);
@@ -510,6 +540,7 @@ export default function InventoryTaskStaff() {
       [instId]: {
         ...(prev[instId] || {}),
         conditionStatus: safeStatus,
+        locationTrace: safeStatus === "wrong_location" ? prev[instId]?.locationTrace : undefined,
       },
     }));
   };
@@ -564,13 +595,14 @@ export default function InventoryTaskStaff() {
 
   // Inspection Stats Summary
   const inspectionSummary = useMemo(() => {
-    if (!selectedTask) return { totalInst: 0, inspected: 0, normal: 0, damaged: 0, newDamaged: 0, lost: 0, boxIssues: 0 };
+    if (!selectedTask) return { totalInst: 0, inspected: 0, normal: 0, damaged: 0, newDamaged: 0, misplaced: 0, foundElsewhere: 0, boxIssues: 0 };
 
     let totalInst = 0;
     let normal = 0;
     let damaged = 0;
     let newDamaged = 0;
-    let lost = 0;
+    let misplaced = 0;
+    let foundElsewhere = 0;
     let inspected = 0;
 
     groupedLocations.forEach((loc) => {
@@ -580,9 +612,13 @@ export default function InventoryTaskStaff() {
         const status = res?.conditionStatus;
         const isNew = String(item.condition || "").toLowerCase() === "new" || String(item.condition || "").toLowerCase().includes("mới");
 
-        if (status === "lost") {
-          lost += 1;
-          inspected += 1;
+        if (status === "wrong_location" || status === "lost") {
+          const trace = getLocationTraceState(res.locationTrace, item.instrumentId || item.id);
+          if (trace.complete) {
+            if (trace.outcome === "found") foundElsewhere += 1;
+            else misplaced += 1;
+            inspected += 1;
+          }
         } else if (status === "damaged" && isNew) {
           damaged += 1;
           newDamaged += 1;
@@ -605,11 +641,15 @@ export default function InventoryTaskStaff() {
       }
     });
 
-    return { totalInst, inspected, normal, damaged, newDamaged, lost, boxIssues };
+    return { totalInst, inspected, normal, damaged, newDamaged, misplaced, foundElsewhere, boxIssues };
   }, [selectedTask, instrumentResults, groupedLocations, locationSummaries]);
 
   const progress = useMemo(() => getInventoryInspectionProgress(groupedLocations, instrumentResults, containerResults, locationSummaries),
     [groupedLocations, instrumentResults, containerResults, locationSummaries]);
+  const isInspectionComplete = groupedLocations.length > 0
+    && progress.completedLocations === groupedLocations.length
+    && progress.completedChecks === progress.totalChecks;
+  // The task supplies the selectable locations; the catalog only fills in their labels.
   const locationGroups = useMemo(() => groupInspectionLocations(groupedLocations, liveLocations), [groupedLocations, liveLocations]);
   const orderedLocations = locationGroups.flatMap(group => group.aisles.flatMap(aisle => aisle.locations));
   const activeLocation = orderedLocations.find(loc => String(loc.locationId) === String(activeLocationId)) || orderedLocations[0];
@@ -621,11 +661,43 @@ export default function InventoryTaskStaff() {
   const nextIncompleteLocation = orderedLocations.find(loc => !progress.byLocation[String(loc.locationId)]?.isComplete
     && String(loc.locationId) !== String(activeLocation?.locationId));
 
+  const handleRequestExtension = async () => {
+    if (!selectedTask || isReadOnly || pendingExtension || isRequestingExtension) return;
+    const reason = extensionReason.trim();
+    if (!reason || reason.length > 500) {
+      setExtensionError("Vui lòng nhập lý do xin gia hạn, tối đa 500 ký tự.");
+      return;
+    }
+    setExtensionError("");
+    setIsRequestingExtension(true);
+    try {
+      const allItems = groupedLocations.flatMap(loc => [...loc.instrumentItems, ...loc.containerItems, ...loc.accessoryItems]);
+      if (allItems.length > (selectedTask.items || []).length) {
+        await inventoryAuditService.updateTask(selectedTask.id, { items: allItems });
+      }
+      await inventoryAuditService.requestDeadlineExtension(selectedTask.id, reason, {
+        instrumentResults, containerResults, locationSummaries, generalNote,
+      });
+      setExtensionReason("");
+      refreshData();
+    } catch (error) {
+      setExtensionError(error.response?.data?.error?.message || "Không thể gửi yêu cầu gia hạn. Vui lòng thử lại.");
+    } finally {
+      setIsRequestingExtension(false);
+    }
+  };
+
   // Submit report to Manager
   const handleSubmitReport = async (e) => {
     e.preventDefault();
 
-    if (!selectedTask || isReadOnly || isSubmitting || isConfirmingSubmit) return;
+    if (!selectedTask || isReadOnly || isSubmitting || isConfirmingSubmit || !isInspectionComplete) return;
+    if (isTaskOverdue(selectedTask)) {
+      setDeadlineClock(Date.now());
+      setExtensionError("Nhiệm vụ đã quá hạn. Vui lòng gửi yêu cầu gia hạn và chờ Owner cập nhật thời hạn mới.");
+      document.getElementById('audit-extension-reason')?.focus();
+      return;
+    }
     const missingLocation = groupedLocations.find(loc => !progress.byLocation[String(loc.locationId)]?.isComplete);
     if (missingLocation) setActiveLocationId(String(missingLocation.locationId));
 
@@ -635,7 +707,7 @@ export default function InventoryTaskStaff() {
       (loc.instrumentItems || []).forEach((inst) => {
         const key = inst.instrumentId || inst.id;
         const res = instrumentResults[key];
-        if (!res?.conditionStatus || !["normal", "damaged", "lost"].includes(res.conditionStatus)) {
+        if (!isInstrumentInspectionComplete(res, key)) {
           uninspectedInsts.push(`Serial: ${inst.serialNumber || inst.inventoryNumber || "—"} (${loc.locationCode})`);
         }
       });
@@ -643,8 +715,8 @@ export default function InventoryTaskStaff() {
 
     if (uninspectedInsts.length > 0) {
       alert(
-        `Vui lòng chọn tình trạng kiểm kê cho tất cả các cây đàn trước khi gửi kết quả!\n\n` +
-        `Còn ${uninspectedInsts.length} cây đàn chưa chọn tình trạng:\n• ` +
+        `Vui lòng chọn tình trạng và hoàn tất chuỗi đối chiếu đang nhập trước khi gửi kết quả!\n\n` +
+        `Còn ${uninspectedInsts.length} đàn chưa kiểm tra xong:\n• ` +
         uninspectedInsts.slice(0, 5).join("\n• ") +
         (uninspectedInsts.length > 5 ? `\n... và ${uninspectedInsts.length - 5} cây khác` : "")
       );
@@ -713,9 +785,10 @@ export default function InventoryTaskStaff() {
     if (inspectionSummary.newDamaged > 0) {
       confirmPrompt += `⚠️ CẢNH BÁO: Có ${inspectionSummary.newDamaged} cây ĐÀN MỚI BỊ HỎNG (Quản lý duyệt sẽ tự động chuyển thành Đàn cũ - Chưa sửa chữa)\n`;
     }
-    if (inspectionSummary.lost > 0) {
-      confirmPrompt += `❌ CẢNH BÁO: Có ${inspectionSummary.lost} cây đàn BỊ MẤT\n`;
+    if (inspectionSummary.misplaced > 0) {
+      confirmPrompt += `⚠️ Có ${inspectionSummary.misplaced} đàn không tìm thấy tại vị trí lưu kho\n`;
     }
+    if (inspectionSummary.foundElsewhere > 0) confirmPrompt += `📍 Đã tìm thấy ${inspectionSummary.foundElsewhere} đàn tại vị trí khác sau đối chiếu\n`;
     if (inspectionSummary.boxIssues > 0) {
       confirmPrompt += `📦 Có ${inspectionSummary.boxIssues} kệ linh kiện bị chênh lệch số lượng thùng\n`;
     }
@@ -782,10 +855,11 @@ export default function InventoryTaskStaff() {
       try {
         const staffDisplayName = currentUser?.fullName || currentUser?.username || selectedTask.staffName || "Nhân viên kho";
         let findingsHighlight = "";
-        if (inspectionSummary.newDamaged > 0 || inspectionSummary.lost > 0 || inspectionSummary.boxIssues > 0) {
+        if (inspectionSummary.newDamaged > 0 || inspectionSummary.misplaced > 0 || inspectionSummary.foundElsewhere > 0 || inspectionSummary.boxIssues > 0) {
           const parts = [];
           if (inspectionSummary.newDamaged > 0) parts.push(`${inspectionSummary.newDamaged} đàn mới hỏng`);
-          if (inspectionSummary.lost > 0) parts.push(`${inspectionSummary.lost} đàn mất`);
+          if (inspectionSummary.misplaced > 0) parts.push(`${inspectionSummary.misplaced} đàn không tìm thấy`);
+          if (inspectionSummary.foundElsewhere > 0) parts.push(`${inspectionSummary.foundElsewhere} đàn tìm thấy ở vị trí khác`);
           if (inspectionSummary.boxIssues > 0) parts.push(`${inspectionSummary.boxIssues} kệ lệch thùng`);
           findingsHighlight = ` (Phát hiện: ${parts.join(", ")})`;
         } else {
@@ -851,25 +925,13 @@ export default function InventoryTaskStaff() {
   }
 
   return (
-    <div className="personnel-layout">
+    <div className="personnel-layout inventory-audit-page">
       <Sidebar />
 
       <main className="personnel-main">
         <Header />
 
         <div className="personnel-content stocktake-staff">
-          {/* Unified Branch Navigation Tabs */}
-          <div className="stocktake-nav-tabs">
-            <button
-              type="button"
-              className="stocktake-nav-tab active"
-              onClick={() => navigate("/staff/inventory-stocktake")}
-            >
-              <PackageCheck size={16} />
-              <span>Nhiệm vụ kiểm kê</span>
-            </button>
-          </div>
-
           {/* Heading */}
           <div className="stocktake-heading">
             <div>
@@ -961,6 +1023,7 @@ export default function InventoryTaskStaff() {
                 </div>
               ) : (
                 <form onSubmit={handleSubmitReport} className="execution-form-wrap">
+                  <div className="staff-task-overview">
                   {/* Active Task Banner */}
                   <div className="active-task-banner">
                     <div className="banner-left">
@@ -978,8 +1041,20 @@ export default function InventoryTaskStaff() {
 
                   </div>
 
+                  <section className="staff-field-progress" aria-label="Tiến độ kiểm kê">
+                    <div>
+                      <strong>{progress.completedChecks}/{progress.totalChecks} mục đã kiểm</strong>
+                      <span>{progress.completedLocations}/{groupedLocations.length} vị trí hoàn tất</span>
+                    </div>
+                    <progress max="100" value={progress.percent} aria-label="Phần trăm hoàn thành kiểm kê" />
+                    {!isReadOnly && <small className={draftSaved ? "" : "draft-warning"} role="status">
+                      {draftSaved ? "Bản nháp đã lưu trên thiết bị này · Chưa gửi quản lý" : "Bản nháp chưa lưu được trên thiết bị. Giữ màn hình mở để tránh mất dữ liệu."}
+                    </small>}
+                  </section>
+                  </div>
+
                   {/* Status Notices */}
-                  {isTaskOverdue(selectedTask) && (
+                  {selectedTaskOverdue && (
                     <div className="status-notice notice-rejected" role="alert">
                       <AlertTriangle size={18} />
                       <div>
@@ -987,10 +1062,35 @@ export default function InventoryTaskStaff() {
                         <p>
                           {selectedTask.status === "submitted"
                             ? "Kết quả đã được lưu và đang chờ Owner xác nhận."
-                            : "Kết quả đã kiểm vẫn được lưu. Vui lòng tiếp tục hoàn thành phần còn lại hoặc chờ Owner cập nhật thời hạn mới."}
+                            : "Kết quả đã kiểm vẫn được lưu nháp. Bạn cần gửi lý do xin gia hạn và chờ Owner cập nhật thời hạn mới để gửi kết quả."}
                         </p>
                       </div>
                     </div>
+                  )}
+                  {selectedTaskOverdue && !isReportReadOnly && (
+                    <section className="audit-extension-request" aria-labelledby="audit-extension-title">
+                      <h3 id="audit-extension-title">{pendingExtension ? "Đang chờ Owner gia hạn" : "Xin gia hạn nhiệm vụ"}</h3>
+                      {pendingExtension ? (
+                        <div role="status">
+                          <p><strong>Lý do đã gửi:</strong> {selectedTask.extensionRequest.reason}</p>
+                          <p>Gửi lúc {formatDateTime(selectedTask.extensionRequest.requestedAt)}. Kết quả đã có được giữ lại trong thời gian chờ xem xét.</p>
+                        </div>
+                      ) : (
+                        <>
+                          <label htmlFor="audit-extension-reason">Lý do xin gia hạn <span aria-hidden="true">*</span></label>
+                          <textarea id="audit-extension-reason" rows={3} maxLength={500} required
+                            value={extensionReason} disabled={isRequestingExtension}
+                            aria-invalid={Boolean(extensionError)} aria-describedby={extensionError ? "audit-extension-error" : undefined}
+                            placeholder="Nêu lý do chưa hoàn thành kiểm kê đúng thời hạn..."
+                            onChange={event => { setExtensionReason(event.target.value); setExtensionError(""); }} />
+                          <button type="button" className="stocktake-primary-btn" disabled={isRequestingExtension}
+                            onClick={handleRequestExtension}>
+                            <Send size={16} /> {isRequestingExtension ? "Đang gửi..." : "Gửi Owner yêu cầu gia hạn"}
+                          </button>
+                        </>
+                      )}
+                      {extensionError && <p id="audit-extension-error" role="alert" className="text-danger">{extensionError}</p>}
+                    </section>
                   )}
                   {selectedTask.status === "submitted" && (
                     <div className="status-notice notice-submitted">
@@ -998,6 +1098,7 @@ export default function InventoryTaskStaff() {
                       <div>
                         <strong>Báo cáo đã được gửi và đang chờ Owner duyệt</strong>
                         <p>Bạn đang ở chế độ xem lại kết quả đã nộp. Không thể chỉnh sửa cho đến khi Quản lý có phản hồi.</p>
+                        {selectedReport?.isPartial && <p>Owner đã từ chối gia hạn. Hệ thống tự động gửi các kết quả đã kiểm kê; những mục chưa kiểm vẫn được ghi nhận là chưa kiểm tra.</p>}
                       </div>
                     </div>
                   )}
@@ -1026,7 +1127,7 @@ export default function InventoryTaskStaff() {
                   <section className="staff-location-navigator" aria-label="Chọn vị trí kiểm kê">
                     <div className="staff-section-heading">
                       <h3>Kiểm tra từng vị trí</h3>
-                      {nextIncompleteLocation && <button type="button" className="staff-text-action" onClick={() => setActiveLocationId(String(nextIncompleteLocation.locationId))}>
+                      {nextIncompleteLocation && <button type="button" className="staff-text-action" onClick={() => openInspectionLocation(nextIncompleteLocation.locationId)}>
                         Đến vị trí chưa xong <ChevronRight size={15} />
                       </button>}
                     </div>
@@ -1065,7 +1166,7 @@ export default function InventoryTaskStaff() {
                           {activeAisle?.locations.map(loc => {
                             const itemProgress = progress.byLocation[String(loc.locationId)];
                             return <option key={loc.locationId} value={String(loc.locationId)}>
-                              {loc.positionLabel} · {loc.locationCode} · {itemProgress.isComplete ? "Hoàn tất" : `${itemProgress.completed}/${itemProgress.total} mục`}
+                              {loc.positionLabel} · {itemProgress.isComplete ? "Hoàn tất" : `${itemProgress.completed}/${itemProgress.total} mục`}
                             </option>;
                           })}
                         </select>
@@ -1074,7 +1175,7 @@ export default function InventoryTaskStaff() {
                   </section>
 
                   {/* Keep inspection state for every location while showing one work area. */}
-                  <div className="inspection-locations-container">
+                  <div className="inspection-locations-container" ref={inspectionAreaRef}>
                     {(activeLocation ? [activeLocation] : []).map((loc) => {
                       const isInstLoc = loc.locationType === "INSTRUMENT";
                       const isAccLoc = loc.locationType === "ACCESSORY" || (loc.accessoryItems && loc.accessoryItems.length > 0);
@@ -1090,6 +1191,10 @@ export default function InventoryTaskStaff() {
                               </span>
                               <h3>{loc.locationCode}<small>{loc.locationName || "Vị trí kho"}</small></h3>
                               <span className="zone-pill">Khu: {loc.zone || "—"}</span>
+                              <span className={`staff-location-completion ${progress.byLocation[String(loc.locationId)]?.isComplete ? "is-complete" : ""}`}>
+                                {progress.byLocation[String(loc.locationId)]?.isComplete ? <CheckCircle2 size={16} /> : <ClipboardCheck size={16} />}
+                                {progress.byLocation[String(loc.locationId)]?.completed}/{progress.byLocation[String(loc.locationId)]?.total} mục
+                              </span>
                             </div>
 
                             {/* For spare part locations: check if enough containers at this location */}
@@ -1101,6 +1206,10 @@ export default function InventoryTaskStaff() {
                                   <span>Thực tế:</span>
                                   <input
                                     type="number"
+
+                                    inputMode="numeric"
+
+                                    step="1"
                                     min="0"
                                     readOnly
                                     placeholder="Tự động"
@@ -1167,14 +1276,13 @@ export default function InventoryTaskStaff() {
                                       // Đàn cũ không có trường hợp bị hỏng
                                       const isDamaged = isNew && res.conditionStatus === "damaged";
                                       const details = getInspectionInstrumentDetails(inst);
-                                      const isLost = res.conditionStatus === "lost";
+                                      const isMisplaced = res.conditionStatus === "wrong_location" || res.conditionStatus === "lost";
                                       const isNormal = res.conditionStatus === "normal";
                                       const isUnselected = !res.conditionStatus;
 
                                       return (
-                                        <tr
-                                          key={key}
-                                          className={`inst-row ${isDamaged ? "row-damaged" : ""} ${isLost ? "row-lost" : ""} ${isUnselected ? "row-unselected" : ""}`}
+                                        <Fragment key={key}><tr
+                                          className={`inst-row ${isDamaged ? "row-damaged" : ""} ${isMisplaced ? "row-misplaced" : ""} ${isUnselected ? "row-unselected" : ""}`}
                                         >
                                           <td data-label="Đàn cần kiểm tra">
                                             <div className="inst-name-cell">
@@ -1199,7 +1307,7 @@ export default function InventoryTaskStaff() {
                                                 className={`cond-btn btn-normal ${isNormal ? "active" : ""}`}
                                                 onClick={() => setInstrumentCondition(key, "normal")}
                                               >
-                                                <CheckCircle2 size={16} aria-hidden="true" /> Bình thường
+                                                <CheckCircle2 size={16} aria-hidden="true" /> Đúng vị trí
                                               </button>
 
                                               {/* Chỉ đàn mới mới có trường hợp bị hỏng */}
@@ -1218,11 +1326,11 @@ export default function InventoryTaskStaff() {
                                               <button
                                                 type="button"
                                                 disabled={isReadOnly}
-                                                aria-pressed={isLost}
-                                                className={`cond-btn btn-lost ${isLost ? "active" : ""}`}
-                                                onClick={() => setInstrumentCondition(key, "lost")}
+                                                aria-pressed={isMisplaced}
+                                                className={`cond-btn btn-misplaced ${isMisplaced ? "active" : ""}`}
+                                                onClick={() => setInstrumentCondition(key, "wrong_location")}
                                               >
-                                                <PackageX size={16} aria-hidden="true" /> Bị mất
+                                                <MapPin size={16} aria-hidden="true" /> Không tìm thấy
                                               </button>
                                             </div>
 
@@ -1251,6 +1359,14 @@ export default function InventoryTaskStaff() {
                                             />
                                           </td>
                                         </tr>
+                                        {isMisplaced && <tr className="inspection-trace-row"><td colSpan={4}>
+                                          <InstrumentLocationTrace instrument={inst} location={loc} trace={res.locationTrace}
+                                            locations={liveLocations} readOnly={isReadOnly}
+                                            onChange={trace => setInstrumentResults(previous => ({ ...previous, [key]: {
+                                              ...previous[key], locationTrace: trace,
+                                            } }))} />
+                                        </td></tr>}
+                                        </Fragment>
                                       );
                                     })
                                   )}
@@ -1300,6 +1416,10 @@ export default function InventoryTaskStaff() {
                                           <td data-label="Số lượng thực tế *">
                                             <input
                                               type="number"
+
+                                              inputMode="numeric"
+
+                                              step="1"
                                               min="0"
                                               disabled={isReadOnly}
                                               className="qty-input"
@@ -1382,6 +1502,10 @@ export default function InventoryTaskStaff() {
                                           <td data-label="Số lượng thực tế *">
                                             <input
                                               type="number"
+
+                                              inputMode="numeric"
+
+                                              step="1"
                                               min="0"
                                               disabled={isReadOnly}
                                               className="qty-input"
@@ -1427,50 +1551,51 @@ export default function InventoryTaskStaff() {
                     })}
                   </div>
 
-                  {groupedLocations.length > 1 && <div className="staff-location-pagination">
-                    <button type="button" disabled={activeLocationIndex <= 0} onClick={() => setActiveLocationId(String(orderedLocations[activeLocationIndex - 1].locationId))}>
+                  {orderedLocations.length > 1 && <div className="staff-location-pagination">
+                    <button type="button" disabled={activeLocationIndex <= 0} onClick={() => openInspectionLocation(orderedLocations[activeLocationIndex - 1].locationId)}>
                       <ChevronLeft size={16} /> Vị trí trước
                     </button>
-                    <span>{activeLocationIndex + 1} / {groupedLocations.length}</span>
-                    <button type="button" disabled={activeLocationIndex >= groupedLocations.length - 1} onClick={() => setActiveLocationId(String(orderedLocations[activeLocationIndex + 1].locationId))}>
+                    <span>{activeLocationIndex + 1} / {orderedLocations.length}</span>
+                    <button type="button" disabled={activeLocationIndex >= orderedLocations.length - 1} onClick={() => openInspectionLocation(orderedLocations[activeLocationIndex + 1].locationId)}>
                       Vị trí tiếp <ChevronRight size={16} />
                     </button>
                   </div>}
 
                   {/* General Staff Note & Submit Bar */}
-                  <section className="staff-report-note">
+                  <details className="staff-report-note" key={`note-${selectedTask.id}`} open={generalNote ? true : undefined}>
+                    <summary>Ghi chú tổng kết (tùy chọn)</summary>
                     <div className="general-note-field">
-                      <label htmlFor="staff-audit-summary-note">Ghi chú tổng kết (tùy chọn)</label>
                       <textarea
                         id="staff-audit-summary-note"
+                        aria-label="Ghi chú tổng kết (tùy chọn)"
                         rows={2}
                         disabled={isReadOnly}
-                        placeholder="Nhập tổng kết quá trình kiểm đếm, các phát sinh đặc biệt hoặc đề xuất xử lý (tùy chọn)..."
+                        placeholder="Ghi chú phát sinh hoặc đề xuất xử lý..."
                         value={generalNote}
                         onChange={(e) => setGeneralNote(e.target.value)}
                       />
                     </div>
-                  </section>
+                  </details>
 
-                  {!isReadOnly && <div className="staff-submit-bar">
+                  {!isReportReadOnly && <div className="staff-submit-bar">
                       <div className="staff-submit-caption">
                         <strong>{progress.completedLocations}/{groupedLocations.length} vị trí hoàn tất</strong>
                         <span className="staff-submit-readiness" aria-live="polite">
-                          {progress.completedChecks === progress.totalChecks ? "Đã đủ thông tin để gửi" : `Còn ${progress.totalChecks - progress.completedChecks} mục cần kiểm tra`}
+                          {selectedTaskOverdue ? "Quá hạn · Chờ Owner gia hạn để gửi kết quả" : isInspectionComplete ? "Đã đủ thông tin để gửi" : `Còn ${progress.totalChecks - progress.completedChecks} mục cần kiểm tra`}
                         </span>
                       </div>
                       <div className="submit-action-right">
                         <button
-                          type="submit"
+                          type={awaitingReview ? "button" : "submit"}
                           className="stocktake-primary-btn submit-audit-btn"
-                          disabled={isSubmitting || isConfirmingSubmit}
+                          disabled={isReadOnly || isSubmitting || isConfirmingSubmit || awaitingReview || !isInspectionComplete}
                         >
                           {isSubmitting ? (
                             <RefreshCw size={16} className="spin-icon" />
                           ) : (
                             <Send size={16} />
                           )}
-                          <span>{isSubmitting ? "Đang gửi kết quả..." : "Gửi kết quả kiểm kê"}</span>
+                          <span>{awaitingReview ? "Chờ xem xét" : isSubmitting ? "Đang gửi kết quả..." : "Gửi kết quả kiểm kê"}</span>
                         </button>
                       </div>
                   </div>}

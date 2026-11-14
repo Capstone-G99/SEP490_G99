@@ -3,6 +3,8 @@ import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData.js";
 import axiosClient from "../api/axiosClient.js";
+import { extractSalesContractPdfLines, parseSalesContractPdfRow } from "./salesContractPdfText.js";
+import { findActiveInvoice, isActiveInvoice, clearContractInvoiceLink } from "./invoiceLifecycle.js";
 
 if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -82,7 +84,8 @@ export const validateContractFileName = (fileName) => {
 };
 
 export const syncContractWithLinkedInvoice = (contract, invoice) => {
-  if (!contract || !invoice) return contract;
+  if (!contract) return contract;
+  if (!isActiveInvoice(invoice)) return clearContractInvoiceLink(contract);
   const invoiceFinalAmount = Number(invoice.finalTotalAmount ?? invoice.totalAmount ?? 0);
   const invoiceFinalUnits = Number(invoice.totalUnits || 0);
   const contractAmount = Number(contract.originalTotalAmount || contract.totalAmount || 0);
@@ -242,15 +245,7 @@ export const salesContractService = {
           items,
         };
 
-        const linkedInvoice = invoices.find(
-          (inv) =>
-            (inv.contractNo && contractObj.contractNo && inv.contractNo.toLowerCase() === contractObj.contractNo.toLowerCase()) ||
-            (inv.contractId && contractObj.contractId && String(inv.contractId) === String(contractObj.contractId))
-        );
-
-        if (linkedInvoice) {
-          contractObj = syncContractWithLinkedInvoice(contractObj, linkedInvoice);
-        }
+        contractObj = syncContractWithLinkedInvoice(contractObj, findActiveInvoice(contractObj, invoices));
 
         return contractObj;
       });
@@ -358,14 +353,7 @@ export const salesContractService = {
             updatedAt: c.updatedAt,
           };
 
-          const linkedInvoice = invoices.find(
-            (inv) =>
-              (inv.contractNo && contractObj.contractNo && inv.contractNo.toLowerCase() === contractObj.contractNo.toLowerCase()) ||
-              (inv.contractId && contractObj.contractId && String(inv.contractId) === String(contractObj.contractId))
-          );
-          if (linkedInvoice) {
-            contractObj = syncContractWithLinkedInvoice(contractObj, linkedInvoice);
-          }
+          contractObj = syncContractWithLinkedInvoice(contractObj, findActiveInvoice(contractObj, invoices));
 
           return contractObj;
         });
@@ -431,6 +419,8 @@ export const salesContractService = {
       contractNo: (contract.contractNo || "").trim(),
       totalAmount,
       totalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      originalTotalAmount: totalAmount,
+      originalTotalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
       status: contract.status || "Confirmed",
       updatedAt: now,
       items: mappedItems,
@@ -565,42 +555,7 @@ export const salesContractService = {
         const page = await doc.getPage(pageNum);
         const textContent = await page.getTextContent();
 
-        // Map items with position coordinates
-        const items = textContent.items.map((it) => ({
-          text: it.str,
-          x: it.transform[4],
-          y: it.transform[5],
-        }));
-
-        // Sort items: Y descending (top to bottom), then X ascending (left to right)
-        items.sort((a, b) => {
-          if (Math.abs(a.y - b.y) > 3) {
-            return b.y - a.y;
-          }
-          return a.x - b.x;
-        });
-
-        // Group into lines by Y proximity (within 3pt)
-        let currentLine = [];
-        let currentY = null;
-        for (const it of items) {
-          if (!it.text || !it.text.trim()) continue;
-          if (currentY === null || Math.abs(it.y - currentY) <= 3) {
-            currentLine.push(it);
-            if (currentY === null) currentY = it.y;
-          } else {
-            if (currentLine.length > 0) {
-              currentLine.sort((a, b) => a.x - b.x);
-              allLines.push(currentLine.map((i) => i.text.trim()).join(" "));
-            }
-            currentLine = [it];
-            currentY = it.y;
-          }
-        }
-        if (currentLine.length > 0) {
-          currentLine.sort((a, b) => a.x - b.x);
-          allLines.push(currentLine.map((i) => i.text.trim()).join(" "));
-        }
+        allLines.push(...extractSalesContractPdfLines(textContent.items));
       }
 
       if (allLines.length === 0) {
@@ -644,6 +599,7 @@ export const salesContractService = {
     let beneficiaryAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
 
     // 1. Scan Metadata
+    let inBuyerSection = false;
     for (const line of allLines) {
       if (/NO:\s*([A-Za-z0-9\-_]+)/i.test(line)) {
         const m = line.match(/NO:\s*([A-Za-z0-9\-_]+)/i);
@@ -654,6 +610,7 @@ export const salesContractService = {
         if (m) contractDate = m[1].trim();
       }
       if (/MESSERS:\s*(.*)/i.test(line)) {
+        inBuyerSection = true;
         const m = line.match(/MESSERS:\s*(.*)/i);
         if (m) buyerName = m[1].trim();
       }
@@ -661,7 +618,7 @@ export const salesContractService = {
         const m = line.match(/ADDRESS:\s*(.*)/i);
         if (m) buyerAddress = m[1].trim();
       }
-      if (/TEL:\s*(\+?[0-9-]+)/i.test(line) && !buyerTel) {
+      if (inBuyerSection && /TEL:\s*(\+?[0-9-]+)/i.test(line) && !buyerTel) {
         const m = line.match(/TEL:\s*(\+?[0-9-]+)/i);
         if (m) buyerTel = m[1].trim();
       }
@@ -674,7 +631,7 @@ export const salesContractService = {
         if (m) buyerTaxCode = m[1].trim();
       }
       if (/FROM:\s*([A-Za-z\s]+)/i.test(line)) {
-        const m = line.match(/FROM:\s*([A-Za-z\s]+)/i);
+        const m = line.match(/FROM:\s*(.*?)(?=\s+DATE\s+OF\s+SHIPMENT\s*:|$)/i);
         if (m) portOfLoading = m[1].trim();
       }
       if (/TO:\s*([A-Za-z\s]+)/i.test(line)) {
@@ -710,7 +667,7 @@ export const salesContractService = {
         if (m) swiftCode = m[1].trim();
       }
       if (/Acount Number\s+(.*)/i.test(line) || /Account Number\s+(.*)/i.test(line)) {
-        const m = line.match(/A?count Number\s+(.*)/i);
+        const m = line.match(/Ac?count Number\s+(.*)/i);
         if (m) accountNumber = m[1].trim();
       }
       if (/Beneficiary's Name\s+(.*)/i.test(line)) {
@@ -725,8 +682,7 @@ export const salesContractService = {
 
     // Fallbacks
     if (!contractNo) {
-      const matchFile = fileName.match(/([A-Za-z0-9\-_]+)/);
-      contractNo = matchFile ? matchFile[1] : `SC-${Date.now()}`;
+      contractNo = validateContractFileName(fileName).contractNo || `SC-${Date.now()}`;
     }
     if (!buyerName) {
       buyerName = "SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY";
@@ -762,6 +718,11 @@ export const salesContractService = {
     ];
 
     for (const line of allLines) {
+      const columnItem = parseSalesContractPdfRow(line);
+      if (columnItem) {
+        items.push(columnItem);
+        continue;
+      }
       const itemMatch = line.match(/^(\d+)\s+(.*)$/);
       if (!itemMatch) continue;
       const no = parseInt(itemMatch[1], 10);
@@ -804,6 +765,12 @@ export const salesContractService = {
       if (originMatch) {
         origin = originMatch[1];
         rest = rest.slice(0, originMatch.index).trim();
+      }
+
+      // Text-only callers can also encounter a serial duplicated in YEAR.
+      const repeatedSerial = rest.match(/^(.*?)\s+(\S+)\s+(\d+)\s+\2$/);
+      if (repeatedSerial) {
+        rest = `${repeatedSerial[1]} ${repeatedSerial[2]} ${repeatedSerial[3]}`;
       }
 
       // 3. Trailing Year: e.g. 1995, 2012
@@ -900,6 +867,9 @@ export const salesContractService = {
       });
     }
 
+    if (items.length === 0) {
+      throw new Error("Không tìm thấy dòng sản phẩm trong file PDF. Vui lòng kiểm tra nội dung file.");
+    }
     const totalAmount = items.reduce((sum, it) => sum + (it.price * it.quantity), 0);
     const totalUnits = items.reduce((sum, it) => /bench|ghế/i.test(it.usedInstrument) ? sum : sum + it.quantity, 0);
 
@@ -941,7 +911,7 @@ export const salesContractService = {
       notes: `Nhập khẩu tự động từ file PDF: ${fileName}`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      items: items.length > 0 ? items : EPCO_SALES_CONTRACT_INITIAL.items,
+      items,
     };
   },
 

@@ -23,7 +23,6 @@ import {
   Copy,
   PackageCheck,
   ChevronLeft,
-  ChevronRight,
   ChevronDown,
   Check,
   Ship,
@@ -45,6 +44,12 @@ import { salesContractService, validateContractFileName, cleanContainerName } fr
 import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice, validateInvoiceFileName } from "../../services/invoiceService";
 import { batchService, supplierService } from "../../api/supplyService";
 import modal from "../../services/modalService";
+import { formatCalendarDate } from "../../utils/dateUtils";
+import { findActiveInvoice, getInvoiceReconciliationKind, hasPendingInvoiceCompensation, isActiveInvoice } from "../../services/invoiceLifecycle.js";
+import InvoiceCompensationBadge from "./InvoiceCompensationBadge.jsx";
+import InvoiceOverviewAmount from "./InvoiceOverviewAmount.jsx";
+import { findInvoiceReceivingRecord } from "../../services/invoiceReceivingLifecycle.js";
+import MobileSelect from "../common/MobileSelect.jsx";
 import "./SalesContractManagement.css";
 
 // One-time development reset requested on 2026-10-26 so the complete
@@ -127,106 +132,44 @@ export const cleanVal = (val) => {
   return s;
 };
 
-/**
- * Chuẩn hóa loại nhạc cụ / đàn:
- * Grand, Upright, Digital, Organ, v.v.
- */
-export const getInstrumentSubtype = (item) => {
-  if (!item) return "";
-  const text = [item.usedInstrument, item.name, item.itemDescription, item.category]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  if (text.includes("grand")) return "grand";
-  if (text.includes("upright")) return "upright";
-  if (text.includes("organ")) return "organ";
-  if (text.includes("digital")) return "digital";
-  return "";
+const normalizeShortageValue = (value) => {
+  const text = cleanVal(value).toLowerCase().replace(/\s+/g, " ");
+  return ["?", "n/a", "unknown", "chưa có"].includes(text) ? "" : text;
 };
 
-/**
- * Kiểm tra xem sản phẩm nhập mới có phải là sản phẩm giao bù cho sản phẩm thiếu đợt trước hay không.
- * Điều kiện so khớp:
- * 1. Loại Đàn / Danh mục: Phải cùng Loại Đàn / Danh mục (Đàn Piano vs Phụ kiện; Upright vs Upright, Grand vs Grand, v.v.).
- * 2. Maker (Hãng): Bắt buộc phải có và phải trùng khớp hoàn toàn (không được để trống).
- * 3. Model: Bắt buộc phải có và phải trùng khớp hoàn toàn (không được để trống).
- * 4. Serial: Chỉ có 1 trường DUY NHẤT có thể trống là Serial.
- *    - Nếu cả hai bên đều có Serial: bắt buộc phải trùng khớp hoàn toàn.
- *    - Nếu một hoặc cả hai bên không có Serial: cho phép trường này trống (miễn là Loại Đàn, Maker, Model đều có và trùng khớp 100%).
- */
-export const isMatchingShortageItem = (shortageItem, newItem) => {
-  if (!shortageItem || !newItem) return false;
+// Compare product information independently from the price charged for the replacement.
+const compareShortageItem = (shortageItem, newItem) => {
+  if (!shortageItem || !newItem) return null;
+  const category = detectItemCategory(shortageItem);
+  if (category !== detectItemCategory(newItem)) return null;
 
-  const cat1 = detectItemCategory(shortageItem);
-  const cat2 = detectItemCategory(newItem);
+  const productFields = (item) => [
+    item.usedInstrument || item.name || item.itemDescription || item.partName,
+    item.maker || item.brand,
+    item.modelNo || item.model || item.partCode,
+    item.serialNo || item.serial,
+    item.year,
+    item.origin,
+    item.condition,
+    item.quantity ?? item.qty,
+  ].map(normalizeShortageValue);
+  const expected = productFields(shortageItem);
+  const actual = productFields(newItem);
+  if (expected.some((value, index) => value && actual[index] && value !== actual[index])) return null;
 
-  // 1. Phải cùng Danh mục (PIANO vs ACCESSORY)
-  if (cat1 !== cat2) {
-    return false;
-  }
+  const [name, maker, model, serial] = expected;
+  const [actualName, , actualModel, actualSerial] = actual;
+  const hasSameSerial = serial && serial === actualSerial;
+  const hasSameModel = model && model === actualModel;
+  const hasSameAccessoryName = category === "ACCESSORY" && name && name === actualName;
+  if (!hasSameSerial && !hasSameModel && !hasSameAccessoryName) return null;
 
-  // 2. Kiểm tra Loại Đàn chi tiết (nếu là Đàn Piano)
-  if (cat1 === "PIANO") {
-    const subType1 = getInstrumentSubtype(shortageItem);
-    const subType2 = getInstrumentSubtype(newItem);
-    if (subType1 && subType2 && subType1 !== subType2) {
-      return false; // Không thể lấy Upright bù cho Grand hoặc Digital bù cho Acoustic
-    }
-  }
-
-  // 3. Maker (Hãng sản xuất): Bắt buộc phải có và phải trùng nhau
-  const maker1 = cleanVal(shortageItem.maker).toLowerCase();
-  const maker2 = cleanVal(newItem.maker).toLowerCase();
-
-  if (cat1 === "PIANO") {
-    // Với Đàn: Maker bắt buộc không được trống và phải trùng khớp
-    if (!maker1 || !maker2 || maker1 !== maker2) {
-      return false;
-    }
-  } else {
-    // Với Phụ kiện: Nếu có Maker thì phải trùng khớp
-    if (maker1 && maker2 && maker1 !== maker2) {
-      return false;
-    }
-    if ((maker1 && !maker2) || (!maker1 && maker2)) {
-      return false;
-    }
-  }
-
-  // 4. Model: Bắt buộc phải có và phải trùng nhau ("Chỉ có 1 trường có thể trống là Serial" => Model KHÔNG ĐƯỢC TRỐNG)
-  const model1 = cleanVal(shortageItem.modelNo || shortageItem.model || shortageItem.partCode).toLowerCase();
-  const model2 = cleanVal(newItem.modelNo || newItem.model || newItem.partCode).toLowerCase();
-
-  if (cat1 === "PIANO") {
-    // Với Đàn: Model bắt buộc không được trống và phải trùng khớp
-    if (!model1 || !model2 || model1 !== model2) {
-      return false;
-    }
-  } else {
-    // Với Phụ kiện: Model phải khớp, hoặc nếu cả 2 không có model thì Tên phụ kiện bắt buộc phải có và khớp nhau
-    if (model1 || model2) {
-      if (!model1 || !model2 || model1 !== model2) return false;
-    } else {
-      const name1 = cleanVal(shortageItem.usedInstrument || shortageItem.name || shortageItem.partName).toLowerCase();
-      const name2 = cleanVal(newItem.usedInstrument || newItem.name || newItem.partName).toLowerCase();
-      if (!name1 || !name2 || name1 !== name2) return false;
-    }
-  }
-
-  // 5. Serial: Chỉ có 1 trường có thể trống là Serial
-  const serial1 = cleanVal(shortageItem.serialNo || shortageItem.serial).toLowerCase();
-  const serial2 = cleanVal(newItem.serialNo || newItem.serial).toLowerCase();
-
-  if (serial1 && serial2) {
-    // Cả 2 đều có Serial -> Bắt buộc phải trùng khớp hoàn toàn
-    if (serial1 !== serial2) {
-      return false;
-    }
-  }
-  // Nếu 1 bên hoặc cả 2 bên không có Serial -> Được phép trống (vì Maker, Model, Loại Đàn đã khớp 100%)
-
-  return true;
+  const hasMissingField = expected.some((value, index) => value !== actual[index]);
+  const hasPianoIdentity = category !== "PIANO" || (name && maker && model);
+  return hasMissingField || !hasPianoIdentity ? "possible" : "exact";
 };
+
+export const isMatchingShortageItem = (shortageItem, newItem) => compareShortageItem(shortageItem, newItem) === "exact";
 
 /**
  * Kiểm tra xem một hợp đồng có thực sự đã được import Commercial Invoice trong hệ thống hay chưa.
@@ -237,37 +180,18 @@ export const isMatchingShortageItem = (shortageItem, newItem) => {
  */
 export const checkContractHasInvoice = (contract, invoicesList = []) => {
   if (!contract) return false;
-  let cleanNo = "";
-  let contractId = "";
-
-  if (typeof contract === "string") {
-    cleanNo = contract.trim().toLowerCase();
-  } else {
-    cleanNo = String(contract.contractNo || "").trim().toLowerCase();
-    contractId = contract.contractId ? String(contract.contractId) : "";
-  }
-
-  if (!cleanNo && !contractId) return false;
 
   // Lấy toàn bộ danh sách invoices từ cả state và localStorage
   const localInvoices = typeof invoiceService !== "undefined" && invoiceService?.getAll ? invoiceService.getAll() : [];
-  const allInvoices = [...(Array.isArray(invoicesList) ? invoicesList : [])];
-  localInvoices.forEach((inv) => {
-    if (!allInvoices.some((i) => (i.invoiceId && i.invoiceId === inv.invoiceId) || (i.invoiceNo && i.invoiceNo === inv.invoiceNo))) {
-      allInvoices.push(inv);
-    }
-  });
+  // A cancellation can reach the local cache before React state refreshes.
+  const allInvoices = [...localInvoices, ...(Array.isArray(invoicesList) ? invoicesList : []).filter((invoice) =>
+    !localInvoices.some((local) =>
+      (local.invoiceId != null && String(local.invoiceId) === String(invoice.invoiceId))
+      || (local.invoiceNo === invoice.invoiceNo && local.contractNo === invoice.contractNo)
+    )
+  )];
 
-  const matchingInvoice = allInvoices.find((inv) => {
-    if (!inv || inv.status === "Cancelled" || inv.status === "Deleted") return false;
-
-    const invContractNo = String(inv.contractNo || inv.salesContractNo || "").trim().toLowerCase();
-    const isMatchNo = cleanNo && invContractNo && invContractNo === cleanNo;
-    const isMatchId = contractId && inv.contractId && String(inv.contractId) === contractId;
-    return isMatchNo || isMatchId;
-  });
-
-  return Boolean(matchingInvoice);
+  return Boolean(findActiveInvoice(contract, allInvoices));
 };
 
 export const SALES_CONTRACT_STATUSES = [
@@ -294,7 +218,7 @@ export const SALES_CONTRACT_STATUSES = [
     shortLabel: "Sai lệch",
     displayLabel: "Sai lệch",
     badgeClass: "sc-badge-pending-confirm-discrepancy",
-    desc: "Invoice có sai lệch hoặc thiếu sót thông tin so với Hợp đồng",
+    desc: "Invoice có sai lệch so với Sales Contract",
     isRed: true,
   },
   {
@@ -411,6 +335,12 @@ export const SALES_CONTRACT_STATUSES = [
   },
 ];
 
+// The shared metadata also describes invoice, shipping and receiving states.
+const COMPENSATION_FILTER = { value: "PendingCompensation", label: "Chờ giao bù" };
+const SALES_CONTRACT_FILTER_STATUSES = [...SALES_CONTRACT_STATUSES.filter(({ value }) =>
+  ["Confirmed", "InProgress", "Completed", "Cancelled"].includes(value)
+), COMPENSATION_FILTER];
+
 export const isInvoiceImportAllowed = (status) => {
   return [
     "Confirmed",
@@ -431,8 +361,25 @@ export const isInvoiceImportAllowed = (status) => {
 
 export const isContractPaidPhase2OrLater = isInvoiceImportAllowed;
 
-export const getStatusMeta = (status) => {
+const MISSING_INFO_STATUS = {
+  value: "PendingConfirmation_MissingInfo",
+  label: "Thiếu thông tin",
+  badgeClass: "sc-badge-pending-confirm-missing-info",
+  desc: "Có sản phẩm thiếu số Serial khi đối chiếu Invoice với Sales Contract",
+};
+
+export const getStatusMeta = (status, reconciliation = null) => {
   let normalized = status || "Confirmed";
+  const summary = reconciliation?.summary;
+  if (summary && ["PendingConfirmation_Matched", "PendingConfirmation_Discrepancy", "Matched", "Discrepancy"].includes(normalized)) {
+    // Pending reconciliation badges follow the current result after a parser
+    // correction. Confirmed/shipping/receiving workflow states stay unchanged.
+    const kind = getInvoiceReconciliationKind(summary);
+    if (kind === "missing-info") return MISSING_INFO_STATUS;
+    normalized = kind === "matched"
+      ? "PendingConfirmation_Matched"
+      : "PendingConfirmation_Discrepancy";
+  }
   if (normalized === "Active" || normalized === "Draft" || normalized === "PendingApproval") {
     normalized = "Confirmed";
   } else if (normalized === "Matched") {
@@ -501,6 +448,46 @@ export const getStatusMeta = (status) => {
   };
 };
 
+function ReconciliationMobileCard({ row, index }) {
+  const status = {
+    MATCHED: ["matched", "Trùng khớp"],
+    MISSING_INFO: ["info", "Thiếu thông tin Serial"],
+    SHORTAGE: ["danger", "Thiếu hàng"],
+    EXCESS: ["danger", "Thừa hàng"],
+    MISMATCH_SERIAL: ["warning", "Sai Serial"],
+    MISMATCH_MODEL: ["warning", "Sai Model"],
+    MISMATCH_PRICE: ["warning", "Lệch đơn giá"],
+  }[row.status] || ["info", "Cần kiểm tra"];
+
+  return (
+    <article className={`sc-rec-item-card ${status[0]}`} role="listitem">
+      <header><span>#{index}</span><strong>{status[1]}</strong></header>
+      {["contract", "invoice"].map(side => {
+        const item = row[`${side}Item`];
+        const missing = !item && (side === "contract" ? row.status === "EXCESS" : row.status === "SHORTAGE");
+        const model = [item?.maker, item?.modelNo].filter(Boolean).join(" ") || [row.maker, row.modelNo].filter(Boolean).join(" ") || item?.name || item?.usedInstrument || row.type || "—";
+        const description = item?.type || item?.usedInstrument || row.type;
+        const serial = row[`${side}Serial`] || item?.serialNo || (row.status === "MISSING_INFO" ? "Chưa có Serial" : row.serialNo || "—");
+        const quantity = row[`${side}Qty`] ?? item?.quantity ?? 1;
+        const price = row[`${side}Price`];
+        return (
+          <section key={side} className={`sc-rec-item-side ${side}`} aria-label={side === "contract" ? "Sales Contract" : "Commercial Invoice"}>
+            <h5>{side === "contract" ? "Sales Contract" : "Commercial Invoice"}</h5>
+            {missing ? <p className="sc-rec-item-missing">{side === "contract" ? "Không có trong hợp đồng (hàng thừa trên Invoice)" : "Thiếu trong Invoice (bên bán chưa xuất hàng)"}</p> : (
+              <dl>
+                <div className={row.status === "MISMATCH_MODEL" ? "difference" : ""}><dt>Sản phẩm</dt><dd>{model}{description && description !== model && <small>{description}</small>}</dd></div>
+                <div className={row.status === "MISMATCH_SERIAL" || row.status === "MISSING_INFO" ? "difference" : ""}><dt>Serial</dt><dd className="serial">{serial}</dd></div>
+                <div className={row.contractQty !== row.invoiceQty ? "difference" : ""}><dt>Số lượng</dt><dd>{quantity}</dd></div>
+                <div className={row.status === "MISMATCH_PRICE" ? "difference" : ""}><dt>Đơn giá</dt><dd>{price > 0 ? `¥${Number(price).toLocaleString("vi-VN")}` : "—"}</dd></div>
+              </dl>
+            )}
+          </section>
+        );
+      })}
+    </article>
+  );
+}
+
 export default function SalesContractManagement({
   suppliers = [],
   warehouses = [],
@@ -567,8 +554,11 @@ export default function SalesContractManagement({
   const [invoiceModalRecTab, setInvoiceModalRecTab] = useState("all");
   const [invoiceModalRecPage, setInvoiceModalRecPage] = useState(1);
   const [invoiceModalRecSearch, setInvoiceModalRecSearch] = useState("");
+  const [isMobileProductView, setIsMobileProductView] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches
+  );
   const [isConfirmingWarehouseArrival, setIsConfirmingWarehouseArrival] = useState(false);
-  const INVOICE_MODAL_REC_PAGE_SIZE = 10;
+  const invoiceRecPageSize = isMobileProductView ? 3 : 10;
   const invoiceModalFileInputRef = useRef(null);
 
   const invoiceModalFilteredRows = useMemo(() => {
@@ -601,15 +591,19 @@ export default function SalesContractManagement({
     });
   }, [invoiceModalReconcile, invoiceModalRecTab, invoiceModalRecSearch]);
 
-  const totalInvoiceModalRecPages = Math.ceil((invoiceModalFilteredRows?.length || 0) / INVOICE_MODAL_REC_PAGE_SIZE) || 1;
+  const totalInvoiceModalRecPages = Math.ceil((invoiceModalFilteredRows?.length || 0) / invoiceRecPageSize) || 1;
+  const invoiceRecPageNumbers = Array.from({ length: totalInvoiceModalRecPages }, (_, i) => i + 1)
+    .filter(page => !isMobileProductView || totalInvoiceModalRecPages <= 5 || page === 1 || page === totalInvoiceModalRecPages || Math.abs(page - invoiceModalRecPage) <= 1);
 
   const paginatedInvoiceModalRows = useMemo(() => {
     const list = invoiceModalFilteredRows || [];
     return list.slice(
-      (invoiceModalRecPage - 1) * INVOICE_MODAL_REC_PAGE_SIZE,
-      invoiceModalRecPage * INVOICE_MODAL_REC_PAGE_SIZE
+      (invoiceModalRecPage - 1) * invoiceRecPageSize,
+      invoiceModalRecPage * invoiceRecPageSize
     );
-  }, [invoiceModalFilteredRows, invoiceModalRecPage]);
+  }, [invoiceModalFilteredRows, invoiceModalRecPage, invoiceRecPageSize]);
+
+  useEffect(() => { setInvoiceModalRecPage(1); }, [invoiceRecPageSize]);
 
   const handleSelectStatus = async (contract, newStatus, resolution = null) => {
     const meta = getStatusMeta(newStatus);
@@ -626,6 +620,10 @@ export default function SalesContractManagement({
 
   const handleConfirmToInProgress = (contract) => {
     if (!contract) return;
+    if (!findActiveInvoice(contract, invoiceService.getAll())) {
+      notify("error", "Vui lòng import lại Invoice còn hiệu lực trước khi xác nhận đối chiếu.");
+      return;
+    }
     setConfirmInProgressContract(contract);
   };
 
@@ -634,11 +632,12 @@ export default function SalesContractManagement({
     try {
       setIsConfirmingInProgress(true);
       // 1. Cập nhật Sales Contract sang trạng thái "InvoiceConfirmed" (Đã xác nhận Invoice)
-      const linkedInv = invoicesList.find(
-        (i) =>
-          i.contractNo === confirmInProgressContract.contractNo ||
-          i.contractId === confirmInProgressContract.contractId
-      );
+      const linkedInv = findActiveInvoice(confirmInProgressContract, invoiceService.getAll());
+      if (!linkedInv) {
+        setConfirmInProgressContract(null);
+        notify("error", "Invoice đã bị hủy hoặc không còn hiệu lực. Vui lòng import lại Invoice để đối chiếu.");
+        return;
+      }
 
       await salesContractService.updateStatus(confirmInProgressContract.contractId, "InvoiceConfirmed");
 
@@ -741,13 +740,7 @@ export default function SalesContractManagement({
       // Reconcile immediately with contract to evaluate pure match vs discrepancy / missing info
       const recResult = invoiceService.reconcile(parsed, contract);
       const summary = recResult?.summary;
-      const isPureMatch =
-        summary?.status === "MATCHED" &&
-        (summary?.missingInfoCount || 0) === 0 &&
-        (summary?.shortageCount || 0) === 0 &&
-        (summary?.excessCount || 0) === 0 &&
-        (summary?.mismatchCount || 0) === 0 &&
-        (summary?.priceMismatchCount || 0) === 0;
+      const isPureMatch = getInvoiceReconciliationKind(summary) === "matched";
 
       const nextContractStatus = isPureMatch ? "PendingConfirmation_Matched" : "PendingConfirmation_Discrepancy";
 
@@ -776,6 +769,10 @@ export default function SalesContractManagement({
         setInvoiceModalPreview(saved);
         setInvoiceModalReconcile(recResult);
       }
+      setSelectedContract((current) => current
+        && (current.contractNo === contract.contractNo || (current.contractId != null && String(current.contractId) === String(contract.contractId)))
+        ? salesContractService.syncContractWithLinkedInvoice({ ...current, status: nextContractStatus }, saved)
+        : current);
 
       setContracts(salesContractService.getAll());
       setInvoicesList(invoiceService.getAll());
@@ -790,7 +787,7 @@ export default function SalesContractManagement({
       } else {
         notify(
           "warning",
-          `Đã import Commercial Invoice [${saved.invoiceNo || file.name}] thành công. Phát hiện có sai lệch hoặc thiếu sót thông tin! Hợp đồng đã chuyển sang trạng thái "Sai lệch".`
+          `Đã import Commercial Invoice [${saved.invoiceNo || file.name}] thành công. Kết quả đối chiếu: ${getStatusMeta(nextContractStatus, recResult).label}.`
         );
       }
     } catch (err) {
@@ -908,13 +905,7 @@ export default function SalesContractManagement({
     if (!invoiceModalPreview || !invoiceModalContract) return;
     try {
       const summary = invoiceModalReconcile?.summary;
-      const isPureMatch =
-        summary?.status === "MATCHED" &&
-        (summary?.missingInfoCount || 0) === 0 &&
-        (summary?.shortageCount || 0) === 0 &&
-        (summary?.excessCount || 0) === 0 &&
-        (summary?.mismatchCount || 0) === 0 &&
-        (summary?.priceMismatchCount || 0) === 0;
+      const isPureMatch = getInvoiceReconciliationKind(summary) === "matched";
 
       const invoiceToSave = {
         ...invoiceModalPreview,
@@ -955,7 +946,7 @@ export default function SalesContractManagement({
       } else if (isPureMatch) {
         notify("success", `Commercial Invoice khớp hoàn toàn 100%! Trạng thái hợp đồng đã chuyển sang "Trùng khớp".`);
       } else {
-        notify("warning", `Commercial Invoice có sai lệch hoặc thiếu sót thông tin so với Hợp đồng! Trạng thái hợp đồng đã chuyển sang "Sai lệch".`);
+        notify("warning", `Đã lưu Commercial Invoice ${saved.invoiceNo}. Kết quả đối chiếu: ${getStatusMeta(nextStatus, invoiceModalReconcile).label}.`);
       }
     } catch (err) {
       notify("error", "Lỗi lưu Invoice: " + err.message);
@@ -964,7 +955,6 @@ export default function SalesContractManagement({
 
   // Main table pagination
   const [contractPage, setContractPage] = useState(1);
-  const CONTRACTS_PAGE_SIZE = 10;
 
   // Modals state
   const [selectedContract, setSelectedContract] = useState(null);
@@ -980,10 +970,18 @@ export default function SalesContractManagement({
   const [pdfContractPending, setPdfContractPending] = useState(null);
   const DOC_PAGE_SIZE = 10;
 
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 768px)");
+    const updateMobileView = () => setIsMobileProductView(media.matches);
+    updateMobileView();
+    media.addEventListener("change", updateMobileView);
+    return () => media.removeEventListener("change", updateMobileView);
+  }, []);
+
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [previewPage, setPreviewPage] = useState(1);
   const [previewSearch, setPreviewSearch] = useState("");
-  const PREVIEW_PAGE_SIZE = 10;
+  const PREVIEW_PAGE_SIZE = isMobileProductView ? 3 : 10;
 
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [editItemsPage, setEditItemsPage] = useState(1);
@@ -1070,11 +1068,11 @@ export default function SalesContractManagement({
       (previewPage - 1) * PREVIEW_PAGE_SIZE,
       previewPage * PREVIEW_PAGE_SIZE
     );
-  }, [filteredPreviewItems, previewPage]);
+  }, [filteredPreviewItems, previewPage, PREVIEW_PAGE_SIZE]);
 
   useEffect(() => {
     setPreviewPage(1);
-  }, [previewSearch, importCategoryTab, importPreview]);
+  }, [previewSearch, importCategoryTab, importPreview, isMobileProductView]);
 
   // Check if contractNo in importPreview already exists in system
   const existingContractForImport = useMemo(() => {
@@ -1166,15 +1164,20 @@ export default function SalesContractManagement({
     return detailCategorizedItems.pianos;
   }, [detailProductTab, detailCategorizedItems]);
 
-  const totalDetailProductPages = Math.max(1, Math.ceil(detailVisibleItems.length / DOC_PAGE_SIZE));
+  const showProductCards = isMobileProductView;
+  const detailPageSize = showProductCards ? 3 : DOC_PAGE_SIZE;
+  const totalDetailProductPages = Math.max(1, Math.ceil(detailVisibleItems.length / detailPageSize));
   const paginatedDetailItems = detailVisibleItems.slice(
-    (detailProductPage - 1) * DOC_PAGE_SIZE,
-    detailProductPage * DOC_PAGE_SIZE
+    (detailProductPage - 1) * detailPageSize,
+    detailProductPage * detailPageSize
   );
+  const detailPageNumbers = Array.from({ length: totalDetailProductPages }, (_, index) => index + 1)
+    .filter((page) => !showProductCards || totalDetailProductPages <= 5
+      || page === 1 || page === totalDetailProductPages || Math.abs(page - detailProductPage) <= 1);
 
   useEffect(() => {
     setDetailProductPage(1);
-  }, [detailProductTab, docSearch, selectedContract]);
+  }, [detailProductTab, docSearch, selectedContract, detailPageSize]);
 
   useEffect(() => {
     if (!pdfContractPending || !isDocViewerOpen || !docViewAll || !docPageRef.current) return;
@@ -1330,7 +1333,7 @@ export default function SalesContractManagement({
   }, [pdfContractPending, isDocViewerOpen, docViewAll]);
 
   const handleOpenContractPdf = (contract) => {
-    const linkedInvoice = invoicesList.find((i) => i.contractNo === contract.contractNo || i.contractId === contract.contractId);
+    const linkedInvoice = findActiveInvoice(contract, invoicesList);
     const enrichedContract = salesContractService.syncContractWithLinkedInvoice(contract, linkedInvoice);
     const pdfWindow = window.open("", "_blank");
     if (!pdfWindow) {
@@ -1349,7 +1352,7 @@ export default function SalesContractManagement({
   };
 
   const handleOpenContractDetail = (contract) => {
-    const linkedInvoice = invoicesList.find((i) => i.contractNo === contract.contractNo || i.contractId === contract.contractId);
+    const linkedInvoice = findActiveInvoice(contract, invoicesList);
     const enrichedContract = salesContractService.syncContractWithLinkedInvoice(contract, linkedInvoice);
     setSelectedContract(enrichedContract);
     setDocSearch("");
@@ -1470,21 +1473,30 @@ export default function SalesContractManagement({
         (c.items && c.items.some(it => (it.maker && it.maker.toLowerCase().includes(q)) || (it.modelNo && it.modelNo.toLowerCase().includes(q)) || (it.serialNo && it.serialNo.toLowerCase().includes(q))));
 
       const contractStatus = getStatusMeta(c.status).value;
-      const matchStatus = !statusFilter || c.status === statusFilter || contractStatus === statusFilter;
+      const matchStatus = statusFilter === COMPENSATION_FILTER.value
+        ? contractStatus === "Completed" && hasPendingInvoiceCompensation(findActiveInvoice(c, invoicesList))
+        : !statusFilter || contractStatus === statusFilter;
 
       return matchQuery && matchStatus;
     });
-  }, [contracts, searchQuery, statusFilter]);
+  }, [contracts, invoicesList, searchQuery, statusFilter]);
 
-  const totalContractPages = Math.ceil(filteredContracts.length / CONTRACTS_PAGE_SIZE) || 1;
+  const contractPageSize = isMobileProductView ? 3 : 10;
+  const ContractOverview = isMobileProductView ? "div" : "table";
+  const ContractOverviewBody = isMobileProductView ? "div" : "tbody";
+  const ContractOverviewRow = isMobileProductView ? "article" : "tr";
+  const ContractOverviewCell = isMobileProductView ? "div" : "td";
+  const totalContractPages = Math.ceil(filteredContracts.length / contractPageSize) || 1;
+  const contractPageNumbers = Array.from({ length: totalContractPages }, (_, i) => i + 1)
+    .filter(page => !isMobileProductView || totalContractPages <= 5 || page === 1 || page === totalContractPages || Math.abs(page - contractPage) <= 1);
 
   const paginatedContracts = useMemo(() => {
-    return filteredContracts.slice((contractPage - 1) * CONTRACTS_PAGE_SIZE, contractPage * CONTRACTS_PAGE_SIZE);
-  }, [filteredContracts, contractPage]);
+    return filteredContracts.slice((contractPage - 1) * contractPageSize, contractPage * contractPageSize);
+  }, [filteredContracts, contractPage, contractPageSize]);
 
   useEffect(() => {
     setContractPage(1);
-  }, [searchQuery, statusFilter]);
+  }, [searchQuery, statusFilter, contractPageSize]);
 
   // ================= KIỂM TRA HÀNG THIẾU TỪ ĐỢT TRƯỚC CỦA NHÀ CUNG CẤP =================
   const getPreviousShortageForSupplier = (sellerName) => {
@@ -1685,14 +1697,6 @@ export default function SalesContractManagement({
   const shortageMatchInfo = useMemo(() => {
     const missing = previousShortageInfo?.missingItems || [];
     const newItems = importPreview?.items || [];
-    if (!missing.length || !newItems.length) {
-      return {
-        missingToNewMap: new Map(),
-        newToMissingMap: new Map(),
-        chargedCount: 0,
-        freeCount: 0,
-      };
-    }
 
     const missingToNewMap = new Map();
     const newToMissingMap = new Map();
@@ -1726,9 +1730,15 @@ export default function SalesContractManagement({
       }
     });
 
+    const possibleChargedItems = new Set(newItems.filter((item) =>
+      !matchedNewSet.has(item) && Number(item.price) > 0 &&
+      missing.some((missingItem) => !missingToNewMap.has(missingItem) && compareShortageItem(missingItem, item) === "possible")
+    ));
+
     return {
       missingToNewMap,
       newToMissingMap,
+      possibleChargedItems,
       chargedCount: charged,
       freeCount: free,
     };
@@ -1949,6 +1959,8 @@ export default function SalesContractManagement({
       const contractToSave = {
         ...importPreview,
         contractNo: cleanNo,
+        status: "Confirmed",
+        shortageNotes: "",
       };
       setImportPreview(null);
 
@@ -2106,21 +2118,8 @@ export default function SalesContractManagement({
   const handleCancelContract = async (contract) => {
     if (!contract || contract.status === "Cancelled") return;
 
-    const linkedInvoice = contract.linkedInvoiceData || contract.linkedInvoice || invoicesList.find((i) => i.contractNo === contract.contractNo || i.contractId === contract.contractId);
-    const isInvoiceActive = Boolean(
-      (linkedInvoice && linkedInvoice.status !== "Cancelled") ||
-      [
-        "InvoiceConfirmed",
-        "WaitingDelivery",
-        "ApproachingPort",
-        "Departed",
-        "ArrivedAtPort",
-        "ContainerAtWarehouse",
-        "InProgress",
-        "PendingConfirmation_Matched",
-        "PendingConfirmation_Discrepancy",
-      ].includes(contract.status)
-    );
+    const linkedInvoice = findActiveInvoice(contract, invoicesList);
+    const isInvoiceActive = Boolean(linkedInvoice);
 
     if (isInvoiceActive) {
       notify("error", `Không thể hủy hợp đồng "${contract.contractNo}" khi Commercial Invoice đang hoạt động.`);
@@ -2231,15 +2230,15 @@ export default function SalesContractManagement({
     }
   };
 
-  const selectedContractInvoice = selectedContract
-    ? invoicesList.find((invoice) =>
-        String(invoice.contractNo || "").trim().toLowerCase()
-          === String(selectedContract.contractNo || "").trim().toLowerCase()
-        || (invoice.contractId != null
-          && selectedContract.contractId != null
-          && String(invoice.contractId) === String(selectedContract.contractId))
-      )
-    : null;
+  const selectedContractInvoice = findActiveInvoice(selectedContract, invoicesList);
+
+  const selectedContractStatusMeta = useMemo(() => getStatusMeta(
+    selectedContract?.status,
+    selectedContractInvoice && selectedContract
+      ? invoiceService.reconcile(selectedContractInvoice, selectedContract)
+      : null,
+  ), [selectedContract, selectedContractInvoice]);
+  const reconciliationContractStatusMeta = getStatusMeta(invoiceModalContract?.status, invoiceModalReconcile);
 
   const invoiceModalReceivingRecord = invoiceModalPreview
     ? receivingRecords.find((record) =>
@@ -2476,7 +2475,7 @@ export default function SalesContractManagement({
                   alignItems: "center"
                 }}>
                   <div>
-                    Đang xem từ HĐ: <strong>{selectedSupplierModal.contract?.contractNo}</strong> ({selectedSupplierModal.contract?.contractDate})
+                    Đang xem từ HĐ: <strong>{selectedSupplierModal.contract?.contractNo}</strong> ({formatCalendarDate(selectedSupplierModal.contract?.contractDate)})
                   </div>
                   <div>
                     Tổng số đơn với NCC: <strong>{contracts.filter(c => (c.sellerName || "").trim().toLowerCase() === (selectedSupplierModal.contract?.sellerName || "").trim().toLowerCase()).length}</strong> hợp đồng
@@ -2609,19 +2608,22 @@ export default function SalesContractManagement({
           )}
         </div>
 
-        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-          <select
+        <div className="sc-filter-actions">
+          {isMobileProductView ? (
+            <MobileSelect value={statusFilter} onChange={setStatusFilter} label="Lọc trạng thái Sales Contract" options={[{ value: "", label: "Tất cả trạng thái" }, ...SALES_CONTRACT_FILTER_STATUSES]} />
+          ) : <select
+            className="sc-status-filter"
+            aria-label="Lọc trạng thái Sales Contract"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ padding: "8px 12px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13px", background: "#fff", outline: "none" }}
           >
             <option value="">Tất cả trạng thái</option>
-            {SALES_CONTRACT_STATUSES.map((st) => (
+            {SALES_CONTRACT_FILTER_STATUSES.map((st) => (
               <option key={st.value} value={st.value}>
                 {st.label}
               </option>
             ))}
-          </select>
+          </select>}
 
           {(searchQuery || statusFilter) && (
             <button
@@ -2638,72 +2640,47 @@ export default function SalesContractManagement({
         </div>
       </div>
 
-      {/* Contracts Table */}
-      <div className="sc-table-card">
+      {/* Contract overview: mobile cards and desktop table share the same actions. */}
+      <div className={`sc-table-card ${isMobileProductView ? "sc-contract-cards-panel" : ""}`}>
         <div className="sc-table-responsive">
-          <table className="sc-table">
-            <thead>
+          <ContractOverview className={isMobileProductView ? "sc-contract-overview" : "sc-table sc-contract-overview-table"}>
+            {!isMobileProductView && <colgroup>
+              {[4, 16, 11, 15, 12, 13, 14, 15].map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}
+            </colgroup>}
+            {!isMobileProductView && <thead>
               <tr>
-                <th style={{ width: 45, textAlign: "center" }}>STT</th>
-                <th style={{ minWidth: 160 }}>Số Hợp Đồng</th>
-                <th style={{ minWidth: 95 }}>Ngày Ký</th>
-                <th style={{ minWidth: 150 }}>Nhà Cung Cấp (Bên Bán)</th>
-                <th style={{ minWidth: 125 }}>Hành Trình (Cảng)</th>
-                <th style={{ minWidth: 125 }}>Container</th>
-                <th style={{ minWidth: 105, textAlign: "right" }}>Tổng Tiền</th>
-                <th style={{ minWidth: 145, textAlign: "center" }}>Trạng Thái</th>
-                <th style={{ minWidth: 180, textAlign: "right" }}>Thao Tác</th>
+                <th style={{ textAlign: "center" }}>STT</th>
+                <th>Số Hợp Đồng</th>
+                <th>Ngày Ký</th>
+                <th>Nhà Cung Cấp</th>
+                <th>Container</th>
+                <th style={{ textAlign: "right" }}>Tổng Tiền</th>
+                <th style={{ textAlign: "center" }}>Trạng Thái</th>
+                <th style={{ textAlign: "right" }}>Thao Tác</th>
               </tr>
-            </thead>
-          <tbody>
+            </thead>}
+          <ContractOverviewBody className={isMobileProductView ? "sc-contract-card-list" : undefined} role={isMobileProductView ? "list" : undefined} aria-label={isMobileProductView ? "Danh sách Sales Contract" : undefined}>
             {filteredContracts.length === 0 ? (
-              <tr>
-                <td colSpan={9} style={{ textAlign: "center", padding: "40px 20px", color: "#94a3b8" }}>
+              <ContractOverviewRow className="sc-contract-empty">
+                <ContractOverviewCell colSpan={isMobileProductView ? undefined : 8} style={{ textAlign: "center", padding: "40px 20px", color: "#94a3b8" }}>
                   <FileText size={36} style={{ margin: "0 auto 8px auto", display: "block", color: "#cbd5e1" }} />
                   Không tìm thấy hợp đồng nào phù hợp. Bạn có thể nhấn <b>"Import File Hợp Đồng"</b> để tải lên file hợp đồng mới.
-                </td>
-              </tr>
+                </ContractOverviewCell>
+              </ContractOverviewRow>
             ) : (
               paginatedContracts.map((contract, index) => {
-                const globalIndex = (contractPage - 1) * CONTRACTS_PAGE_SIZE + index + 1;
-                const statusMeta = getStatusMeta(contract.status);
-                const currencySymbol = contract.currency === "JPY" ? "¥" : contract.currency === "USD" ? "$" : contract.currency === "EUR" ? "€" : "₫";
-                const linkedInvoice = contract.linkedInvoiceData || contract.linkedInvoice || invoicesList.find((i) => i.contractNo === contract.contractNo || i.contractId === contract.contractId);
-                const isInvoiceActive = Boolean(
-                  (linkedInvoice && linkedInvoice.status !== "Cancelled") ||
-                  [
-                    "InvoiceConfirmed",
-                    "WaitingDelivery",
-                    "ApproachingPort",
-                    "Departed",
-                    "ArrivedAtPort",
-                    "ContainerAtWarehouse",
-                    "InProgress",
-                    "PendingConfirmation_Matched",
-                    "PendingConfirmation_Discrepancy",
-                  ].includes(contract.status)
-                );
+                const globalIndex = (contractPage - 1) * contractPageSize + index + 1;
+                const linkedInvoice = findActiveInvoice(contract, invoicesList);
+                const isInvoiceActive = Boolean(linkedInvoice);
                 const linkedInvoiceRec = linkedInvoice ? invoiceService.reconcile(linkedInvoice, contract) : null;
-                const isLinkedPureMatch =
-                  linkedInvoiceRec?.summary?.status === "MATCHED" &&
-                  (linkedInvoiceRec?.summary?.missingInfoCount || 0) === 0 &&
-                  (linkedInvoiceRec?.summary?.shortageCount || 0) === 0 &&
-                  (linkedInvoiceRec?.summary?.excessCount || 0) === 0 &&
-                  (linkedInvoiceRec?.summary?.mismatchCount || 0) === 0 &&
-                  (linkedInvoiceRec?.summary?.priceMismatchCount || 0) === 0;
-
-                const contractAmount = Number(contract.totalAmount || 0);
-                const contractUnits = Number(contract.totalUnits || 0);
-                const invoiceFinalAmount = linkedInvoice ? Number(linkedInvoice.finalTotalAmount ?? linkedInvoice.totalAmount ?? 0) : 0;
-                const invoiceTotalUnits = linkedInvoice ? Number(linkedInvoice.totalUnits || 0) : 0;
-                const hasPriceDiff = Boolean(linkedInvoice && invoiceFinalAmount > 0 && contractAmount > 0 && invoiceFinalAmount !== contractAmount);
-                const hasUnitDiff = Boolean(linkedInvoice && invoiceTotalUnits > 0 && contractUnits > 0 && invoiceTotalUnits !== contractUnits);
+                const statusMeta = getStatusMeta(contract.status, linkedInvoiceRec);
+                const linkedReconciliationKind = getInvoiceReconciliationKind(linkedInvoiceRec?.summary);
 
                 return (
                   <Fragment key={contract.contractId}>
-                    <tr>
-                      <td style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{globalIndex}</td>
-                      <td>
+                    <ContractOverviewRow className={isMobileProductView ? "sc-contract-list-card" : undefined} role={isMobileProductView ? "listitem" : undefined} aria-label={isMobileProductView ? contract.contractNo : undefined}>
+                      <ContractOverviewCell className="sc-contract-cell-index" style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{globalIndex}</ContractOverviewCell>
+                      <ContractOverviewCell className="sc-contract-cell-number">
                         <b style={{ color: "#4f46e5", fontSize: "14px" }}>{contract.contractNo}</b>
                         {contract.items?.length > 0 && (
                           <div style={{ fontSize: "11px", color: "#94a3b8" }}>{contract.items.length} hạng mục</div>
@@ -2712,7 +2689,7 @@ export default function SalesContractManagement({
                         {linkedInvoice && (
                           <div>
                             <span
-                              className={`sc-invoice-linked-tag ${isLinkedPureMatch ? "matched" : "discrepancy"}`}
+                              className={`sc-invoice-linked-tag ${linkedReconciliationKind}`}
                               onClick={() => handleOpenReconciliationDetail(contract)}
                               title={`Commercial Invoice: ${linkedInvoice.invoiceNo} (Nhấp để xem chi tiết kết quả đối chiếu)`}
                             >
@@ -2744,9 +2721,9 @@ export default function SalesContractManagement({
                             </span>
                           </div>
                         )}
-                      </td>
-                      <td>{contract.contractDate}</td>
-                      <td>
+                      </ContractOverviewCell>
+                      <ContractOverviewCell className="sc-contract-cell-field" data-label="Ngày ký">{formatCalendarDate(contract.contractDate)}</ContractOverviewCell>
+                      <ContractOverviewCell className="sc-contract-cell-field sc-contract-cell-supplier" data-label="Bên bán">
                         {(() => {
                           const matchedSupplier = (suppliers || []).find(
                             (s) => s.supplierName?.trim().toLowerCase() === contract.sellerName?.trim().toLowerCase() ||
@@ -2778,58 +2755,41 @@ export default function SalesContractManagement({
                             </button>
                           );
                         })()}
-                      </td>
-                      <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "12px" }}>
-                          <span style={{ color: "#475569" }}>{contract.portOfLoading || "YOKOHAMA"}</span>
-                          <ArrowRight size={13} color="#94a3b8" />
-                          <span style={{ fontWeight: 600, color: "#0f172a" }}>{contract.portOfDischarge || "CAT LAI"}</span>
-                        </div>
-                      </td>
-                      <td style={{ fontWeight: 600, color: "#334155" }}>{getContractContainerName(contract)}</td>
-                      <td style={{ textAlign: "right" }}>
-                        <div style={{ fontWeight: 700, color: "#166534", fontSize: "13.5px" }}>
-                          {currencySymbol}{contractAmount.toLocaleString()}
-                        </div>
-                        {hasPriceDiff && (
-                          <div style={{ fontSize: "11px", marginTop: "3px", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "4px" }} title="PianoBeauty chốt và thanh toán theo Commercial Invoice">
-                            <span style={{ 
-                              background: "#e0f2fe", 
-                              color: "#0369a1", 
-                              fontWeight: 600, 
-                              fontSize: "10.5px", 
-                              padding: "1px 6px", 
-                              borderRadius: "4px",
-                              border: "1px solid #bae6fd",
-                              whiteSpace: "nowrap"
-                            }}>
-                              Chốt TT: {currencySymbol}{invoiceFinalAmount.toLocaleString()}
-                            </span>
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ textAlign: "center" }}>
-                        <span
-                          className={`sc-badge ${statusMeta.badgeClass}`}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "6px",
-                            padding: "6px 13px",
-                            borderRadius: "999px",
-                            fontSize: "12px",
-                            fontWeight: 700,
-                            whiteSpace: "nowrap",
-                            letterSpacing: "0.2px",
-                          }}
-                          title={statusMeta.desc}
-                        >
-                          <span className="sc-status-dot" />
-                          <span>{statusMeta.displayLabel || statusMeta.shortLabel || statusMeta.label}</span>
+                      </ContractOverviewCell>
+                      <ContractOverviewCell className="sc-contract-cell-field" data-label="Container" style={{ fontWeight: 600, color: "#334155" }}>{getContractContainerName(contract)}</ContractOverviewCell>
+                      <ContractOverviewCell className="sc-contract-cell-field sc-contract-cell-amount" data-label="Tổng tiền" style={{ textAlign: "right" }}>
+                        <InvoiceOverviewAmount
+                          invoice={linkedInvoice}
+                          receipt={findInvoiceReceivingRecord(linkedInvoice, receivingRecords)}
+                          fallbackAmount={contract.totalAmount ?? 0}
+                          fallbackCurrency={contract.currency || "VND"}
+                        />
+                      </ContractOverviewCell>
+                      <ContractOverviewCell className="sc-contract-cell-status" style={{ textAlign: "center" }}>
+                        <span className="sc-contract-status-tags">
+                          <span
+                            className={`sc-badge ${statusMeta.badgeClass}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "6px",
+                              padding: "6px 13px",
+                              borderRadius: "999px",
+                              fontSize: "12px",
+                              fontWeight: 700,
+                              whiteSpace: "nowrap",
+                              letterSpacing: "0.2px",
+                            }}
+                            title={statusMeta.desc}
+                          >
+                            <span className="sc-status-dot" />
+                            <span>{statusMeta.displayLabel || statusMeta.shortLabel || statusMeta.label}</span>
+                          </span>
+                          {statusMeta.value === "Completed" && <InvoiceCompensationBadge invoice={linkedInvoice} receivingRecords={receivingRecords} />}
                         </span>
-                      </td>
-                      <td>
+                      </ContractOverviewCell>
+                      <ContractOverviewCell className="sc-contract-cell-actions">
                         <div className="sc-actions-cell">
                           {/* 1. Trạng thái 'Đã xác nhận': Hiển thị button Import File Invoice */}
                           {contract.status === "Confirmed" && !linkedInvoice && (
@@ -2864,7 +2824,7 @@ export default function SalesContractManagement({
                           )}
 
                           {/* 2. Trạng thái 'Trùng khớp' [Nền xanh] hoặc 'Sai lệch' [Nền đỏ]: Hiển thị button Xác Nhận (Sang Đã xác nhận Invoice & Chờ giao hàng) và button Xem Chi Tiết */}
-                          {(contract.status === "PendingConfirmation_Discrepancy" ||
+                          {linkedInvoice && (contract.status === "PendingConfirmation_Discrepancy" ||
                             contract.status === "PendingConfirmation_Matched" ||
                             contract.status === "Matched" ||
                             contract.status === "Discrepancy") && (
@@ -2880,10 +2840,10 @@ export default function SalesContractManagement({
                               <button
                                 type="button"
                                 className="sc-btn-import-inv sc-btn-view-reconcile"
-                                title="Xem chi tiết kết quả so sánh SALES CONTRACT và Commercial Invoice"
+                                title="Xem đối chiếu Sales Contract và Commercial Invoice"
                                 onClick={() => handleOpenReconciliationDetail(contract)}
                               >
-                                <GitCompare size={14} /> Xem Chi Tiết
+                                <GitCompare size={14} /> Xem đối chiếu
                               </button>
                             </>
                           )}
@@ -2896,10 +2856,10 @@ export default function SalesContractManagement({
                             <button
                               type="button"
                               className="sc-btn-import-inv sc-btn-view-reconcile"
-                              title="Xem chi tiết kết quả so sánh SALES CONTRACT và Commercial Invoice"
+                              title="Xem đối chiếu Sales Contract và Commercial Invoice"
                               onClick={() => handleOpenReconciliationDetail(contract)}
                             >
-                              <GitCompare size={14} /> Xem Chi Tiết
+                              <GitCompare size={14} /> Xem đối chiếu
                             </button>
                           )}
 
@@ -2908,10 +2868,10 @@ export default function SalesContractManagement({
                             <button
                               type="button"
                               className="sc-btn-import-inv sc-btn-view-reconcile"
-                              title="Xem chi tiết kết quả so sánh SALES CONTRACT và Commercial Invoice"
+                              title="Xem đối chiếu Sales Contract và Commercial Invoice"
                               onClick={() => handleOpenReconciliationDetail(contract)}
                             >
-                              <GitCompare size={14} /> Xem Chi Tiết
+                              <GitCompare size={14} /> Xem đối chiếu
                             </button>
                           )}
 
@@ -2920,10 +2880,10 @@ export default function SalesContractManagement({
                             <button
                               type="button"
                               className="sc-btn-import-inv sc-btn-view-reconcile"
-                              title="Xem chi tiết kết quả so sánh SALES CONTRACT và Commercial Invoice"
+                              title="Xem đối chiếu Sales Contract và Commercial Invoice"
                               onClick={() => handleOpenReconciliationDetail(contract)}
                             >
-                              <GitCompare size={14} /> Xem Chi Tiết
+                              <GitCompare size={14} /> Xem đối chiếu
                             </button>
                           )}
 
@@ -2971,21 +2931,21 @@ export default function SalesContractManagement({
                             );
                           })()}
                         </div>
-                      </td>
-                    </tr>
+                      </ContractOverviewCell>
+                    </ContractOverviewRow>
                   </Fragment>
                 );
               })
             )}
-          </tbody>
-        </table>
+          </ContractOverviewBody>
+        </ContractOverview>
         </div>
 
-        {/* Pagination 10 for Main Contracts */}
+        {/* Main contract pagination */}
         {filteredContracts.length > 0 && (
           <div className="sc-pagination">
             <div className="sc-pagination-info">
-              Hiển thị <b>{(contractPage - 1) * CONTRACTS_PAGE_SIZE + 1} - {Math.min(contractPage * CONTRACTS_PAGE_SIZE, filteredContracts.length)}</b> trên tổng số <b>{filteredContracts.length}</b> hợp đồng
+              Hiển thị <b>{(contractPage - 1) * contractPageSize + 1} - {Math.min(contractPage * contractPageSize, filteredContracts.length)}</b> trên tổng số <b>{filteredContracts.length}</b> hợp đồng
             </div>
             <div className="sc-pagination-controls">
               <button
@@ -2996,15 +2956,19 @@ export default function SalesContractManagement({
               >
                 Trước
               </button>
-              {Array.from({ length: totalContractPages }, (_, i) => i + 1).map((pg) => (
-                <button
-                  type="button"
-                  key={pg}
-                  className={`sc-page-btn ${pg === contractPage ? "active" : ""}`}
-                  onClick={() => setContractPage(pg)}
-                >
-                  {pg}
-                </button>
+              {contractPageNumbers.map((pg, index) => (
+                <Fragment key={pg}>
+                  {index > 0 && pg > contractPageNumbers[index - 1] + 1 && <span aria-hidden="true">…</span>}
+                  <button
+                    type="button"
+                    className={`sc-page-btn ${pg === contractPage ? "active" : ""}`}
+                    aria-label={`Trang hợp đồng ${pg}`}
+                    aria-current={pg === contractPage ? "page" : undefined}
+                    onClick={() => setContractPage(pg)}
+                  >
+                    {pg}
+                  </button>
+                </Fragment>
               ))}
               <button
                 type="button"
@@ -3022,15 +2986,16 @@ export default function SalesContractManagement({
       {/* ================= MODAL 1: IMPORT FILE HỢP ĐỒNG (ƯU TIÊN) ================= */}
       {isImportModalOpen && createPortal(
         <div className="sc-modal-backdrop sc-import-modal-backdrop" onClick={() => !importLoading && setIsImportModalOpen(false)}>
-          <div className="sc-modal-container sc-import-modal-container" onClick={(e) => e.stopPropagation()}>
+          <div className="sc-modal-container sc-import-modal-container" role="dialog" aria-modal="true" aria-labelledby="sc-import-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="sc-modal-header">
-              <h2>
+              <h2 id="sc-import-modal-title">
                 <Upload size={22} color="#4f46e5" />
-                Import File Hợp Đồng Ngoại Thương (Sales Contract)
+                Import File Sales Contract
               </h2>
               <button
                 type="button"
                 className="sc-modal-close"
+                aria-label="Đóng cửa sổ import Sales Contract"
                 onClick={() => setIsImportModalOpen(false)}
               >
                 <X size={20} />
@@ -3171,7 +3136,7 @@ export default function SalesContractManagement({
                             {importPreview.contractNo || "Chưa xác định"}
                           </span>
                         </div>
-                        <div className="sc-preview-item"><b>Ngày ký:</b> <span>{importPreview.contractDate || "—"}</span></div>
+                        <div className="sc-preview-item"><b>Ngày ký:</b> <span>{formatCalendarDate(importPreview.contractDate)}</span></div>
                         <div className="sc-preview-item"><b>Bên bán:</b> <span>{importPreview.sellerName || "—"}</span></div>
                       </div>
 
@@ -3540,6 +3505,7 @@ export default function SalesContractManagement({
 
                   {/* Category Switcher Tabs: Piano | Phụ Kiện (Tách rõ như làm phiếu nhập kho) */}
                   <div
+                    className="sc-import-preview-category-tabs"
                     style={{
                       display: "flex",
                       gap: "8px",
@@ -3700,7 +3666,6 @@ export default function SalesContractManagement({
                               <th>Model / Quy cách</th>
                               <th style={{ textAlign: "center", width: 65 }}>Số lượng</th>
                               <th style={{ textAlign: "center", width: 65 }}>Đơn vị</th>
-                              <th style={{ textAlign: "center", width: 85 }}>Tình trạng</th>
                               <th style={{ textAlign: "center", width: 65 }}>Xuất Xứ</th>
                               <th style={{ textAlign: "right" }}>Đơn Giá ({importPreview.currency})</th>
                             </tr>
@@ -3709,7 +3674,7 @@ export default function SalesContractManagement({
                               <th style={{ width: 40, textAlign: "center" }}>STT</th>
                               <th style={{ textAlign: "center", width: 95 }}>Tình trạng</th>
                               <th>Loại Đàn</th>
-                              <th>Hãng (Maker)</th>
+                              <th>Hãng</th>
                               <th>Model</th>
                               <th>Serial No</th>
                               <th style={{ textAlign: "center", width: 65 }}>Năm</th>
@@ -3721,7 +3686,7 @@ export default function SalesContractManagement({
                         <tbody>
                           {paginatedPreviewItems.length === 0 ? (
                             <tr>
-                              <td colSpan={10} style={{ textAlign: "center", padding: "32px 16px", color: "#64748b" }}>
+                              <td className="sc-preview-empty-cell" colSpan={importCategoryTab === "ACCESSORY" ? 8 : 9} style={{ textAlign: "center", padding: "32px 16px", color: "#64748b" }}>
                                 {previewSearch
                                   ? `Không tìm thấy sản phẩm nào khớp với từ khóa "${previewSearch}" trong danh mục này.`
                                   : "Không có sản phẩm nào thuộc danh mục này trong hợp đồng."}
@@ -3734,12 +3699,16 @@ export default function SalesContractManagement({
 
                               const matchedShortageItem = shortageMatchInfo.newToMissingMap.get(it);
                               const isShortageMatch = Boolean(matchedShortageItem);
-                              const isShortageCharged = isShortageMatch && Number(it.price || 0) > 0;
+                              const isPossibleChargedMatch = shortageMatchInfo.possibleChargedItems.has(it);
+                              const isShortageCharged = isPossibleChargedMatch || (isShortageMatch && Number(it.price || 0) > 0);
                               const isShortageFree = isShortageMatch && Number(it.price || 0) === 0;
+                              const shortageWarning = isPossibleChargedMatch
+                                ? "Có thông tin trùng với hàng thiếu đợt trước, cần kiểm tra các trường còn thiếu trước khi xác nhận giao bù."
+                                : "Sản phẩm này trùng với hàng giao thiếu đợt trước và đang được tính tiền.";
 
                               if (importCategoryTab === "ACCESSORY") {
                                 return (
-                                  <tr
+                                  <tr className="sc-preview-product-card"
                                     key={idx}
                                     style={{
                                       background: isShortageCharged
@@ -3754,10 +3723,10 @@ export default function SalesContractManagement({
                                         : undefined,
                                     }}
                                   >
-                                    <td style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{actualIdx}</td>
-                                    <td style={{ fontWeight: 600, color: "#334155" }}>{it.usedInstrument || it.name || it.partName || "GHẾ ĐÀN PIANO"}</td>
-                                    <td>{it.maker || "—"}</td>
-                                    <td>
+                                    <td data-label="STT" data-field="index" style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{actualIdx}</td>
+                                    <td data-label="Tên phụ kiện" data-field="name" style={{ fontWeight: 600, color: "#334155" }}>{it.usedInstrument || it.name || it.partName || "GHẾ ĐÀN PIANO"}</td>
+                                    <td data-label="Thương hiệu" data-field="maker">{it.maker || "—"}</td>
+                                    <td data-label="Model / Quy cách" data-field="model">
                                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", width: "100%" }}>
                                         <strong style={{ color: "#7c3aed", textAlign: "left" }}>{it.modelNo || it.partCode || "STANDARD"}</strong>
                                         {isShortageCharged && (
@@ -3774,7 +3743,7 @@ export default function SalesContractManagement({
                                               flexShrink: 0,
                                               whiteSpace: "nowrap",
                                             }}
-                                            title="Sản phẩm này trùng với hàng giao thiếu đợt trước, theo quy định nhập bù thì đơn giá phải bằng 0!"
+                                            title={shortageWarning}
                                           >
                                             ⚠️ Trùng hàng bù (Đang tính tiền)
                                           </span>
@@ -3799,17 +3768,12 @@ export default function SalesContractManagement({
                                         )}
                                       </div>
                                     </td>
-                                    <td style={{ textAlign: "center", fontWeight: 700, color: "#0f172a" }}>
+                                    <td data-label="Số lượng" data-field="quantity" style={{ textAlign: "center", fontWeight: 700, color: "#0f172a" }}>
                                       {it.quantity || it.qty || 1}
                                     </td>
-                                    <td style={{ textAlign: "center", color: "#64748b" }}>{it.unit || "Cái"}</td>
-                                    <td style={{ textAlign: "center" }}>
-                                      <span className={`sc-badge ${isNew ? "sc-badge-new" : "sc-badge-used"}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
-                                        {isNew ? "Mới 100%" : "Đã dùng"}
-                                      </span>
-                                    </td>
-                                    <td style={{ textAlign: "center" }}>{it.origin || "—"}</td>
-                                    <td
+                                    <td data-label="Đơn vị" data-field="unit" style={{ textAlign: "center", color: "#64748b" }}>{it.unit || "Cái"}</td>
+                                    <td data-label="Xuất xứ" data-field="origin" style={{ textAlign: "center" }}>{it.origin || "—"}</td>
+                                    <td data-label="Đơn giá" data-field="price"
                                       style={{
                                         textAlign: "right",
                                         fontWeight: 600,
@@ -3825,7 +3789,7 @@ export default function SalesContractManagement({
 
                               // Mặc định: Đàn Piano (PIANO)
                               return (
-                                <tr
+                                <tr className="sc-preview-product-card"
                                   key={idx}
                                   style={{
                                     background: isShortageCharged
@@ -3840,15 +3804,15 @@ export default function SalesContractManagement({
                                       : undefined,
                                   }}
                                 >
-                                  <td style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{actualIdx}</td>
-                                  <td style={{ textAlign: "center" }}>
+                                  <td data-label="STT" data-field="index" style={{ textAlign: "center", fontWeight: 600, color: "#64748b" }}>{actualIdx}</td>
+                                  <td data-label="Tình trạng" data-field="condition" style={{ textAlign: "center" }}>
                                     <span className={`sc-badge ${isNew ? "sc-badge-new" : "sc-badge-used"}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
                                       {isNew ? "Đàn mới" : "Đàn cũ"}
                                     </span>
                                   </td>
-                                  <td>{it.usedInstrument}</td>
-                                  <td><b>{it.maker}</b></td>
-                                  <td>
+                                  <td data-label="Loại đàn" data-field="name">{it.usedInstrument}</td>
+                                  <td data-label="Hãng" data-field="maker"><b>{it.maker}</b></td>
+                                  <td data-label="Model" data-field="model">
                                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", width: "100%" }}>
                                       <strong style={{ color: "#2563eb", textAlign: "left" }}>{it.modelNo}</strong>
                                       {isShortageCharged && (
@@ -3865,7 +3829,7 @@ export default function SalesContractManagement({
                                             flexShrink: 0,
                                             whiteSpace: "nowrap",
                                           }}
-                                          title="Sản phẩm này trùng với hàng giao thiếu đợt trước, theo quy định nhập bù thì đơn giá phải bằng 0!"
+                                          title={shortageWarning}
                                         >
                                           ⚠️ Trùng hàng bù (Đang tính tiền)
                                         </span>
@@ -3890,10 +3854,10 @@ export default function SalesContractManagement({
                                       )}
                                     </div>
                                   </td>
-                                  <td style={{ fontFamily: "monospace", fontWeight: 700 }}>{it.serialNo || "—"}</td>
-                                  <td style={{ textAlign: "center" }}>{it.year || "—"}</td>
-                                  <td style={{ textAlign: "center" }}>{it.origin || "—"}</td>
-                                  <td
+                                  <td data-label="Số Serial" data-field="serial" style={{ fontFamily: "monospace", fontWeight: 700 }}>{it.serialNo || "—"}</td>
+                                  <td data-label="Năm sản xuất" data-field="year" style={{ textAlign: "center" }}>{it.year || "—"}</td>
+                                  <td data-label="Xuất xứ" data-field="origin" style={{ textAlign: "center" }}>{it.origin || "—"}</td>
+                                  <td data-label="Đơn giá" data-field="price"
                                     style={{
                                       textAlign: "right",
                                       fontWeight: 600,
@@ -3911,7 +3875,7 @@ export default function SalesContractManagement({
                       </table>
                     </div>
 
-                    {/* Pagination 10 for Import Preview */}
+                    {/* Import preview pagination */}
                     {filteredPreviewItems.length > 0 && (
                       <div className="sc-pagination" style={{ borderTop: "1px solid #e2e8f0" }}>
                         <div className="sc-pagination-info">
@@ -3926,7 +3890,7 @@ export default function SalesContractManagement({
                           >
                             Trước
                           </button>
-                          {Array.from({ length: totalPreviewPages }, (_, i) => i + 1).map((pg) => {
+                          {Array.from({ length: totalPreviewPages }, (_, i) => i + 1).filter(pg => !isMobileProductView || pg === previewPage).map((pg) => {
                             if (
                               pg === 1 ||
                               pg === totalPreviewPages ||
@@ -3937,6 +3901,8 @@ export default function SalesContractManagement({
                                   type="button"
                                   key={pg}
                                   className={`sc-page-btn ${pg === previewPage ? "active" : ""}`}
+                                  aria-label={`Trang ${pg}`}
+                                  aria-current={pg === previewPage ? "page" : undefined}
                                   onClick={() => setPreviewPage(pg)}
                                 >
                                   {pg}
@@ -3991,7 +3957,7 @@ export default function SalesContractManagement({
                       : undefined
                   }
                 >
-                  <CheckCircle2 size={16} /> Xác Nhận Hợp Đồng
+                  <CheckCircle2 size={16} /> Ghi nhận hợp đồng đã xác nhận
                 </button>
               )}
             </div>
@@ -4462,23 +4428,19 @@ export default function SalesContractManagement({
       {/* ================= TRANG CHI TIẾT VĂN BẢN HỢP ĐỒNG NGOẠI THƯƠNG ================= */}
       {isDocViewerOpen && selectedContract && (
         <div className="sc-document-page-view">
-          <nav className="workflow-breadcrumb" aria-label="Breadcrumb">
-            <button type="button" onClick={handleCloseDocViewer}>Hợp đồng ngoại thương</button>
-            <ChevronRight size={14} />
-            <span>{selectedContract.contractNo}</span>
-          </nav>
           <div
             className={`sc-document-page-shell sc-doc-viewer-container${pdfContractPending ? " sc-pdf-preparing-modal" : ""}`}
           >
             <div className="sc-document-detail-header">
               <h2 style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                 <FileText size={20} color="#4f46e5" />
-                <span>Văn Bản Hợp Đồng Ngoại Thương: {selectedContract.contractNo}</span>
-                <span className={`sc-badge ${getStatusMeta(selectedContract.status).badgeClass}`} style={{ fontSize: "11px", fontWeight: 700 }}>
-                  {getStatusMeta(selectedContract.status).label}
+                <span>Sales Contract: {selectedContract.contractNo}</span>
+                <span className={`sc-badge ${selectedContractStatusMeta.badgeClass}`} style={{ fontSize: "11px", fontWeight: 700 }}>
+                  {selectedContractStatusMeta.label}
                 </span>
+                {selectedContractStatusMeta.value === "Completed" && <InvoiceCompensationBadge invoice={selectedContractInvoice} receivingRecords={receivingRecords} />}
               </h2>
-              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <div className="sc-document-header-actions">
                 <div className="sc-doc-export-menu">
                   <button
                     type="button"
@@ -4523,8 +4485,7 @@ export default function SalesContractManagement({
                 <div className="sc-contract-detail-content">
                   <div className="sc-contract-detail-summary">
                     <div><span>Số hợp đồng</span><strong>{selectedContract.contractNo}</strong></div>
-                    <div><span>Ngày ký</span><strong>{selectedContract.contractDate || "—"}</strong></div>
-                    <div><span>Nhà cung cấp</span><strong>{selectedContract.sellerName || "EPCO INC."}</strong></div>
+                    <div><span>Ngày ký</span><strong>{formatCalendarDate(selectedContract.contractDate)}</strong></div>
                     <div><span>Tổng sản phẩm</span><strong>{selectedContract.totalUnits || (selectedContract.items || []).length} cây</strong></div>
                     <div>
                       <span>Tổng giá trị</span>
@@ -4595,6 +4556,53 @@ export default function SalesContractManagement({
                         🪑 Phụ kiện <span>{detailCategorizedItems.accessories.length}</span>
                       </button>
                     </div>
+                    {showProductCards ? (
+                      <div className="sc-piano-card-list" role="list" aria-label={detailProductTab === "accessory" ? "Danh sách phụ kiện" : "Danh sách đàn Piano"}>
+                        {paginatedDetailItems.length === 0 ? (
+                          <p className="sc-contract-detail-empty">Không có {detailProductTab === "accessory" ? "phụ kiện" : "đàn piano"} phù hợp.</p>
+                        ) : paginatedDetailItems.map((item, index) => (
+                          <article className="sc-piano-item-card" role="listitem" key={`${item.serialNo || item.modelNo}-${index}`}>
+                            <div className="sc-piano-item-heading">
+                              <span className="sc-piano-item-index">#{(detailProductPage - 1) * detailPageSize + index + 1}</span>
+                              <div className="sc-piano-item-title">
+                                <h4>{detailProductTab === "accessory"
+                                  ? item.usedInstrument || item.name || item.partName || "Phụ kiện"
+                                  : [item.maker, item.modelNo].filter(Boolean).join(" ") || "Chưa có model"}</h4>
+                                <p>{detailProductTab === "accessory" ? `Hãng: ${item.maker || "—"}` : item.usedInstrument || "PIANO"}</p>
+                              </div>
+                              {detailProductTab !== "accessory" && (
+                              <span className={`sc-badge ${item.condition === "New" ? "sc-badge-new" : "sc-badge-used"}`}>
+                                {item.condition === "New" ? "Đàn mới" : "Đàn cũ"}
+                              </span>
+                              )}
+                            </div>
+                            <dl className="sc-piano-item-fields">
+                              {detailProductTab === "accessory" ? (
+                                <>
+                                  <div className="sc-accessory-item-model"><dt>Model / Quy cách</dt><dd>{item.modelNo || item.partCode || "STANDARD"}</dd></div>
+                                  <div><dt>Số lượng</dt><dd>{item.quantity || 1}</dd></div>
+                                  <div><dt>Đơn vị</dt><dd>{item.unit || "Cái"}</dd></div>
+                                  <div><dt>Xuất xứ</dt><dd>{item.origin || "—"}</dd></div>
+                                </>
+                              ) : (
+                                <>
+                              <div className="sc-piano-item-serial"><dt>Serial</dt><dd>{item.serialNo || "—"}</dd></div>
+                              <div><dt>Năm sản xuất</dt><dd>{item.year || "—"}</dd></div>
+                              <div><dt>Xuất xứ</dt><dd>{item.origin || "—"}</dd></div>
+                              <div><dt>Số lượng</dt><dd>{item.quantity || 1}</dd></div>
+                                </>
+                              )}
+                            </dl>
+                            <div className="sc-piano-item-price">
+                              <span>Đơn giá</span>
+                              <strong>{detailProductTab === "accessory" && Number(item.price || 0) === 0
+                                ? "Miễn phí"
+                                : `${Number(item.price || 0).toLocaleString("vi-VN")} ${selectedContract.currency || "JPY"}`}</strong>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    ) : (
                     <div className="sc-contract-detail-table-wrap">
                       <table className="sc-contract-detail-table">
                         <thead>
@@ -4606,7 +4614,6 @@ export default function SalesContractManagement({
                               <th>Model / Quy cách</th>
                               <th style={{ textAlign: "center", width: 55 }}>SL</th>
                               <th style={{ textAlign: "center", width: 65 }}>Đơn vị</th>
-                              <th style={{ textAlign: "center", width: 85 }}>Tình trạng</th>
                               <th style={{ textAlign: "center", width: 65 }}>Xuất xứ</th>
                               <th style={{ textAlign: "right" }}>Đơn giá</th>
                             </tr>
@@ -4628,13 +4635,13 @@ export default function SalesContractManagement({
                         <tbody>
                           {paginatedDetailItems.length === 0 ? (
                             <tr>
-                              <td colSpan={10} className="sc-contract-detail-empty">
+                              <td colSpan={detailProductTab === "accessory" ? 8 : 9} className="sc-contract-detail-empty">
                                 Không có {detailProductTab === "accessory" ? "phụ kiện" : "đàn piano"} phù hợp.
                               </td>
                             </tr>
                           ) : (
                             paginatedDetailItems.map((it, localIdx) => {
-                              const actualIdx = (detailProductPage - 1) * DOC_PAGE_SIZE + localIdx + 1;
+                              const actualIdx = (detailProductPage - 1) * detailPageSize + localIdx + 1;
                               const isNew = it.condition === "New";
                               const lineTotal = Number(it.price || 0) * Number(it.quantity || 1);
 
@@ -4647,11 +4654,6 @@ export default function SalesContractManagement({
                                     <td><strong style={{ color: "#7c3aed" }}>{it.modelNo || it.partCode || "STANDARD"}</strong></td>
                                     <td style={{ textAlign: "center", fontWeight: 700 }}>{it.quantity || 1}</td>
                                     <td style={{ textAlign: "center", color: "#64748b" }}>{it.unit || "Cái"}</td>
-                                    <td style={{ textAlign: "center" }}>
-                                      <span className={`sc-badge ${isNew ? "sc-badge-new" : "sc-badge-used"}`}>
-                                        {isNew ? "Mới 100%" : "Đã dùng"}
-                                      </span>
-                                    </td>
                                     <td style={{ textAlign: "center" }}>{it.origin || "—"}</td>
                                     <td className="sc-contract-detail-price">
                                       {it.price ? `¥${Number(it.price).toLocaleString()}` : "Miễn phí"}
@@ -4683,12 +4685,16 @@ export default function SalesContractManagement({
                         </tbody>
                       </table>
                     </div>
+                    )}
                     <div className="sc-contract-detail-pagination">
-                      <span>Hiển thị {detailVisibleItems.length ? (detailProductPage - 1) * DOC_PAGE_SIZE + 1 : 0} - {Math.min(detailProductPage * DOC_PAGE_SIZE, detailVisibleItems.length)} trên {detailVisibleItems.length} sản phẩm</span>
-                      <div>
+                      <span>Hiển thị {detailVisibleItems.length ? (detailProductPage - 1) * detailPageSize + 1 : 0} - {Math.min(detailProductPage * detailPageSize, detailVisibleItems.length)} trên {detailVisibleItems.length} sản phẩm{showProductCards ? ` · Trang ${detailProductPage}/${totalDetailProductPages}` : ""}</span>
+                      <div aria-label="Phân trang danh sách sản phẩm">
                         <button type="button" disabled={detailProductPage <= 1} onClick={() => setDetailProductPage((page) => page - 1)}>Trước</button>
-                        {Array.from({ length: totalDetailProductPages }, (_, index) => index + 1).map((page) => (
-                          <button type="button" key={page} className={page === detailProductPage ? "active" : ""} onClick={() => setDetailProductPage(page)}>{page}</button>
+                        {detailPageNumbers.map((page, index) => (
+                          <Fragment key={page}>
+                            {index > 0 && page - detailPageNumbers[index - 1] > 1 && <span className="sc-contract-page-ellipsis" aria-hidden="true">…</span>}
+                            <button type="button" aria-label={`Trang ${page}`} aria-current={page === detailProductPage ? "page" : undefined} className={page === detailProductPage ? "active" : ""} onClick={() => setDetailProductPage(page)}>{page}</button>
+                          </Fragment>
                         ))}
                         <button type="button" disabled={detailProductPage >= totalDetailProductPages} onClick={() => setDetailProductPage((page) => page + 1)}>Sau</button>
                       </div>
@@ -5235,22 +5241,7 @@ export default function SalesContractManagement({
                 <div className="sc-rec-icon-badge">
                   <Receipt size={18} />
                 </div>
-                <div>
-                  <nav className="workflow-breadcrumb workflow-breadcrumb-compact" aria-label="Breadcrumb">
-                    <button type="button" onClick={() => {
-                      const contract = invoiceModalContract;
-                      setInvoiceModalContract(null);
-                      onCloseReconciliation?.();
-                      handleOpenContractDetail(contract);
-                    }}>Hợp đồng {invoiceModalContract.contractNo}</button>
-                    <ChevronRight size={13} />
-                    <span>Đối chiếu hóa đơn</span>
-                  </nav>
-                  <h4 style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
-                    Đối Chiếu SALES CONTRACT &amp; Commercial Invoice
-                    <span className="sc-rec-contract-badge">{invoiceModalContract.contractNo}</span>
-                  </h4>
-                </div>
+                <h4>Đối chiếu Sales Contract và Commercial Invoice</h4>
               </div>
               <button
                 type="button"
@@ -5274,9 +5265,10 @@ export default function SalesContractManagement({
                 <div className="sc-rec-meta-divider" />
                 <div className="sc-rec-meta-item">
                   <span className="sc-rec-meta-k">TRẠNG THÁI:</span>
-                  <span className={`sc-badge ${getStatusMeta(invoiceModalContract.status).badgeClass}`} style={{ fontSize: "12px", padding: "3px 9px" }}>
-                    {getStatusMeta(invoiceModalContract.status).label}
+                  <span className={`sc-badge ${reconciliationContractStatusMeta.badgeClass}`} style={{ fontSize: "12px", padding: "3px 9px" }}>
+                    {reconciliationContractStatusMeta.label}
                   </span>
+                  {reconciliationContractStatusMeta.value === "Completed" && <InvoiceCompensationBadge invoice={invoiceModalPreview} receivingRecords={receivingRecords} />}
                 </div>
                 <div className="sc-rec-meta-divider" />
                 <div className="sc-rec-meta-item">
@@ -5359,36 +5351,30 @@ export default function SalesContractManagement({
 
                   {/* Status Banner */}
                   {(() => {
-                    const isPureMatch =
-                      invoiceModalReconcile.summary.status === "MATCHED" &&
-                      (invoiceModalReconcile.summary.missingInfoCount || 0) === 0 &&
-                      (invoiceModalReconcile.summary.shortageCount || 0) === 0 &&
-                      (invoiceModalReconcile.summary.excessCount || 0) === 0 &&
-                      (invoiceModalReconcile.summary.mismatchCount || 0) === 0 &&
-                      (invoiceModalReconcile.summary.priceMismatchCount || 0) === 0;
+                    const summary = invoiceModalReconcile.summary;
+                    const kind = getInvoiceReconciliationKind(summary);
+                    const isPureMatch = kind === "matched";
 
                     return (
-                      <div className={`sc-rec-status-banner ${isPureMatch ? "matched" : "discrepancy"}`}>
+                      <div className={`sc-rec-status-banner ${kind}`}>
                         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                           {isPureMatch ? (
-                            <CheckCircle2 size={16} color="#166534" />
+                            <CheckCircle2 size={16} />
+                          ) : kind === "missing-info" ? (
+                            <AlertCircle size={16} />
                           ) : (
-                            <AlertTriangle size={16} color="#d97706" />
+                            <AlertTriangle size={16} />
                           )}
                           <span>
                             Kết quả đối chiếu:{" "}
                             <b>
-                              {isPureMatch
-                                ? "Trùng khớp hoàn toàn 100% với Hợp đồng"
-                                : (invoiceModalReconcile.summary.missingInfoCount > 0 && invoiceModalReconcile.summary.status === "MATCHED"
-                                    ? `Có thiếu sót thông tin (${invoiceModalReconcile.summary.missingInfoCount} sản phẩm thiếu số Serial)`
-                                    : invoiceModalReconcile.summary.statusText)}
+                              {summary.statusText}
                             </b>
                           </span>
                         </div>
                         {!isPureMatch && (
                           <span style={{ fontSize: "11.5px", fontWeight: 500 }}>
-                            Vui lòng kiểm tra các dòng có sai lệch hoặc thiếu sót thông tin bên dưới trước khi xác nhận.
+                            {kind === "missing-info" ? "Vui lòng kiểm tra các dòng thiếu số Serial trước khi xác nhận." : "Vui lòng kiểm tra các dòng sai lệch bên dưới trước khi xác nhận."}
                           </span>
                         )}
                       </div>
@@ -5505,7 +5491,15 @@ export default function SalesContractManagement({
                   </div>
 
                   {/* Table with Dedicated Scroll Wrapper */}
-                  <div className="sc-rec-table-wrapper">
+                  {isMobileProductView ? (
+                    <div className="sc-rec-mobile-list" role="list" aria-label="Danh sách đối chiếu Contract và Invoice">
+                      {paginatedInvoiceModalRows.length === 0 ? (
+                        <p className="sc-rec-mobile-empty">{invoiceModalRecSearch ? `Không tìm thấy dòng đối chiếu nào khớp với "${invoiceModalRecSearch}"` : "Không có dòng đối chiếu nào trong danh mục này."}</p>
+                      ) : paginatedInvoiceModalRows.map((row, index) => (
+                        <ReconciliationMobileCard key={row.key || index} row={row} index={(invoiceModalRecPage - 1) * invoiceRecPageSize + index + 1} />
+                      ))}
+                    </div>
+                  ) : <div className="sc-rec-table-wrapper">
                     <table className="sc-rec-table">
                       <thead>
                         <tr style={{ position: "sticky", top: 0, zIndex: 2, background: "#f8fafc" }}>
@@ -5616,7 +5610,7 @@ export default function SalesContractManagement({
                           </tr>
                         ) : (
                           paginatedInvoiceModalRows.map((r, idx) => {
-                          const realIdx = (invoiceModalRecPage - 1) * INVOICE_MODAL_REC_PAGE_SIZE + idx + 1;
+                          const realIdx = (invoiceModalRecPage - 1) * invoiceRecPageSize + idx + 1;
                           const isShortage = r.status === "SHORTAGE";
                           const isExcess = r.status === "EXCESS";
                           const isSerialMismatch = r.status === "MISMATCH_SERIAL";
@@ -5835,13 +5829,13 @@ export default function SalesContractManagement({
                       )}
                       </tbody>
                     </table>
-                  </div>
+                  </div>}
 
                   {/* Pagination for Reconciliation Table */}
                   {totalInvoiceModalRecPages > 1 && (
                     <div className="sc-rec-pagination">
                       <div className="sc-pagination-info" style={{ fontSize: "11.5px", color: "#475569" }}>
-                        Hiển thị <b>{(invoiceModalRecPage - 1) * INVOICE_MODAL_REC_PAGE_SIZE + 1} - {Math.min(invoiceModalRecPage * INVOICE_MODAL_REC_PAGE_SIZE, invoiceModalFilteredRows.length)}</b> / <b>{invoiceModalFilteredRows.length}</b> mục đối chiếu
+                        Hiển thị <b>{(invoiceModalRecPage - 1) * invoiceRecPageSize + 1} - {Math.min(invoiceModalRecPage * invoiceRecPageSize, invoiceModalFilteredRows.length)}</b> / <b>{invoiceModalFilteredRows.length}</b> mục đối chiếu
                       </div>
                       <div className="sc-pagination-controls">
                         <button
@@ -5852,15 +5846,20 @@ export default function SalesContractManagement({
                         >
                           Trước
                         </button>
-                        {Array.from({ length: totalInvoiceModalRecPages }, (_, p) => p + 1).map((pg) => (
+                        {invoiceRecPageNumbers.map((pg, index) => (
+                          <Fragment key={pg}>
+                            {index > 0 && pg > invoiceRecPageNumbers[index - 1] + 1 && <span aria-hidden="true">…</span>}
                           <button
                             type="button"
                             key={pg}
                             className={`sc-page-btn ${pg === invoiceModalRecPage ? "active" : ""}`}
+                            aria-label={`Trang đối chiếu ${pg}`}
+                            aria-current={pg === invoiceModalRecPage ? "page" : undefined}
                             onClick={() => setInvoiceModalRecPage(pg)}
                           >
                             {pg}
                           </button>
+                          </Fragment>
                         ))}
                         <button
                           type="button"
@@ -5917,7 +5916,7 @@ export default function SalesContractManagement({
                     className="sbm-btn sbm-btn-outline"
                     onClick={() => {
                       const c = invoiceModalContract;
-                      const linkedInvoice = invoiceModalPreview
+                      const linkedInvoice = (isActiveInvoice(invoiceModalPreview) ? invoiceModalPreview : null)
                         || invoiceService.getByContractNo(c.contractNo)[0]
                         || null;
                       setInvoiceModalContract(null);
@@ -5985,7 +5984,7 @@ export default function SalesContractManagement({
                   {reconciliationContractNo && <ChevronLeft size={16} />} {reconciliationContractNo ? "Quay lại" : "Đóng"}
                 </button>
 
-                {(invoiceModalContract.status === "PendingConfirmation_Discrepancy" ||
+                {isActiveInvoice(invoiceModalPreview) && (invoiceModalContract.status === "PendingConfirmation_Discrepancy" ||
                   invoiceModalContract.status === "PendingConfirmation_Matched" ||
                   invoiceModalContract.status === "Matched" ||
                   invoiceModalContract.status === "Discrepancy" ||
@@ -6018,21 +6017,13 @@ export default function SalesContractManagement({
           )?.supplierName ||
           "—";
 
-        const confirmLinkedInvoice = invoicesList.find(
-          (i) =>
-            i.contractNo === confirmInProgressContract.contractNo ||
-            i.contractId === confirmInProgressContract.contractId
-        );
+        const confirmLinkedInvoice = findActiveInvoice(confirmInProgressContract, invoicesList);
         const confirmInvoiceRec = confirmLinkedInvoice
           ? invoiceService.reconcile(confirmLinkedInvoice, confirmInProgressContract)
           : null;
-        const isMatched =
-          confirmInvoiceRec?.summary?.status === "MATCHED" &&
-          (confirmInvoiceRec?.summary?.missingInfoCount || 0) === 0 &&
-          (confirmInvoiceRec?.summary?.shortageCount || 0) === 0 &&
-          (confirmInvoiceRec?.summary?.excessCount || 0) === 0 &&
-          (confirmInvoiceRec?.summary?.mismatchCount || 0) === 0 &&
-          (confirmInvoiceRec?.summary?.priceMismatchCount || 0) === 0;
+        const confirmReconciliationKind = getInvoiceReconciliationKind(confirmInvoiceRec?.summary);
+        const isMatched = confirmReconciliationKind === "matched";
+        const confirmReconciliationStatus = getStatusMeta("PendingConfirmation_Discrepancy", confirmInvoiceRec);
 
         return (
           <div
@@ -6135,20 +6126,9 @@ export default function SalesContractManagement({
                         <Check size={12} /> Trùng khớp hoàn toàn (100%)
                       </span>
                     ) : (
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                          fontWeight: 700,
-                          color: "#991b1b",
-                          background: "#fee2e2",
-                          padding: "2px 8px",
-                          borderRadius: "5px",
-                          fontSize: "12px",
-                        }}
-                      >
-                        <AlertTriangle size={12} /> Có sai lệch / thiếu thông tin (Chấp nhận duyệt)
+                      <span className={`sc-badge ${confirmReconciliationStatus.badgeClass}`}>
+                        {confirmReconciliationKind === "missing-info" ? <AlertCircle size={12} /> : <AlertTriangle size={12} />}
+                        {confirmReconciliationStatus.label}
                       </span>
                     )}
                   </div>

@@ -1,37 +1,17 @@
-// Centralized notification service supporting localStorage persistence,
-// cross-tab synchronization, and reactive CustomEvents.
+import { notificationKey } from "./notificationRules.js";
+
+// Shared notification cache and read-state service used by business screens.
+// Cross-browser delivery uses Socket.IO via notificationRealtime.js; these
+// CustomEvents and storage listeners keep the current browser's tabs in sync.
 
 const NOTIFICATIONS_STORAGE_KEY = "pb_notifications";
 const NOTIFICATION_EVENT = "pb_notification_updated";
 const PORT_MODAL_EVENT = "pb_port_modal_alert";
 
-const getContractNoFallback = () => {
-  try {
-    const rawInv = localStorage.getItem("pb_commercial_invoices");
-    if (rawInv) {
-      const invoices = JSON.parse(rawInv);
-      if (Array.isArray(invoices) && invoices.length > 0) {
-        const found = invoices.find((i) => i.contractNo)?.contractNo;
-        if (found) return found;
-      }
-    }
-    const rawContracts = localStorage.getItem("pb_sales_contracts");
-    if (rawContracts) {
-      const contracts = JSON.parse(rawContracts);
-      if (Array.isArray(contracts) && contracts.length > 0) {
-        const found = contracts.find((c) => c.contractNo)?.contractNo;
-        if (found) return found;
-      }
-    }
-  } catch {}
-  return "EP-260925";
-};
-
-const DEFAULT_NOTIFICATIONS = [
-  { id: 1, title: 'Lô hàng mới', desc: 'Lô hàng theo hợp đồng EP-260925 vừa về kho.', time: '5 phút trước', isRead: false },
-];
+const DEFAULT_NOTIFICATIONS = [];
 
 const isLegacyDemoNotification = (item) => (
+  String(item.id) === "1" ||
   (String(item.id) === '2'
     && item.title === 'Đơn sửa chữa hoàn tất'
     && item.desc === 'Đàn Korg LP-380 đã được sửa xong.')
@@ -43,17 +23,8 @@ const isLegacyDemoNotification = (item) => (
 export const notificationService = {
   getAll() {
     try {
-      const contractNo = getContractNoFallback();
       const raw = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
-      let list;
-      if (!raw) {
-        list = [
-          { id: 1, title: 'Lô hàng mới', desc: `Lô hàng theo hợp đồng ${contractNo} vừa về kho.`, time: '5 phút trước', isRead: false },
-        ];
-        localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(list));
-      } else {
-        list = JSON.parse(raw);
-      }
+      let list = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(list)) list = DEFAULT_NOTIFICATIONS;
 
       // Remove demo notifications already cached by older versions.
@@ -68,23 +39,10 @@ export const notificationService = {
       if (withoutRetiredHandoverApprovals.length !== list.length) changed = true;
       list = withoutRetiredHandoverApprovals;
 
-      // Migrate existing notification id 1 or notifications containing product names instead of contract numbers
       if (list.some((item) => item.type === "TRANSFER_TASK_CREATED")) {
         list = list.filter((item) => item.type !== "TRANSFER_TASK_CREATED");
         changed = true;
       }
-      list = list.map((item) => {
-        if (item.id === 1 || (item.title === 'Lô hàng mới' && /yamaha|u3h|piano/i.test(item.desc || ""))) {
-          changed = true;
-          return {
-            ...item,
-            title: 'Lô hàng mới',
-            desc: `Lô hàng theo hợp đồng ${contractNo} vừa về kho.`,
-          };
-        }
-        return item;
-      });
-
       // Đồng bộ thông báo cho các nhiệm vụ điều chuyển kho đang Pending
       try {
         const rawTasks = localStorage.getItem("pb_warehouse_transfer_tasks");
@@ -203,14 +161,14 @@ export const notificationService = {
             targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã được duyệt",
             desc: `Kết quả nhiệm vụ "${task.title}" đã được phê duyệt và hoàn tất.`, createdAt: task.approvedAt,
           });
-          const today = new Date();
-          const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
           const terminalStatuses = ["approved", "completed", "cancelled", "canceled"];
-          const overdue = task.deadline && task.deadline < localToday && !terminalStatuses.includes(task.status);
+          const deadline = task.deadline && new Date(/^\d{4}-\d{2}-\d{2}$/.test(task.deadline)
+            ? `${task.deadline}T23:59:59.999+07:00` : task.deadline);
+          const overdue = deadline && deadline < new Date() && !terminalStatuses.includes(task.status);
           if (overdue && task.status !== "submitted") events.push({
             key: `audit_overdue_staff_${task.id}_${task.deadline}`, type: "INVENTORY_TASK_OVERDUE", role: "WAREHOUSE_STAFF",
             targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã quá hạn",
-            desc: `Nhiệm vụ "${task.title}" đã quá hạn ${task.deadline}. Vui lòng tiếp tục và hoàn thành phần còn lại.`, createdAt: new Date().toISOString(),
+            desc: `Nhiệm vụ "${task.title}" đã quá hạn. Vui lòng gửi lý do xin gia hạn cho Owner trước khi gửi kết quả.`, createdAt: new Date().toISOString(),
           });
           if (overdue) events.push({
             key: `audit_overdue_owner_${task.id}_${task.deadline}`, type: "INVENTORY_TASK_OVERDUE", role: "OWNER",
@@ -221,6 +179,19 @@ export const notificationService = {
             createdAt: new Date().toISOString(),
           });
           const latestExtension = task.deadlineExtensions?.[task.deadlineExtensions.length - 1];
+          const extensionRequest = task.extensionRequest;
+          if (extensionRequest?.status === "pending") events.push({
+            key: `audit_extension_requested_${task.id}_${extensionRequest.id}`, type: "INVENTORY_TASK_EXTENSION_REQUESTED", role: "OWNER",
+            targetUserId: task.createdById, title: "Nhân viên xin gia hạn kiểm kê",
+            desc: `${extensionRequest.requestedBy || task.staffName} xin gia hạn nhiệm vụ "${task.title}". Lý do: ${extensionRequest.reason}`,
+            createdAt: extensionRequest.requestedAt,
+          });
+          if (extensionRequest?.status === "rejected") events.push({
+            key: `audit_extension_rejected_${task.id}_${extensionRequest.id}`, type: "INVENTORY_TASK_EXTENSION_REJECTED", role: "WAREHOUSE_STAFF",
+            targetUserId: task.staffId, title: "Yêu cầu gia hạn đã bị từ chối",
+            desc: `Owner đã từ chối gia hạn nhiệm vụ "${task.title}". Các kết quả kiểm kê đã có được tự động gửi để xem xét.`,
+            createdAt: extensionRequest.resolvedAt,
+          });
           if (latestExtension) events.push({
             key: `audit_extended_${task.id}_${latestExtension.id || latestExtension.extendedAt}`, type: "INVENTORY_TASK_EXTENDED", role: "WAREHOUSE_STAFF",
             targetUserId: task.staffId, title: "Nhiệm vụ kiểm kê đã được gia hạn",
@@ -275,11 +246,8 @@ export const notificationService = {
       ...notification,
     };
 
-    // Avoid duplicate notifications with same dedupKey
-    if (notification.dedupKey) {
-      const exists = list.some((n) => n.dedupKey === notification.dedupKey);
-      if (exists) return newNotif;
-    }
+    const existing = list.find(n => notificationKey(n) === notificationKey(newNotif));
+    if (existing) return existing;
 
     const updated = [newNotif, ...list];
     this.saveAll(updated);
@@ -288,13 +256,16 @@ export const notificationService = {
 
   markAsRead(id) {
     const list = this.getAll();
-    const updated = list.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+    const selected = list.find(n => String(n.id) === String(id));
+    if (!selected) return;
+    const updated = list.map(n => notificationKey(n) === notificationKey(selected) ? { ...n, isRead: true } : n);
     this.saveAll(updated);
   },
 
-  markAllAsRead() {
+  markAllAsRead(ids) {
     const list = this.getAll();
-    const updated = list.map((n) => ({ ...n, isRead: true }));
+    const keys = ids && new Set(list.filter(n => ids.includes(n.id)).map(notificationKey));
+    const updated = list.map(n => !keys || keys.has(notificationKey(n)) ? { ...n, isRead: true } : n);
     this.saveAll(updated);
   },
 

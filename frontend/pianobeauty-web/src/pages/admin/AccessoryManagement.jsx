@@ -26,9 +26,11 @@ import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
+import MobileSelect from "../../components/common/MobileSelect";
 import accessoryService from "../../api/accessoryService";
 import { warehouseLocationService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
+import { floorCategory, openFloorZoneName } from "../../utils/warehouseFloorPlan";
 import "./PersonnelManagement.css";
 import "./AccessoryManagement.css";
 
@@ -60,6 +62,30 @@ const EMPTY_FORM = {
 };
 
 const PAGE_SIZE = 12;
+const MOBILE_FORM_QUERY = "(max-width: 768px)";
+const accessoryZoneName = location => openFloorZoneName(location, "ACCESSORY");
+
+function AccessoryFormSelect({ id, label, value, options, onChange, isMobile }) {
+  const choices = value && !options.includes(value) ? [value, ...options] : options;
+  return (
+    <div className="am-form-group">
+      <label className="am-label" htmlFor={id}>{label}</label>
+      {isMobile ? (
+        <MobileSelect
+          id={id}
+          label={label}
+          value={value}
+          onChange={onChange}
+          options={choices.map((choice) => ({ value: choice, label: choice }))}
+        />
+      ) : (
+        <select id={id} className="am-input" value={value} onChange={(event) => onChange(event.target.value)}>
+          {choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+        </select>
+      )}
+    </div>
+  );
+}
 
 export default function AccessoryManagement() {
   const navigate = useNavigate();
@@ -95,13 +121,13 @@ export default function AccessoryManagement() {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [locationZoneFilter, setLocationZoneFilter] = useState("");
-  const [locationAisleFilter, setLocationAisleFilter] = useState("");
   const [isLocationPopoverOpen, setIsLocationPopoverOpen] = useState(false);
   const locationPopoverRef = useRef(null);
   const [page, setPage] = useState(1);
 
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isMobileForm, setIsMobileForm] = useState(() => window.matchMedia(MOBILE_FORM_QUERY).matches);
   const [editingItem, setEditingItem] = useState(null);
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState("");
@@ -111,15 +137,23 @@ export default function AccessoryManagement() {
   const [deletingItem, setDeletingItem] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_FORM_QUERY);
+    const update = () => setIsMobileForm(media.matches);
+    media.addEventListener("change", update);
+    update();
+    return () => media.removeEventListener("change", update);
+  }, []);
+
   const accessoryLocations = useMemo(() => {
-    const typedLocations = locations.filter((location) => String(location.locationType || "").toUpperCase() === "ACCESSORY");
-    return typedLocations.length > 0 ? typedLocations : locations;
-  }, [locations]);
-  const locationZones = useMemo(() => [...new Set(accessoryLocations.map((location) => location.zone || "Khu vực chung").filter(Boolean))], [accessoryLocations]);
-  const locationAisles = useMemo(() => [...new Set(accessoryLocations
-    .filter((location) => (location.zone || "Khu vực chung") === locationZoneFilter)
-    .map((location) => location.aisle || "Dãy chung")
-    .filter(Boolean))], [accessoryLocations, locationZoneFilter]);
+    const usedLocationIds = new Set(items.map(item => Number(item.locationId)));
+    return locations.filter(location => floorCategory(location) === "ACCESSORY"
+      || usedLocationIds.has(Number(location.locationId)));
+  }, [items, locations]);
+  const locationZones = useMemo(() => {
+    const zones = [...accessoryLocations, ...items.map(item => item.location).filter(Boolean)].map(accessoryZoneName);
+    return [...new Set(zones)].sort((a, b) => a.localeCompare(b, "vi"));
+  }, [accessoryLocations, items]);
 
   useEffect(() => {
     if (!isLocationPopoverOpen) return undefined;
@@ -128,8 +162,8 @@ export default function AccessoryManagement() {
         setIsLocationPopoverOpen(false);
       }
     };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () => document.removeEventListener("pointerdown", handleOutsideClick);
   }, [isLocationPopoverOpen]);
 
   // Load locations and accessories
@@ -176,17 +210,14 @@ export default function AccessoryManagement() {
       }
 
       // Location filter
-      if (locationZoneFilter || locationAisleFilter) {
+      if (locationZoneFilter) {
         const location = locations.find((loc) => Number(loc.locationId) === Number(it.locationId)) || it.location;
-        const zone = location?.zone || "Khu vực chung";
-        const aisle = location?.aisle || "Dãy chung";
-        if (locationZoneFilter && zone !== locationZoneFilter) return false;
-        if (locationAisleFilter && aisle !== locationAisleFilter) return false;
+        if (!location || accessoryZoneName(location) !== locationZoneFilter) return false;
       }
 
       return true;
     });
-  }, [items, locations, search, categoryFilter, locationZoneFilter, locationAisleFilter]);
+  }, [items, locations, search, categoryFilter, locationZoneFilter]);
 
   // KPI Metrics
   const kpis = useMemo(() => {
@@ -211,7 +242,7 @@ export default function AccessoryManagement() {
   // Reset page when filter changes
   useEffect(() => {
     setPage(1);
-  }, [search, categoryFilter, locationZoneFilter, locationAisleFilter]);
+  }, [search, categoryFilter, locationZoneFilter]);
 
   // Toast auto-hide
   useEffect(() => {
@@ -226,7 +257,7 @@ export default function AccessoryManagement() {
     const dateCode = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     const randSeq = Math.floor(1000 + Math.random() * 9000);
     // Find default accessory location
-    const accLoc = locations.find((l) => l.locationType === "ACCESSORY");
+    const accLoc = accessoryLocations.find(location => floorCategory(location) === "ACCESSORY");
 
     setEditingItem(null);
     setFormData({
@@ -371,7 +402,7 @@ export default function AccessoryManagement() {
           {/* Main Card */}
           <div className="am-card">
             {/* Toolbar */}
-            <div className="am-toolbar">
+            <div className="am-toolbar" role="search" aria-label="Lọc danh sách phụ kiện">
               <div className="am-toolbar-heading">
                 <div className="am-toolbar-title">
                   <span className="am-toolbar-title-icon"><SlidersHorizontal size={17} /></span>
@@ -380,7 +411,7 @@ export default function AccessoryManagement() {
                     <small>{filteredItems.length} phụ kiện phù hợp</small>
                   </div>
                 </div>
-                {(search || categoryFilter || locationZoneFilter || locationAisleFilter) && (
+                {(search || categoryFilter || locationZoneFilter) && (
                   <button
                     type="button"
                     className="am-clear-filters"
@@ -388,7 +419,6 @@ export default function AccessoryManagement() {
                       setSearch("");
                       setCategoryFilter("");
                       setLocationZoneFilter("");
-                      setLocationAisleFilter("");
                     }}
                   >
                     <X size={14} /> Xóa bộ lọc
@@ -398,11 +428,12 @@ export default function AccessoryManagement() {
               <div className="am-filter-group">
                 {/* Search */}
                 <div className="am-filter-field am-filter-field-search">
-                  <label>Tìm kiếm</label>
+                  <label htmlFor="am-search">Tìm kiếm</label>
                   <div className="am-search-wrap">
                   <Search size={16} className="am-search-icon" />
                   <input
-                    type="text"
+                    id="am-search"
+                    type="search"
                     className="am-search-input"
                     placeholder="Tìm theo mã, tên phụ kiện, vị trí..."
                     value={search}
@@ -413,7 +444,7 @@ export default function AccessoryManagement() {
                       type="button"
                       className="am-search-clear"
                       onClick={() => setSearch("")}
-                      title="Xóa tìm kiếm"
+                      aria-label="Xóa tìm kiếm"
                     >
                       <X size={14} />
                     </button>
@@ -423,16 +454,16 @@ export default function AccessoryManagement() {
 
                 {/* Category Filter */}
                 <div className="am-filter-field">
-                  <label>Phân loại</label>
+                  <label htmlFor="am-category-filter">Phân loại</label>
                   <div className="am-category-filter-wrap">
                   <Tag size={15} />
                   <input
+                  id="am-category-filter"
                   type="text"
                   className="am-filter-input"
                   placeholder="Nhập phân loại..."
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  aria-label="Lọc theo phân loại"
                   />
                   {categoryFilter && <button type="button" onClick={() => setCategoryFilter("")} aria-label="Xóa lọc phân loại"><X size={13} /></button>}
                   </div>
@@ -440,40 +471,37 @@ export default function AccessoryManagement() {
 
                 {/* Location Filter */}
                 <div className="am-filter-field">
-                  <label>Vị trí lưu kho</label>
-                  <div className="am-location-filter-wrap" ref={locationPopoverRef}>
-                  <button type="button" className={`am-location-filter-trigger ${locationZoneFilter ? "has-value" : ""}`} onClick={() => setIsLocationPopoverOpen((open) => !open)}>
+                  <label id="am-location-label" htmlFor="am-location-filter">Vị trí lưu kho</label>
+                  <div className="am-location-filter-wrap" ref={locationPopoverRef} onKeyDown={(event) => {
+                    if (isLocationPopoverOpen && event.key === "Escape") {
+                      setIsLocationPopoverOpen(false);
+                      locationPopoverRef.current?.querySelector(".am-location-filter-trigger")?.focus();
+                    }
+                  }}>
+                  <button id="am-location-filter" type="button" className={`am-location-filter-trigger ${locationZoneFilter ? "has-value" : ""}`} aria-labelledby="am-location-label am-location-value" aria-expanded={isLocationPopoverOpen} aria-controls={isLocationPopoverOpen ? "am-location-options" : undefined} onClick={() => setIsLocationPopoverOpen((open) => !open)}>
                     <MapPin size={15} />
-                    <span>{locationAisleFilter ? `${locationZoneFilter} › ${locationAisleFilter}` : locationZoneFilter ? `${locationZoneFilter} › Tất cả dãy` : "Tất cả vị trí"}</span>
+                    <span id="am-location-value">{locationZoneFilter || "Tất cả khu vực"}</span>
                     <ChevronDown size={14} className={isLocationPopoverOpen ? "is-open" : ""} />
                   </button>
 
                   {isLocationPopoverOpen && (
-                    <div className="am-location-popover">
+                    <div id="am-location-options" className="am-location-popover">
                       <div className="am-location-popover-header">
-                        <div><strong>Lọc vị trí</strong><small>Kết quả cập nhật ngay khi chọn</small></div>
+                        <div><strong>Lọc theo khu vực</strong><small>Kết quả cập nhật ngay khi chọn</small></div>
                         <button type="button" onClick={() => setIsLocationPopoverOpen(false)} aria-label="Đóng"><X size={15} /></button>
                       </div>
-                      <div className="am-location-steps">
-                        <span className={locationZoneFilter ? "complete" : "active"}>Khu vực</span>
-                        <ChevronRight size={13} />
-                        <span className={locationAisleFilter ? "complete" : locationZoneFilter ? "active" : ""}>Dãy</span>
-                      </div>
                       <div className="am-location-options">
-                        {!locationZoneFilter && locationZones.map((zone) => (
-                          <button key={zone} type="button" onClick={() => { setLocationZoneFilter(zone); setLocationAisleFilter(""); }}>
-                            <Layers size={16} /><span>{zone}</span><ChevronRight size={14} />
-                          </button>
-                        ))}
-                        {locationZoneFilter && locationAisles.map((aisle) => (
-                          <button key={aisle} type="button" className={locationAisleFilter === aisle ? "selected" : ""} onClick={() => setLocationAisleFilter(aisle)}>
-                            <MapPin size={16} /><span>{aisle}</span>{locationAisleFilter === aisle && <CheckCircle2 size={14} />}
+                        {locationZones.map((zone) => (
+                          <button key={zone} type="button" className={locationZoneFilter === zone ? "selected" : ""} onClick={() => {
+                            setLocationZoneFilter(zone);
+                            setIsLocationPopoverOpen(false);
+                          }}>
+                            <Layers size={16} /><span>{zone}</span>{locationZoneFilter === zone && <CheckCircle2 size={14} />}
                           </button>
                         ))}
                       </div>
                       <div className="am-location-popover-footer">
-                        {locationZoneFilter && <button type="button" className="am-location-back" onClick={() => { setLocationZoneFilter(""); setLocationAisleFilter(""); }}><ChevronLeft size={14} /> Chọn khu vực khác</button>}
-                        {(locationZoneFilter || locationAisleFilter) && <button type="button" className="am-location-clear" onClick={() => { setLocationZoneFilter(""); setLocationAisleFilter(""); }}><X size={13} /> Xóa lọc</button>}
+                        {locationZoneFilter && <button type="button" className="am-location-clear" onClick={() => setLocationZoneFilter("")}><X size={13} /> Xóa lọc</button>}
                       </div>
                     </div>
                   )}
@@ -484,30 +512,30 @@ export default function AccessoryManagement() {
 
             {/* Table */}
             <div className="am-table-container">
-              <table className="am-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: "50px", textAlign: "center" }}>STT</th>
-                    <th style={{ width: "160px" }}>Mã Phụ Kiện</th>
-                    <th>Tên Phụ Kiện</th>
-                    <th style={{ width: "180px" }}>Phân Loại</th>
-                    <th style={{ width: "180px" }}>Vị Trí Lưu Kho</th>
-                    <th style={{ width: "130px", textAlign: "center" }}>Tồn Kho</th>
-                    <th style={{ width: "130px", textAlign: "right" }}>Giá Nhập (đ)</th>
-                    <th style={{ width: "110px", textAlign: "center" }}>Thao Tác</th>
+              <table className="am-table" role="table" aria-label="Danh sách phụ kiện kho" aria-busy={loading}>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col" className="am-row-number" style={{ width: "50px", textAlign: "center" }}>STT</th>
+                    <th role="columnheader" scope="col" style={{ width: "160px" }}>Mã Phụ Kiện</th>
+                    <th role="columnheader" scope="col">Tên Phụ Kiện</th>
+                    <th role="columnheader" scope="col" style={{ width: "180px" }}>Phân Loại</th>
+                    <th role="columnheader" scope="col" style={{ width: "180px" }}>Vị Trí Lưu Kho</th>
+                    <th role="columnheader" scope="col" style={{ width: "130px", textAlign: "center" }}>Tồn Kho</th>
+                    <th role="columnheader" scope="col" style={{ width: "130px", textAlign: "right" }}>Giá Nhập (đ)</th>
+                    <th role="columnheader" scope="col" style={{ width: "110px", textAlign: "center" }}>Thao Tác</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {loading ? (
-                    <tr>
-                      <td colSpan="8" className="am-empty-state">
+                    <tr role="row" className="am-state-row">
+                      <td role="cell" colSpan={8} className="am-empty-state">
                         <RefreshCw size={24} className="spm-spin am-empty-icon" />
-                        <div>Đang tải dữ liệu phụ kiện kho...</div>
+                        <div role="status">Đang tải dữ liệu phụ kiện kho...</div>
                       </td>
                     </tr>
                   ) : pagedItems.length === 0 ? (
-                    <tr>
-                      <td colSpan="8" className="am-empty-state">
+                    <tr role="row" className="am-state-row">
+                      <td role="cell" colSpan={8} className="am-empty-state">
                         <PackageOpen size={36} className="am-empty-icon" />
                         <div style={{ fontWeight: 600, color: "#475569" }}>
                           Không tìm thấy phụ kiện nào
@@ -525,14 +553,14 @@ export default function AccessoryManagement() {
                       const stockClass = qty === 0 ? "empty" : qty <= 5 ? "low" : "ok";
 
                       return (
-                        <tr key={item.accessoryId}>
-                          <td style={{ textAlign: "center", color: "#64748b", fontWeight: 600 }}>
+                        <tr role="row" className="am-item-row" key={item.accessoryId}>
+                          <td role="cell" className="am-row-number" style={{ textAlign: "center", color: "#64748b", fontWeight: 600 }}>
                             {stt}
                           </td>
-                          <td>
+                          <td role="cell" className="am-row-code">
                             <span className="am-code-badge">{item.accessoryCode}</span>
                           </td>
-                          <td>
+                          <td role="cell" className="am-row-name">
                             <div className="am-item-name">{item.accessoryName}</div>
                             {item.notes && (
                               <div className="am-item-notes" title={item.notes}>
@@ -540,58 +568,64 @@ export default function AccessoryManagement() {
                               </div>
                             )}
                           </td>
-                          <td>
+                          <td role="cell" data-label="Phân loại">
                             <span style={{ fontSize: "12px", color: "#334155" }}>
                               {item.category || "—"}
                             </span>
                           </td>
-                          <td>
+                          <td role="cell" data-label="Vị trí lưu kho">
                             {loc ? (
-                              <span className="am-loc-badge" title={loc.locationName || loc.locationCode}>
+                              <span className="am-loc-badge" title={accessoryZoneName(loc)}>
                                 <MapPin size={12} />
-                                {loc.locationCode}
+                                {accessoryZoneName(loc)}
                               </span>
                             ) : (
-                              <span className="am-loc-empty">Chưa xếp kệ</span>
+                              <span className="am-loc-empty">Chưa xếp vị trí</span>
                             )}
                           </td>
-                          <td style={{ textAlign: "center" }}>
+                          <td role="cell" className="am-row-stock" data-label="Tồn kho" style={{ textAlign: "center" }}>
                             <span className={`am-stock-badge ${stockClass}`}>
                               {qty} {item.unit || "Cái"}
                             </span>
                           </td>
-                          <td style={{ textAlign: "right" }} className="am-price">
+                          <td role="cell" className="am-price" data-label="Giá nhập" style={{ textAlign: "right" }}>
                             {Number(item.purchasePrice || 0) > 0
                               ? `${Math.round(item.purchasePrice).toLocaleString()} đ`
                               : "—"}
                           </td>
-                          <td>
-                            <div className="am-actions-col" style={{ justifyContent: "center" }}>
+                          <td role="cell" className="am-row-actions">
+                            <div className="am-actions-col">
                               <button
                                 type="button"
                                 className="am-icon-btn"
+                                aria-label="Xem chi tiết"
                                 title="Xem chi tiết"
                                 onClick={() => setViewingItem(item)}
                               >
                                 <Eye size={15} />
+                                <span className="am-action-label" aria-hidden="true">Chi tiết</span>
                               </button>
                               <button
                                 type="button"
                                 className="am-icon-btn"
+                                aria-label="Chỉnh sửa"
                                 title="Chỉnh sửa"
                                 onClick={() => handleOpenEdit(item)}
                               >
                                 <Pencil size={15} />
+                                <span className="am-action-label" aria-hidden="true">Chỉnh sửa</span>
                               </button>
                               <button
                                 type="button"
                                 className="am-icon-btn danger"
+                                aria-label={qty > 0 ? "Không thể xóa phụ kiện còn tồn kho" : "Xóa phụ kiện"}
                                 title={qty > 0 ? `Không thể xóa vì còn ${qty} ${item.unit || "cái"} trong kho` : "Xóa phụ kiện"}
                                 onClick={() => setDeletingItem(item)}
                                 disabled={qty > 0}
                                 aria-disabled={qty > 0}
                               >
                                 <Trash2 size={15} />
+                                <span className="am-action-label" aria-hidden="true">Xóa</span>
                               </button>
                             </div>
                           </td>
@@ -615,10 +649,11 @@ export default function AccessoryManagement() {
                   trong <strong>{filteredItems.length}</strong> phụ kiện
                 </div>
 
-                <div className="am-page-nav">
+                <nav className="am-page-nav" aria-label="Phân trang danh sách phụ kiện">
                   <button
                     type="button"
                     className="am-page-btn"
+                    aria-label="Trang trước"
                     disabled={page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                   >
@@ -645,6 +680,8 @@ export default function AccessoryManagement() {
                         key={p}
                         type="button"
                         className={`am-page-btn ${page === p ? "active" : ""}`}
+                        aria-label={`Trang ${p}`}
+                        aria-current={page === p ? "page" : undefined}
                         onClick={() => setPage(p)}
                       >
                         {p}
@@ -654,12 +691,13 @@ export default function AccessoryManagement() {
                   <button
                     type="button"
                     className="am-page-btn"
+                    aria-label="Trang sau"
                     disabled={page >= totalPages}
                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   >
                     <ChevronRight size={16} />
                   </button>
-                </div>
+                </nav>
               </div>
             )}
           </div>
@@ -739,36 +777,22 @@ export default function AccessoryManagement() {
                       onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
                     />
                   </div>
-{/* Phân loại danh mục */}
-                  <div className="am-form-group">
-                    <label className="am-label" htmlFor="am-category">Phân loại phụ kiện</label>
-                    <select id="am-category"
-                      className="am-input"
-                      value={formData.category}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    >
-                      {CATEGORY_OPTIONS.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-{/* Đơn vị tính */}
-                  <div className="am-form-group">
-                    <label className="am-label" htmlFor="am-unit">Đơn vị tính</label>
-                    <select id="am-unit"
-                      className="am-input"
-                      value={formData.unit}
-                      onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                    >
-                      {UNIT_OPTIONS.map((u) => (
-                        <option key={u} value={u}>
-                          {u}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <AccessoryFormSelect
+                    id="am-category"
+                    label="Phân loại phụ kiện"
+                    value={formData.category}
+                    options={CATEGORY_OPTIONS}
+                    isMobile={isMobileForm}
+                    onChange={(category) => setFormData((current) => ({ ...current, category }))}
+                  />
+                  <AccessoryFormSelect
+                    id="am-unit"
+                    label="Đơn vị tính"
+                    value={formData.unit}
+                    options={UNIT_OPTIONS}
+                    isMobile={isMobileForm}
+                    onChange={(unit) => setFormData((current) => ({ ...current, unit }))}
+                  />
 </div>
 </section>
 <section className="am-form-section">
@@ -810,7 +834,7 @@ export default function AccessoryManagement() {
   <div className="am-storage-value" role="group" aria-labelledby="am-storage-label">
     <MapPin size={20} aria-hidden="true" />
     <div>
-      <strong>{formLocation ? `${formLocation.zone || "Khu vực chung"} - ${formLocation.aisle || "Dãy chung"}` : (formLocationId ? `Vị trí #${formLocationId}` : "Chưa xếp vị trí kho")}</strong>
+      <strong>{formLocation ? accessoryZoneName(formLocation) : (formLocationId ? `Vị trí #${formLocationId}` : "Chưa xếp vị trí kho")}</strong>
     </div>
   </div>
   <p className="am-field-hint">Vị trí được ghi nhận từ hoạt động nhập kho hoặc điều chuyển.</p>
@@ -863,14 +887,14 @@ export default function AccessoryManagement() {
       {/* MODAL: Xem Chi Tiết Phụ Kiện */}
       {viewingItem && (
         <div className="am-modal-overlay" onClick={() => setViewingItem(null)}>
-          <div className="am-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="am-modal" role="dialog" aria-modal="true" aria-labelledby="am-detail-title" onClick={(e) => e.stopPropagation()}>
             <div className="am-modal-header">
               <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 <div style={{ width: "36px", height: "36px", borderRadius: "8px", background: "#e0f2fe", color: "#0284c7", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   <Package size={20} />
                 </div>
                 <div>
-                  <h3 className="am-modal-title">{viewingItem.accessoryName}</h3>
+                  <h3 id="am-detail-title" className="am-modal-title">{viewingItem.accessoryName}</h3>
                   <span className="am-code-badge" style={{ marginTop: "4px" }}>
                     {viewingItem.accessoryCode}
                   </span>
@@ -879,6 +903,7 @@ export default function AccessoryManagement() {
               <button
                 type="button"
                 className="am-btn am-btn-ghost"
+                aria-label="Đóng chi tiết phụ kiện"
                 onClick={() => setViewingItem(null)}
               >
                 <X size={18} />
@@ -913,7 +938,7 @@ export default function AccessoryManagement() {
                   <div className="am-detail-val">
                     {(() => {
                       const l = locations.find((loc) => Number(loc.locationId) === Number(viewingItem.locationId)) || viewingItem.location;
-                      return l ? `${l.zone || "Khu vực chung"} - ${l.aisle || "Dãy chung"}` : "Chưa có vị trí";
+                      return l ? accessoryZoneName(l) : "Chưa có vị trí";
                     })()}
                   </div>
                 </div>
@@ -981,15 +1006,16 @@ export default function AccessoryManagement() {
       {/* MODAL: Xác nhận xóa */}
       {deletingItem && (
         <div className="am-modal-overlay" onClick={() => !isDeleting && setDeletingItem(null)}>
-          <div className="am-modal" style={{ maxWidth: "440px" }} onClick={(e) => e.stopPropagation()}>
+          <div className="am-modal" style={{ maxWidth: "440px" }} role="dialog" aria-modal="true" aria-labelledby="am-delete-title" onClick={(e) => e.stopPropagation()}>
             <div className="am-modal-header" style={{ background: "#fef2f2" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#b91c1c", fontWeight: 700 }}>
                 <AlertTriangle size={20} />
-                <span>Xác nhận xóa phụ kiện</span>
+                <span id="am-delete-title">Xác nhận xóa phụ kiện</span>
               </div>
               <button
                 type="button"
                 className="am-btn am-btn-ghost"
+                aria-label="Đóng xác nhận xóa"
                 onClick={() => setDeletingItem(null)}
                 disabled={isDeleting}
               >

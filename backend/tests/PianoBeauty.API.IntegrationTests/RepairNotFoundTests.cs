@@ -88,7 +88,7 @@ public partial class BusinessOperationsTests
     }
 
     [Fact]
-    public async Task RepairHistoryTracesTheReportingActorPositionAndLinkedOutboundWithoutChangingStock()
+    public async Task RepairHistoryKeepsOnlyMilestonesForTheSelectedRepairOrder()
     {
         await using var db = Database();
         await SeedNotFoundTask(db, "Picking");
@@ -103,16 +103,32 @@ public partial class BusinessOperationsTests
         await Save(db);
         (await NotFoundHandler(db).Handle(new(1, new() { TechnicianId = 1, Status = "NOT_FOUND" }), default)).IsSuccess.Should().BeTrue();
 
+        db.RepairOrders.Add(new RepairOrder { RepairOrderId = 2, InstrumentId = 1, TechnicianId = 1, Status = "COMPLETED" });
+        db.RepairDetails.AddRange(
+            new RepairDetail { RepairDetailId = 1, RepairOrderId = 1, Description = "Current report", Status = "COMPLETED" },
+            new RepairDetail { RepairDetailId = 2, RepairOrderId = 2, Description = "Other report", Status = "COMPLETED" });
+        db.BusinessAuditEntries.Add(new BusinessAuditEntry
+        {
+            EntityType = "RepairOrder", EntityId = 2, Action = "RepairMaterialSupplement", PerformedBy = 1, AfterValue = "{}"
+        });
+        db.OutboundOrderItems.Add(new OutboundOrderItem
+        {
+            OutboundOrderItemId = 2, InstrumentId = 1, RepairOrderId = 2, FromLocationId = 1,
+            OutboundOrder = new OutboundOrder { OutboundOrderId = 2, OrderCode = "OTHER-OUTBOUND", Status = "Assigned", CreatedBy = 1 }
+        });
+        await Save(db);
+
         var result = await new RepairHistoryReader(db).Read(1, default);
 
         result.Should().NotBeNull();
         result!.Instrument.Location.Should().Be("Khu Mới - Dãy 04 - Ô 51");
-        result.Events.Should().ContainSingle(e => e.Action == "Inbound" && e.ToLocation == result.Instrument.Location);
+        result.Events.Should().OnlyContain(e => e.Reference!.StartsWith("Phiếu sửa chữa #1"));
+        result.Events.Should().ContainSingle(e => e.Id == "repair-report-1");
         var missing = result.Events.Single(e => e.Id.StartsWith("repair-not-found-audit-"));
         missing.Actor.Should().Be("Tech");
         missing.FromLocation.Should().Be(result.Instrument.Location);
-        missing.At.Should().Be((await db.BusinessAuditEntries.SingleAsync()).OccurredAt);
-        result.RelatedOrders.Should().ContainSingle(o => o.OrderCode == "NOT-FOUND-OUTBOUND");
+        missing.At.Should().Be((await db.BusinessAuditEntries.SingleAsync(a => a.Action == "NOT_FOUND")).OccurredAt);
+        result.RelatedOrders.Should().ContainSingle().Which.OrderCode.Should().Be("NOT-FOUND-OUTBOUND");
         (await db.Instruments.SingleAsync()).Status.Should().Be("Reserved");
         (await db.InventoryTransactions.CountAsync()).Should().Be(1);
     }

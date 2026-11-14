@@ -29,7 +29,8 @@ public sealed class PreviewSmartArrangementQueryHandler
     {
         var locations = await _uow.WarehouseLocations.GetAllAsync();
         var instruments = await _uow.Instruments.GetAllAsync();
+        var holds = await _uow.WarehouseLocations.GetInstrumentHoldsAsync(cancellationToken);
         return Result<SmartArrangementPreviewDto>.Success(
-            SmartWarehouseArrangementPlanner.Build(locations, instruments));
+            SmartWarehouseArrangementPlanner.Build(locations.Where(location => holds?.ContainsKey(location.LocationId) != true).ToList(), instruments));
     }
 }

@@ -12,10 +12,13 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.Property(e => e.ReceivingCode).HasMaxLength(50).IsRequired();
             builder.Property(e => e.Status).HasMaxLength(30).IsRequired();
             builder.Property(e => e.Notes).HasMaxLength(1000);
+            builder.Property(e => e.InvoiceNo).HasMaxLength(100);
+            builder.Property(e => e.ContractNo).HasMaxLength(100);
 
             builder.HasIndex(e => e.ReceivingCode).IsUnique();
             builder.HasIndex(e => e.SupplierId);
             builder.HasIndex(e => e.BatchId);
+            builder.HasIndex(e => e.InvoiceNo);
             builder.HasIndex(e => e.Status);
             builder.HasIndex(e => e.ReceivedDate);
 

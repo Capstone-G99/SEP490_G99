@@ -24,6 +24,302 @@ public partial class BusinessOperationsTests
         await Save(db);
     }
 
+    [Theory]
+    [InlineData("ELECTRIC UPRIGHT PIANO", "Digital Piano", "WORK_ELECTRIC", false)]
+    [InlineData("Digital Piano CA93", "Electric Piano", "WORK_ACOUSTIC", false)]
+    [InlineData("CLP", "Electric Piano", "WORK_ELECTRIC", true)]
+    [InlineData("U3", "Upright Piano", "WORK_ACOUSTIC", false)]
+    public async Task WorkshopLocationFollowsInspectionAndReturnsToAnAvailableStorageSlot(
+        string modelName, string typeName, string workspaceCode, bool originalSlotIsOccupied)
+    {
+        await using var db = Database();
+        await SeedRepairInventory(db);
+        (await db.InstrumentModels.SingleAsync()).ModelName = modelName;
+        (await db.InstrumentTypes.SingleAsync()).TypeName = typeName;
+        var instrument = await db.Instruments.SingleAsync();
+        instrument.LocationId = 1;
+        var order = await db.RepairOrders.SingleAsync();
+        order.Status = "PENDING";
+        await Save(db);
+
+        var repairs = new RepairOrderRepository(db, new Actor(1));
+        order.Status = "INSPECTING";
+        await repairs.UpdateAsync(order);
+        var workspace = await db.WarehouseLocations.SingleAsync(l => l.LocationCode == workspaceCode);
+        instrument.LocationId.Should().Be(workspace.LocationId);
+        workspace.LocationType.Should().Be(WarehouseLocation.RepairWorkspaceType);
+        (await db.InventoryTransactions.SingleAsync()).FromLocationId.Should().Be(1);
+        var locations = new WarehouseLocationRepository(db);
+        var inventory = new InstrumentRepository(db);
+        (await locations.GetInstrumentHoldsAsync())[1].Reason.Should().Be("REPAIR");
+        (await inventory.GetOccupiedLocationIdsAsync([1L])).Should().Contain(1L);
+        (await inventory.GetOccupiedLocationIdsAsync([1L], instrument.InstrumentId)).Should().BeEmpty();
+
+        order.Status = "PENDING_QA";
+        await repairs.UpdateAsync(order);
+        instrument.LocationId.Should().Be(workspace.LocationId);
+        order.Status = "INSPECTING";
+        await repairs.UpdateAsync(order);
+        (await db.InventoryTransactions.CountAsync()).Should().Be(1);
+
+        if (originalSlotIsOccupied)
+        {
+            db.Instruments.Add(new Instrument
+            {
+                InventoryNumber = "NOW-IN-OLD-SLOT", ModelId = 1, InstrumentTypeId = 1,
+                LocationId = 1, Condition = "Used", Status = "Available"
+            });
+            await Save(db);
+        }
+
+        order.Status = "COMPLETED";
+        await repairs.UpdateAndRecalculateCostAsync(order);
+        instrument.LocationId.Should().Be(originalSlotIsOccupied ? null : 1L);
+        instrument.Condition.Should().Be("Repaired");
+        var movements = await db.InventoryTransactions.OrderBy(t => t.InventoryTransactionId).ToListAsync();
+        movements.Should().HaveCount(2);
+        movements[1].FromLocationId.Should().Be(workspace.LocationId);
+        movements[1].ToLocationId.Should().Be(instrument.LocationId);
+        (await locations.GetInstrumentHoldsAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ApprovingUnrepairableMovesInstrumentToLiquidationAsTheAssignedTechnician(bool hasLiquidationLocation)
+    {
+        await using var db = Database();
+        await SeedRepairInventory(db);
+        var instrument = await db.Instruments.SingleAsync();
+        var order = await db.RepairOrders.SingleAsync();
+        instrument.LocationId = 1;
+        order.Status = "PENDING";
+        db.Users.Add(new User { UserId = 2, RoleId = 1001, Username = "owner", FullName = "Owner", IsActive = true, PasswordHash = "test" });
+        db.WarehouseLocations.Add(new WarehouseLocation
+        {
+            LocationId = 2, LocationCode = "LIQ-TEST", Zone = "Khu vực Đàn thanh lý", Description = "[cat:LIQUIDATION]",
+            IsActive = hasLiquidationLocation
+        });
+        await Save(db);
+        order.Status = "INSPECTING";
+        await new RepairOrderRepository(db).UpdateAsync(order);
+        var workspaceId = instrument.LocationId;
+        order.Status = "PENDING_REVIEW";
+        await Save(db);
+
+        var tech = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        (await tech.Assessment(new(1, 1, true, 0, "Không thể sửa"), default)).Should().BeOfType<OkResult>();
+        var owner = As(new BusinessInventoryController(db, new Actor(2)), "BUSINESS_OWNER");
+        var result = await owner.ReviewUnrepairableOrder(1, new(true), default);
+        db.ChangeTracker.Clear();
+        var assessment = await db.InstrumentAssessments.SingleAsync();
+        var actualInstrument = await db.Instruments.SingleAsync();
+        var actualOrder = await db.RepairOrders.SingleAsync();
+        var moves = await db.InventoryTransactions.OrderBy(t => t.InventoryTransactionId).ToListAsync();
+        if (!hasLiquidationLocation)
+        {
+            result.Should().BeOfType<ConflictObjectResult>();
+            assessment.Status.Should().Be("Pending");
+            actualOrder.Status.Should().Be("PENDING_REVIEW");
+            actualInstrument.LocationId.Should().Be(workspaceId);
+            moves.Should().HaveCount(1);
+            return;
+        }
+
+        result.Should().BeOfType<OkResult>();
+        assessment.ReviewedBy.Should().Be(2);
+        actualOrder.Status.Should().Be("UNREPAIRABLE");
+        actualInstrument.Status.Should().Be("PendingDisposal");
+        actualInstrument.LocationId.Should().Be(2);
+        moves.Should().HaveCount(2);
+        moves[1].TransactionType.Should().Be("RepairLiquidationTransfer");
+        moves[1].FromLocationId.Should().Be(workspaceId);
+        moves[1].ToLocationId.Should().Be(2);
+        moves[1].PerformedBy.Should().Be(order.TechnicianId);
+        (await new WarehouseLocationRepository(db).GetInstrumentHoldsAsync()).Should().BeEmpty();
+        (await owner.ReviewUnrepairableOrder(1, new(true), default)).Should().BeOfType<ConflictObjectResult>();
+        (await db.InstrumentAssessments.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task PickedSlotIsHeldUntilDispatchOrRestockEvenWhenTheInstrumentHasNoLocation()
+    {
+        await using var db = Database();
+        await SeedRepairInventory(db);
+        (await db.RepairOrders.SingleAsync()).Status = "COMPLETED";
+        var item = new OutboundOrderItem
+        {
+            InstrumentId = 1, FromLocationId = 1, Status = "pass",
+            OutboundOrder = new OutboundOrder { OrderCode = "HOLD-TEST", Status = "Inspected", CreatedBy = 1 }
+        };
+        db.OutboundOrderItems.Add(item);
+        await Save(db);
+
+        var locations = new WarehouseLocationRepository(db);
+        var inventory = new InstrumentRepository(db);
+        (await locations.GetInstrumentHoldsAsync())[1].Reason.Should().Be("PICKING");
+        (await inventory.GetOccupiedLocationIdsAsync([1L], excludeInstrumentId: 2)).Should().Contain(1L);
+        (await inventory.GetOccupiedLocationIdsAsync([1L], excludeInstrumentId: 1)).Should().BeEmpty();
+
+        item.WasIssued = true;
+        item.OutboundOrder.Status = "PendingDispatch";
+        await Save(db);
+        (await locations.GetInstrumentHoldsAsync())[1].Reason.Should().Be("PICKING");
+        item.OutboundOrder.Status = "Dispatched";
+        await Save(db);
+        (await locations.GetInstrumentHoldsAsync()).Should().BeEmpty();
+
+        item.OutboundOrder.Status = "Cancelled";
+        item.Status = "restock_pending";
+        await Save(db);
+        (await locations.GetInstrumentHoldsAsync())[1].Reason.Should().Be("RESTOCK");
+        (await inventory.GetOccupiedLocationIdsAsync([1L])).Should().Contain(1L);
+
+        item.Status = "restocked";
+        (await db.Instruments.SingleAsync()).LocationId = 1;
+        await Save(db);
+        (await locations.GetInstrumentHoldsAsync()).Should().BeEmpty();
+        (await inventory.GetOccupiedLocationIdsAsync([1L])).Should().Contain(1L);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReworkOrdersCannotBeReportedOrApprovedAsUnrepairable(bool hasPendingAssessment)
+    {
+        await using var db = Database();
+        await SeedRepairInventory(db);
+        var order = await db.RepairOrders.SingleAsync();
+        order.Status = "PENDING_QA";
+        await Save(db);
+
+        var tech = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var assessment = new BusinessInventoryController.AssessmentInput(1, 1, true, 0, "Không thể sửa");
+        if (hasPendingAssessment)
+            (await tech.Assessment(assessment, default)).Should().BeOfType<OkResult>();
+
+        var update = new UpdateRepairOrderCommandHandler(
+            new RepairOrderRepository(db), new UserRepository(db), new RepairPartRepository(db),
+            new RepairDetailRepository(db), new SparePartRepository(db), new InstrumentRepository(db));
+        (await update.Handle(new(1, new() { TechnicianId = 1, Status = "INSPECTING" }), default)).IsSuccess.Should().BeTrue();
+        (await update.Handle(new(1, new() { TechnicianId = 1, Status = "INSPECTING", Notes = "Kiểm tra lại" }), default)).IsSuccess.Should().BeTrue();
+
+        var createReport = new CreateRepairDetailCommandHandler(new RepairOrderRepository(db), new RepairDetailRepository(db));
+        var report = await createReport.Handle(new(new()
+        {
+            RepairOrderId = 1, RepairType = "Báo cáo không thể sửa chữa", Description = "Không thể sửa"
+        }), default);
+        report.StatusCode.Should().Be(409);
+        (await tech.Assessment(assessment, default)).Should().BeOfType<ConflictObjectResult>();
+
+        var owner = As(new BusinessInventoryController(db, new Actor(1)), "BUSINESS_OWNER");
+        (await owner.ReviewUnrepairableOrder(1, new(true), default)).Should().BeOfType<ConflictObjectResult>();
+        db.ChangeTracker.Clear();
+        (await db.InstrumentAssessments.CountAsync()).Should().Be(hasPendingAssessment ? 1 : 0);
+        (await db.RepairDetails.CountAsync()).Should().Be(1);
+        var rework = await db.RepairOrders.SingleAsync();
+        rework.HasReworkRequest().Should().BeTrue();
+        rework.Status.Should().Be("INSPECTING");
+        (await db.Instruments.SingleAsync()).Condition.Should().Be("Used");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RepairableReportAdvancesWithoutOwnerReviewOrIssuingParts(bool needsParts)
+    {
+        await using var db = Database();
+        await SeedRepairInventory(db);
+        (await db.RepairOrders.SingleAsync()).Status = "INSPECTING";
+        await Save(db);
+
+        var input = new RepairOrdersController.RepairableReportInput("Repairable", null, needsParts ? [new(1, 8)] : []);
+        var otherTech = As(new RepairOrdersController(null!, new RepairOrderRepository(db), new Actor(2)), "REPAIR_TECHNICIAN");
+        (await otherTech.SubmitRepairableReport(1, input, db, default)).Should().BeOfType<ForbidResult>();
+        var tech = As(new RepairOrdersController(null!, new RepairOrderRepository(db), new Actor(1)), "REPAIR_TECHNICIAN");
+        (await tech.SubmitRepairableReport(1, new("Repairable", null, [new(99, 1)]), db, default)).Should().BeOfType<BadRequestObjectResult>();
+        (await db.RepairOrders.SingleAsync()).Status.Should().Be("INSPECTING");
+        (await db.RepairDetails.CountAsync()).Should().Be(1);
+
+        (await tech.SubmitRepairableReport(1, input, db, default)).Should().BeOfType<OkObjectResult>();
+        (await tech.SubmitRepairableReport(1, input, db, default)).Should().BeOfType<ConflictObjectResult>();
+        var order = await db.RepairOrders.SingleAsync();
+        var report = await db.RepairDetails.SingleAsync(d => d.RepairType == "REPAIRABLE");
+        order.Status.Should().Be("APPROVED");
+        order.IsMaterialsIssued.Should().BeFalse();
+        report.Status.Should().Be("APPROVED");
+        (await new RepairDetailRepository(db).GetLatestTypesAsync([1]))[1].Should().Be("REPAIRABLE");
+        (await db.RepairParts.Where(p => p.RepairDetailId == report.RepairDetailId).SumAsync(p => p.Quantity))
+            .Should().Be(needsParts ? 8 : 0);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(7);
+        (await db.RepairMaterialAllocations.CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("Báo cáo kiểm định", true)]
+    [InlineData("INSPECTION_PASS", false)]
+    [InlineData("MATERIAL_SUPPLEMENT", false)]
+    public async Task OnlyOlderRepairableReportsCanResumeWithoutOwnerReview(string repairType, bool canContinue)
+    {
+        await using var db = Database();
+        await SeedRepairInventory(db);
+        (await db.RepairOrders.SingleAsync()).Status = "PENDING_REVIEW";
+        var detail = await db.RepairDetails.SingleAsync();
+        detail.Status = "PENDING_REVIEW";
+        detail.RepairType = repairType;
+        await Save(db);
+
+        var tech = As(new RepairOrdersController(null!, new RepairOrderRepository(db), new Actor(1)), "REPAIR_TECHNICIAN");
+        var result = await tech.SubmitRepairableReport(1, null, db, default);
+        if (canContinue) result.Should().BeOfType<OkObjectResult>();
+        else result.Should().BeOfType<ConflictObjectResult>();
+        (await db.RepairOrders.SingleAsync()).Status.Should().Be(canContinue ? "APPROVED" : "PENDING_REVIEW");
+        (await db.RepairDetails.SingleAsync()).Status.Should().Be(canContinue ? "APPROVED" : "PENDING_REVIEW");
+        (await db.RepairParts.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TechnicianIssuesRepairableReportPartsFromTheSelectedLotAndLegacyShelf()
+    {
+        await using var db = Database();
+        await SeedRepairInventory(db);
+        (await db.RepairDetails.SingleAsync()).RepairType = "REPAIRABLE";
+        db.SpareParts.Add(new SparePart
+        {
+            SparePartId = 2, PartCode = "PIANO-PART-02", PartName = "Part",
+            Unit = "Cái", StockQuantity = 3, LocationId = 1
+        });
+        await Save(db);
+
+        var technician = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        (await technician.IssueMaterials(1, default)).Should().BeOfType<BadRequestObjectResult>();
+        var order = await db.RepairOrders.SingleAsync();
+        order.Status = "IN_PROGRESS";
+        Func<Task> startWithoutPicks = () => new RepairOrderRepository(db).UpdateAsync(order);
+        await startWithoutPicks.Should().ThrowAsync<BusinessRuleException>();
+        db.ChangeTracker.Clear();
+        Func<Task> stalePick = () => technician.IssueMaterials(1, default, new([new(1, 2, 2, LocationId: 999)]));
+        await stalePick.Should().ThrowAsync<BusinessRuleException>();
+        (await db.RepairMaterialAllocations.CountAsync()).Should().Be(0);
+
+        var selection = new BusinessInventoryController.IssueMaterialsInput([
+            new(1, 2, 1, LocationId: 1), new(1, null, 1, LegacySparePartId: 2, LocationId: 1)
+        ], "  Thùng gần khu sửa chữa  ");
+        (await technician.IssueMaterials(1, default, selection with { OverrideReason = " " }))
+            .Should().BeOfType<BadRequestObjectResult>();
+        (await technician.IssueMaterials(1, default, selection)).Should().BeOfType<OkResult>();
+        (await technician.IssueMaterials(1, default, selection)).Should().BeOfType<ConflictObjectResult>();
+        (await db.RepairMaterialAllocations.CountAsync()).Should().Be(2);
+        (await db.SparePartLots.SingleAsync(l => l.SparePartLotId == 1)).RemainingQuantity.Should().Be(5);
+        (await db.SparePartLots.SingleAsync(l => l.SparePartLotId == 2)).RemainingQuantity.Should().Be(1);
+        (await db.SparePartLots.SingleAsync(l => l.SparePartId == 2)).RemainingQuantity.Should().Be(2);
+        (await db.SpareParts.SingleAsync(p => p.SparePartId == 1)).StockQuantity.Should().Be(6);
+        (await db.SpareParts.SingleAsync(p => p.SparePartId == 2)).StockQuantity.Should().Be(2);
+        var history = await new PianoBeauty.API.Services.RepairHistoryReader(db).Read(1, default);
+        history!.Events.Should().ContainSingle(e => e.Action == "Điều chỉnh thùng hoặc số lượng lấy linh kiện"
+            && e.Note == "Thùng gần khu sửa chữa" && e.Actor == "Tech");
+    }
+
     [Fact]
     public async Task RepairIssueUsageAndCompletionReconcileCatalogAndWarehouseLotBalances()
     {
@@ -137,39 +433,6 @@ public partial class BusinessOperationsTests
     }
 
     [Fact]
-    public async Task SupplementaryRequestIssuesOnlyTwoExtraPartsAfterFiveWereReceived()
-    {
-        await using var db = Database(); await SeedRepairInventory(db);
-        (await db.RepairParts.SingleAsync()).Quantity = 5; await Save(db);
-        var technician = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
-        (await technician.IssueMaterials(1, default, new([new(1, 1, 5)]))).Should().BeOfType<OkResult>();
-        var order = await db.RepairOrders.SingleAsync(); order.Status = "IN_PROGRESS"; await Save(db);
-
-        (await technician.SupplementMaterials(1, new("Need seven total; request two more", [new(1, 2)]), default)).Should().BeOfType<OkObjectResult>();
-
-        order.Status.Should().Be("PENDING_REVIEW");
-        order.IsMaterialsIssued.Should().BeFalse();
-        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(2);
-        (await db.RepairMaterialAllocations.CountAsync()).Should().Be(1);
-        var extra = await db.RepairParts.Include(p => p.RepairDetail).SingleAsync(p => p.RepairPartId != 1);
-        extra.Quantity.Should().Be(2);
-        extra.RepairDetail.RepairType.Should().Be("MATERIAL_SUPPLEMENT");
-        (await technician.SupplementMaterials(1, new("duplicate", [new(1, 2)]), default)).Should().BeOfType<ConflictObjectResult>();
-        (await technician.IssueMaterials(1, default)).Should().BeOfType<ConflictObjectResult>();
-
-        db.ChangeTracker.Clear(); // Owner approval runs in a new request/context.
-        var approve = new UpdateRepairOrderCommandHandler(new RepairOrderRepository(db), new UserRepository(db),
-            new RepairPartRepository(db), new RepairDetailRepository(db), new SparePartRepository(db), new InstrumentRepository(db));
-        var approved = await approve.Handle(new(1, new() { TechnicianId = 1, Status = "APPROVED" }), default);
-        approved.IsSuccess.Should().BeTrue();
-        (await technician.IssueMaterials(1, default, new([new(extra.RepairPartId, 2, 2)]))).Should().BeOfType<OkResult>();
-        (await db.RepairMaterialAllocations.SumAsync(a => a.Quantity)).Should().Be(7);
-        (await db.RepairMaterialAllocations.CountAsync(a => a.RepairPartId == 1)).Should().Be(1);
-        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(0);
-        (await db.BusinessAuditEntries.CountAsync(a => a.Action == "RepairMaterialSupplement")).Should().Be(1);
-    }
-
-    [Fact]
     public async Task UsingTwoOfFiveReturnsThreeToOriginalLotAndRecordsOwnerHistoryOnce()
     {
         await using var db = Database(); await SeedRepairInventory(db);
@@ -193,23 +456,5 @@ public partial class BusinessOperationsTests
             && e.Note!.Contains("thực dùng 2, hoàn kho 3") && e.Actor != null && e.At != null);
     }
 
-    [Theory]
-    [InlineData(2, "IN_PROGRESS", 1, 2, "forbidden")]
-    [InlineData(1, "APPROVED", 1, 2, "conflict")]
-    [InlineData(1, "IN_PROGRESS", 1, 0, "badrequest")]
-    [InlineData(1, "IN_PROGRESS", 999, 2, "badrequest")]
-    public async Task InvalidSupplementDoesNotChangeStockOrExistingReports(long technicianId, string status, long partId, int quantity, string expected)
-    {
-        await using var db = Database(); await SeedRepairInventory(db);
-        var order = await db.RepairOrders.SingleAsync(); order.Status = status; await Save(db);
-        var technician = As(new BusinessInventoryController(db, new Actor(technicianId)), "REPAIR_TECHNICIAN");
-        var result = await technician.SupplementMaterials(1, new("More parts", [new(partId, quantity)]), default);
-        if (expected == "forbidden") result.Should().BeOfType<ForbidResult>();
-        else if (expected == "conflict") result.Should().BeOfType<ConflictObjectResult>();
-        else result.Should().BeOfType<BadRequestObjectResult>();
-        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(7);
-        (await db.RepairDetails.CountAsync()).Should().Be(1);
-        (await db.BusinessAuditEntries.CountAsync()).Should().Be(0);
-        order.Status.Should().Be(status);
-    }
+
 }

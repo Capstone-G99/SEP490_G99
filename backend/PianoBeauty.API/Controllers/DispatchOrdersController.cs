@@ -276,18 +276,8 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
         return null;
     }
 
-    private static bool IsLiquidationLocation(WarehouseLocation location)
-    {
-        var zone = (location.Zone ?? string.Empty).ToUpperInvariant();
-        var description = (location.Description ?? string.Empty).ToUpperInvariant();
-        var code = (location.LocationCode ?? string.Empty).ToUpperInvariant();
-        var aisle = (location.Aisle ?? string.Empty).ToUpperInvariant();
-        return location.IsActive && location.LocationType == "INSTRUMENT"
-            && (description.Contains("[CAT:LIQUIDATION]") || zone.Contains("THANH")
-                || zone.Contains("LIQUIDATION") || description.Contains("THANH LÝ")
-                || code.StartsWith("TL-") || (string.IsNullOrEmpty(location.Rack) && code.StartsWith("TL"))
-                || aisle.Contains("THANH LÝ"));
-    }
+    private static bool IsLiquidationLocation(WarehouseLocation location) =>
+        InstrumentStorageAvailability.IsLiquidationLocation(location);
 
     private static bool IsAccessoryReturnLocation(WarehouseLocation location)
     {
@@ -372,7 +362,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
         catch (System.Text.Json.JsonException) { return null; }
         if (source == null) return null;
         var visible = section == "ON_SITE_REPAIR"
-            ? new[] { "status", "issueDescription", "requestedAt", "repairResult", "approvedAt", "hasSurplusParts", "sparePartsReturned" }
+            ? new[] { "status", "issueDescription", "instrumentIds", "requestedAt", "staffId", "staffName", "assignedAt", "deadline", "repairResult", "approvedAt", "hasSurplusParts", "sparePartsReturned" }
             : new[] { "status", "reason", "instrumentIds", "accessoryItems", "arrivedAt", "arrivedBy", "storedAt" };
         var summary = new JsonObject();
         foreach (var key in visible)
@@ -751,7 +741,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 var oldRepair = DispatchOrderCompletionPolicy.ReadSection(order.WorkflowData, "ON_SITE_REPAIR");
                 if (repairData["status"]?.ToString() == "Assigned")
                 {
-                    if (!IsAfterSalesOwner()) { failure = Forbid(); return; }
+                    if (!new[] { "SALE_STAFF", "SALE" }.Any(User.IsInRole)) { failure = Forbid(); return; }
                     if (oldRepair?["status"]?.ToString() != "Requested") { failure = Conflict("Chưa có yêu cầu sửa chữa chờ phân công."); return; }
                     var technicianId = JsonInteger(repairData["staffId"]);
                     var assignedTechnician = await db.Users.Include(u => u.Role).SingleOrDefaultAsync(u => u.UserId == technicianId, ct);
@@ -830,6 +820,8 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                         || destination == null || !destination.IsActive || destination.LocationType != "INSTRUMENT"
                         || (result.Decision == "Liquidation" ? !IsLiquidationLocation(destination) : IsLiquidationLocation(destination)))
                     { failure = BadRequest("Chọn kết luận, vị trí phù hợp và ghi chú kiểm tra cho từng đàn."); return; }
+                    if (await InstrumentStorageAvailability.IsHeldByAnother(db, destination.LocationId, item.InstrumentId, ct))
+                    { failure = Conflict("Vị trí lưu kho đang giữ chỗ cho đàn khác."); return; }
                     inspectionDecisions.Add((item, result, destination));
                 }
             }
@@ -858,6 +850,8 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                     var locationId = input.ReceiveIntoLiquidation && InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument.Condition) == "New"
                         ? input.InspectionLocationId!.Value : input.ReturnLocationId ?? (liquidationLoc != 0 ? liquidationLoc : item.FromLocationId);
                     if (!activeLocations.Contains(locationId)) { failure = BadRequest("Vị trí kho không còn hoạt động. Hãy chọn vị trí nhận hoàn."); return; }
+                    if (await InstrumentStorageAvailability.IsHeldByAnother(db, locationId, item.InstrumentId, ct))
+                    { failure = Conflict("Vị trí nhận hoàn đang giữ chỗ cho đàn khác."); return; }
                     returnLocations[item.OutboundOrderItemId] = locationId;
                 }
             }
@@ -959,10 +953,13 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                     var instrument = item.Instrument;
                     var oldLocationId = instrument.LocationId;
                     var requiresInspection = InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? instrument.Condition) == "New";
+                    var destinationId = requiresInspection ? input.InspectionLocationId : input.ReturnLocationId;
+                    if (destinationId.HasValue && await InstrumentStorageAvailability.IsHeldByAnother(db, destinationId.Value, instrument.InstrumentId, ct))
+                    { failure = Conflict("Vị trí nhận hoàn đang giữ chỗ cho đàn khác."); return; }
                     item.IssuedCondition ??= InventoryLifecycle.NormalizeCondition(instrument.Condition);
                     instrument.Condition = requiresInspection ? "Used" : "Unrepairable";
                     instrument.Status = requiresInspection ? "PendingInspection" : "PendingDisposal";
-                    instrument.LocationId = requiresInspection ? input.InspectionLocationId : input.ReturnLocationId;
+                    instrument.LocationId = destinationId;
                     instrument.UpdatedAt = now;
                     await InventoryValuation.AssignVersionAsync(db, instrument, ct);
                     await db.SaveChangesAsync(ct);

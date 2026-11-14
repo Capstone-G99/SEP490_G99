@@ -8,6 +8,11 @@ public class RepairOrderDto
     public bool IsSourceCancelled => Notes?.Contains(RepairCancellation.CancelledMarker, StringComparison.Ordinal) == true;
     public bool CanContinueAfterCancellation => Notes?.Contains(RepairCancellation.ContinueMarker, StringComparison.Ordinal) == true;
     public long RepairOrderId { get; set; }
+    public long? RepairAssignmentId { get; set; }
+    public DateTime? Deadline { get; set; }
+    public string? OverdueReason { get; set; }
+    public bool IsUnassigned { get; set; }
+    public DateTime? OverdueRequestedAt { get; set; }
     public long? SourceOutboundOrderId { get; set; }
     public string? SourceOutboundOrderCode { get; set; }
     public string? SourceHandoverCode { get; set; }
@@ -26,6 +31,7 @@ public class RepairOrderDto
     public string TechnicianName { get; set; } = string.Empty;
     public string TechnicianUsername { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
+    public string? LatestRepairType { get; set; }
     public bool IsMaterialsIssued { get; set; }
     public DateTime? MaterialsIssuedAt { get; set; }
     public DateTime? StartDate { get; set; }
@@ -138,7 +144,8 @@ public static class RepairMappings
         IEnumerable<RepairDetail>? details = null,
         long? sourceOutboundOrderId = null,
         string? sourceOutboundOrderCode = null,
-        string? sourceHandoverCode = null)
+        string? sourceHandoverCode = null,
+        string? latestRepairType = null)
     {
         var orderedDetails = (details ?? [])
             .OrderBy(detail => detail.RepairDetailId)
@@ -162,12 +169,19 @@ public static class RepairMappings
             }
         }
 
+        var isUnassigned = order.IsUnassigned();
         return new RepairOrderDto
         {
             RepairOrderId = order.RepairOrderId,
+            RepairAssignmentId = order.AssignmentItem?.RepairAssignmentId,
+            Deadline = order.AssignmentItem?.Assignment?.Deadline is DateTime deadline ? DateTime.SpecifyKind(deadline, DateTimeKind.Utc) : null,
+            OverdueReason = order.AssignmentItem?.Assignment?.OverdueReason,
+            IsUnassigned = isUnassigned,
+            OverdueRequestedAt = order.AssignmentItem?.Assignment?.OverdueRequestedAt is DateTime requested ? DateTime.SpecifyKind(requested, DateTimeKind.Utc) : null,
             SourceOutboundOrderId = sourceOutboundOrderId,
             SourceOutboundOrderCode = sourceOutboundOrderCode,
             SourceHandoverCode = sourceHandoverCode,
+            LatestRepairType = latestDetail?.RepairType ?? latestRepairType,
             InstrumentId = order.InstrumentId,
             InventoryNumber = order.Instrument?.InventoryNumber ?? string.Empty,
             SerialNumber = order.Instrument?.SerialNumber,
@@ -180,8 +194,8 @@ public static class RepairMappings
             LocationAisle = order.Instrument?.Location?.Aisle,
             LocationRack = order.Instrument?.Location?.Rack,
             TechnicianId = order.TechnicianId,
-            TechnicianName = order.Technician?.FullName ?? string.Empty,
-            TechnicianUsername = order.Technician?.Username ?? string.Empty,
+            TechnicianName = isUnassigned ? string.Empty : order.Technician?.FullName ?? string.Empty,
+            TechnicianUsername = isUnassigned ? string.Empty : order.Technician?.Username ?? string.Empty,
             Status = order.Status == "CANCELLED"
                 && (order.Notes?.Contains("Owner đã duyệt", StringComparison.OrdinalIgnoreCase) == true)
                 && (order.Notes?.Contains("không thể sửa chữa", StringComparison.OrdinalIgnoreCase) == true)

@@ -1,0 +1,21 @@
+{
+  "physicalColumnsOutsideSnapshot": {
+    "users": [
+      "ResetPasswordApprovedAt",
+      "ResetPasswordApprovedByUserId",
+      "ResetPasswordRejectedAt",
+      "ResetPasswordRequested",
+      "ResetPasswordRequestedAt",
+      "ResetPasswordTokenExpiresAt",
+      "ResetPasswordTokenHash",
+      "ResetPasswordTokenUsedAt"
+    ]
+  },
+  "modelColumnsAbsentFromDatabase": {},
+  "physicalTablesOutsideSnapshot": [
+    "__efmigrationshistory"
+  ],
+  "tableCount": 58,
+  "columnCount": 623,
+  "method": "Compare information_schema columns with EF snapshot property mappings; excludes EF migration metadata from application mapping."
+}

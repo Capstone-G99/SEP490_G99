@@ -26,6 +26,7 @@ public class GetWarehouseLocationByIdQueryHandler : IRequestHandler<GetWarehouse
 
         var containers = await _locationRepository.GetContainersByLocationIdsAsync(new[] { location.LocationId }, cancellationToken);
         var partStock = await _locationRepository.GetPartStockAsync(new[] { location.LocationId }, cancellationToken);
+        var holds = await _locationRepository.GetInstrumentHoldsAsync(cancellationToken);
 
         var dto = new WarehouseLocationDetailDto
         {
@@ -39,6 +40,7 @@ public class GetWarehouseLocationByIdQueryHandler : IRequestHandler<GetWarehouse
             Rack = location.Rack,
             QuantityBox = location.QuantityBox,
             IsActive = location.IsActive,
+            InstrumentHold = holds?.GetValueOrDefault(location.LocationId),
             InstrumentCount = 0,
             SparePartCount = partStock?.Where(s => s.RemainingQuantity > 0).Select(s => s.SparePartId).Distinct().Count() ?? 0,
             PartStock = partStock ?? Array.Empty<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>(),

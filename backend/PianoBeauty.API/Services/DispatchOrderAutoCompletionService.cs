@@ -59,7 +59,7 @@ public static class DispatchOrderCompletionPolicy
 }
 
 public sealed class DispatchOrderAutoCompletionService(
-    IServiceScopeFactory scopeFactory, ILogger<DispatchOrderAutoCompletionService> logger) : BackgroundService
+    IServiceScopeFactory scopeFactory, ILogger<DispatchOrderAutoCompletionService> logger, NotificationChangeFeed notifications) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -70,7 +70,7 @@ public sealed class DispatchOrderAutoCompletionService(
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
-                await CompleteDueOrdersAsync(db, DateTime.UtcNow, stoppingToken);
+                if (await CompleteDueOrdersAsync(db, DateTime.UtcNow, stoppingToken) > 0) notifications.Publish();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception exception) { logger.LogError(exception, "Cannot auto-complete expired dispatch orders."); }

@@ -43,7 +43,7 @@ public sealed class GetInventoryTransactionsPagedQueryTests
         ToLocationId = 20,
         ToLocation = new WarehouseLocation { LocationId = 20, LocationCode = "B-01" },
         PerformedBy = 7,
-        PerformedByUser = new User { UserId = 7, Username = "warehouse.staff" },
+        PerformedByUser = new User { UserId = 7, Username = "warehouse.staff", FullName = "Nguyễn Văn An" },
         Instrument = new Instrument { InstrumentId = instrumentId, InventoryNumber = "INS-20260307-0001" },
         Notes = "Moved to service floor"
     };
@@ -76,6 +76,7 @@ public sealed class GetInventoryTransactionsPagedQueryTests
         item.FromLocationCode.Should().Be("A-02");
         item.ToLocationCode.Should().Be("B-01");
         item.PerformedByUsername.Should().Be("warehouse.staff");
+        item.PerformedByFullName.Should().Be("Nguyễn Văn An");
         item.Notes.Should().Be("Moved to service floor");
     }
 
@@ -222,5 +223,6 @@ public sealed class GetInventoryTransactionsPagedQueryTests
         item.InventoryNumber.Should().BeEmpty();
         item.FromLocationCode.Should().BeNull();
         item.PerformedByUsername.Should().BeNull();
+        item.PerformedByFullName.Should().BeNull();
     }
 }

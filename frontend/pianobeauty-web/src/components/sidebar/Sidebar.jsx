@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { getCurrentUser, logout } from "../../api/authService";
 import inventoryAuditService, { isAuditTaskAssignedToUser } from "../../api/inventoryAuditService";
@@ -39,11 +39,15 @@ const ownerSupplierBatchChildren = [
   { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
 ];
 
+const warehouseStaffSupplierBatchChildren = [
+  { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
+];
+
 const warehouseManagementChildren = [
   { label: "Quản lý đàn", path: "/warehouse-management/instruments" },
   { label: "Quản lý phụ kiện", path: "/warehouse-management/accessories" },
   { label: "Quản lý linh kiện", path: "/warehouse-management/parts" },
-  { label: "Vị trí lưu kho", path: "/warehouse-management/locations" },
+  { label: "Sơ đồ kho", path: "/warehouse-management/locations" },
 ];
 
 const warehouseStaffTransferChildren = [
@@ -227,10 +231,32 @@ function Sidebar() {
   const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(role);
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
+    if (typeof window !== "undefined" && window.innerWidth <= 768) return true;
     const stored = localStorage.getItem("sidebar-collapsed");
     if (stored !== null) return stored === "true";
-    return typeof window !== "undefined" && window.innerWidth <= 768;
+    return false;
   });
+  const sidebarContentRef = useRef(null);
+  const sidebarToggleRef = useRef(null);
+
+  const moveFocusOutsideContent = useCallback(() => {
+    if (sidebarContentRef.current?.contains(document.activeElement)) {
+      sidebarToggleRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const closeSidebar = useCallback(() => {
+    // Move focus before React makes the navigation inert.
+    moveFocusOutsideContent();
+    setIsCollapsed(true);
+  }, [moveFocusOutsideContent]);
+
+  useEffect(() => {
+    const mobileQuery = window.matchMedia("(max-width: 768px)");
+    const closeOnMobile = (event) => { if (event.matches) closeSidebar(); };
+    mobileQuery.addEventListener("change", closeOnMobile);
+    return () => mobileQuery.removeEventListener("change", closeOnMobile);
+  }, [closeSidebar]);
 
   const matchesMenuRoute = (item) => [item.path, ...(item.children || []).map(child => child.path)]
     .some(path => {
@@ -261,11 +287,12 @@ function Sidebar() {
   // Lắng nghe sự kiện toggle từ Header hoặc các component khác
   useEffect(() => {
     const handleToggleEvent = () => {
+      moveFocusOutsideContent();
       setIsCollapsed((prev) => !prev);
     };
     window.addEventListener("toggle-sidebar", handleToggleEvent);
     return () => window.removeEventListener("toggle-sidebar", handleToggleEvent);
-  }, []);
+  }, [moveFocusOutsideContent]);
 
   // Đếm nhiệm vụ kiểm kho chưa hoàn thành để đánh dấu chấm đỏ
   const [uncompletedTransferCount, setUncompletedTransferCount] = useState(0);
@@ -662,12 +689,13 @@ function Sidebar() {
   };
 
   const toggleSidebar = () => {
+    moveFocusOutsideContent();
     setIsCollapsed((collapsed) => !collapsed);
   };
 
   const handleLinkClick = () => {
     if (typeof window !== "undefined" && window.innerWidth <= 768) {
-      setIsCollapsed(true);
+      closeSidebar();
     }
   };
 
@@ -676,15 +704,15 @@ function Sidebar() {
       {!isCollapsed && (
         <div
           className="sidebar-mobile-backdrop"
-          onClick={() => setIsCollapsed(true)}
+          onClick={closeSidebar}
           aria-label="Đóng thanh điều hướng"
         />
       )}
       <aside id="app-sidebar" className="app-sidebar">
         <div
           className="sidebar-content"
-          aria-hidden={isCollapsed}
-          inert={isCollapsed ? "true" : undefined}
+          ref={sidebarContentRef}
+          inert={isCollapsed ? "" : undefined}
         >
           <div className="sidebar-logo">
             <span className="sidebar-logo-icon">
@@ -820,7 +848,7 @@ function Sidebar() {
               return (
                 <NavLink
                   key={item.path}
-                  to={item.path}
+                  to={item.path === "/admin-dashboard" && location.pathname === "/owner/dashboard" ? "/owner/dashboard" : item.path}
                   end
                   onClick={handleLinkClick}
                   className={({ isActive }) =>
@@ -838,7 +866,6 @@ function Sidebar() {
                     )}
                   </span>
 
-                  <ChevronDown size={14} className="sidebar-link-chevron" />
                 </NavLink>
               );
             })}
@@ -863,6 +890,7 @@ function Sidebar() {
 
         <button
           type="button"
+          ref={sidebarToggleRef}
           className={`sidebar-toggle ${isCollapsed ? "is-collapsed" : ""}`}
           onClick={toggleSidebar}
           aria-label={

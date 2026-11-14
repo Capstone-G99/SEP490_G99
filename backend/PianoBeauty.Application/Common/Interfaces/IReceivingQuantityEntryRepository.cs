@@ -16,4 +16,9 @@ public interface IReceivingQuantityEntryRepository
     Task RemoveAsync(
         ReceivingQuantityEntry entry,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Removes several arrival entries at once (rollback of an intake).</summary>
+    Task RemoveRangeAsync(
+        IEnumerable<ReceivingQuantityEntry> entries,
+        CancellationToken cancellationToken = default);
 }

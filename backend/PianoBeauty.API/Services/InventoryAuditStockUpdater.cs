@@ -12,7 +12,7 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
 {
     public sealed class StockConflict(string message) : Exception(message);
     public sealed record Change(string ItemKey, long? SparePartId, long? SparePartLotId, long? AccessoryId,
-        long? LocationId, int Before, int After, string Status);
+        long? LocationId, int Before, int After, string Status, long? InstrumentId = null, long? FromLocationId = null);
     private sealed record Plan(Change Change, SparePart? Part = null, SparePartLot? Lot = null, Accessory? Accessory = null);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static string Text(JsonObject value, string key) => value[key]?.ToString() ?? "";
@@ -36,17 +36,23 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
             var reportId = Text(report, "id");
             if (string.IsNullOrWhiteSpace(reportId)) throw new StockConflict("Báo cáo không có mã hợp lệ.");
             application = await db.InventoryAuditStockApplications.SingleOrDefaultAsync(a => a.ReportId == reportId, ct);
-            if (application != null) return;
+            var previousChanges = application == null ? [] : JsonSerializer.Deserialize<List<Change>>(application.ChangesJson, Json) ?? [];
+            if (application != null && (previousChanges.Any(change => change.InstrumentId.HasValue)
+                || !InventoryAuditInstrumentLocations.HasCompletedTrace(report))) return;
 
             var plans = new List<Plan>();
             var targets = new HashSet<string>();
-            foreach (var item in ((report["items"] ?? task["items"]) as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+            var partial = report["isPartial"]?.GetValue<bool>() == true;
+            foreach (var item in application == null ? ((report["items"] ?? task["items"]) as JsonArray ?? new JsonArray()).OfType<JsonObject>() : [])
             {
                 var type = Text(item, "type");
                 if (type == "INSTRUMENT") continue;
                 var accessory = type == "ACCESSORY";
                 var key = (accessory ? item["accessoryId"] : item["containerId"])?.ToString() ?? Text(item, "id");
                 var result = report["containerResults"]?[key] as JsonObject;
+                if (partial && (result == null || !decimal.TryParse(result["actualQuantity"]?.ToString(),
+                    NumberStyles.Number, CultureInfo.InvariantCulture, out var quantity)
+                    || quantity < 0 || quantity > int.MaxValue || decimal.Truncate(quantity) != quantity)) continue;
                 if (result == null) throw new StockConflict($"Chưa có kết quả kiểm kê cho {key}.");
                 var expected = Quantity(item["expectedQuantity"] ?? item["stockQuantity"], key);
                 var actual = Quantity(result["actualQuantity"], key);
@@ -60,7 +66,11 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
                     "damaged_box" or "damaged" => !accessory && actual > 0,
                     _ => false
                 };
-                if (!valid) throw new StockConflict($"Tình trạng và số lượng của {key} không phù hợp. Cần kiểm kê lại.");
+                if (!valid)
+                {
+                    if (partial) continue;
+                    throw new StockConflict($"Tình trạng và số lượng của {key} không phù hợp. Cần kiểm kê lại.");
+                }
                 var locationId = Id(item, "locationId");
                 if (accessory)
                 {
@@ -118,6 +128,8 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
             foreach (var total in partTotals)
                 if (total.After < 0 || total.After > int.MaxValue) throw new StockConflict("Tổng tồn linh kiện không hợp lệ. Cần đối chiếu lại.");
 
+            var locationMoves = await new InventoryAuditInstrumentLocations(db).Plan(task, report, application?.AppliedAt, ct);
+
             var now = DateTime.UtcNow;
             foreach (var plan in plans)
             {
@@ -137,9 +149,29 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
                 total.Part.StockQuantity = (int)total.After;
                 total.Part.UpdatedAt = now;
             }
-            application = new() { ReportId = reportId, TaskId = Text(task, "id"), AppliedBy = actorId,
-                AppliedAt = now, ChangesJson = JsonSerializer.Serialize(plans.Select(p => p.Change), Json) };
-            db.InventoryAuditStockApplications.Add(application);
+            foreach (var move in locationMoves)
+            {
+                move.Instrument.LocationId = move.To;
+                move.Instrument.UpdatedAt = now;
+                db.InventoryTransactions.Add(new InventoryTransaction
+                {
+                    InstrumentId = move.Instrument.InstrumentId,
+                    TransactionType = move.To.HasValue ? "AuditLocationCorrection" : "AuditLocationUnconfirmed",
+                    FromLocationId = move.From, ToLocationId = move.To,
+                    ReferenceType = "InventoryAudit", PerformedBy = application?.AppliedBy ?? actorId, TransactionDate = now,
+                    Notes = $"Đối chiếu vị trí theo nhiệm vụ {Text(task, "id")}, báo cáo {reportId}. "
+                        + (move.To.HasValue ? "Cập nhật vị trí thực tế đã được Owner phê duyệt." : "Chưa tìm thấy đàn sau đối chiếu; chưa xác định vị trí, không xác nhận mất đàn.")
+                });
+            }
+            var changes = previousChanges.Concat(plans.Select(p => p.Change)).Concat(locationMoves.Select(move =>
+                new Change($"INSTRUMENT:{move.Instrument.InstrumentId}", null, null, null, move.To, 1, move.To.HasValue ? 1 : 0,
+                    move.To.HasValue ? "location_corrected" : "location_unconfirmed", move.Instrument.InstrumentId, move.From))).ToList();
+            if (application == null)
+            {
+                application = new() { ReportId = reportId, TaskId = Text(task, "id"), AppliedBy = actorId, AppliedAt = now };
+                db.InventoryAuditStockApplications.Add(application);
+            }
+            application.ChangesJson = JsonSerializer.Serialize(changes, Json);
             await db.SaveChangesAsync(ct);
             if (transaction != null) await transaction.CommitAsync(ct);
         });
@@ -159,7 +191,7 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
     {
         await store.Access(async state =>
         {
-            foreach (var task in state.Tasks.Where(t => Text(t, "status") is "approved" or "completed" && t["stockAppliedAt"] == null))
+            foreach (var task in state.Tasks.Where(t => Text(t, "status") is "approved" or "completed"))
             {
                 var report = state.Reports.SingleOrDefault(r => Text(r, "taskId") == Text(task, "id"));
                 if (report == null) continue;

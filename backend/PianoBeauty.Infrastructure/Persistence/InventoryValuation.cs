@@ -246,12 +246,8 @@ public static class InventoryValuation
         var remaining = (int)part.Quantity;
         if (remaining <= 0) throw new BusinessRuleException("Số lượng linh kiện phải lớn hơn 0.");
         var master = await db.SpareParts.SingleAsync(p => p.SparePartId == part.SparePartId, ct);
-        var baseCode = GetBaseCode(master.PartCode, master.Description);
-        var cleanName = GetCleanName(master.PartName);
         var allSpareParts = await db.SpareParts.ToListAsync(ct);
-        var matchingParts = allSpareParts.Where(s => s.SparePartId == master.SparePartId ||
-            (!string.IsNullOrEmpty(baseCode) && GetBaseCode(s.PartCode, s.Description) == baseCode) ||
-            (!string.IsNullOrEmpty(cleanName) && GetCleanName(s.PartName) == cleanName))
+        var matchingParts = allSpareParts.Where(s => MatchesSparePartType(master, s))
             .OrderBy(s => s.SparePartId == master.SparePartId ? 0 : 1)
             .ThenBy(s => s.SparePartId)
             .ToList();
@@ -265,19 +261,47 @@ public static class InventoryValuation
             .OrderBy(l => l.SparePartId == master.SparePartId ? 0 : 1)
             .ThenBy(l => l.UnitCost).ThenBy(l => l.RemainingQuantity).ThenBy(l => l.ReceivedAt).ThenBy(l => l.SparePartLotId).ToListAsync(ct);
 
-        var currentLotSum = (int)lots.Sum(l => (long)l.RemainingQuantity);
+        var stockByPart = matchingParts.ToDictionary(item => item.SparePartId);
         var selected = picks?.Where(p => p.RepairPartId == part.RepairPartId).ToList();
-        if (selected != null && (selected.Any(p => p.Quantity <= 0) || selected.Sum(p => (long)p.Quantity) != remaining))
-            throw new BusinessRuleException("Số lượng lấy từ các thùng phải đúng số linh kiện đã duyệt.");
+        Dictionary<long, int>? selectedLots = null;
+        var selectedLegacy = new Dictionary<long, int>();
+        if (selected != null)
+        {
+            if (selected.Any(p => p.Quantity <= 0) || selected.Sum(p => (long)p.Quantity) != remaining)
+                throw new BusinessRuleException("Số lượng lấy từ các thùng phải đúng số linh kiện trong báo cáo.");
+            if (selected.Any(p => p.SparePartLotId.HasValue
+                ? p.LegacySparePartId.HasValue
+                : p.LegacySparePartId is not > 0 || p.LocationId is not > 0))
+                throw new BusinessRuleException("Chưa xác định được thùng hoặc vị trí lấy linh kiện.");
+
+            selectedLots = selected.Where(p => p.SparePartLotId.HasValue)
+                .GroupBy(p => p.SparePartLotId!.Value).ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity));
+            if (selectedLots.Any(p => !lots.Any(l => l.SparePartLotId == p.Key && l.RemainingQuantity >= p.Value))
+                || selected.Any(p => p.SparePartLotId.HasValue && p.LocationId.HasValue
+                    && !lots.Any(l => l.SparePartLotId == p.SparePartLotId && l.LocationId == p.LocationId)))
+                throw new BusinessRuleException("Thùng linh kiện đã thay đổi, không đúng loại hoặc không còn đủ số lượng.");
+
+            foreach (var group in selected.Where(p => !p.SparePartLotId.HasValue).GroupBy(p => p.LegacySparePartId!.Value))
+            {
+                var quantity = group.Sum(p => p.Quantity);
+                var reconciled = lots.Where(l => l.SparePartId == group.Key).Sum(l => (long)l.RemainingQuantity);
+                if (!stockByPart.TryGetValue(group.Key, out var source) || group.Any(p => p.LocationId != source.LocationId)
+                    || source.StockQuantity - reconciled < quantity)
+                    throw new BusinessRuleException("Tồn kho tại kệ đã thay đổi hoặc không đủ số lượng đã chọn.");
+                selectedLegacy.Add(group.Key, quantity);
+            }
+        }
 
         foreach (var spItem in matchingParts)
         {
+            var legacyPicked = selectedLegacy.GetValueOrDefault(spItem.SparePartId);
+            if (selectedLots != null && legacyPicked == 0) continue;
             var itemLotSum = (int)lots.Where(l => l.SparePartId == spItem.SparePartId).Sum(l => (long)l.RemainingQuantity);
             var itemLegacyNeeded = Math.Max(0, spItem.StockQuantity - itemLotSum);
             if (itemLegacyNeeded > 0)
             {
                 var containerName = GetContainerName(spItem);
-                var legacyLot = await db.SparePartLots
+                var legacyLot = selectedLots != null ? null : await db.SparePartLots
                     .FirstOrDefaultAsync(l => l.SparePartId == spItem.SparePartId && l.ReceivingQuantityEntryId == null, ct);
 
                 if (legacyLot == null)
@@ -304,6 +328,7 @@ public static class InventoryValuation
                     db.SparePartLots.Add(legacyLot);
                     await db.SaveChangesAsync(ct);
                     lots.Add(legacyLot);
+                    selectedLots?.Add(legacyLot.SparePartLotId, legacyPicked);
                 }
                 else
                 {
@@ -318,50 +343,47 @@ public static class InventoryValuation
             }
         }
 
-        if (selected != null)
-        {
-            var quantities = selected.GroupBy(p => p.SparePartLotId!.Value).ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity));
-            if (quantities.Any(p => !lots.Any(l => l.SparePartLotId == p.Key && l.RemainingQuantity >= p.Value)))
-                throw new BusinessRuleException("Thùng linh kiện đã thay đổi, không đúng loại hoặc không còn đủ số lượng.");
-            lots = lots.Where(l => quantities.ContainsKey(l.SparePartLotId)).ToList();
-        }
         decimal total = 0;
         foreach (var lot in lots)
         {
-            var take = selected == null ? Math.Min(remaining, lot.RemainingQuantity) : selected.Where(p => p.SparePartLotId == lot.SparePartLotId).Sum(p => p.Quantity);
+            var take = selectedLots == null ? Math.Min(remaining, lot.RemainingQuantity) : selectedLots.GetValueOrDefault(lot.SparePartLotId);
             if (take <= 0) continue;
+            var source = stockByPart[lot.SparePartId];
+            if (source.StockQuantity < take)
+                throw new BusinessRuleException("Tồn kho của thùng không đủ số lượng đã chọn.");
             lot.RemainingQuantity -= take; lot.Revision++;
+            source.StockQuantity -= take; source.UpdatedAt = DateTime.UtcNow;
             db.RepairMaterialAllocations.Add(new RepairMaterialAllocation { RepairPart = part, Lot = lot, Quantity = take, UnitCost = lot.UnitCost });
             total += take * lot.UnitCost; remaining -= take;
             if (remaining == 0) break;
         }
 
-        var needToDeduct = (int)part.Quantity;
-        foreach (var spItem in matchingParts)
-        {
-            if (needToDeduct <= 0) break;
-            var take = Math.Min(needToDeduct, spItem.StockQuantity);
-            spItem.StockQuantity -= take;
-            spItem.UpdatedAt = DateTime.UtcNow;
-            needToDeduct -= take;
-        }
+        if (remaining != 0) throw new BusinessRuleException("Chưa chọn đủ số lượng linh kiện.");
         part.TotalCost = total; part.UnitCost = Math.Round(total / part.Quantity, 2);
     }
 
     public static async Task RestoreAsync(PianoBeautyDbContext db, RepairPart part, CancellationToken ct)
     {
-        var allocations = await db.RepairMaterialAllocations.Include(a => a.Lot).Where(a => a.RepairPartId == part.RepairPartId).ToListAsync(ct);
+        var allocations = await db.RepairMaterialAllocations.Include(a => a.Lot).ThenInclude(l => l.SparePart)
+            .Where(a => a.RepairPartId == part.RepairPartId).ToListAsync(ct);
         foreach (var allocation in allocations.Where(a => a.UsedQuantity == null))
-        { allocation.ReturnedQuantity = allocation.Quantity; allocation.UsedQuantity = 0;
-            allocation.Lot.RemainingQuantity += allocation.Quantity; allocation.Lot.Revision++; allocation.Revision++; }
-        if (allocations.Count > 0 && part.SparePartId.HasValue)
         {
-            var master = await db.SpareParts.SingleAsync(p => p.SparePartId == part.SparePartId, ct);
-            master.StockQuantity += allocations.Where(a => db.Entry(a).Property(x => x.UsedQuantity).OriginalValue == null).Sum(a => a.ReturnedQuantity);
-            master.UpdatedAt = DateTime.UtcNow;
+            allocation.ReturnedQuantity = allocation.Quantity; allocation.UsedQuantity = 0;
+            allocation.Lot.RemainingQuantity += allocation.Quantity; allocation.Lot.Revision++; allocation.Revision++;
+            allocation.Lot.SparePart.StockQuantity += allocation.Quantity;
+            allocation.Lot.SparePart.UpdatedAt = DateTime.UtcNow;
         }
         part.TotalCost = allocations.Sum(a => (a.UsedQuantity ?? 0) * a.UnitCost);
         part.UnitCost = part.Quantity == 0 ? 0 : Math.Round(part.TotalCost / part.Quantity, 2);
+    }
+
+    public static bool MatchesSparePartType(SparePart requested, SparePart candidate)
+    {
+        if (requested.SparePartId == candidate.SparePartId) return true;
+        var baseCode = GetBaseCode(requested.PartCode, requested.Description);
+        var cleanName = GetCleanName(requested.PartName);
+        return (!string.IsNullOrEmpty(baseCode) && GetBaseCode(candidate.PartCode, candidate.Description) == baseCode)
+            || (!string.IsNullOrEmpty(cleanName) && GetCleanName(candidate.PartName) == cleanName);
     }
 
     private static string GetBaseCode(string? partCode, string? description)

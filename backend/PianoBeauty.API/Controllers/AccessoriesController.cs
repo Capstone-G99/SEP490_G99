@@ -61,11 +61,20 @@ public class AccessoriesController : ControllerBase
         if (string.IsNullOrWhiteSpace(dto.AccessoryName))
             return BadRequest(new { message = "Tên phụ kiện không được để trống" });
 
+        var accessory = BuildAccessory(dto);
+        _dbContext.Accessories.Add(accessory);
+        await _dbContext.SaveChangesAsync();
+
+        return CreatedAtAction(nameof(GetById), new { id = accessory.AccessoryId }, accessory);
+    }
+
+    internal static Accessory BuildAccessory(CreateAccessoryDto dto)
+    {
         var code = string.IsNullOrWhiteSpace(dto.AccessoryCode)
             ? $"ACC-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpper()}"
             : dto.AccessoryCode.Trim();
 
-        var accessory = new Accessory
+        return new Accessory
         {
             AccessoryCode = code,
             AccessoryName = dto.AccessoryName.Trim(),
@@ -81,10 +90,6 @@ public class AccessoriesController : ControllerBase
             UpdatedAt = DateTime.UtcNow
         };
 
-        _dbContext.Accessories.Add(accessory);
-        await _dbContext.SaveChangesAsync();
-
-        return CreatedAtAction(nameof(GetById), new { id = accessory.AccessoryId }, accessory);
     }
 
     [HttpPut("{id:long}")]

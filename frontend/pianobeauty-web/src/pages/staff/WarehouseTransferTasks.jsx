@@ -134,7 +134,7 @@ export default function WarehouseTransferTasks() {
   const cancelledCount = visibleTasks.filter((t) => t.status === "Cancelled").length;
 
   return (
-    <div className="personnel-layout">
+    <div className="personnel-layout wtt-layout">
       <Sidebar />
       <main className="personnel-main">
         <Header />
@@ -143,22 +143,8 @@ export default function WarehouseTransferTasks() {
           <div className="wtt-container">
             {toastMessage && (
               <div
-                style={{
-                  position: "fixed",
-                  top: "80px",
-                  right: "30px",
-                  zIndex: 9999,
-                  background: "#059669",
-                  color: "#ffffff",
-                  padding: "12px 20px",
-                  borderRadius: "8px",
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  fontWeight: 600,
-                  fontSize: "14px",
-                }}
+                className="wtt-toast"
+                role="status"
               >
                 <CheckCircle2 size={18} />
                 {toastMessage}
@@ -216,11 +202,12 @@ export default function WarehouseTransferTasks() {
             </div>
 
             {/* Toolbar: Tabs & Search */}
-            <div className="wtt-toolbar">
-              <div className="wtt-tabs">
+            <div className="wtt-toolbar" role="search" aria-label="Lọc nhiệm vụ điều chuyển">
+              <div className="wtt-tabs" role="group" aria-label="Trạng thái nhiệm vụ">
                 <button
                   type="button"
                   className={`wtt-tab-btn ${activeTab === "ALL" ? "active" : ""}`}
+                  aria-pressed={activeTab === "ALL"}
                   onClick={() => setActiveTab("ALL")}
                 >
                   Tất cả ({totalCount})
@@ -228,6 +215,7 @@ export default function WarehouseTransferTasks() {
                 <button
                   type="button"
                   className={`wtt-tab-btn ${activeTab === "PENDING" ? "active" : ""}`}
+                  aria-pressed={activeTab === "PENDING"}
                   onClick={() => setActiveTab("PENDING")}
                 >
                   Chờ thực hiện ({pendingCount})
@@ -235,6 +223,7 @@ export default function WarehouseTransferTasks() {
                 <button
                   type="button"
                   className={`wtt-tab-btn ${activeTab === "COMPLETED" ? "active" : ""}`}
+                  aria-pressed={activeTab === "COMPLETED"}
                   onClick={() => setActiveTab("COMPLETED")}
                 >
                   Đã hoàn thành ({completedCount})
@@ -242,6 +231,7 @@ export default function WarehouseTransferTasks() {
                 <button
                   type="button"
                   className={`wtt-tab-btn ${activeTab === "CANCELLED" ? "active" : ""}`}
+                  aria-pressed={activeTab === "CANCELLED"}
                   onClick={() => setActiveTab("CANCELLED")}
                 >
                   Đã hủy ({cancelledCount})
@@ -251,8 +241,9 @@ export default function WarehouseTransferTasks() {
               <div className="wtt-search-box">
                 <Search size={15} className="wtt-search-icon" />
                 <input
-                  type="text"
+                  type="search"
                   className="wtt-search-input"
+                  aria-label="Tìm theo mã nhiệm vụ, serial, model hoặc vị trí"
                   placeholder="Tìm kiếm theo serial, model, vị trí..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
@@ -271,30 +262,30 @@ export default function WarehouseTransferTasks() {
                   <p>Hiện không tìm thấy nhiệm vụ phù hợp với điều kiện lọc hiện tại.</p>
                 </div>
               ) : (
-                <table className="wtt-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: "40px", textAlign: "center" }}>#</th>
-                      <th>MÃ NHIỆM VỤ</th>
-                      <th>THÔNG TIN ĐÀN</th>
-                      <th>LỘ TRÌNH ĐIỀU CHUYỂN</th>
-                      <th>NGƯỜI GIAO</th>
-                      <th>NHÂN VIÊN THỰC HIỆN</th>
-                      <th style={{ textAlign: "center" }}>TRẠNG THÁI</th>
-                      <th style={{ textAlign: "center", width: "180px" }}>THAO TÁC</th>
+                <table className="wtt-table" role="table" aria-label="Danh sách nhiệm vụ điều chuyển">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col" className="wtt-row-number" style={{ width: "40px", textAlign: "center" }}>#</th>
+                      <th role="columnheader" scope="col">MÃ NHIỆM VỤ</th>
+                      <th role="columnheader" scope="col">THÔNG TIN ĐÀN</th>
+                      <th role="columnheader" scope="col">LỘ TRÌNH ĐIỀU CHUYỂN</th>
+                      <th role="columnheader" scope="col">NGƯỜI GIAO</th>
+                      <th role="columnheader" scope="col">NHÂN VIÊN THỰC HIỆN</th>
+                      <th role="columnheader" scope="col" style={{ textAlign: "center" }}>TRẠNG THÁI</th>
+                      <th role="columnheader" scope="col" style={{ textAlign: "center", width: "180px" }}>THAO TÁC</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {filteredTasks.map((task, idx) => (
-                      <tr key={task.taskId || idx}>
-                        <td style={{ textAlign: "center", color: "#64748b" }}>{idx + 1}</td>
-                        <td>
+                      <tr role="row" key={task.taskId || idx}>
+                        <td role="cell" className="wtt-row-number" style={{ textAlign: "center", color: "#64748b" }}>{idx + 1}</td>
+                        <td role="cell" className="wtt-task-identity">
                           <div className="wtt-task-id">{task.taskId}</div>
                           <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
                             {task.typeLabel || "Điều chuyển"}
                           </div>
                         </td>
-                        <td>
+                        <td role="cell" className="wtt-task-instrument">
                           <div className="wtt-instrument-title">
                             {task.instrumentName}
                           </div>
@@ -302,13 +293,13 @@ export default function WarehouseTransferTasks() {
                             Serial: {task.serialNumber || "—"}
                           </span>
                         </td>
-                        <td>
+                        <td role="cell" className="wtt-task-route">
                           <div className="wtt-route-col">
                             <div className="wtt-route-item">
                               <span className="wtt-route-tag">Từ vị trí</span>
                               <span className="wtt-route-value">{task.fromLocationLabel}</span>
                             </div>
-                            <div className="wtt-route-arrow">
+                            <div className="wtt-route-arrow" aria-hidden="true">
                               <ArrowRight size={15} />
                             </div>
                             <div className="wtt-route-item">
@@ -322,22 +313,22 @@ export default function WarehouseTransferTasks() {
                             </div>
                           )}
                         </td>
-                        <td>
+                        <td role="cell" data-label="Người giao">
                           <strong>{task.assignedBy || "Owner"}</strong>
                           <div style={{ fontSize: "11px", color: "#64748b" }}>
                             {formatDateTime(task.assignedAt)}
                           </div>
                         </td>
-                        <td>
+                        <td role="cell" data-label="Nhân viên thực hiện">
                           <strong>{task.assignedStaffName || "Chưa phân công"}</strong>
                         </td>
-                        <td style={{ textAlign: "center" }}>
+                        <td role="cell" className="wtt-task-status">
                           {task.status === "Pending" ? (
                             <span className="wtt-status-badge pending">
                               <Clock size={12} /> Chờ thực hiện
                             </span>
                           ) : task.status === "Cancelled" ? (
-                            <span className="wtt-status-badge" style={{ background: "#fee2e2", color: "#b91c1c" }}>
+                            <span className="wtt-status-badge cancelled">
                               <X size={12} /> Đã hủy
                             </span>
                           ) : (
@@ -346,7 +337,7 @@ export default function WarehouseTransferTasks() {
                             </span>
                           )}
                         </td>
-                        <td style={{ textAlign: "center" }}>
+                        <td role="cell" className="wtt-task-action">
                           {task.status === "Pending" && isWarehouseStaff && isTaskAssignedToUser(task, currentUser) ? (
                             <button
                               type="button"
@@ -385,20 +376,21 @@ export default function WarehouseTransferTasks() {
       {/* Modal xác nhận hoàn thành nhiệm vụ */}
       {completingTask && (
         <div
-          className="im-modal-overlay"
+          className="im-modal-overlay wtt-confirm-overlay"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget && !isSubmitting) setCompletingTask(null);
           }}
         >
-          <div className="im-modal wtt-confirm-modal" role="dialog" aria-modal="true">
+          <div className="im-modal wtt-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="wtt-confirm-title">
             <div className="im-modal-header">
-              <h3 className="im-modal-title">
+              <h3 id="wtt-confirm-title" className="im-modal-title">
                 <CheckCircle2 size={20} style={{ color: "#059669" }} />
                 Xác Nhận Hoàn Thành Điều Chuyển
               </h3>
               <button
                 type="button"
                 className="im-close-btn"
+                aria-label="Đóng xác nhận điều chuyển"
                 onClick={() => setCompletingTask(null)}
                 disabled={isSubmitting}
               >
@@ -431,12 +423,12 @@ export default function WarehouseTransferTasks() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                <label style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>
+                <label htmlFor="wtt-completion-notes" style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>
                   Ghi chú hoàn thành (tùy chọn)
                 </label>
                 <textarea
-                  className="im-input"
-                  style={{ height: "70px", resize: "vertical", fontSize: "13px" }}
+                  id="wtt-completion-notes"
+                  className="im-input wtt-completion-notes"
                   placeholder="Nhập ghi chú hoặc tình trạng đàn sau khi xếp vào vị trí..."
                   value={completionNotes}
                   onChange={(e) => setCompletionNotes(e.target.value)}

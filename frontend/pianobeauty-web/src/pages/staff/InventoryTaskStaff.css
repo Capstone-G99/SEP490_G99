@@ -718,7 +718,7 @@
   box-shadow: 0 3px 8px rgba(2, 132, 199, 0.25) !important;
 }
 
-.submit-audit-btn:hover {
+.submit-audit-btn:hover:not(:disabled) {
   background: #0369a1 !important;
   border-color: #0369a1 !important;
 }

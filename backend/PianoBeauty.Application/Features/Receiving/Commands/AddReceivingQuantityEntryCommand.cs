@@ -137,7 +137,7 @@ public sealed class AddReceivingQuantityEntryCommandHandler
             modelId = model.ModelId;
             instrumentName = instName;
             condition = !string.IsNullOrWhiteSpace(request.Dto.Condition) ? request.Dto.Condition.Trim() : "New";
-            purchasePrice = 0;
+            purchasePrice = request.Dto.PurchaseUnitPrice ?? 0;
             serialNumber = null;
         }
 
@@ -205,6 +205,7 @@ public sealed class AddReceivingQuantityEntryCommandHandler
                 InstrumentName = instrumentName,
                 ContainerName = request.Dto.ContainerName.Trim(),
                 Quantity = request.Dto.Quantity,
+                PurchaseUnitPrice = request.Dto.PurchaseUnitPrice ?? (batchItem?.ProposedPurchasePrice),
                 Notes = entryNotes,
                 ReceivedAt = receivedAt,
                 CreatedBy = _currentUser.UserId.Value
@@ -249,7 +250,13 @@ public sealed class AddReceivingQuantityEntryCommandHandler
                         ReceivingRecordId = record.ReceivingRecordId,
                         InstrumentTypeId = instrumentTypeId,
                         ModelId = modelId,
-                        LocationId = itemDetail?.LocationId ?? entry.LocationId,
+                        // Khi client gửi kèm chi tiết từng cây đàn thì vị trí của
+                        // chính cây đó là chuẩn — null nghĩa là Owner chưa chọn ô.
+                        // Chỉ kế thừa vị trí của dòng nhập khi KHÔNG có chi tiết
+                        // nào được gửi (luồng PO ghi nhận theo container).
+                        LocationId = itemDetail != null
+                            ? itemDetail.LocationId
+                            : entry.LocationId,
                         SerialNumber = itemDetail?.SerialNumber ?? (index == 0 ? serialNumber : null),
                         Year = itemDetail?.Year,
                         Origin = itemDetail?.Origin,

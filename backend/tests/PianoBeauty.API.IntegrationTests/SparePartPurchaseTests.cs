@@ -30,6 +30,18 @@ public sealed class SparePartPurchaseTests : IDisposable
     private Task<SparePart> Part(long id = 1) => db.SpareParts.AsNoTracking().SingleAsync(p => p.SparePartId == id);
 
     [Fact]
+    public async Task ReceiptCountIncludesAllReceiptsBeyondTheListLimit()
+    {
+        db.SparePartPurchaseReceipts.AddRange(Enumerable.Range(1, 203).Select(id => new SparePartPurchaseReceipt
+        {
+            Id = id, RequestId = Guid.NewGuid().ToString(), ReceiptCode = $"PN-{id}", DetailsJson = "{}"
+        }));
+        await db.SaveChangesAsync();
+
+        Result(await Controller.Count(default)).GetProperty("total").GetInt32().Should().Be(203);
+    }
+
+    [Fact]
     public async Task UserExample_100At1000_Plus100At2000_Equals200At1500()
     {
         await Seed();

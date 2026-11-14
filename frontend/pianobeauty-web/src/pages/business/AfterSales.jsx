@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
 import BusinessLayout from './BusinessLayout';
 import { currentRole, useBusinessLoad } from './businessHooks';
-import { businessGet, businessPost, businessPut, businessDate } from '../../api/businessService';
+import { businessGet, businessPost, businessDate } from '../../api/businessService';
 import userService from '../../api/userService';
 import { warehouseLocationService } from '../../api/masterDataService';
 import { availableInstrumentLocations } from '../../utils/storageLocations';
@@ -21,10 +21,10 @@ const labels = { ReturnRequested: 'Đang chuyển hoàn về kho', ArrivedAtWare
   IN_PROGRESS: 'Đang sửa chữa', PENDING_QA: 'Chờ nghiệm thu', COMPLETED: 'Đã sửa xong', UNREPAIRABLE: 'Không thể sửa chữa' };
 const stageLabels = { waiting: 'Chờ phân công', transit: 'Đang chuyển hoàn', processing: 'Đang xử lý', review: 'Chờ duyệt báo cáo', storage: 'Chờ cất hàng', done: 'Đã hoàn tất' };
 const normalizeSearch = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
-const isLiquidation = location => /THANH|LIQUIDATION/.test(`${location.zone || ''} ${location.description || ''}`.toUpperCase())
+const isLiquidation = location => /thanh ly|liquidation/.test(
+  normalizeSearch([location.zone, location.description, location.aisle, location.locationName].join(' ')))
   || String(location.locationCode || '').toUpperCase().startsWith('TL-')
-  || (!location.rack && String(location.locationCode || '').toUpperCase().startsWith('TL'))
-  || /THANH LÝ/i.test(location.aisle || '');
+  || (!location.rack && String(location.locationCode || '').toUpperCase().startsWith('TL'));
 
 export default function AfterSales(props) {
   if (!['BUSINESS_OWNER', 'ADMIN', 'WAREHOUSE_STAFF', 'STAFF'].includes(currentRole())) {
@@ -90,6 +90,9 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     ? availableInstrumentLocations(data.locations, selectedIds) : data.locations).filter(l => type === 'ACCESSORY' ? isAccessoryReturnLocation(l)
     : l.isActive !== false && l.locationType === type && !isAccessoryReturnLocation(l) && (liquidation === null || isLiquidation(l) === liquidation))
     .map(l => ({ id: l.locationId, name: [l.zone, l.aisle, l.rack, l.locationCode].filter(Boolean).join(' / ') }));
+  const assignedLiquidationLocation = task => task.status === 'UNREPAIRABLE'
+    ? data.locations.find(location => Number(location.locationId) === Number(task.locationId) && isLiquidation(location))
+    : null;
   const notify = (title, order, role, userId) => notificationService.add({ type: 'AFTER_SALES_ASSIGNED', role, targetUserId: userId,
     title, desc: `Owner đã phân công nhiệm vụ cho đơn ${order.orderCode}.`, data: { url: role === 'WAREHOUSE_STAFF' ? '/staff/return-storage' : '/staff/repair-tasks' } });
   const orders = data.orders.filter(order => {
@@ -115,9 +118,9 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     const stage = getStage(request, type);
     const messages = {
       transit: ['Sales Staff', 'Chờ xác nhận hàng đã về kho', 'Sales Staff xác nhận “Đơn hoàn đã về đến kho” tại đơn đang xuất. Sau đó Owner mới phân công người xử lý.'],
-      waiting: ['Owner', type === 'return' ? 'Cần giao KTV sửa và Staff cất hàng' : 'Cần phân công KTV sửa tại nhà khách', type === 'return'
+      waiting: [type === 'return' ? 'Owner' : 'Sales Staff', type === 'return' ? 'Cần giao KTV sửa và Staff cất hàng' : 'Chờ Sales phân công KTV sửa tại nhà khách', type === 'return'
         ? 'Chọn đủ KTV, Staff và vị trí chờ sửa ở biểu mẫu bên dưới. Staff sẽ cất hàng sau khi KTV xử lý xong.'
-        : 'Chọn KTV phụ trách ở biểu mẫu bên dưới để chuyển yêu cầu thành nhiệm vụ sửa chữa.'],
+        : 'Sales chọn KTV phụ trách tại đơn đang xuất để giao nhiệm vụ sửa chữa tại nhà khách.'],
       processing: [type === 'return' ? request.technicianName || 'KTV' : request.staffName || 'KTV', request.status === 'Approved' && request.hasSurplusParts ? 'KTV cần hoàn trả linh kiện dư' : 'KTV đang xử lý nhiệm vụ', type === 'return'
         ? 'Theo dõi trạng thái từng đàn và báo cáo của KTV. Chưa thể xác nhận cất hàng khi còn đàn chưa xử lý xong.'
         : 'KTV sửa tại nhà khách, cập nhật kết quả và linh kiện thực dùng. Nhiệm vụ chỉ kết thúc khi linh kiện dư đã được hoàn trả (nếu có).'],
@@ -244,12 +247,21 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
                 {owner && <Link to={`/repair/${returned.repairOrderIds[index]}`}>Xem đơn sửa #{returned.repairOrderIds[index]} <ArrowRight size={14} /></Link>}</div>)}</div>
               {staff && ready && returned.status === 'RepairAssigned' && <form className="after-sales-form" onSubmit={event => {
                 event.preventDefault(); state.run(async () => { await businessPost(`dispatch-orders/${key}/store-return`, { revision: order.revision,
-                  items: tasks.map(task => ({ instrumentId: task.instrumentId, decision: 'Store', locationId: Number(form[`item-${task.instrumentId}`]) })),
+                  items: tasks.map(task => ({ instrumentId: task.instrumentId, decision: 'Store',
+                    locationId: assignedLiquidationLocation(task)?.locationId ?? Number(form[`item-${task.instrumentId}`]) })),
                   accessories: (returned.accessoryItems || []).map(item => ({ orderHandoverItemId: item.orderHandoverItemId,
                     locationId: Number(form[`accessory-${item.orderHandoverItemId}`]) })) }); await onStored?.(); });
               }}>
-                {tasks.map(task => <div key={task.repairOrderId}>{select(key, `item-${task.instrumentId}`,
-                  `Vị trí cất ${task.serialNumber || task.inventoryNumber || `đàn #${task.instrumentId}`} (${task.status === 'COMPLETED' ? 'Đã sửa' : 'Thanh lý'})`, positions('INSTRUMENT', task.status === 'UNREPAIRABLE', tasks.filter(other => other.instrumentId !== task.instrumentId).map(other => form[`item-${other.instrumentId}`])))}</div>)}
+                {tasks.map(task => {
+                  const location = assignedLiquidationLocation(task);
+                  const name = task.serialNumber || task.inventoryNumber || `đàn #${task.instrumentId}`;
+                  return <div key={task.repairOrderId}>{location
+                    ? <p>Vị trí thanh lý của <strong>{name}</strong> · {[location.zone, location.aisle, location.rack].filter(Boolean).join(' › ') || location.locationName}</p>
+                    : select(key, `item-${task.instrumentId}`,
+                      `Vị trí cất ${name} (${task.status === 'COMPLETED' ? 'Đã sửa' : 'Thanh lý'})`,
+                      positions('INSTRUMENT', task.status === 'UNREPAIRABLE',
+                        tasks.filter(other => other.instrumentId !== task.instrumentId).map(other => form[`item-${other.instrumentId}`])))}</div>;
+                })}
                 {(returned.accessoryItems || []).map(item => <div key={item.orderHandoverItemId}>{select(key, `accessory-${item.orderHandoverItemId}`,
                   `Vị trí cất phụ kiện #${item.orderHandoverItemId} · ${item.quantity} cái`, positions('ACCESSORY'))}</div>)}
                 <button type="submit">Xác nhận đã xếp hàng lại vào kho</button>
@@ -261,15 +273,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
             <div className="after-sales-request-heading"><h3><Wrench size={18} /> Sửa tại nhà khách</h3><span className={`after-sales-badge ${getStage(repair, 'onsite')}`}>{labels[repair.status] || repair.status}</span></div>
             {guidance(repair, 'onsite')}
             <div className="after-sales-key-grid"><div><span>Sự cố / Yêu cầu của khách</span><p>{repair.issueDescription || 'Chưa có mô tả sự cố.'}</p></div><div><span>KTV phụ trách</span><strong>{repair.staffName || 'Chưa phân công'}</strong></div></div>
-            {owner && repair.status === 'Requested' ? <form className="after-sales-form" onSubmit={event => {
-              event.preventDefault(); state.run(async () => {
-                const technician = technicians.find(t => Number(t.userId) === Number(form.onSiteTechnicianId));
-                await businessPut(`dispatch-orders/${key}`, { revision: order.revision, onSiteRepair: JSON.stringify({ ...repair,
-                  status: 'Assigned', staffId: Number(form.onSiteTechnicianId), staffName: technician?.fullName, assignedAt: new Date().toISOString() }) });
-                notify('Nhiệm vụ sửa chữa tại nhà khách', order, 'REPAIR_TECHNICIAN', Number(form.onSiteTechnicianId));
-              });
-            }}>{select(key, 'onSiteTechnicianId', 'KTV phụ trách', people(technicians))}<button type="submit">Giao KTV sửa chữa</button></form>
-              : <div className="after-sales-meta"><span><UserRound size={15} /> KTV: {repair.staffName || 'Chờ Owner phân công'}</span></div>}
+            <div className="after-sales-meta"><span><UserRound size={15} /> KTV: {repair.staffName || 'Chờ Sales phân công'}</span></div>
             <details className="after-sales-report" open={Boolean(repair.reportedAt || repair.reportNotes || repair.instrumentReports?.length)}>
               <summary>Xem tiến độ và báo cáo</summary>
               <p>Trạng thái: {labels[repair.status] || repair.status}</p>

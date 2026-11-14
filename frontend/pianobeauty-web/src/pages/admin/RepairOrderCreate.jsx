@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -10,10 +10,8 @@ import {
   UserCheck,
   AlertCircle,
   MapPin,
-  FileText,
   X,
-  RotateCcw,
-  Sparkles
+  RotateCcw
 } from "lucide-react";
 import { getCurrentUser } from "../../api/authStorage";
 import repairService from "../../api/repairService";
@@ -26,6 +24,8 @@ import {
   warehouseLocationService
 } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
+import { getAuditDateTimeInputValue, parseAuditDeadlineInput } from "../../utils/inventoryAuditDeadline";
+import { formatDateTime } from "../../utils/dateUtils";
 import { notificationService } from "../../services/notificationService";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
@@ -33,12 +33,13 @@ import "./RepairManagement.css";
 
 const formatCurrency = (value) => `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
 
-export const formatDetailedLocation = (location, fallbackCode) => {
+export const formatDetailedLocation = (location, code) => {
   if (!location) {
-    return fallbackCode || 'Chưa xếp vị trí cụ thể';
+    return code || 'Chưa xếp vị trí cụ thể';
   }
   
   const parts = [];
+  const locationName = location.locationName?.trim();
   if (location.zone) {
     parts.push(location.zone.trim());
   }
@@ -49,12 +50,11 @@ export const formatDetailedLocation = (location, fallbackCode) => {
   if (location.rack) {
     const cleanRack = String(location.rack).trim();
     parts.push(cleanRack.toLowerCase().startsWith('ô') || cleanRack.toLowerCase().startsWith('kệ') ? cleanRack : `Ô ${cleanRack}`);
-  } else if (location.locationName && !parts.some(p => location.locationName.includes(p))) {
-    parts.push(location.locationName.trim());
+  } else if (locationName && locationName !== location.locationCode && !parts.some(p => locationName.includes(p))) {
+    parts.push(locationName);
   }
 
   const prefix = parts.join(' - ');
-  const code = location.locationCode || fallbackCode;
 
   if (prefix && code) {
     if (prefix.includes(code)) return prefix;
@@ -97,8 +97,9 @@ export default function RepairOrderCreate() {
   const [instrumentSearch, setInstrumentSearch] = useState("");
 
   const [formData, setFormData] = useState({
-    instrumentId: "",
+    instrumentIds: [],
     technicianId: "",
+    deadline: "",
     notes: ""
   });
 
@@ -132,7 +133,7 @@ export default function RepairOrderCreate() {
           const brandName = brand ? brand.brandName : (model?.brandName || '');
           const serialNumber = inst.serialNumber || 'Chưa có serial';
           const locationCode = location?.locationCode || inst.locationCode || 'Chưa xếp vị trí';
-          const detailedLocation = formatDetailedLocation(location, inst.locationCode);
+          const detailedLocation = formatDetailedLocation(location);
           
           return {
             ...inst,
@@ -178,14 +179,8 @@ export default function RepairOrderCreate() {
         const repairable = formattedInstruments.filter(isWaitingForRepair);
         setInstruments(repairable);
         
-        // Lọc kỹ thuật viên sửa chữa (Role ID 5 hoặc mã role kỹ thuật viên)
         const allUsers = Array.isArray(userRes) ? userRes : (userRes?.items || []);
-        const techList = allUsers.filter(u => 
-          u.roleId === 5 || 
-          ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'KY_THUAT_VIEN'].includes(String(u.roleCode || '').toUpperCase()) ||
-          String(u.roleName || '').toLowerCase().includes('kỹ thuật')
-        );
-        setTechnicians(techList.length > 0 ? techList : allUsers);
+        setTechnicians(allUsers.filter(u => u.isActive !== false && u.roleCode === 'REPAIR_TECHNICIAN'));
       } catch (err) {
         setError(apiErrorMessage(err, "Không thể tải dữ liệu ban đầu."));
       } finally {
@@ -210,9 +205,13 @@ export default function RepairOrderCreate() {
     );
   }, [instruments, instrumentSearch]);
 
-  const selectedInstrument = useMemo(() => {
-    return instruments.find(i => String(i.instrumentId) === String(formData.instrumentId));
-  }, [instruments, formData.instrumentId]);
+  const selectedInstruments = instruments.filter(item => formData.instrumentIds.includes(item.instrumentId));
+  const toggleInstrument = instrumentId => setFormData(current => ({
+    ...current,
+    instrumentIds: current.instrumentIds.includes(instrumentId)
+      ? current.instrumentIds.filter(id => id !== instrumentId)
+      : [...current.instrumentIds, instrumentId],
+  }));
 
   const selectedTechnician = useMemo(() => {
     return technicians.find(t => String(t.userId) === String(formData.technicianId));
@@ -220,47 +219,33 @@ export default function RepairOrderCreate() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.instrumentId) return setError("Vui lòng chọn nhạc cụ cần kiểm định / sửa chữa.");
+    if (!formData.instrumentIds.length) return setError("Vui lòng chọn nhạc cụ cần kiểm định / sửa chữa.");
     if (!formData.technicianId) return setError("Vui lòng chỉ định kỹ thuật viên phụ trách.");
+    const deadline = parseAuditDeadlineInput(formData.deadline);
+    if (!deadline || deadline <= new Date()) return setError("Hạn hoàn thành phải sau thời điểm hiện tại.");
 
     setLoading(true);
     setError("");
     try {
-      const createdOrder = await repairService.createOrder({
-        instrumentId: Number(formData.instrumentId),
+      const assignment = await repairService.createAssignment({
+        instrumentIds: formData.instrumentIds.map(Number),
         technicianId: Number(formData.technicianId),
+        deadline: deadline.toISOString(),
         notes: formData.notes?.trim() || null
       });
 
-      // Cập nhật trạng thái nhạc cụ sang 'Under-repair' (Đang sửa chữa)
       try {
-        await instrumentService.updateStatus(Number(formData.instrumentId), "Under-repair");
-      } catch (statusErr) {
-        console.warn("Lỗi khi cập nhật trạng thái nhạc cụ sang Under-repair:", statusErr);
-      }
-
-      // Gửi thông báo đến tài khoản của Repair Technician được giao task
-      try {
-        const instSerial = selectedInstrument?.serialNumber || "Chưa có serial";
-        const instName = [selectedInstrument?.brandName, selectedInstrument?.modelName].filter(Boolean).join(" ") || "Đàn piano";
-        const locText = selectedInstrument?.detailedLocation || selectedInstrument?.locationCode || "Kho";
-        const orderId = createdOrder?.repairOrderId || createdOrder?.id;
-        const orderCodeText = orderId ? ` (Mã đơn: #${orderId})` : "";
-
         notificationService.add({
-          dedupKey: orderId ? `repair_order_assigned_${orderId}` : undefined,
+          dedupKey: `repair_assignment_${assignment.repairAssignmentId}_${formData.technicianId}_${+deadline}`,
           type: "REPAIR_ORDER_ASSIGNED",
           role: "REPAIR_TECHNICIAN",
           targetUserId: selectedTechnician?.userId || selectedTechnician?.id || formData.technicianId,
           targetUsername: selectedTechnician?.username || null,
-          title: "Phân công kiểm định đàn mới",
-          desc: `Bạn được giao kiểm định đàn: ${instName} - Serial: ${instSerial} tại ${locText}.${orderCodeText}`,
+          title: "Phân công đơn kiểm định / sửa chữa",
+          desc: `Đơn SC-${assignment.repairAssignmentId} có ${formData.instrumentIds.length} nhạc cụ. Hạn hoàn thành ${formatDateTime(deadline)}.`,
           time: "Vừa xong",
           data: {
-            repairOrderId: orderId,
-            instrumentId: formData.instrumentId,
-            technicianId: formData.technicianId,
-            serialNumber: instSerial,
+            repairOrderId: assignment.repairOrderIds[0],
           },
         });
       } catch (notifErr) {
@@ -308,7 +293,7 @@ export default function RepairOrderCreate() {
                 type="submit" 
                 form="repair-create-form" 
                 className="repair-btn-primary" 
-                disabled={loading || loadingData || !formData.instrumentId || !formData.technicianId}
+                disabled={loading || loadingData || !formData.instrumentIds.length || !formData.technicianId || !formData.deadline}
               >
                 <Save size={18} /> {loading ? "Đang tạo phiếu..." : "Tạo phiếu kiểm định"}
               </button>
@@ -345,128 +330,85 @@ export default function RepairOrderCreate() {
                       </div>
                     </div>
                     <span className="repair-card-badge">
-                      {instruments.length} nhạc cụ khả dụng
+                      Đã chọn {selectedInstruments.length} / {instruments.length}
                     </span>
                   </div>
 
                   <div className="repair-card-body">
-                    {/* Thẻ đàn đã chọn nếu có */}
-                    {selectedInstrument ? (
-                      <div className="repair-selected-instrument-card">
-                        <div className="repair-selected-instrument-header">
-                          <div>
-                            <span className="repair-selected-badge">
-                              <Check size={13} /> Đã chọn để sửa chữa
-                            </span>
-                            <h4 className="repair-selected-title">
-                              {selectedInstrument.serialNumber ? `Serial: ${selectedInstrument.serialNumber}` : "Chưa có serial"}
-                            </h4>
-                            <p className="repair-selected-subtitle">
-                              {selectedInstrument.brandName ? `${selectedInstrument.brandName} • ` : ''}{selectedInstrument.modelName} • {selectedInstrument.typeName}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            className="repair-btn-change-instrument"
-                            onClick={() => setFormData({ ...formData, instrumentId: "" })}
-                          >
-                            Đổi đàn khác
-                          </button>
-                        </div>
+                    {selectedInstruments.length > 0 && (
+                      <ul className="repair-selected-instruments" aria-label="Nhạc cụ đã chọn">
+                        {selectedInstruments.map(item => (
+                          <li key={item.instrumentId}>
+                            <button type="button" onClick={() => toggleInstrument(item.instrumentId)}
+                              aria-label={`Bỏ chọn ${item.fullName}, serial ${item.serialNumber}`}>
+                              {item.fullName} · {item.serialNumber} <X size={14} aria-hidden="true" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {/* Thanh tìm kiếm nhạc cụ */}
+                    <div className="repair-search-wrap">
+                      <Search size={18} className="repair-search-icon" />
+                      <input
+                        type="text"
+                        className="repair-search-input"
+                        aria-label="Tìm nhạc cụ"
+                        placeholder="Tìm nhanh theo số Serial, tên Model, Thương hiệu hoặc Vị trí cụ thể..."
+                        value={instrumentSearch}
+                        onChange={(e) => setInstrumentSearch(e.target.value)}
+                      />
+                    </div>
 
-                        <div className="repair-selected-grid">
-                          <div className="repair-selected-item">
-                            <span>Giá nhập</span>
-                            <strong style={{ color: '#047857' }}>{formatCurrency(selectedInstrument.purchasePrice)}</strong>
-                          </div>
-                          <div className="repair-selected-item">
-                            <span>Trạng thái</span>
-                            <span className="repair-status-pill">Chờ sửa chữa</span>
-                          </div>
-                          <div className="repair-selected-item">
-                            <span>Vị trí cụ thể</span>
-                            <strong>
-                              <MapPin size={13} style={{ verticalAlign: 'middle', marginRight: 4, color: '#7c3aed' }} />
-                              {selectedInstrument.detailedLocation || selectedInstrument.locationCode}
-                            </strong>
-                          </div>
-                          <div className="repair-selected-item">
-                            <span>Thương hiệu</span>
-                            <strong>{selectedInstrument.brandName || "—"}</strong>
-                          </div>
-                          <div className="repair-selected-item">
-                            <span>Model</span>
-                            <strong>{selectedInstrument.modelName || "—"}</strong>
-                          </div>
-                          <div className="repair-selected-item">
-                            <span>Phân loại</span>
-                            <strong>{selectedInstrument.condition === "New" ? "Mới" : "Đàn cũ"}</strong>
-                          </div>
-                        </div>
+                    {/* Danh sách nhạc cụ có thể chọn */}
+                    {filteredInstruments.length === 0 ? (
+                      <div className="repair-empty-list">
+                        <Music size={32} style={{ margin: "0 auto 8px", opacity: 0.4 }} />
+                        <p>Không tìm thấy nhạc cụ nào phù hợp với từ khóa.</p>
                       </div>
                     ) : (
-                      <>
-                        {/* Thanh tìm kiếm nhạc cụ */}
-                        <div className="repair-search-wrap">
-                          <Search size={18} className="repair-search-icon" />
-                          <input
-                            type="text"
-                            className="repair-search-input"
-                            placeholder="Tìm nhanh theo số Serial, tên Model, Thương hiệu hoặc Vị trí cụ thể..."
-                            value={instrumentSearch}
-                            onChange={(e) => setInstrumentSearch(e.target.value)}
-                          />
-                        </div>
+                      <div className="repair-instruments-list">
+                        {filteredInstruments.map((inst) => {
+                          const isSelected = formData.instrumentIds.includes(inst.instrumentId);
+                          return (
+                            <button
+                              type="button"
+                              aria-pressed={isSelected}
+                              key={inst.instrumentId}
+                              className={`repair-instrument-card-item ${isSelected ? "selected" : ""}`}
+                              onClick={() => toggleInstrument(inst.instrumentId)}
+                            >
+                              <span className="repair-instrument-card-info">
+                                <span className="repair-instrument-avatar">
+                                  <Music size={20} />
+                                </span>
+                                <span>
+                                  <span className="repair-instrument-title-row">
+                                    <strong>{inst.serialNumber ? `Serial: ${inst.serialNumber}` : "Chưa có serial"}</strong>
+                                    <span className="repair-status-pill">Chờ sửa chữa</span>
+                                  </span>
+                                  <span className="repair-instrument-meta-row">
+                                    <span>
+                                      {inst.brandName ? `${inst.brandName} · ` : ''}{inst.modelName}
+                                    </span>
+                                    <span style={{ color: '#047857', fontWeight: 600 }}>
+                                      Giá nhập: {formatCurrency(inst.purchasePrice)}
+                                    </span>
+                                    <span>
+                                      <MapPin size={12} style={{ verticalAlign: 'middle', marginRight: 2 }} />
+                                      {inst.detailedLocation}
+                                    </span>
+                                  </span>
+                                </span>
+                              </span>
 
-                        {/* Danh sách nhạc cụ có thể chọn */}
-                        {filteredInstruments.length === 0 ? (
-                          <div className="repair-empty-list">
-                            <Music size={32} style={{ margin: "0 auto 8px", opacity: 0.4 }} />
-                            <p>Không tìm thấy nhạc cụ nào phù hợp với từ khóa.</p>
-                          </div>
-                        ) : (
-                          <div className="repair-instruments-list">
-                            {filteredInstruments.map((inst) => {
-                              const isSelected = String(formData.instrumentId) === String(inst.instrumentId);
-                              return (
-                                <div
-                                  key={inst.instrumentId}
-                                  className={`repair-instrument-card-item ${isSelected ? "selected" : ""}`}
-                                  onClick={() => setFormData({ ...formData, instrumentId: inst.instrumentId })}
-                                >
-                                  <div className="repair-instrument-card-info">
-                                    <div className="repair-instrument-avatar">
-                                      <Music size={20} />
-                                    </div>
-                                    <div>
-                                      <div className="repair-instrument-title-row">
-                                        <strong>{inst.serialNumber ? `Serial: ${inst.serialNumber}` : "Chưa có serial"}</strong>
-                                        <span className="repair-status-pill">Chờ sửa chữa</span>
-                                      </div>
-                                      <div className="repair-instrument-meta-row">
-                                        <span>
-                                          {inst.brandName ? `${inst.brandName} · ` : ''}{inst.modelName}
-                                        </span>
-                                        <span style={{ color: '#047857', fontWeight: 600 }}>
-                                          Giá nhập: {formatCurrency(inst.purchasePrice)}
-                                        </span>
-                                        <span>
-                                          <MapPin size={12} style={{ verticalAlign: 'middle', marginRight: 2 }} />
-                                          {inst.detailedLocation || inst.locationCode}
-                                        </span>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <div className="repair-instrument-select-radio">
-                                    {isSelected && <Check size={14} />}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </>
+                              <span className="repair-instrument-select-radio" aria-hidden="true">
+                                {isSelected && <Check size={14} />}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -506,6 +448,15 @@ export default function RepairOrderCreate() {
                           </option>
                         ))}
                       </select>
+                    </div>
+
+                    <div className="repair-form-group">
+                      <label className="repair-form-label" htmlFor="repair-create-deadline">
+                        Hạn hoàn thành (giờ Việt Nam) <span className="required">*</span>
+                      </label>
+                      <input id="repair-create-deadline" type="datetime-local" className="repair-form-select"
+                        required min={getAuditDateTimeInputValue()} value={formData.deadline}
+                        onChange={(e) => setFormData({ ...formData, deadline: e.target.value })} />
                     </div>
 
                     {/* Ghi chú / Yêu cầu kiểm định */}

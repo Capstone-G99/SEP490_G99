@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
+import MobileSelect from "../../components/common/MobileSelect";
 import sparePartService from "../../api/sparePartService";
 import sparePartPurchaseService from "../../api/sparePartPurchaseService";
 import { groupSpareParts } from "../../services/sparePartGrouping";
@@ -33,6 +34,7 @@ import "./InstrumentManagement.css";
 import "./SparePartManagement.css";
 
 const PAGE_SIZE = 20;
+const MOBILE_QUERY = "(max-width: 768px)";
 const getRequiredPurchaseQuantity = (item) => Math.max(
   0,
   Math.ceil((Number(item.minStockThreshold) || 0) - (Number(item.stockQuantity) || 0)),
@@ -51,6 +53,26 @@ const CATEGORY_OPTIONS = [
 ];
 
 const UNIT_OPTIONS = ["Cái", "Bộ", "Sợi", "Mét", "Tấm", "Kg", "Quả", "Chiếc", "Hộp", "Cuộn"];
+const CATEGORY_FILTER_OPTIONS = [{ value: "", label: "Tất cả danh mục" }, ...CATEGORY_OPTIONS.map(value => ({ value, label: value }))];
+
+function SparePartSelect({ id, label, value, options, onChange, isMobile, className = "" }) {
+  return (
+    <div className={`spm-select-wrapper ${className}`}>
+      {isMobile ? (
+        <MobileSelect id={id} label={label} value={value} options={options} onChange={onChange} />
+      ) : (
+        <>
+          <select id={id} className="spm-select" aria-label={label} value={value} onChange={event => onChange(event.target.value)}>
+            {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          <ChevronDown className="spm-select-icon" size={14} aria-hidden="true" />
+        </>
+      )}
+    </div>
+  );
+}
+
+const formOptions = (choices, value) => [...new Set([...choices, value])].map(choice => ({ value: choice, label: choice }));
 
 const EMPTY_FORM = {
   partCode: "",
@@ -78,6 +100,15 @@ export default function SparePartManagement() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_QUERY);
+    const update = () => setIsMobile(media.matches);
+    media.addEventListener("change", update);
+    update();
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -87,18 +118,17 @@ export default function SparePartManagement() {
   // Pagination & tree expansion
   const [page, setPage] = useState(1);
   const [expandedRows, setExpandedRows] = useState({});
-  const [allExpanded, setAllExpanded] = useState(true);
+  const isRowExpanded = (id) => expandedRows[id] ?? !isMobile;
 
   const toggleRow = (id) => {
     setExpandedRows((prev) => ({
       ...prev,
-      [id]: !(prev[id] ?? true),
+      [id]: !(prev[id] ?? !isMobile),
     }));
   };
 
   const toggleAllRows = () => {
     const next = !allExpanded;
-    setAllExpanded(next);
     const updated = {};
     groupedItems.forEach((it) => {
       updated[it.groupId] = next;
@@ -376,6 +406,11 @@ export default function SparePartManagement() {
     return filteredItems.slice(start, start + PAGE_SIZE);
   }, [filteredItems, page]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const allExpanded = pagedItems.length > 0 && pagedItems.every(group => isRowExpanded(group.groupId));
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, filterCategory]);
 
   // Derived metrics — tính theo nhóm linh kiện
   const belowThresholdCount = useMemo(
@@ -487,11 +522,12 @@ export default function SparePartManagement() {
             </div>
 
             {/* Filters */}
-            <div className="spm-filter-bar">
+            <div className="spm-filter-bar" role="search" aria-label="Lọc danh sách linh kiện">
               <div className="spm-search-box">
                 <Search className="spm-search-icon" size={16} />
                 <input
                   type="text"
+                  aria-label="Tìm theo mã hoặc tên linh kiện"
                   className="spm-search-input"
                   placeholder="Tìm theo mã hoặc tên linh kiện..."
                   value={search}
@@ -502,16 +538,8 @@ export default function SparePartManagement() {
                   <button
                     type="button"
                     className="spm-search-clear"
-                    onClick={() => {
-                      setSearch("");
-                      const params = {};
-                      if (filterCategory) params.category = filterCategory;
-                      sparePartService.getAll(params).then((data) => {
-                        setItems(Array.isArray(data) ? data : []);
-                        setPage(1);
-                      });
-                    }}
-                    title="Xóa tìm kiếm"
+                    onClick={() => setSearch("")}
+                    aria-label="Xóa tìm kiếm"
                   >
                     <X size={14} />
                   </button>
@@ -519,21 +547,8 @@ export default function SparePartManagement() {
               </div>
 
               <div className="spm-filter-controls">
-                <div className="spm-select-wrapper spm-category-filter">
-                  <select
-                    className="spm-select"
-                    value={filterCategory}
-                    onChange={(e) => setFilterCategory(e.target.value)}
-                  >
-                    <option value="">Tất cả danh mục</option>
-                    {CATEGORY_OPTIONS.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="spm-select-icon" size={14} />
-                </div>
+                <SparePartSelect label="Lọc theo danh mục" className="spm-category-filter" value={filterCategory}
+                  options={CATEGORY_FILTER_OPTIONS} onChange={setFilterCategory} isMobile={isMobile} />
 
                 <button
                   type="button"
@@ -550,10 +565,6 @@ export default function SparePartManagement() {
                     onClick={() => {
                       setSearch("");
                       setFilterCategory("");
-                      sparePartService.getAll({}).then((data) => {
-                        setItems(Array.isArray(data) ? data : []);
-                        setPage(1);
-                      });
                     }}
                     title="Đặt lại bộ lọc"
                   >
@@ -567,15 +578,24 @@ export default function SparePartManagement() {
             <div className="spm-table-card">
               {error && <div className="spm-error">{error}</div>}
 
+              {isMobile && pagedItems.length > 0 && !loading && (
+                <div className="spm-mobile-group-controls">
+                  <button type="button" className="spm-btn spm-btn-outline" onClick={toggleAllRows}>
+                    <Layers size={15} /> {allExpanded ? "Thu gọn tất cả" : "Mở tất cả nhóm"}
+                  </button>
+                </div>
+              )}
               <div className="spm-table-responsive">
-                <table className="spm-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 44, textAlign: "center" }}>
+<table role="table" className="spm-table" aria-label="Danh sách linh kiện" aria-busy={loading}>
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col" style={{ width: 44, textAlign: "center" }}>
                         <button
                           type="button"
                           className="spm-toggle-btn"
                           onClick={toggleAllRows}
+                          tabIndex={isMobile ? -1 : undefined}
+                          aria-hidden={isMobile || undefined}
                           title={allExpanded ? "Thu gọn tất cả nhánh giá" : "Mở rộng tất cả nhánh giá"}
                         >
                           <ChevronRight
@@ -587,26 +607,26 @@ export default function SparePartManagement() {
                           />
                         </button>
                       </th>
-                      <th className="text-center">MÃ LK</th>
-                      <th>TÊN LINH KIỆN</th>
-                      <th>DANH MỤC</th>
-                      <th className="text-center">TỔNG SỐ THÙNG</th>
-                      <th className="text-center">ĐV</th>
-                      <th className="text-center">TỒN / NGƯỠNG</th>
-                      <th className="text-center">TRẠNG THÁI</th>
-                      <th className="text-center">THAO TÁC</th>
+                      <th role="columnheader" scope="col" className="text-center">MÃ LK</th>
+                      <th role="columnheader" scope="col">TÊN LINH KIỆN</th>
+                      <th role="columnheader" scope="col">DANH MỤC</th>
+                      <th role="columnheader" scope="col" className="text-center">TỔNG SỐ THÙNG</th>
+                      <th role="columnheader" scope="col" className="text-center">ĐV</th>
+                      <th role="columnheader" scope="col" className="text-center">TỒN / NGƯỠNG</th>
+                      <th role="columnheader" scope="col" className="text-center">TRẠNG THÁI</th>
+                      <th role="columnheader" scope="col" className="text-center">THAO TÁC</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {loading ? (
-                      <tr>
-                        <td colSpan="9" className="spm-loading-row">
+                      <tr role="row">
+                        <td role="cell" colSpan="9" className="spm-loading-row">
                           <RefreshCw size={16} className="spm-spin" /> Đang tải dữ liệu...
                         </td>
                       </tr>
                     ) : pagedItems.length === 0 ? (
-                      <tr>
-                        <td colSpan="9" className="spm-empty">
+                      <tr role="row">
+                        <td role="cell" colSpan="9" className="spm-empty">
                           <PackageOpen size={36} className="spm-empty-icon" />
                           <div>Không có linh kiện nào phù hợp với bộ lọc.</div>
                         </td>
@@ -617,17 +637,20 @@ export default function SparePartManagement() {
                         const isOut = (group.stockQuantity ?? 0) === 0;
                         const threshold = group.minStockThreshold ?? 0;
                         const showBelow = isBelow && threshold > 0;
-                        const isExpanded = expandedRows[group.groupId] ?? true;
+                        const isExpanded = isRowExpanded(group.groupId);
                         const branches = Array.isArray(group.priceBranches) ? group.priceBranches : [];
 
                         return (
                           <Fragment key={group.groupId}>
-                            <tr className={`spm-parent-row ${isExpanded ? "expanded" : ""}`}>
-                              <td className="text-center">
+                            <tr role="row" className={`spm-parent-row ${isExpanded ? "expanded" : ""}`}>
+                              <td role="cell" className="text-center spm-group-toggle">
                                 <button
                                   type="button"
                                   className={`spm-toggle-btn ${isExpanded ? "expanded" : ""}`}
                                   onClick={() => toggleRow(group.groupId)}
+                                  aria-expanded={isExpanded}
+                                  aria-controls={isExpanded ? `spm-boxes-${group.groupId}` : undefined}
+                                  aria-label={isExpanded ? "Thu gọn danh sách thùng" : "Mở rộng danh sách thùng"}
                                   title={isExpanded ? "Thu gọn danh sách thùng" : "Mở rộng danh sách thùng"}
                                 >
                                   <ChevronRight
@@ -637,20 +660,21 @@ export default function SparePartManagement() {
                                       transition: "transform 0.2s ease",
                                     }}
                                   />
+                                  <span className="spm-mobile-action-label" aria-hidden="true">{isExpanded ? "Thu gọn" : "Xem thùng"}</span>
                                 </button>
                               </td>
-                              <td className="text-center">
+                              <td role="cell" className="text-center spm-group-code">
                                 <span className="spm-id-badge" style={{ fontWeight: 700, color: "#1e40af", background: "#eff6ff", borderColor: "#bfdbfe" }}>
                                   {group.partCode}
                                 </span>
                               </td>
-                              <td>
+                              <td role="cell" className="spm-group-name">
                                 <div className="spm-part-name" style={{ fontSize: "14px" }}>{group.partName}</div>
                                 <div className="spm-part-desc" style={{ color: "#64748b" }}>
                                   {group.totalBoxes} thùng lưu trữ tại các vị trí kệ kho
                                 </div>
                               </td>
-                              <td>
+                              <td role="cell" data-label="Danh mục">
                                 {group.category ? (
                                   <span className="spm-category-tag">
                                     <Tag size={10} style={{ marginRight: 4 }} />
@@ -660,14 +684,14 @@ export default function SparePartManagement() {
                                   "—"
                                 )}
                               </td>
-                              <td className="text-center">
+                              <td role="cell" className="text-center" data-label="Tổng số thùng">
                                 <span className="spm-category-tag" style={{ fontWeight: 700, background: "#ecfdf5", color: "#065f46", border: "1px solid #a7f3d0" }}>
                                   <Package size={12} style={{ marginRight: 4, color: "#0e7c66" }} />
                                   {group.totalBoxes} thùng
                                 </span>
                               </td>
-                              <td className="text-center" style={{ fontWeight: 600 }}>{group.unit}</td>
-                              <td className="text-center">
+                              <td role="cell" className="text-center" data-label="Đơn vị" style={{ fontWeight: 600 }}>{group.unit}</td>
+                              <td role="cell" className="text-center" data-label="Tồn / Ngưỡng">
                                 <div className="spm-stock-cell">
                                   <span
                                     className={`spm-stock-value ${
@@ -683,7 +707,7 @@ export default function SparePartManagement() {
                                   </span>
                                 </div>
                               </td>
-                              <td className="text-center">
+                              <td role="cell" className="text-center spm-group-status" data-label="Trạng thái">
                                 {isOut && threshold > 0 ? (
                                   <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
                                     <span className="spm-badge spm-badge-danger">
@@ -748,7 +772,7 @@ export default function SparePartManagement() {
                                   </span>
                                 )}
                               </td>
-                              <td className="text-center">
+                              <td role="cell" className="text-center spm-group-actions">
                                 <div className="spm-actions">
                                   <button
                                     className="spm-icon-btn"
@@ -756,6 +780,7 @@ export default function SparePartManagement() {
                                     title="Xem chi tiết nhóm linh kiện"
                                   >
                                     <Eye size={15} />
+                                    <span className="spm-mobile-action-label">Chi tiết</span>
                                   </button>
                                   <button
                                     className="spm-icon-btn"
@@ -763,6 +788,7 @@ export default function SparePartManagement() {
                                     title="Chỉnh sửa thông tin & cài đặt ngưỡng nhóm"
                                   >
                                     <Pencil size={15} />
+                                    <span className="spm-mobile-action-label">Chỉnh sửa</span>
                                   </button>
                                   <button
                                     className="spm-icon-btn danger"
@@ -774,13 +800,14 @@ export default function SparePartManagement() {
                                       : "Xóa nhóm linh kiện này"}
                                   >
                                     <Trash2 size={15} />
+                                    <span className="spm-mobile-action-label">Xóa</span>
                                   </button>
                                 </div>
                               </td>
                             </tr>
                             {isExpanded && (
-                              <tr className="spm-branch-expansion-row">
-                                <td colSpan="9" className="spm-branch-expansion-cell" style={{ background: "#f8fafc", padding: "14px 18px" }}>
+                              <tr role="row" id={`spm-boxes-${group.groupId}`} className="spm-branch-expansion-row">
+                                <td role="cell" colSpan="9" className="spm-branch-expansion-cell" style={{ background: "#f8fafc", padding: "14px 18px" }}>
                                   <div className="spm-branches-container">
                                     <div className="spm-branches-title" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
                                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -795,35 +822,35 @@ export default function SparePartManagement() {
                                     </div>
 
                                     <div className="spm-branches-table-wrapper" style={{ borderRadius: "8px", border: "1px solid #e2e8f0", background: "#ffffff" }}>
-                                      <table className="spm-branches-subtable" style={{ width: "100%", fontSize: "12px" }}>
-                                        <thead>
-                                          <tr style={{ background: "#f1f5f9" }}>
-                                            <th style={{ width: 50 }} className="text-center">STT</th>
-                                            <th style={{ width: 140 }}>MÃ THÙNG</th>
-                                            <th>TÊN THÙNG / PHÂN LOẠI</th>
-                                            <th className="text-center" style={{ width: 220 }}>VỊ TRÍ KHO</th>
-                                            <th className="text-center" style={{ width: 140 }}>SỐ LƯỢNG / THÙNG</th>
-                                            <th className="text-center" style={{ width: 140 }}>ĐƠN GIÁ</th>
+<table role="table" className="spm-branches-subtable" style={{ width: "100%", fontSize: "12px" }}>
+                                        <thead role="rowgroup">
+                                          <tr role="row" style={{ background: "#f1f5f9" }}>
+                                            <th role="columnheader" scope="col" style={{ width: 50 }} className="text-center">STT</th>
+                                            <th role="columnheader" scope="col" style={{ width: 140 }}>MÃ THÙNG</th>
+                                            <th role="columnheader" scope="col">TÊN THÙNG / PHÂN LOẠI</th>
+                                            <th role="columnheader" scope="col" className="text-center" style={{ width: 220 }}>VỊ TRÍ KHO</th>
+                                            <th role="columnheader" scope="col" className="text-center" style={{ width: 140 }}>SỐ LƯỢNG / THÙNG</th>
+                                            <th role="columnheader" scope="col" className="text-center" style={{ width: 140 }}>ĐƠN GIÁ</th>
                                           </tr>
                                         </thead>
-                                        <tbody>
+                                        <tbody role="rowgroup">
                                           {group.boxes.map((box, bIdx) => {
                                             const loc = locations.find((l) => Number(l.locationId) === Number(box.locationId));
                                             return (
-                                              <tr key={box.sparePartId || bIdx}>
-                                                <td className="text-center" style={{ color: "#64748b" }}>{bIdx + 1}</td>
-                                                <td>
+                                              <tr role="row" key={box.sparePartId || bIdx}>
+                                                <td role="cell" data-mobile-hidden="true" className="text-center" style={{ color: "#64748b" }}>{bIdx + 1}</td>
+                                                <td role="cell" data-label="Mã thùng">
                                                   <span className="spm-id-badge" style={{ background: "#f0fdf4", color: "#166534", borderColor: "#bbf7d0", fontWeight: 700 }}>
                                                     {box.boxCode}
                                                   </span>
                                                 </td>
-                                                <td>
+                                                <td role="cell" data-label="Tên thùng / Phân loại">
                                                   <div style={{ fontWeight: 600, color: "#1e293b" }}>{box.boxName}</div>
                                                   {box.description && (
                                                     <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>{box.description}</div>
                                                   )}
                                                 </td>
-                                                <td className="text-center">
+                                                <td role="cell" data-label="Vị trí kho" className="text-center">
                                                   {loc ? (
                                                     <span className="spm-category-tag" style={{ background: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe" }}>
                                                       <MapPin size={11} style={{ marginRight: 3, verticalAlign: "-1px" }} />
@@ -833,10 +860,10 @@ export default function SparePartManagement() {
                                                     <span style={{ color: "#94a3b8", fontSize: "12px" }}>Chưa xếp kệ</span>
                                                   )}
                                                 </td>
-                                                <td className="text-center">
+                                                <td role="cell" data-label="Số lượng / Thùng" className="text-center">
                                                   <strong style={{ color: "#0f172a", fontSize: "13px" }}>{Number(box.stockQuantity).toLocaleString()}</strong> {group.unit}
                                                 </td>
-                                                <td className="text-center">
+                                                <td role="cell" data-label="Đơn giá" className="text-center">
                                                   {Number(box.unitPrice) > 0 ? `${formatCurrency(box.unitPrice)} / ${group.unit}` : "—"}
                                                 </td>
                                               </tr>
@@ -852,29 +879,29 @@ export default function SparePartManagement() {
                                           Mức giá nhập theo lô:
                                         </div>
                                         <div className="spm-branches-table-wrapper" style={{ borderRadius: "8px", border: "1px solid #e2e8f0", background: "#ffffff" }}>
-                                          <table className="spm-branches-subtable" style={{ width: "100%", fontSize: "12px" }}>
-                                            <thead>
-                                              <tr style={{ background: "#f1f5f9" }}>
-                                                <th style={{ width: 80 }} className="text-center">NHÁNH</th>
-                                                <th>GIÁ NHẬP</th>
-                                                <th className="text-center">TỔNG THÙNG</th>
-                                                <th className="text-center">TỔNG SỐ LƯỢNG</th>
+<table role="table" className="spm-branches-subtable" style={{ width: "100%", fontSize: "12px" }}>
+                                            <thead role="rowgroup">
+                                              <tr role="row" style={{ background: "#f1f5f9" }}>
+                                                <th role="columnheader" scope="col" style={{ width: 80 }} className="text-center">NHÁNH</th>
+                                                <th role="columnheader" scope="col">GIÁ NHẬP</th>
+                                                <th role="columnheader" scope="col" className="text-center">TỔNG THÙNG</th>
+                                                <th role="columnheader" scope="col" className="text-center">TỔNG SỐ LƯỢNG</th>
                                               </tr>
                                             </thead>
-                                            <tbody>
+                                            <tbody role="rowgroup">
                                               {branches.map((b, bIdx) => (
-                                                <tr key={bIdx}>
-                                                  <td className="text-center">
+                                                <tr role="row" key={bIdx}>
+                                                  <td role="cell" data-label="Nhánh" className="text-center">
                                                     <span className="spm-branch-num-badge">Nhánh {bIdx + 1}</span>
                                                   </td>
-                                                  <td>
+                                                  <td role="cell" data-label="Giá nhập">
                                                     <span className="spm-branch-price-text">{formatCurrency(b.unitCost)}</span>
                                                     <span className="spm-branch-unit-text"> / {group.unit}</span>
                                                   </td>
-                                                  <td className="text-center">
+                                                  <td role="cell" data-label="Tổng thùng" className="text-center">
                                                     <b>{b.totalBoxes}</b> thùng
                                                   </td>
-                                                  <td className="text-center">
+                                                  <td role="cell" data-label="Tổng số lượng" className="text-center">
                                                     <b>{Number(b.totalQuantity).toLocaleString("vi-VN")}</b> {group.unit}
                                                   </td>
                                                 </tr>
@@ -906,23 +933,25 @@ export default function SparePartManagement() {
                     </strong>{" "}
                     trên tổng số <strong>{total}</strong> linh kiện
                   </div>
-                  <div className="spm-pagination-controls">
+                  <nav className="spm-pagination-controls" aria-label="Phân trang danh sách linh kiện">
                     <button
                       className="spm-page-btn"
+                      aria-label="Trang trước"
                       disabled={page <= 1}
                       onClick={() => setPage(page - 1)}
                     >
                       ‹
                     </button>
-                    <button className="spm-page-btn active">{page}</button>
+                    <span className="spm-page-btn active" aria-current="page">{page}</span>
                     <button
                       className="spm-page-btn"
+                      aria-label="Trang sau"
                       disabled={page >= totalPages}
                       onClick={() => setPage(page + 1)}
                     >
                       ›
                     </button>
-                  </div>
+                  </nav>
                 </div>
               )}
             </div>
@@ -933,13 +962,13 @@ export default function SparePartManagement() {
       {/* Form Modal (Create / Edit) */}
       {isFormOpen && (
         <div className="spm-modal-overlay" onClick={(e) => e.target === e.currentTarget && setIsFormOpen(false)}>
-          <div className="spm-modal">
+          <div className="spm-modal" role="dialog" aria-modal="true" aria-labelledby="spm-form-title">
             <div className="spm-modal-header">
-              <h3 className="spm-modal-title">
+              <h3 id="spm-form-title" className="spm-modal-title">
                 <PackageOpen size={18} />
                 {editingItem ? "Sửa Thông Tin Linh Kiện" : "Thêm Linh Kiện Mới"}
               </h3>
-              <button className="spm-close-btn" onClick={() => setIsFormOpen(false)}>
+              <button type="button" className="spm-close-btn" aria-label="Đóng chỉnh sửa linh kiện" onClick={() => setIsFormOpen(false)}>
                 <X size={18} />
               </button>
             </div>
@@ -971,40 +1000,18 @@ export default function SparePartManagement() {
                   />
                 </div>
                 <div className="spm-form-group">
-                  <label>Danh mục</label>
-                  <div className="spm-select-wrapper">
-                    <select
-                      className="spm-select"
-                      value={formData.category}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    >
-                      {Array.from(new Set([...CATEGORY_OPTIONS, ...(formData.category ? [formData.category] : [])])).map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="spm-select-icon" size={14} />
-                  </div>
+                  <label htmlFor="spm-form-category">Danh mục</label>
+                  <SparePartSelect id="spm-form-category" label="Danh mục" value={formData.category}
+                    options={formOptions(CATEGORY_OPTIONS, formData.category)} isMobile={isMobile}
+                    onChange={category => setFormData(current => ({ ...current, category }))} />
                 </div>
                 <div className="spm-form-group">
-                  <label>
+                  <label htmlFor="spm-form-unit">
                     Đơn vị tính <span className="required">*</span>
                   </label>
-                  <div className="spm-select-wrapper">
-                    <select
-                      className="spm-select"
-                      value={formData.unit}
-                      onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                    >
-                      {Array.from(new Set([...UNIT_OPTIONS, ...(formData.unit ? [formData.unit] : [])])).map((u) => (
-                        <option key={u} value={u}>
-                          {u}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="spm-select-icon" size={14} />
-                  </div>
+                  <SparePartSelect id="spm-form-unit" label="Đơn vị tính" value={formData.unit}
+                    options={formOptions(UNIT_OPTIONS, formData.unit)} isMobile={isMobile}
+                    onChange={unit => setFormData(current => ({ ...current, unit }))} />
                 </div>
                 <div className="spm-form-group">
                   <label>{editingItem ? `Tổng tồn kho nhóm (${editingItem.totalBoxes || 1} thùng)` : "Số lượng tồn"}</label>
@@ -1068,13 +1075,13 @@ export default function SparePartManagement() {
       {/* Detail Modal */}
       {isDetailOpen && viewingItem && (
         <div className="spm-modal-overlay" onClick={(e) => e.target === e.currentTarget && setIsDetailOpen(false)}>
-          <div className="spm-modal spm-detail-modal">
-            <button className="spm-close-btn" style={{ position: "absolute", right: 12, top: 12, color: "white" }} onClick={() => setIsDetailOpen(false)}>
+          <div className="spm-modal spm-detail-modal" role="dialog" aria-modal="true" aria-labelledby="spm-detail-title">
+            <button type="button" className="spm-close-btn spm-detail-close" aria-label="Đóng chi tiết linh kiện" onClick={() => setIsDetailOpen(false)}>
               <X size={18} />
             </button>
             <div className="spm-detail-header">
               <PackageOpen size={32} style={{ marginBottom: 8 }} />
-              <h2 className="spm-detail-name">{viewingItem.partName}</h2>
+              <h2 id="spm-detail-title" className="spm-detail-name">{viewingItem.partName}</h2>
               {viewingItem.totalBoxes != null && (
                 <div style={{ color: "#0e7c66", fontWeight: 600, fontSize: "13px", marginTop: "2px" }}>
                   Gồm {viewingItem.totalBoxes} thùng linh kiện
@@ -1131,18 +1138,18 @@ export default function SparePartManagement() {
                 <span style={{ fontWeight: 600 }}>Nhánh giá nhập từ lô hàng:</span>
                 {Array.isArray(viewingItem.priceBranches) && viewingItem.priceBranches.length > 0 ? (
                   <div style={{ width: "100%", overflowX: "auto" }}>
-                    <table className="spm-branches-subtable" style={{ width: "100%", marginTop: 4 }}>
-                      <thead>
-                        <tr>
-                          <th>GIÁ</th>
-                          <th className="text-center">TỔNG SỐ THÙNG CÓ GIÁ ĐẤY</th>
-                          <th className="text-center">TỔNG SỐ LƯỢNG</th>
+<table role="table" className="spm-branches-subtable" style={{ width: "100%", marginTop: 4 }}>
+                      <thead role="rowgroup">
+                        <tr role="row">
+                          <th role="columnheader" scope="col">GIÁ</th>
+                          <th role="columnheader" scope="col" className="text-center">TỔNG SỐ THÙNG CÓ GIÁ ĐẤY</th>
+                          <th role="columnheader" scope="col" className="text-center">TỔNG SỐ LƯỢNG</th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody role="rowgroup">
                         {viewingItem.priceBranches.map((b, idx) => (
-                          <tr key={idx}>
-                            <td>
+                          <tr role="row" key={idx}>
+                            <td role="cell" data-label="Giá">
                               <span className="spm-branch-price-text">{formatCurrency(b.unitCost)}</span>
                               <span className="spm-branch-unit-text"> / {viewingItem.unit}</span>
                               {Number(b.unitCost) === 0 && (
@@ -1162,13 +1169,13 @@ export default function SparePartManagement() {
                                 </span>
                               )}
                             </td>
-                            <td className="text-center">
+                            <td role="cell" data-label="Tổng thùng" className="text-center">
                               <span className="spm-branch-box-badge">
                                 <Package size={13} style={{ marginRight: 5 }} />
                                 <b>{b.totalBoxes}</b>&nbsp;thùng
                               </span>
                             </td>
-                            <td className="text-center">
+                            <td role="cell" data-label="Tổng số lượng" className="text-center">
                               <span className="spm-branch-qty-text">{Number(b.totalQuantity).toLocaleString("vi-VN")}</span>
                               <span className="spm-branch-unit-text"> {viewingItem.unit}</span>
                             </td>
@@ -1200,23 +1207,23 @@ export default function SparePartManagement() {
                 <div className="spm-detail-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
                   <span style={{ fontWeight: 600, color: "#0f172a" }}>Danh sách {viewingItem.boxes.length} thùng trong nhóm:</span>
                   <div style={{ width: "100%", overflowX: "auto" }}>
-                    <table className="spm-branches-subtable" style={{ width: "100%", marginTop: 4, fontSize: "12px" }}>
-                      <thead>
-                        <tr style={{ background: "#f1f5f9" }}>
-                          <th style={{ width: 45 }} className="text-center">STT</th>
-                          <th>MÃ THÙNG</th>
-                          <th>VỊ TRÍ KHO</th>
-                          <th className="text-center">SỐ LƯỢNG</th>
+<table role="table" className="spm-branches-subtable" style={{ width: "100%", marginTop: 4, fontSize: "12px" }}>
+                      <thead role="rowgroup">
+                        <tr role="row" style={{ background: "#f1f5f9" }}>
+                          <th role="columnheader" scope="col" style={{ width: 45 }} className="text-center">STT</th>
+                          <th role="columnheader" scope="col">MÃ THÙNG</th>
+                          <th role="columnheader" scope="col">VỊ TRÍ KHO</th>
+                          <th role="columnheader" scope="col" className="text-center">SỐ LƯỢNG</th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody role="rowgroup">
                         {viewingItem.boxes.map((bx, i) => {
                           const loc = locations.find((l) => Number(l.locationId) === Number(bx.locationId));
                           return (
-                            <tr key={bx.sparePartId || i}>
-                              <td className="text-center" style={{ color: "#64748b" }}>{i + 1}</td>
-                              <td><span className="spm-id-badge" style={{ fontWeight: 700, color: "#166534", background: "#f0fdf4" }}>{bx.boxCode}</span></td>
-                              <td>
+                            <tr role="row" key={bx.sparePartId || i}>
+                              <td role="cell" data-mobile-hidden="true" className="text-center" style={{ color: "#64748b" }}>{i + 1}</td>
+                              <td role="cell" data-label="Mã thùng"><span className="spm-id-badge" style={{ fontWeight: 700, color: "#166534", background: "#f0fdf4" }}>{bx.boxCode}</span></td>
+                              <td role="cell" data-label="Vị trí kho">
                                 {loc ? (
                                   <span style={{ color: "#1d4ed8", fontWeight: 600 }}>
                                     {loc.locationName || loc.locationCode} ({loc.locationCode})
@@ -1225,7 +1232,7 @@ export default function SparePartManagement() {
                                   bx.locationName || bx.locationCode || (bx.locationId ? `Kệ vị trí #${bx.locationId}` : "Chưa xếp kệ")
                                 )}
                               </td>
-                              <td className="text-center">
+                              <td role="cell" data-label="Số lượng" className="text-center">
                                 <strong>{bx.stockQuantity}</strong> {viewingItem.unit}
                               </td>
                             </tr>
@@ -1268,12 +1275,12 @@ export default function SparePartManagement() {
       {/* Delete Confirm Modal */}
       {isDeleteOpen && deletingItem && (
         <div className="spm-modal-overlay" onClick={(e) => e.target === e.currentTarget && setIsDeleteOpen(false)}>
-          <div className="spm-modal spm-modal-sm">
-            <div style={{ padding: "24px 24px 0" }}>
+          <div className="spm-modal spm-modal-sm" role="dialog" aria-modal="true" aria-labelledby="spm-delete-title">
+            <div className="spm-modal-body">
               <div className="spm-warning-icon">
                 <AlertTriangle size={36} />
               </div>
-              <h3 className="spm-modal-title" style={{ justifyContent: "center" }}>
+              <h3 id="spm-delete-title" className="spm-modal-title" style={{ justifyContent: "center" }}>
                 Xóa linh kiện {deletingItem.partCode}?
               </h3>
               <p className="spm-modal-desc">
@@ -1305,14 +1312,16 @@ export default function SparePartManagement() {
           className="spm-modal-overlay"
           onClick={(e) => e.target === e.currentTarget && setIsRestockOpen(false)}
         >
-          <div className="spm-modal spm-restock-modal">
+          <div className="spm-modal spm-restock-modal" role="dialog" aria-modal="true" aria-labelledby="spm-restock-title">
             <div className="spm-modal-header">
-              <h3 className="spm-modal-title">
+              <h3 id="spm-restock-title" className="spm-modal-title">
                 <ShoppingCart size={18} />
                 Note Cần Mua ({noteItems.length})
               </h3>
               <button
+                type="button"
                 className="spm-close-btn"
+                aria-label="Đóng Note cần mua"
                 onClick={() => setIsRestockOpen(false)}
               >
                 <X size={18} />

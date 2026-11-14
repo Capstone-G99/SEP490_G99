@@ -3,6 +3,9 @@ import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EPCO_SALES_CONTRACT_ITEMS, EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData.js";
 import axiosClient from "../api/axiosClient.js";
+import { extractSalesContractPdfLines as extractInvoicePdfLines, parseSalesContractPdfRow as parseInvoicePdfRow } from "./salesContractPdfText.js";
+import { removeImportedSerialQuantitySuffix } from "./invoiceItemNormalization.js";
+import { isActiveInvoice, invoiceMatchesContract } from "./invoiceLifecycle.js";
 
 if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -64,6 +67,114 @@ export const normalizeSerial = (serial) => {
   if (s === "—" || s === "-" || s === "N/A" || s === "NULL") return "";
   return s;
 };
+
+function getInvoiceReceivingSnapshot(invoice) {
+  const snapshot = invoice?.receivingRecordJson;
+  if (typeof snapshot !== "string") return snapshot;
+  try {
+    return JSON.parse(snapshot);
+  } catch {
+    return null;
+  }
+}
+
+export function getInvoicePendingCompensationCount(invoice, receipt) {
+  const snapshot = getInvoiceReceivingSnapshot(invoice);
+  const noteCount = invoice?.compensationNote?.match(/(\d+)\s*(sản phẩm|cây)/i)?.[1];
+  const count = invoice?.pendingCompensationItems?.length ||
+    snapshot?.pendingCompensationItems?.length || snapshot?.missingItems?.length || Number(snapshot?.shortageCount) ||
+    Number(noteCount) || Number(invoice?.shortageCount) ||
+    receipt?.pendingCompensationItems?.length || receipt?.missingItems?.length || Number(receipt?.shortageCount);
+  return count > 0 ? count : 0;
+}
+
+export function getInvoiceExtraReceivedItems(invoice, receipt) {
+  if (invoice?.status !== "Completed" && receipt?.status !== "Completed") return [];
+  const snapshot = getInvoiceReceivingSnapshot(invoice);
+  if (Array.isArray(snapshot?.extraItems) && snapshot.extraItems.length > 0) return snapshot.extraItems;
+  const items = Array.isArray(snapshot?.items) ? snapshot.items : receipt?.items;
+  return items?.filter(item => item.isExtra) ?? [];
+}
+
+export function getInvoiceReceivedQuantities(invoice, receipt) {
+  if (invoice?.status !== "Completed" && receipt?.status !== "Completed") return null;
+
+  const snapshot = getInvoiceReceivingSnapshot(invoice);
+  const lines = invoice.items || [];
+  if (Array.isArray(snapshot?.receivedInvoiceLineIndexes)) {
+    const received = new Set(snapshot.receivedInvoiceLineIndexes);
+    return lines.map((line, index) => received.has(index) ? Number(line.quantity ?? 1) : 0);
+  }
+
+  const items = Array.isArray(snapshot?.items) ? snapshot.items : receipt?.items;
+  if (!Array.isArray(items)) return null;
+
+  // Older receipts recorded what went into stock without the original Invoice line indexes.
+  const remaining = items.filter(item => !item.isExtra).map(item => ({
+    serial: normalizeSerial(String(item.serialNo ?? "")),
+    model: normalizeModel(item.modelNo),
+    maker: normalizeMaker(item.maker),
+    name: normalizeInstrument(item.usedInstrument || item.name || item.type),
+    quantity: Math.max(0, Number(item.quantity ?? 1) || 0),
+  }));
+  const quantities = lines.map(() => 0);
+  const takeQuantity = (line, index, matches) => {
+    const expected = Number(line.quantity ?? 1);
+    for (const item of remaining) {
+      if (quantities[index] >= expected) break;
+      if (!item.quantity || !matches(item)) continue;
+      const quantity = Math.min(item.quantity, expected - quantities[index]);
+      quantities[index] += quantity;
+      item.quantity -= quantity;
+    }
+  };
+
+  // Reserve the serial matches before comparing rows that have no serial.
+  lines.forEach((line, index) => {
+    const serial = normalizeSerial(String(line.serialNo ?? ""));
+    if (serial) takeQuantity(line, index, item => item.serial === serial);
+  });
+  lines.forEach((line, index) => {
+    if (normalizeSerial(String(line.serialNo ?? ""))) return;
+    const model = normalizeModel(line.modelNo);
+    const maker = normalizeMaker(line.maker);
+    const name = normalizeInstrument(line.usedInstrument || line.name || line.type);
+    takeQuantity(line, index, item => {
+      if (model && item.model) return model === item.model && (!maker || !item.maker || maker === item.maker);
+      return Boolean(name) && name === item.name && (!maker || !item.maker || maker === item.maker);
+    });
+  });
+  return quantities;
+}
+
+const INVOICE_DATE_LABEL = /^(?:INVOICE\s+NO\.?\s*:\s*\S+\s+)?(?:INVOICE\s+)?(?:DATE|NGÀY HÓA ĐƠN)\s*[:;,\t]\s*/i;
+const INVOICE_DATE_CELL = /^(?:INVOICE\s+)?(?:DATE|NGÀY HÓA ĐƠN)\s*:?\s*$/i;
+
+function parseInvoiceDate(value) {
+  const text = String(value ?? "").trim().replace(/^"|"$/g, "").trim();
+  const iso = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/);
+  const numeric = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)/);
+  const monthFirst = text.match(/^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\s*,?\s+(\d{4})\b/i);
+  const dayFirst = text.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([a-z]+)[\s,-]+(\d{4})\b/i);
+  const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  let year, month, day;
+  if (iso) {
+    [, year, month, day] = iso;
+  } else if (numeric) {
+    [, day, month, year] = numeric;
+    if (Number(month) > 12) [month, day] = [day, month];
+  } else if (monthFirst || dayFirst) {
+    const match = monthFirst || dayFirst;
+    year = match[3];
+    day = monthFirst ? match[2] : match[1];
+    month = months.indexOf((monthFirst ? match[1] : match[2]).slice(0, 3).toLowerCase()) + 1;
+  } else {
+    return "";
+  }
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (date.getUTCFullYear() !== Number(year) || date.getUTCMonth() + 1 !== Number(month) || date.getUTCDate() !== Number(day)) return "";
+  return date.toISOString().slice(0, 10);
+}
 
 // Default Sample Invoice matching EPCO INC. Commercial Invoice EP-260707
 export const EPCO_INVOICE_INITIAL = {
@@ -216,7 +327,7 @@ const sanitizeInvoiceItems = (items) => {
     return {
       ...it,
       maker,
-      modelNo,
+      modelNo: removeImportedSerialQuantitySuffix({ ...it, modelNo, serialNo }),
       serialNo,
     };
   });
@@ -521,16 +632,28 @@ export const invoiceService = {
     return list.find((i) => String(i.invoiceId) === String(id) || String(i.invoiceNo) === String(id)) || null;
   },
 
-  getByContractNo(contractNo) {
+  getByContractNo(contractNo, { includeCancelled = false } = {}) {
     const list = this.getAll();
-    return list.filter((i) => i.contractNo && i.contractNo.toLowerCase() === contractNo.toLowerCase());
+    return list.filter((invoice) => invoiceMatchesContract(invoice, contractNo) && (includeCancelled || isActiveInvoice(invoice)));
   },
 
   async save(invoice) {
     const list = this.getAll();
     const now = new Date().toISOString();
+    const invoiceNo = String(invoice.invoiceNo || "").trim();
+    const contractNo = String(invoice.contractNo || "").trim();
+    const clean = (value) => String(value || "").trim().toLowerCase();
+    let existingIdx = list.findIndex((item) =>
+      (invoice.invoiceId != null && String(item.invoiceId) === String(invoice.invoiceId))
+      || (clean(item.invoiceNo) === clean(invoiceNo) && clean(item.contractNo) === clean(contractNo))
+    );
+    if (existingIdx < 0) {
+      existingIdx = list.findIndex((item) => clean(item.status) === "cancelled" && invoiceMatchesContract(item, invoice));
+    }
+    const existing = list[existingIdx];
+    const reimportingCancelled = existing && clean(existing.status) === "cancelled" && isActiveInvoice(invoice);
 
-    const items = invoice.items || [];
+    const items = sanitizeInvoiceItems(invoice.items);
     const totalAmount = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)), 0);
     const totalUnits = items.reduce((sum, item) => {
       const isBench = /bench|ghế|phụ kiện/i.test(item.usedInstrument || "");
@@ -539,17 +662,31 @@ export const invoiceService = {
 
     const fullInvoice = {
       ...invoice,
-      invoiceId: invoice.invoiceId || `INV-${Date.now()}`,
-      invoiceNo: (invoice.invoiceNo || "").trim(),
-      contractNo: (invoice.contractNo || "").trim(),
+      items,
+      invoiceId: existing?.invoiceId || invoice.invoiceId || `INV-${Date.now()}`,
+      invoiceNo,
+      contractNo,
+      invoiceDate: parseInvoiceDate(invoice.invoiceDate),
       status: invoice.status || "PendingConfirmation",
       totalAmount,
       totalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
       updatedAt: now,
-      createdAt: invoice.createdAt || now,
+      createdAt: existing?.createdAt || invoice.createdAt || now,
     };
 
-    const existingIdx = list.findIndex((i) => String(i.invoiceId) === String(fullInvoice.invoiceId) || (i.invoiceNo === fullInvoice.invoiceNo && i.contractNo === fullInvoice.contractNo));
+    if (reimportingCancelled) {
+      Object.assign(fullInvoice, {
+        status: "PendingConfirmation",
+        paymentNote: null, paymentNoteJson: null, finalTotalAmount: null, finalTotalVnd: null,
+        shortageResolution: null, shortageDeductedAmount: 0, exchangeRate: null,
+        receivingRecordId: null, receivingCode: null, receivingRecordJson: null,
+        receivedDate: null, receivingCreatedAt: null,
+        compensationStatus: null, compensationNote: null, pendingCompensationItems: [], shortageCount: 0,
+      });
+      localStorage.removeItem(`payment_note_${existing.invoiceId}`);
+      localStorage.removeItem(`payment_note_${existing.invoiceNo}`);
+    }
+
     let updatedList;
     if (existingIdx >= 0) {
       updatedList = [...list];
@@ -596,7 +733,7 @@ export const invoiceService = {
         invoiceNo: fullInvoice.invoiceNo,
         contractNo: fullInvoice.contractNo,
         contractId: typeof fullInvoice.contractId === "number" ? fullInvoice.contractId : null,
-        invoiceDate: fullInvoice.invoiceDate ? new Date(fullInvoice.invoiceDate).toISOString() : null,
+        invoiceDate: fullInvoice.invoiceDate ? fullInvoice.invoiceDate + "T00:00:00.000Z" : null,
         sellerName: fullInvoice.sellerName || "",
         sellerAddress: fullInvoice.sellerAddress || "",
         buyerName: fullInvoice.buyerName || "",
@@ -659,6 +796,9 @@ export const invoiceService = {
     );
 
     if (target) {
+      if (!isActiveInvoice(target) && patchData.status && isActiveInvoice({ status: patchData.status })) {
+        throw new Error("Invoice đã bị hủy. Vui lòng import lại Invoice trước khi tiếp tục.");
+      }
       Object.assign(target, patchData, { updatedAt: new Date().toISOString() });
       localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
 
@@ -717,6 +857,9 @@ export const invoiceService = {
     );
 
     if (target) {
+      if (!isActiveInvoice(target) && isActiveInvoice({ status })) {
+        throw new Error("Invoice đã bị hủy. Vui lòng import lại Invoice trước khi tiếp tục.");
+      }
       target.status = status;
       target.updatedAt = new Date().toISOString();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
@@ -783,7 +926,7 @@ export const invoiceService = {
    *  - MISMATCH_MODEL: Serial matches, but model differs
    */
   reconcile(invoice, contract) {
-    if (!invoice || !contract) {
+    if (!isActiveInvoice(invoice) || !contract) {
       return {
         summary: {
           status: "UNKNOWN",
@@ -808,7 +951,7 @@ export const invoiceService = {
       _isBench: isBenchItem(it),
     }));
 
-    const invoiceItems = (invoice.items || []).map((it, idx) => ({
+    const invoiceItems = sanitizeInvoiceItems(invoice.items).map((it, idx) => ({
       ...it,
       _origIdx: idx,
       _normalizedSerial: normalizeSerial(it.serialNo),
@@ -1008,15 +1151,15 @@ export const invoiceService = {
         let statusLabel = "Nhầm lẫn Serial";
         let notes = `Đúng Model [${cItem.maker} ${cItem.modelNo}] nhưng khác số Serial: HĐ [${cItem.serialNo || "—"}] vs Invoice [${invItem.serialNo || "—"}].`;
 
-        if (!hasContractSerial || !hasInvoiceSerial) {
+        if (!priceMatch) {
+          rowStatus = "MISMATCH_PRICE";
+          statusLabel = "Sai lệch đơn giá";
+          const serialDetail = hasContractSerial && hasInvoiceSerial ? "khác Serial" : "thiếu số Serial";
+          notes = `Đúng Model [${cItem.maker} ${cItem.modelNo}] nhưng ${serialDetail} và lệch giá: HĐ [¥${Number(cItem.price).toLocaleString()}] vs Invoice [¥${Number(invItem.price).toLocaleString()}].`;
+        } else if (!hasContractSerial || !hasInvoiceSerial) {
           rowStatus = "MISSING_INFO";
           statusLabel = "Thiếu thông tin";
           notes = `Trùng khớp Model [${cItem.maker} ${cItem.modelNo}], nhưng ${!hasContractSerial && !hasInvoiceSerial ? "cả hai bên đều chưa có số Serial" : !hasContractSerial ? "Hợp đồng thiếu số Serial" : "Invoice thiếu số Serial"}.`;
-        } else if (!priceMatch) {
-          rowStatus = "MISMATCH_PRICE";
-          statusLabel = "Sai lệch đơn giá";
-          const diff = Number(invItem.price || 0) - Number(cItem.price || 0);
-          notes = `Đúng Model [${cItem.maker} ${cItem.modelNo}] nhưng khác Serial & lệch giá: HĐ [¥${Number(cItem.price).toLocaleString()}] vs Invoice [¥${Number(invItem.price).toLocaleString()}].`;
         }
 
         rows.push({
@@ -1087,6 +1230,14 @@ export const invoiceService = {
       }
     });
 
+    for (const row of rows) {
+      if (!["MATCHED", "MISSING_INFO"].includes(row.status) || row.contractQty === row.invoiceQty) continue;
+      const missingSerialNote = row.status === "MISSING_INFO" ? " Sản phẩm cũng thiếu số Serial." : "";
+      row.status = row.invoiceQty < row.contractQty ? "SHORTAGE" : "EXCESS";
+      row.statusLabel = row.status === "SHORTAGE" ? "Thiếu số lượng" : "Thừa số lượng";
+      row.notes = `${row.statusLabel} (HĐ: ${row.contractQty}, Invoice: ${row.invoiceQty}).${missingSerialNote}`;
+    }
+
     // Compute Summaries
     const matchedCount = rows.filter((r) => r.status === "MATCHED").length;
     const missingInfoCount = rows.filter((r) => r.status === "MISSING_INFO").length;
@@ -1108,7 +1259,7 @@ export const invoiceService = {
       if (missingInfoCount > 0) parts.push(`Thiếu thông tin ${missingInfoCount} cây`);
       statusText = `Có sai lệch: ${parts.join(" • ")}`;
     } else if (missingInfoCount > 0) {
-      statusText = `Trùng khớp thông tin (Có ${missingInfoCount} sản phẩm thiếu số Serial)`;
+      statusText = `Thiếu thông tin (${missingInfoCount} sản phẩm thiếu số Serial)`;
     }
 
     const contractUnits = Number(contract.totalUnits || 0);
@@ -1162,39 +1313,8 @@ export const invoiceService = {
         const page = await doc.getPage(pageNum);
         const textContent = await page.getTextContent();
 
-        const items = textContent.items.map((it) => ({
-          text: it.str,
-          x: it.transform[4],
-          y: it.transform[5],
-        }));
-
-        items.sort((a, b) => {
-          if (Math.abs(a.y - b.y) > 3) {
-            return b.y - a.y;
-          }
-          return a.x - b.x;
-        });
-
-        let currentLine = [];
-        let currentY = null;
-        for (const it of items) {
-          if (!it.text || !it.text.trim()) continue;
-          if (currentY === null || Math.abs(it.y - currentY) <= 3) {
-            currentLine.push(it);
-            if (currentY === null) currentY = it.y;
-          } else {
-            if (currentLine.length > 0) {
-              currentLine.sort((a, b) => a.x - b.x);
-              allLines.push(currentLine.map((i) => i.text.trim()).join(" "));
-            }
-            currentLine = [it];
-            currentY = it.y;
-          }
-        }
-        if (currentLine.length > 0) {
-          currentLine.sort((a, b) => a.x - b.x);
-          allLines.push(currentLine.map((i) => i.text.trim()).join(" "));
-        }
+        // Contract and Invoice PDFs share the same nine-column item layout.
+        allLines.push(...extractInvoicePdfLines(textContent.items));
       }
 
       if (allLines.length === 0) {
@@ -1236,7 +1356,7 @@ export const invoiceService = {
     let beneficiaryName = "EPCO Inc.";
     let beneficiaryAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
 
-    for (const line of allLines) {
+    for (const [index, line] of allLines.entries()) {
       if (/INVOICE\s+NO:\s*([A-Za-z0-9\-_]+)/i.test(line)) {
         const m = line.match(/INVOICE\s+NO:\s*([A-Za-z0-9\-_]+)/i);
         if (m) invoiceNo = m[1].trim();
@@ -1244,9 +1364,10 @@ export const invoiceService = {
         const m = line.match(/NO:\s*([A-Za-z0-9\-_]+)/i);
         if (m) invoiceNo = m[1].trim();
       }
-      if (/DATE:\s*([A-Za-z0-9,\s]+)/i.test(line) && !invoiceDate) {
-        const m = line.match(/DATE:\s*([A-Za-z0-9,\s]+)/i);
-        if (m) invoiceDate = m[1].trim();
+      const dateLabel = line.trim().match(INVOICE_DATE_LABEL);
+      if (dateLabel && !invoiceDate) {
+        const dateText = line.trim().slice(dateLabel[0].length);
+        invoiceDate = parseInvoiceDate(dateText || allLines[index + 1]);
       }
       if (/MESSERS:\s*(.*)/i.test(line)) {
         const m = line.match(/MESSERS:\s*(.*)/i);
@@ -1322,6 +1443,11 @@ export const invoiceService = {
     ];
 
     for (const rawLine of allLines) {
+      const columnItem = parseInvoicePdfRow(rawLine);
+      if (columnItem) {
+        items.push(columnItem);
+        continue;
+      }
       const line = rawLine.replace(/,/g, "").trim();
       const numMatch = line.match(/^(\d{1,3})\s+(.*)$/);
       if (!numMatch) continue;
@@ -1482,7 +1608,7 @@ export const invoiceService = {
       invoiceId: `INV-${Date.now()}`,
       invoiceNo,
       contractNo: invoiceNo, // by default links to same code
-      invoiceDate: invoiceDate || new Date().toISOString().split("T")[0],
+      invoiceDate,
       sellerName,
       sellerAddress,
       sellerTel,
@@ -1511,7 +1637,7 @@ export const invoiceService = {
         beneficiaryName,
         beneficiaryAddress,
       },
-      items,
+      items: sanitizeInvoiceItems(items),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -1524,9 +1650,24 @@ export const invoiceService = {
     const sheet = workbook.Sheets[sheetName];
     const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
 
+    let invoiceDate = "";
     const items = [];
     rows.forEach((r, idx) => {
-      if (idx === 0 || !r || r.length === 0) return;
+      if (!r?.length) return;
+      const dateIndex = r.findIndex(cell => INVOICE_DATE_CELL.test(String(cell ?? "").trim())
+        || INVOICE_DATE_LABEL.test(String(cell ?? "").trim()));
+      if (dateIndex >= 0) {
+        const inlineDate = String(r[dateIndex]).trim().replace(INVOICE_DATE_LABEL, "");
+        const dateValue = !inlineDate || INVOICE_DATE_CELL.test(inlineDate)
+          ? r.slice(dateIndex + 1).find(cell => cell != null && cell !== "")
+          : inlineDate;
+        const excelDate = typeof dateValue === "number"
+          ? (XLSX.SSF ?? XLSX.default.SSF).parse_date_code(dateValue, { date1904: workbook.Workbook?.WBProps?.date1904 })
+          : null;
+        invoiceDate ||= parseInvoiceDate(excelDate ? [excelDate.y, excelDate.m, excelDate.d].join("-") : dateValue);
+        return;
+      }
+      if (idx === 0 || /^maker$/i.test(String(r[2] || "").trim())) return;
       const rawInst = String(r[1] || "").trim();
       const rawMaker = String(r[2] || "").trim();
       const rawModel = String(r[3] || "").trim();
@@ -1555,7 +1696,7 @@ export const invoiceService = {
       invoiceId: `INV-${Date.now()}`,
       invoiceNo: (validateInvoiceFileName(file.name).isValid ? validateInvoiceFileName(file.name).contractNo : file.name.replace(/\.[^/.]+$/, "")),
       contractNo: (validateInvoiceFileName(file.name).isValid ? validateInvoiceFileName(file.name).contractNo : file.name.replace(/\.[^/.]+$/, "")),
-      invoiceDate: new Date().toISOString().split("T")[0],
+      invoiceDate,
       sellerName: "EPCO INC.",
       sellerAddress: "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN",
       totalUnits,
@@ -1569,10 +1710,17 @@ export const invoiceService = {
 
   parseCsv(text, fileName = "") {
     const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    let invoiceDate = "";
     const items = [];
     lines.forEach((l, idx) => {
-      if (idx === 0 && (l.toLowerCase().includes("maker") || l.toLowerCase().includes("model"))) return;
+      const line = l.trim();
+      const dateLabel = line.match(INVOICE_DATE_LABEL);
+      if (dateLabel) {
+        invoiceDate ||= parseInvoiceDate(line.slice(dateLabel[0].length));
+        return;
+      }
       const parts = l.split(/[,;\t]/).map((p) => p.trim());
+      if (parts[1]?.toLowerCase() === "maker" || (idx === 0 && parts[2]?.toLowerCase().startsWith("model"))) return;
       if (parts.length < 3) return;
       items.push({
         no: idx + 1,
@@ -1595,7 +1743,7 @@ export const invoiceService = {
       invoiceId: `INV-${Date.now()}`,
       invoiceNo: (validateInvoiceFileName(fileName).isValid ? validateInvoiceFileName(fileName).contractNo : (fileName ? fileName.replace(/\.[^/.]+$/, "") : `INV-${Date.now()}`)),
       contractNo: (validateInvoiceFileName(fileName).isValid ? validateInvoiceFileName(fileName).contractNo : (fileName ? fileName.replace(/\.[^/.]+$/, "") : "")),
-      invoiceDate: new Date().toISOString().split("T")[0],
+      invoiceDate,
       sellerName: "EPCO INC.",
       totalUnits,
       currency: "JPY",

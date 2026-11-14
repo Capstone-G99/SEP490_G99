@@ -64,3 +64,19 @@ backend/tests/coverage/
 backend/tests/CoverageReport/
 backend/coverage/
 CoverageReport/
+
+# Generated artifacts from notification / Socket.IO validation
+/\.build-validation/
+/\.tmp/
+/backend/.tmp/
+/tmp/
+/tmp/notification-browser-check/
+/tmp/notification-test-bin/
+/tmp/notification-realtime-local-api/
+/tmp/notification-realtime-api*.log
+/tmp/notification-preview-desktop.png
+/tmp/notification-preview-mobile.png
+/tmp/socketio-api-bin/
+/tmp/socketio-smoke-bin/
+/tmp/socketio-smoke/
+/tmp/socketio-test-bin/

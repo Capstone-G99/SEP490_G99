@@ -26,12 +26,13 @@ import {
 } from 'lucide-react';
 import outboundOrderService from '../../api/outboundOrderService';
 import repairOutboundService from '../../api/repairOutboundService';
+import repairService from '../../api/repairService';
 import orderHandoverService from '../../api/orderHandoverService';
 import { buildHandoverCancelledForOwnerNotification, buildHandoverCancelledNotification } from '../../services/handoverNotificationRules';
 import { notificationService } from '../../services/notificationService';
 import modal from '../../services/modalService';
 import { getCurrentUser } from '../../api/authService';
-import { findMatchingMaterial } from '../../utils/repairPickingHelper';
+import { findMatchingMaterial, formatPickingLocationLabel } from '../../utils/repairPickingHelper';
 import { businessGet } from '../../api/businessService';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime } from '../../utils/dateUtils';
@@ -120,6 +121,7 @@ export default function OutboundOrderManagement() {
 
   const [orders, setOrders] = useState([]);
   const [partOrders, setPartOrders] = useState([]);
+  const [technicianNamesByRepair, setTechnicianNamesByRepair] = useState(() => new Map());
   const [handovers, setHandovers] = useState([]);
   const [handoverLoading, setHandoverLoading] = useState(false);
   const [selectedHandover, setSelectedHandover] = useState(null);
@@ -224,7 +226,6 @@ export default function OutboundOrderManagement() {
               outboundType: 'SPARE_PART',
               outboundDate: firstAlloc.createdAt || new Date().toISOString(),
               instrumentSerial: `#${orderId}`,
-              technicianName: 'Kỹ thuật viên',
               approvedBy: 'Manager',
               status: 'TECHNICIAN_PICKED',
               statusLabel: 'Repair technician đã lấy hàng',
@@ -242,7 +243,8 @@ export default function OutboundOrderManagement() {
                 containerName: a.containerName || '1',
                 locationCode: a.locationCode || 'Chưa gán',
                 locationName: a.locationName || '',
-                note: a.returnedQuantity > 0 ? `Đã hoàn trả ${a.returnedQuantity} cái về kho` : 'Đã sử dụng'
+                note: a.returnedQuantity > 0 ? `Đã hoàn trả ${a.returnedQuantity} cái về kho`
+                  : a.usedQuantity != null ? 'Đã sử dụng' : ''
               })),
               remarks: `Lịch sử xuất linh kiện đợt ${roundNum} cho đơn #${orderId}`
             };
@@ -410,6 +412,21 @@ export default function OutboundOrderManagement() {
 
   useEffect(() => {
     if (activeTab !== 'parts') return undefined;
+    let active = true;
+    repairService.getOrders()
+      .then((repairs) => {
+        if (!active) return;
+        setTechnicianNamesByRepair(new Map((Array.isArray(repairs) ? repairs : []).map((repair) => [
+          Number(repair.repairOrderId),
+          repair.technicianName?.trim() || repair.technicianUsername?.trim(),
+        ])));
+      })
+      .catch((cause) => console.error('Error loading repair technician names:', cause));
+    return () => { active = false; };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'parts') return undefined;
     const refresh = () => loadPartOrders();
     const intervalId = window.setInterval(refresh, 10000);
     window.addEventListener('focus', refresh);
@@ -550,9 +567,13 @@ export default function OutboundOrderManagement() {
       && (toTime === null || (outboundTime !== null && outboundTime <= toTime));
   });
 
+  const getPartTechnicianName = (item) => technicianNamesByRepair.get(Number(item.repairOrderId))
+    || item.technicianName;
+
   const filteredPartItems = partOrders.filter((item) => {
     const matchesKeyword = !keyword
       || String(item.orderCode || '').toLowerCase().includes(keyword)
+      || String(getPartTechnicianName(item) || '').toLowerCase().includes(keyword)
       || String(item.technicianName || '').toLowerCase().includes(keyword)
       || String(item.instrumentSerial || '').toLowerCase().includes(keyword)
       || (item.items || []).some((p) => p.partName?.toLowerCase().includes(keyword));
@@ -687,7 +708,7 @@ export default function OutboundOrderManagement() {
       <Sidebar />
       <main className="personnel-main outbound-page">
         <Header />
-        <div className="outbound-content">
+        <div className="outbound-content outbound-management">
           <header className="outbound-heading">
             <div>
               <span className="outbound-eyebrow"><Truck size={16} /> Quản lý xuất hàng</span>
@@ -935,10 +956,10 @@ export default function OutboundOrderManagement() {
             </div>
 
             <div className="outbound-table-wrap">
-              <table className="outbound-table">
-                <thead>
+              <table className="outbound-table outbound-records-table" role="table" aria-label="Danh sách xuất hàng">
+                <thead role="rowgroup">
                   {activeTab === 'parts' ? (
-                    <tr>
+                    <tr role="row">
                       <th>STT</th>
                       <th>Mã phiếu</th>
                       <th>Đơn sửa chữa / Đàn</th>
@@ -949,7 +970,7 @@ export default function OutboundOrderManagement() {
                       <th>Thao tác</th>
                     </tr>
                   ) : activeTab === 'handovers' ? (
-                    <tr>
+                    <tr role="row">
                       <th>STT</th>
                       <th>Mã đơn xuất</th>
                       <th>Khách hàng</th>
@@ -961,7 +982,7 @@ export default function OutboundOrderManagement() {
                       <th>Thao tác</th>
                     </tr>
                   ) : (
-                    <tr>
+                    <tr role="row">
                       <th style={{ width: '50px', textAlign: 'center' }}>STT</th>
                       <th>Mã phiếu</th>
                       <th>Số lượng</th>
@@ -973,17 +994,17 @@ export default function OutboundOrderManagement() {
                     </tr>
                   )}
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {loading && (
-                    <tr>
-                      <td colSpan={activeTab === 'tasks' || activeTab === 'parts' || activeTab === 'handovers' ? 9 : 7} className="outbound-empty">
+                    <tr role="row">
+                      <td role="cell" colSpan={activeTab === 'handovers' ? 9 : 8} className="outbound-empty">
                         Đang tải dữ liệu...
                       </td>
                     </tr>
                   )}
                   {!loading && items.length === 0 && (
-                    <tr>
-                      <td colSpan={activeTab === 'tasks' || activeTab === 'parts' || activeTab === 'handovers' ? 9 : 7} className="outbound-empty">
+                    <tr role="row">
+                      <td role="cell" colSpan={activeTab === 'handovers' ? 9 : 8} className="outbound-empty">
                         <PackageOpen size={28} />
                         {activeTab === 'tasks'
                           ? 'Chưa có nhiệm vụ xuất kho.'
@@ -998,9 +1019,9 @@ export default function OutboundOrderManagement() {
 
                   {/* Render Part Orders Table */}
                   {!loading && activeTab === 'parts' && items.map((item, index) => (
-                    <tr key={item.outboundOrderId || index}>
-                      <td data-label="STT"><strong>{(page - 1) * PAGE_SIZE + index + 1}</strong></td>
-                      <td data-label="Mã phiếu">
+                    <tr role="row" key={item.outboundOrderId || index}>
+                      <td role="cell" data-label="STT"><strong>{(page - 1) * PAGE_SIZE + index + 1}</strong></td>
+                      <td role="cell" data-label="Mã phiếu">
                         <button
                           type="button"
                           className="outbound-inventory-btn"
@@ -1011,19 +1032,19 @@ export default function OutboundOrderManagement() {
                           <span>{item.orderCode}</span>
                         </button>
                       </td>
-                      <td data-label="Đơn sửa chữa / Đàn">
+                      <td role="cell" data-label="Đơn sửa chữa / Đàn">
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                           <strong>#{item.repairOrderId}</strong>
                           <span style={{ fontSize: '11px', color: '#667085' }}>Serial: {item.instrumentSerial}</span>
                         </div>
                       </td>
-                      <td data-label="Kỹ thuật viên">
+                      <td role="cell" data-label="Kỹ thuật viên">
                         <span className="outbound-staff-badge">
                           <User size={13} />
-                          {item.technicianName || 'Chưa phân công'}
+                          {getPartTechnicianName(item) || 'Chưa phân công'}
                         </span>
                       </td>
-                      <td data-label="Linh kiện xuất kho">
+                      <td role="cell" data-label="Linh kiện xuất kho">
                         {(() => {
                           const orderMats = (allRepairMaterials || []).filter(m => 
                             Number(m.repairOrderId) === Number(item.repairOrderId) &&
@@ -1040,16 +1061,16 @@ export default function OutboundOrderManagement() {
                                   ↩ Đã hoàn: {totalReturned} cái
                                 </div>
                               )}
-                              <div style={{ fontSize: '11px', color: '#667085', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '200px', marginTop: '2px' }}>
+                              <div className="outbound-part-summary">
                                 {item.items?.map((p) => `${p.partName} (x${p.quantity})`).join(', ')}
                               </div>
                             </div>
                           );
                         })()}
                       </td>
-                      <td data-label="Ngày tạo phiếu">{formatDate(item.outboundDate)}</td>
-                      <td data-label="Trạng thái">{formatPartStatus(item.status)}</td>
-                      <td data-label="Thao tác">
+                      <td role="cell" data-label="Ngày tạo phiếu">{formatDate(item.outboundDate)}</td>
+                      <td role="cell" data-label="Trạng thái">{formatPartStatus(item.status)}</td>
+                      <td role="cell" data-label="Thao tác">
                         <div className="outbound-row-actions">
                           <button type="button" title="Xem chi tiết phiếu xuất linh kiện" onClick={() => setPartDetail(item)}>
                             <Eye size={16} />
@@ -1058,7 +1079,7 @@ export default function OutboundOrderManagement() {
                             type="button"
                             title={`Xem đơn sửa chữa #${item.repairOrderId}`}
                             style={{ color: '#7c3aed' }}
-                            onClick={() => navigate(`/repair?repairOrderId=${item.repairOrderId}`)}
+                            onClick={() => navigate(`/repair/${item.repairOrderId}`)}
                           >
                             <Wrench size={16} />
                           </button>
@@ -1069,9 +1090,9 @@ export default function OutboundOrderManagement() {
 
                   {/* Render Handover Table */}
                   {!loading && activeTab === 'handovers' && items.map((item, index) => (
-                    <tr key={item.orderHandoverId || index}>
-                      <td data-label="STT"><strong>{(page - 1) * PAGE_SIZE + index + 1}</strong></td>
-                      <td data-label="Mã đơn xuất">
+                    <tr role="row" key={item.orderHandoverId || index}>
+                      <td role="cell" data-label="STT"><strong>{(page - 1) * PAGE_SIZE + index + 1}</strong></td>
+                      <td role="cell" data-label="Mã đơn xuất">
                         <button
                           type="button"
                           className="outbound-inventory-btn"
@@ -1082,7 +1103,7 @@ export default function OutboundOrderManagement() {
                           <span>{item.handoverCode}</span>
                         </button>
                       </td>
-                      <td data-label="Khách hàng">
+                      <td role="cell" data-label="Khách hàng">
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                           <strong>{item.customerName}</strong>
                           {item.customerPhone && (
@@ -1090,18 +1111,18 @@ export default function OutboundOrderManagement() {
                           )}
                         </div>
                       </td>
-                      <td data-label="Sale phụ trách">
+                      <td role="cell" data-label="Sale phụ trách">
                         <span className="outbound-staff-badge">
                           <User size={13} />
                           {item.saleStaffName || 'Sale Staff'}
                         </span>
                       </td>
-                      <td data-label="Kênh bán">
+                      <td role="cell" data-label="Kênh bán">
                         <span style={{ fontSize: '12px', fontWeight: 600, color: '#475467' }}>
                           {item.salesChannel || 'Retail'}
                         </span>
                       </td>
-                      <td data-label="Số lượng">
+                      <td role="cell" data-label="Số lượng">
                         <div>
                           <strong>
                             {item.instrumentCount || 0} đàn
@@ -1114,8 +1135,8 @@ export default function OutboundOrderManagement() {
                           )}
                         </div>
                       </td>
-                      <td data-label="Ngày gửi">{formatDate(item.createdAt)}</td>
-                      <td data-label="Trạng thái">
+                      <td role="cell" data-label="Ngày gửi">{formatDate(item.createdAt)}</td>
+                      <td role="cell" data-label="Trạng thái">
                         {item.status === 'PENDING' && (
                           <span className="outbound-status pending_review">Chờ xem xét</span>
                         )}
@@ -1163,7 +1184,7 @@ export default function OutboundOrderManagement() {
                           <span className="outbound-status cancelled">Đã hủy</span>
                         )}
                       </td>
-                      <td data-label="Thao tác">
+                      <td role="cell" data-label="Thao tác">
                         <div className="outbound-row-actions">
                           <button
                             type="button"
@@ -1214,9 +1235,9 @@ export default function OutboundOrderManagement() {
 
                   {/* Render Outbound Orders Table */}
                   {!loading && activeTab !== 'parts' && activeTab !== 'handovers' && items.map((item, index) => (
-                    <tr key={item.outboundOrderId}>
-                      <td data-label="STT" style={{ textAlign: 'center' }}><strong>{(page - 1) * PAGE_SIZE + index + 1}</strong></td>
-                      <td data-label="Mã phiếu">
+                    <tr role="row" key={item.outboundOrderId}>
+                      <td role="cell" data-label="STT" style={{ textAlign: 'center' }}><strong>{(page - 1) * PAGE_SIZE + index + 1}</strong></td>
+                      <td role="cell" data-label="Mã phiếu">
                         <button
                           type="button"
                           className="outbound-inventory-btn"
@@ -1227,13 +1248,13 @@ export default function OutboundOrderManagement() {
                           <span>{item.orderCode}</span>
                         </button>
                       </td>
-                      <td data-label="Số lượng">
+                      <td role="cell" data-label="Số lượng">
                         <span className="outbound-count-pill">
                           <Package size={13} />
                           <strong>{outboundQuantityLabel(item)}</strong>
                         </span>
                       </td>
-                      <td data-label="Nhân viên phụ trách">
+                      <td role="cell" data-label="Nhân viên phụ trách">
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
                           <span className="outbound-staff-badge">
                             <User size={13} />
@@ -1245,14 +1266,14 @@ export default function OutboundOrderManagement() {
                           </span>
                         </div>
                       </td>
-                      <td className="outbound-issued-date" data-label="Ngày xuất">
+                      <td role="cell" className="outbound-issued-date" data-label="Ngày xuất">
                         {item.issuedAt ? formatDate(item.issuedAt) : '—'}
                       </td>
-                      <td data-label="Trạng thái">
+                      <td role="cell" data-label="Trạng thái">
                         {formatStatus(item.status)}
                       </td>
-                      <td data-label="Ngày tạo">{formatDate(item.createdAt)}</td>
-                      <td data-label="Thao tác" style={{ textAlign: 'right' }}>
+                      <td role="cell" data-label="Ngày tạo">{formatDate(item.createdAt)}</td>
+                      <td role="cell" data-label="Thao tác" style={{ textAlign: 'right' }}>
                         <div className="outbound-row-actions" style={{ justifyContent: 'flex-end' }}>
                           {activeTab === 'tasks' ? (
                             item.status === 'Cancelled' && Number(item.restockPendingCount) > 0 ? (
@@ -1399,7 +1420,7 @@ export default function OutboundOrderManagement() {
           {/* Existing Outbound Order Detail Modal */}
           {(detail || detailLoading) && (
             <div className="outbound-modal-backdrop" onMouseDown={() => !detailLoading && setDetail(null)}>
-              <section className="outbound-modal" role="dialog" aria-modal="true" aria-label="Chi tiết đơn xuất kho" onMouseDown={(event) => event.stopPropagation()}>
+              <section className="outbound-modal outbound-managed-modal" role="dialog" aria-modal="true" aria-label="Chi tiết đơn xuất kho" onMouseDown={(event) => event.stopPropagation()}>
                 {detailLoading ? (
                   <div className="outbound-modal-loading">Đang tải chi tiết...</div>
                 ) : (
@@ -1444,9 +1465,9 @@ export default function OutboundOrderManagement() {
                     <div className="outbound-detail-items">
                       <h3>Danh sách nhạc cụ</h3>
                       <div className="outbound-table-wrap">
-                        <table className="outbound-table">
-                          <thead>
-                            <tr>
+                        <table className="outbound-table outbound-records-table" role="table" aria-label="Danh sách nhạc cụ xuất kho">
+                          <thead role="rowgroup">
+                            <tr role="row">
                               <th>STT</th>
                               <th>Mã nhạc cụ</th>
                               <th>Serial</th>
@@ -1455,21 +1476,21 @@ export default function OutboundOrderManagement() {
                               <th>Mã giao dịch</th>
                             </tr>
                           </thead>
-                          <tbody>
+                          <tbody role="rowgroup">
                             {detail.items && detail.items.length > 0 ? (
                               detail.items.map((item, index) => (
-                                <tr key={item.outboundOrderItemId || index}>
-                                  <td>{index + 1}</td>
-                                  <td><strong>{item.inventoryNumber}</strong></td>
-                                  <td>{item.serialNumber || '—'}</td>
-                                  <td>#{item.fromWarehouseId}</td>
-                                  <td>#{item.fromLocationId}</td>
-                                  <td>{item.inventoryTransactionId ? `#${item.inventoryTransactionId}` : 'Chưa xuất'}</td>
+                                <tr role="row" key={item.outboundOrderItemId || index}>
+                                  <td role="cell" data-label="STT">{index + 1}</td>
+                                  <td role="cell" data-label="Mã nhạc cụ"><strong>{item.inventoryNumber}</strong></td>
+                                  <td role="cell" data-label="Serial">{item.serialNumber || '—'}</td>
+                                  <td role="cell" data-label="Kho xuất">#{item.fromWarehouseId}</td>
+                                  <td role="cell" data-label="Vị trí">#{item.fromLocationId}</td>
+                                  <td role="cell" data-label="Mã giao dịch">{item.inventoryTransactionId ? `#${item.inventoryTransactionId}` : 'Chưa xuất'}</td>
                                 </tr>
                               ))
                             ) : (
-                              <tr>
-                                <td colSpan="6" className="outbound-empty">Không có danh sách chi tiết.</td>
+                              <tr role="row">
+                                <td role="cell" colSpan="6" className="outbound-empty">Không có danh sách chi tiết.</td>
                               </tr>
                             )}
                           </tbody>
@@ -1485,7 +1506,7 @@ export default function OutboundOrderManagement() {
           {/* Existing Part Detail Modal */}
           {partDetail && (
             <div className="outbound-modal-backdrop" onMouseDown={() => setPartDetail(null)}>
-              <section className="outbound-modal" role="dialog" aria-modal="true" aria-label="Chi tiết phiếu xuất linh kiện" onMouseDown={(event) => event.stopPropagation()}>
+              <section className="outbound-modal outbound-managed-modal" role="dialog" aria-modal="true" aria-label="Chi tiết phiếu xuất linh kiện" onMouseDown={(event) => event.stopPropagation()}>
                 <header>
                   <div>
                     <span>PHIẾU XUẤT KHO LINH KIỆN SỬA CHỮA</span>
@@ -1507,11 +1528,7 @@ export default function OutboundOrderManagement() {
                   </div>
                   <div>
                     <span>Kỹ thuật viên</span>
-                    <strong>{partDetail.technicianName || 'Chưa phân công'}</strong>
-                  </div>
-                  <div>
-                    <span>Người duyệt xuất kho</span>
-                    <strong>{partDetail.approvedBy || 'Manager'}</strong>
+                    <strong>{getPartTechnicianName(partDetail) || 'Chưa phân công'}</strong>
                   </div>
                   <div>
                     <span>Thời gian lập phiếu</span>
@@ -1574,45 +1591,56 @@ export default function OutboundOrderManagement() {
                 <div className="outbound-detail-items">
                   <h3>Danh sách linh kiện chỉ định xuất kho</h3>
                   <div className="outbound-table-wrap">
-                    <table className="outbound-table">
-                      <thead>
-                        <tr>
+                    <table className="outbound-table outbound-records-table outbound-part-table" role="table" aria-label="Danh sách linh kiện xuất kho">
+                      <thead role="rowgroup">
+                        <tr role="row">
                           <th style={{ width: '40px' }}>STT</th>
                           <th>Mã linh kiện</th>
                           <th>Tên linh kiện</th>
-                          <th style={{ textAlign: 'center' }}>Đã xuất</th>
-                          <th style={{ textAlign: 'center' }}>Thực dùng</th>
-                          <th style={{ textAlign: 'center' }}>Hoàn trả kho</th>
+                          <th>Đã xuất</th>
+                          <th>Thực dùng</th>
+                          <th>Hoàn trả kho</th>
                           <th>Vị trí thùng (Container)</th>
                           <th>Vị trí kệ kho</th>
                           <th>Chỉ dẫn &amp; Trạng thái hoàn trả</th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody role="rowgroup">
                         {(() => {
                           const modalUsedAllocIds = new Set();
                           return (partDetail.items || []).map((p, idx) => {
                             const mat = findMatchingMaterial(p, partDetailMaterials, modalUsedAllocIds);
                             const issuedQty = Number(p.quantity ?? mat?.quantity) || 0;
                             const isCancelledReturn = partDetail.status === 'CANCELLED_PART_RETURNED';
-                            const hasUsage = mat?.usedQuantity != null || isCancelledReturn;
-                            const usedQty = isCancelledReturn ? 0 : (mat?.usedQuantity != null ? Number(mat.usedQuantity) : issuedQty);
-                            const returnedQty = isCancelledReturn ? issuedQty : (mat?.returnedQuantity != null ? Number(mat.returnedQuantity) : 0);
+                            const recordedUsedQty = mat ? mat.usedQuantity : p.usedQuantity;
+                            const hasUsage = recordedUsedQty != null || isCancelledReturn;
+                            const usedQty = isCancelledReturn ? 0 : Number(recordedUsedQty ?? 0);
+                            const returnedQty = isCancelledReturn ? issuedQty : Number((mat ? mat.returnedQuantity : p.returnedQuantity) ?? 0);
+                            const remainingQty = mat?.remainingQuantity;
+                            const boxStatus = remainingQty != null
+                              ? (Number(remainingQty) === 0 ? 'Thùng đã hết' : `Thùng còn ${remainingQty} cái`)
+                              : (p.isDepleted ? 'Lấy hết thùng (100%)' : null);
                             const partCode = p.partCode || mat?.partCode || '—';
+                            const locationLabel = formatPickingLocationLabel(
+                              p.locationCode || mat?.locationCode,
+                              p.locationFull,
+                              p.locationName,
+                              mat?.locationName
+                            );
 
                             return (
-                              <tr key={idx}>
-                                <td><strong>{idx + 1}</strong></td>
-                                <td>
+                              <tr role="row" key={idx}>
+                                <td role="cell" data-label="STT"><strong>{idx + 1}</strong></td>
+                                <td role="cell" data-label="Mã linh kiện">
                                   <strong style={{ color: '#475569', fontSize: '12px', letterSpacing: '0.5px' }}>
                                     {partCode}
                                   </strong>
                                 </td>
-                                <td><strong>{p.partName}</strong></td>
-                                <td style={{ textAlign: 'center' }}>
+                                <td role="cell" data-label="Tên linh kiện"><strong>{p.partName}</strong></td>
+                                <td role="cell" data-label="Đã xuất">
                                   <strong style={{ color: '#334155' }}>{issuedQty} cái</strong>
                                 </td>
-                                <td style={{ textAlign: 'center' }}>
+                                <td role="cell" data-label="Thực dùng">
                                   {hasUsage ? (
                                     <strong style={{ color: usedQty > 0 ? '#1d4ed8' : '#64748b' }}>
                                       {usedQty} cái
@@ -1621,7 +1649,7 @@ export default function OutboundOrderManagement() {
                                     <span style={{ color: '#94a3b8', fontSize: '12px' }}>Chưa chốt</span>
                                   )}
                                 </td>
-                                <td style={{ textAlign: 'center' }}>
+                                <td role="cell" data-label="Hoàn trả kho">
                                   {returnedQty > 0 ? (
                                     <span style={{ 
                                       background: '#ecfdf5', 
@@ -1643,35 +1671,22 @@ export default function OutboundOrderManagement() {
                                     <span style={{ color: '#cbd5e1', fontSize: '12px' }}>—</span>
                                   )}
                                 </td>
-                                <td>
+                                <td role="cell" data-label="Vị trí thùng">
                                   <span className="outbound-container-tag">
                                     📦 {p.containerName || mat?.containerName || 'Kệ chung'}
                                   </span>
                                 </td>
-                                <td>
-                                  <strong>{p.locationCode || mat?.locationCode || 'Chưa gán kệ'}</strong>
-                                  {(p.locationFull || mat?.locationName) && (
-                                    <div style={{ fontSize: '11px', color: '#667085' }}>{p.locationFull || mat?.locationName}</div>
-                                  )}
-                                </td>
-                                <td>
-                                  {returnedQty > 0 && usedQty === 0 ? (
-                                    <span style={{ background: '#ecfdf5', color: '#047857', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #a7f3d0' }}>
-                                      ✓ Đã hoàn trả kho 100%
-                                    </span>
-                                  ) : returnedQty > 0 ? (
-                                    <span style={{ background: '#ecfdf5', color: '#047857', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #a7f3d0' }}>
-                                      ✓ Hoàn {returnedQty} · Dùng {usedQty}
-                                    </span>
-                                  ) : p.isDepleted ? (
-                                    <span style={{ background: '#eff6ff', color: '#1e40af', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid #bfdbfe' }}>
-                                      ✓ Dùng hết trọn thùng (100%)
-                                    </span>
-                                  ) : (
-                                    <span style={{ fontSize: '12px', color: '#475467' }}>
-                                      {p.note || 'Lấy từ kệ lưu trữ'}
-                                    </span>
-                                  )}
+                                <td role="cell" data-label="Vị trí kệ kho"><strong>{locationLabel}</strong></td>
+                                <td role="cell" data-label="Chỉ dẫn & trạng thái hoàn trả">
+                                  <div style={{ fontSize: '12px', color: returnedQty > 0 ? '#047857' : '#475467' }}>
+                                    {hasUsage
+                                      ? `Dùng ${usedQty} cái · Hoàn ${returnedQty} cái`
+                                      : partDetail.status === 'TECHNICIAN_PICKED'
+                                        ? `Đã lấy ${issuedQty} cái · Chưa chốt thực dùng`
+                                        : (p.note || `Lấy ${issuedQty} cái`)}
+                                    {!hasUsage && returnedQty > 0 && ` · Hoàn ${returnedQty} cái`}
+                                  </div>
+                                  {boxStatus && <div style={{ fontSize: '11px', color: '#1e40af', fontWeight: 600 }}>{boxStatus}</div>}
                                 </td>
                               </tr>
                             );
@@ -1682,14 +1697,14 @@ export default function OutboundOrderManagement() {
                   </div>
                 </div>
 
-                <div style={{ padding: '0 24px 24px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <div className="outbound-managed-modal-actions">
                   <button
                     type="button"
                     className="outbound-button secondary"
                     onClick={() => {
                       const rId = partDetail.repairOrderId;
                       setPartDetail(null);
-                      navigate(`/repair?repairOrderId=${rId}`);
+                      navigate(`/repair/${rId}`);
                     }}
                   >
                     <Wrench size={16} /> Đến đơn sửa chữa #{partDetail.repairOrderId}

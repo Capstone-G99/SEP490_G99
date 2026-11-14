@@ -6,11 +6,6 @@ import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime } from '../../utils/dateUtils';
 import './RepairHistoryModal.css';
 
-const actionNames = {
-  Inbound: 'Nhập kho', Receipt: 'Nhập kho', Receiving: 'Nhập kho', Outbound: 'Xuất kho',
-  Transfer: 'Điều chuyển', TransferIn: 'Chuyển vào vị trí', TransferOut: 'Chuyển khỏi vị trí',
-  Adjustment: 'Điều chỉnh tồn kho', Loss: 'Ghi nhận mất kho', CustomerReturn: 'Nhận hàng hoàn', Return: 'Hoàn trả',
-};
 const statusNames = {
   Reserved: 'Đã giữ cho đơn xuất', Available: 'Có sẵn', 'Under-repair': 'Đang sửa chữa',
   'Out-for-repair': 'Chờ sửa chữa', Repaired: 'Đã sửa chữa', Lost: 'Bị mất', Sold: 'Đã bán',
@@ -21,7 +16,7 @@ const statusNames = {
 };
 const cleanNotes = value => String(value || '').replace(/<!--[\s\S]*?-->/g, '').trim();
 
-export default function RepairHistoryModal({ repairOrderId, onClose }) {
+export default function RepairHistoryModal({ repairOrderId, repairAssignmentId, onClose }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -32,11 +27,12 @@ export default function RepairHistoryModal({ repairOrderId, onClose }) {
     let active = true;
     setData(null);
     setError('');
-    repairService.getHistory(repairOrderId)
+    const request = repairAssignmentId ? repairService.getAssignmentHistory(repairAssignmentId) : repairService.getHistory(repairOrderId);
+    request
       .then(result => { if (active) setData(result); })
       .catch(cause => { if (active) setError(apiErrorMessage(cause, 'Không thể tải lịch sử.')); });
     return () => { active = false; };
-  }, [repairOrderId, attempt]);
+  }, [repairOrderId, repairAssignmentId, attempt]);
 
   useEffect(() => {
     const previousFocus = document.activeElement;
@@ -59,22 +55,23 @@ export default function RepairHistoryModal({ repairOrderId, onClose }) {
     <section ref={dialogRef} className="repair-history-dialog" role="dialog" aria-modal="true"
       aria-labelledby="repair-history-title" onKeyDown={handleKeyDown}>
       <header className="repair-history-header">
-        <h2 id="repair-history-title"><History size={21} /> Lịch sử & truy vết · Đơn #{repairOrderId}</h2>
+        <h2 id="repair-history-title"><History size={21} /> Lịch sử đơn {repairAssignmentId ? `SC-${repairAssignmentId}` : `#${repairOrderId}`}</h2>
         <button ref={closeRef} type="button" className="repair-modal-close-btn" onClick={onClose} aria-label="Đóng lịch sử"><X size={21} /></button>
       </header>
       <div className="repair-history-body">
-        {!data && !error && <p role="status">Đang tải lịch sử đàn…</p>}
+        {!data && !error && <p role="status">Đang tải lịch sử đơn sửa chữa…</p>}
         {error && <div role="alert" className="repair-history-error">
           <p>{error}</p>
           <button type="button" className="repair-btn-secondary" onClick={() => setAttempt(value => value + 1)}><RefreshCw size={15} /> Thử lại</button>
         </div>}
         {data && <>
-          <dl className="repair-history-snapshot">
+          {repairAssignmentId && <p>{data.instrumentCount} nhạc cụ trong đơn sửa chữa</p>}
+          {data.instrument && <dl className="repair-history-snapshot">
             <div><dt>Serial / Mã đàn</dt><dd>{data.instrument.serialNumber}</dd></div>
             <div><dt>Model - Maker</dt><dd>{[data.instrument.modelName, data.instrument.makerName].filter(Boolean).join(' - ') || 'Chưa ghi nhận'}</dd></div>
             <div><dt>Vị trí đang lưu trong hồ sơ</dt><dd>{data.instrument.location || 'Chưa ghi nhận'}</dd></div>
             <div><dt>Tình trạng / Trạng thái trong kho</dt><dd>{[data.instrument.condition, data.instrument.status].filter(Boolean).map(value => statusNames[value] || value).join(' / ') || 'Chưa ghi nhận'}</dd></div>
-          </dl>
+          </dl>}
           {data.relatedOrders?.length > 0 && <section className="repair-history-sources">
             <h3>Đơn xuất / bàn giao liên quan</h3>
             {data.relatedOrders.map(source => <div key={source.outboundOrderId}>
@@ -84,10 +81,11 @@ export default function RepairHistoryModal({ repairOrderId, onClose }) {
             </div>)}
           </section>}
           <h3>Các mốc đã lưu ({data.events?.length || 0})</h3>
-          {!data.events?.length && <p>Chưa có lịch sử được ghi nhận cho đàn này.</p>}
+          {!data.events?.length && <p>Chưa có mốc nào được ghi nhận cho đơn sửa chữa này.</p>}
           <ol className="repair-history-timeline">
             {(data.events || []).map(event => <li key={event.id}>
-              <strong>{actionNames[event.action] || event.action}</strong>
+              <strong>{event.action}</strong>
+              {event.instrumentLabel && <span>Nhạc cụ: {event.instrumentLabel}</span>}
               <span>{event.at ? formatDateTime(event.at) : 'Chưa ghi nhận thời gian'} · {event.actor || 'Chưa ghi nhận người thực hiện'}</span>
               {event.reference && <span>Chứng từ: {event.reference}</span>}
               {(event.fromLocation || event.toLocation) && <span>

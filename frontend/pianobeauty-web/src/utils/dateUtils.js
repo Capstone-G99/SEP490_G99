@@ -62,6 +62,18 @@ export const formatDate = (value, fallback = '—') => {
   }
 };
 
+/** Formats calendar dates such as a contract signing date as dd/MM/yyyy. */
+export const formatCalendarDate = (value, fallback = '—') => {
+  const date = parseApiDate(value);
+  if (!date) return fallback;
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date);
+};
+
 /**
  * Formats time only (e.g. "11:45").
  */

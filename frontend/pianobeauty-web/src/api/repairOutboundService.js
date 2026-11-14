@@ -319,7 +319,7 @@ const repairOutboundService = {
       instrumentId: order.instrumentId,
       instrumentSerial: order.inventoryNumber || `#${order.instrumentId}`,
       technicianId: order.technicianId,
-      technicianName: order.technicianUsername || 'Chưa phân công',
+      technicianName: order.technicianName?.trim() || order.technicianUsername || 'Chưa phân công',
       approvedBy: approvedBy || 'Manager',
       status: 'WAITING_TECHNICIAN_PICKUP',
       statusLabel: 'Chờ repair technician nhận hàng',

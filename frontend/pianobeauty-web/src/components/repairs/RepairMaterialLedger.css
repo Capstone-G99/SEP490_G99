@@ -109,7 +109,7 @@
 
 .rml-stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -231,7 +231,6 @@
 .rml-table th:nth-child(2), .rml-table td:nth-child(2) { overflow-wrap: anywhere; }
 .rml-table th:nth-child(3), .rml-table td:nth-child(3) { overflow-wrap: anywhere; }
 .rml-table td:nth-child(n + 4) { font-variant-numeric: tabular-nums; }
-.rml-table td:nth-child(7) { white-space: nowrap; }
 .rml-table td:nth-child(5) { min-width: 115px; }
 .rml-table tbody tr:last-child td { border-bottom: 0; }
 .rml-table-container:focus-visible { outline: 2px solid #7c3aed; outline-offset: 3px; }
@@ -372,21 +371,6 @@
 .rml-qty-muted {
   color: #64748b;
   font-size: 12px;
-}
-
-.rml-cost-active {
-  color: #0f172a;
-}
-
-.rml-cost-free {
-  color: #059669;
-  font-weight: 700;
-}
-
-.rml-cost-muted {
-  color: #94a3b8;
-  font-size: 12px;
-  font-weight: normal;
 }
 
 .rml-action-form {

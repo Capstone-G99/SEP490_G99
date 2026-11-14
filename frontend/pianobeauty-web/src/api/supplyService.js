@@ -95,6 +95,19 @@ export const receivingService = {
     const { data } = await axiosClient.post(API_ENDPOINTS.receivingRecords, payload);
     return data;
   },
+  async finalizeInvoice(payload) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/finalize-invoice`, payload);
+    return data;
+  },
+  async recoverInvoiceDeduction(id) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/finalize-invoice/${id}/recover-deduction`);
+    return data;
+  },
+  // Rollback một phiếu nhập đang ở trạng thái Draft (khi ghi nhận dòng nhập lỗi giữa chừng).
+  async remove(id) {
+    const { data } = await axiosClient.delete(`${API_ENDPOINTS.receivingRecords}/${id}`);
+    return data;
+  },
   async addInstrument(id, payload) {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/instruments`, payload);
     return data;
@@ -121,6 +134,12 @@ export const receivingService = {
   },
   async inspect(id, payload) {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/inspect`, payload);
+    return data;
+  },
+  // UC-58A — Business Owner xác nhận đàn đã vào kho (sau khi nhân viên kho
+  // hoàn thành phiếu xếp kho). Phiếu chuyển sang Completed và đóng lô PO.
+  async confirmWarehouseReceipt(id) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/confirm-warehouse-receipt`);
     return data;
   },
   async reportQuantityDiscrepancy(id, notes) {

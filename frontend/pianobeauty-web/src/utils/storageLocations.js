@@ -1,7 +1,39 @@
+export const REPAIR_WORKSPACE_NAMES = {
+  WORK_ACOUSTIC: 'Khu vực sửa đàn cơ',
+  WORK_ELECTRIC: 'Khu vực sửa đàn điện',
+};
+
+const isLiquidationText = value => /thanh ly|liquidation/.test(
+  String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
+);
+
+export const isLiquidationStorageLocation = location => Boolean(location)
+  && (!location.locationType || location.locationType === 'INSTRUMENT')
+  && (/^TL(?:-|$)/i.test(location.locationCode || '')
+    || [location.zone, location.aisle, location.locationName, location.description].some(isLiquidationText));
+
+export const liquidationZoneLabel = location => {
+  const zone = location?.zone?.trim();
+  return zone && !/^(thanh lý|thanh ly|liquidation|tl(?:-.*)?)$/i.test(zone) ? zone : 'Khu vực Đàn Thanh Lý';
+};
+
 // Missing occupancy data must never make an occupied shelf look available.
 export const isEmptyInstrumentLocation = location => location.isActive !== false
   && String(location.locationType || '').toUpperCase() === 'INSTRUMENT'
+  && !location.instrumentHold
   && location.instrumentCount != null && Number(location.instrumentCount) === 0;
+
+const holdReasons = {
+  REPAIR: 'Đang sửa chữa',
+  PICKING: 'Đã soạn, chờ xuất',
+  RESTOCK: 'Chờ xếp lại kho',
+};
+
+export const instrumentHoldLabel = hold => {
+  const name = hold.instrumentName?.trim() || `đàn #${hold.instrumentId}`;
+  return [`Giữ chỗ cho ${name}`, hold.serialNumber && `Serial ${hold.serialNumber}`, holdReasons[hold.reason]]
+    .filter(Boolean).join(' · ');
+};
 
 export const availableInstrumentLocations = (locations, selectedIds = []) => {
   const selected = new Set(selectedIds.filter(Boolean).map(String));

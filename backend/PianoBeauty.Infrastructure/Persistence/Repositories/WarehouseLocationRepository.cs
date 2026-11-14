@@ -205,6 +205,7 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
         long id,
         CancellationToken cancellationToken = default)
     {
+        if (!_context.Database.IsRelational()) return GetByIdAsync(id);
         return _context.WarehouseLocations
             .FromSqlInterpolated($"""
                 SELECT *
@@ -289,6 +290,38 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             .ToListAsync();
 
         return result.Select(x => (x.Location, x.InstrumentCount, x.BoxCount)).ToList();
+    }
+
+    public async Task<IReadOnlyDictionary<long, InstrumentLocationHoldDto>> GetInstrumentHoldsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var repairs = await InstrumentLocationHolds.RepairEntries(_context).Select(move => new
+        {
+            LocationId = move.FromLocationId!.Value, move.InstrumentId, move.Instrument.SerialNumber,
+            Name = move.Instrument.Model.Brand.BrandName + " " + move.Instrument.Model.ModelName,
+            Reason = "REPAIR"
+        }).ToListAsync(cancellationToken);
+        var picking = await InstrumentLocationHolds.OutboundItems(_context).Select(item => new
+        {
+            LocationId = item.FromLocationId, item.InstrumentId, item.Instrument.SerialNumber,
+            Name = item.Instrument.Model.Brand.BrandName + " " + item.Instrument.Model.ModelName,
+            Reason = item.Status == "restock_pending" || item.OutboundOrder.Status == "Cancelled" ? "RESTOCK" : "PICKING"
+        }).ToListAsync(cancellationToken);
+        var repairsAtStorage = await InstrumentLocationHolds.ActiveRepairs(_context)
+            .Where(order => order.Instrument.LocationId.HasValue && order.Instrument.Location!.LocationType == "INSTRUMENT")
+            .Select(order => new
+            {
+                LocationId = order.Instrument.LocationId!.Value, order.InstrumentId, order.Instrument.SerialNumber,
+                Name = order.Instrument.Model.Brand.BrandName + " " + order.Instrument.Model.ModelName,
+                Reason = "REPAIR"
+            }).ToListAsync(cancellationToken);
+        return repairs.Concat(picking).Concat(repairsAtStorage).GroupBy(hold => hold.LocationId)
+            .ToDictionary(group => group.Key, group =>
+            {
+                var hold = group.OrderBy(hold => hold.InstrumentId).First();
+                return new InstrumentLocationHoldDto(
+                    hold.InstrumentId, hold.Name, hold.SerialNumber, hold.Reason);
+            });
     }
 
     public async Task<IReadOnlyList<(WarehouseLocation Location, int InstrumentCount, int BoxCount)>> GetByWarehouseIdWithCountAsync(long warehouseId)

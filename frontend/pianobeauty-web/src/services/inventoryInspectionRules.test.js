@@ -76,6 +76,22 @@ test('units use snapshot or matching catalog data instead of a hard-coded unit',
   assert.equal(getInspectionUnit({}, [{ unit: 'Cái' }]), 'Chưa có đơn vị');
 });
 
+test('location options only include assigned task locations despite a larger warehouse catalog', () => {
+  const groups = groupInspectionLocations([
+    { locationId: 1, zone: 'Khu vực Linh kiện', aisle: 'Dãy Linh Kiện 1', rack: '5', locationType: 'SPARE_PART' },
+    { locationId: 3, locationType: 'INSTRUMENT' },
+  ], [
+    { locationId: 1, zone: 'Khu vực Linh kiện', aisle: 'Dãy Linh Kiện 1', rack: '5' },
+    { locationId: 2, zone: 'Khu vực Linh kiện', aisle: 'Dãy Linh Kiện 2', rack: '6' },
+    { locationId: 3, zone: 'Khu vực Đàn cơ', aisle: 'Dãy Model 1', rack: '5' },
+    { locationId: 4, zone: 'Khu vực Đàn điện', aisle: 'Dãy Model 2', rack: '1' },
+  ]);
+  assert.deepEqual(groups.map(group => group.zone), ['Khu vực Đàn cơ', 'Khu vực Linh kiện']);
+  assert.deepEqual(groups.flatMap(group => group.aisles.map(aisle => aisle.aisle)), ['Dãy Model 1', 'Dãy Linh Kiện 1']);
+  assert.deepEqual(groups.flatMap(group => group.aisles.flatMap(aisle => aisle.locations.map(loc => loc.locationId))), [3, 1]);
+  assert.deepEqual(groups.flatMap(group => group.aisles.flatMap(aisle => aisle.locations.map(loc => loc.positionLabel))), ['Ô 5', 'Kệ 5']);
+});
+
 test('instrument identity supports existing raw snapshots, including liquidation pianos', () => {
   assert.deepEqual(getInspectionInstrumentDetails({ serialNumber: '123', rawItem: { modelName: 'U3', brandName: 'Yamaha' } }),
     { model: 'U3', serial: '123', maker: 'Yamaha' });

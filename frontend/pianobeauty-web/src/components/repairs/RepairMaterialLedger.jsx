@@ -103,7 +103,6 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
         <div className="rml-stat-item"><span className="rml-stat-label">Đã nhận</span><strong className="rml-stat-val primary">{visibleRows.reduce((sum, row) => sum + Number(row.quantity || 0), 0)} <small>cái</small></strong></div>
         <div className="rml-stat-item"><span className="rml-stat-label">Thực dùng đã chốt</span><strong className="rml-stat-val info">{visibleRows.reduce((sum, row) => sum + Number(row.usedQuantity || 0), 0)} <small>cái</small></strong></div>
         <div className="rml-stat-item"><span className="rml-stat-label">Đã hoàn kho</span><strong className="rml-stat-val success">{visibleRows.reduce((sum, row) => sum + Number(row.returnedQuantity || 0), 0)} <small>cái</small></strong></div>
-        <div className="rml-stat-item"><span className="rml-stat-label">Chi phí đã chốt</span><strong className="rml-stat-val primary">{money(visibleRows.reduce((sum, row) => sum + Number(row.usedQuantity || 0) * Number(row.unitCost || 0), 0))}</strong></div>
       </div>
 
       {error && (
@@ -115,7 +114,15 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
 
       <div className="rml-table-container" role="region" aria-label="Chi tiết đối chiếu linh kiện" tabIndex={0}>
         <table className="rml-table">
-          <colgroup><col style={{ width: '4%' }} /><col style={{ width: '16%' }} /><col style={{ width: '23%' }} /><col style={{ width: '8%' }} /><col style={{ width: '13%' }} /><col style={{ width: '9%' }} /><col style={{ width: '12%' }} /><col style={{ width: '15%' }} /></colgroup>
+          <colgroup>
+            <col style={{ width: '5%' }} />
+            <col style={{ width: '18%' }} />
+            <col style={{ width: '25%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '14%' }} />
+            <col style={{ width: '10%' }} />
+            <col style={{ width: '19%' }} />
+          </colgroup>
           <thead>
             <tr>
               <th style={{ width: '40px' }}>STT</th>
@@ -124,7 +131,6 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
               <th style={{ textAlign: 'center' }}>Đã nhận</th>
               <th style={{ textAlign: 'center' }}>{canReport && pendingVisibleRows.length ? 'Nhập thực dùng' : 'Thực dùng'}</th>
               <th style={{ textAlign: 'center' }}>Hoàn dư</th>
-              <th style={{ textAlign: 'right' }}>Thành tiền</th>
               <th style={{ textAlign: 'center', minWidth: canReport && pendingVisibleRows.length ? '150px' : '130px' }}>Đối chiếu</th>
             </tr>
           </thead>
@@ -139,8 +145,8 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
 
               return (
                 <tr key={row.repairMaterialAllocationId} className={isReported ? 'rml-row-done' : 'rml-row-pending'}>
-                  <td className="rml-cell-index">{idx + 1}</td>
-                  <td>
+                  <td data-label="STT" className="rml-cell-index">{idx + 1}</td>
+                  <td data-label="Linh kiện">
                     <div className="rml-part-info">
                       <strong className="rml-part-name">{row.partName}</strong>
                       <div className="rml-part-tags">
@@ -154,7 +160,7 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                       </div>
                     </div>
                   </td>
-                  <td>
+                  <td data-label="Thùng & vị trí kho">
                     <span className="rml-box-chip">
                       📦 {row.containerName || 'Kệ chung'}
                     </span>
@@ -173,12 +179,12 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                     </div>
                     <small className="rml-stock-caption">Tồn trong thùng: <strong>{row.remainingQuantity != null ? `${row.remainingQuantity} cái` : '—'}</strong></small>
                   </td>
-                  <td style={{ textAlign: 'center' }}>
+                  <td data-label="Đã nhận" style={{ textAlign: 'center' }}>
                     <span className="rml-qty-badge received">
                       {row.quantity} cái
                     </span>
                   </td>
-                  <td style={{ textAlign: 'center' }}>
+                  <td data-label="Thực dùng" style={{ textAlign: 'center' }}>
                     {isReported ? (
                       <span className={`rml-qty-badge ${row.usedQuantity === 0 ? 'zero' : 'used'}`}>
                         {row.usedQuantity === 0 ? '0 cái' : `✓ ${row.usedQuantity} cái`}
@@ -194,7 +200,7 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                           <input
                             aria-label={`Thực dùng ${row.partName} ${row.containerName}`}
                             aria-invalid={currentInput !== '' && !isValidInput}
-                            type="number" min="0" max={row.quantity} step="1"
+                            type="number" inputMode="numeric" min="0" max={row.quantity} step="1"
                             disabled={busy} placeholder="—"
                             value={currentInput}
                             onChange={e => setQuantities(current => ({ ...current, [row.repairMaterialAllocationId]: e.target.value }))}
@@ -212,7 +218,7 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                       <span className="rml-qty-badge pending">Chưa chốt</span>
                     )}
                   </td>
-                  <td style={{ textAlign: 'center' }}>
+                  <td data-label="Hoàn dư" style={{ textAlign: 'center' }}>
                     {isReported ? (
                       row.returnedQuantity > 0 ? (
                         <span className="rml-qty-badge returned" title="Đã hoàn trả về kho">
@@ -227,12 +233,12 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
                       <span className="rml-qty-muted">—</span>
                     )}
                   </td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td data-label="Thành tiền" style={{ textAlign: 'right' }}>
                     <strong className={isReported ? (row.usedQuantity === 0 || isOutsidePo ? 'rml-cost-free' : 'rml-cost-active') : 'rml-cost-muted'}>
                       {!isReported ? 'Chưa chốt' : isOutsidePo ? '0 ₫' : money(row.usedQuantity * row.unitCost)}
                     </strong>
                   </td>
-                  <td style={{ textAlign: 'center' }}>
+                  <td data-label="Đối chiếu" style={{ textAlign: 'center' }}>
                     {canReport && !isReported ? (
                       <div className="rml-action-form">
                         <div className="rml-quick-buttons">

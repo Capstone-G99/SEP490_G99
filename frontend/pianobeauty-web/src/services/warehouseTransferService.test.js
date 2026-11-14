@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { notificationKey } from './notificationRules.js';
 const source=fs.readFileSync(new URL('./warehouseTransferService.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/export const /g,'const ').replace('export default warehouseTransferService;','warehouseTransferService;');
-const ns=fs.readFileSync(new URL('./notificationService.js',import.meta.url),'utf8').replace('export const notificationService','const notificationService');
+const ns=fs.readFileSync(new URL('./notificationService.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export const notificationService','const notificationService');
 const owner={id:1,role:'BUSINESS_OWNER'},staff={id:7,role:'WAREHOUSE_STAFF',username:'staff7'},other={id:8,role:'WAREHOUSE_STAFF'};
 function server(){
  const tasks=[],calls=[];
@@ -19,7 +20,7 @@ function server(){
 }
 function browser(api,user){
  const storage=new Map(),events=[];
- const c={getCurrentUser:()=>user,axiosClient:api.client(user),console,
+ const c={getCurrentUser:()=>user,axiosClient:api.client(user),console,notificationKey,
  localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},window:{dispatchEvent:e=>events.push(e.type)},
  Event:class{constructor(type){this.type=type;}},CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}};
  vm.createContext(c);c.notificationService=vm.runInContext(ns+';notificationService;',c);c.notificationService.getAll();

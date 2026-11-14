@@ -2,6 +2,7 @@ using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.WarehouseLocations.DTOs;
+using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.WarehouseLocations.Queries;
 
@@ -26,11 +27,12 @@ public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWareho
         CancellationToken cancellationToken = default)
     {
         var rows = await _repository.GetWithCountAsync();
+        var holds = await _repository.GetInstrumentHoldsAsync(cancellationToken);
 
-        var query = rows.Where(r => r.Location.IsActive);
+        var query = rows.Where(r => r.Location.IsActive && r.Location.LocationType != WarehouseLocation.RepairWorkspaceType);
         if (request.EmptyOnly)
             query = query.Where(r => string.Equals(r.Location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase)
-                && r.InstrumentCount == 0);
+                && r.InstrumentCount == 0 && holds?.ContainsKey(r.Location.LocationId) != true);
         if (!string.IsNullOrWhiteSpace(request.LocationType))
         {
             query = query.Where(r => string.Equals(r.Location.LocationType, request.LocationType, StringComparison.OrdinalIgnoreCase));
@@ -48,7 +50,8 @@ public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWareho
             Description = r.Location.Description,
             QuantityBox = r.Location.QuantityBox,
             IsActive = r.Location.IsActive,
-            InstrumentCount = r.InstrumentCount,
+            InstrumentCount = Math.Max(r.InstrumentCount, holds?.ContainsKey(r.Location.LocationId) == true ? 1 : 0),
+            InstrumentHold = holds?.GetValueOrDefault(r.Location.LocationId),
             BoxCount = r.BoxCount
         }).ToList();
 

@@ -24,6 +24,13 @@ export function formatLocationFull(loc) {
   return loc.locationName || loc.locationCode || '';
 }
 
+export function formatPickingLocationLabel(locationCode, ...labels) {
+  const code = locationCode?.trim();
+  return labels
+    .map(label => (code ? label?.replace(` (${code})`, '') : label)?.trim())
+    .find(label => label && label !== code) || '—';
+}
+
 export function extractBoxCode(notes, fallback = '') {
   if (!notes) return fallback;
   const match = String(notes).match(/Mã thùng:\s*([^;\n\r]+)/i);
@@ -361,7 +368,7 @@ export function savePickingSlip(repairOrderId, pickingSlip) {
  * Thuật toán phân bổ thùng linh kiện:
  * Ưu tiên dùng hết từng thùng 1 thay vì lộn xộn (Deplete-Box-First & Exact-Match First).
  */
-export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) {
+export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations, { allowRedistribution = false } = {}) {
   const sparePartLocations = (warehouseLocations || []).filter(
     loc => (loc.locationType || '').toUpperCase() === 'SPARE_PART' || (Array.isArray(loc.containers) && loc.containers.length > 0)
   );
@@ -441,6 +448,7 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
     }
   });
 
+  const stockByBoxId = allowRedistribution ? new Map(allAvailableBoxes.map(box => [box.boxId, box.quantity])) : null;
   const allocationsByPart = [];
 
   (parts || []).forEach(part => {
@@ -471,7 +479,7 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
 
     // Tìm các thùng chứa linh kiện này across all available shelves
     const matchingBoxes = allAvailableBoxes.filter(box => {
-      if (Number(box.quantity) <= 0) return false;
+      if (!stockByBoxId && Number(box.quantity) <= 0) return false;
 
       // 1. Khớp chính xác theo sparePartId
       if (box.sparePartId != null && sp?.sparePartId != null && Number(box.sparePartId) === Number(sp.sparePartId)) {
@@ -519,7 +527,10 @@ export function autoAllocateContainers(parts, sparePartsDb, warehouseLocations) 
       return b.quantity - a.quantity;
     });
 
-    const candidateOptions = matchingBoxes.map(b => ({ ...b }));
+    const candidateOptions = matchingBoxes.map(b => ({
+      ...b,
+      quantity: stockByBoxId?.get(b.boxId) ?? b.quantity,
+    }));
     const partAllocations = [];
 
     for (const b of matchingBoxes) {

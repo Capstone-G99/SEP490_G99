@@ -29,6 +29,9 @@ export const instrumentModelService = collection(API_ENDPOINTS.instrumentModels)
 export const warehouseService = collection(API_ENDPOINTS.warehouses);
 export const warehouseLocationService = {
   ...collection(API_ENDPOINTS.warehouseLocations),
+  async updateLabels(id, payload) {
+    await axiosClient.put(`${API_ENDPOINTS.warehouseLocations}/${id}/labels`, payload);
+  },
   /** Lấy options kèm số lượng Instrument, sort tăng dần theo count. */
   async getOptions(params = {}) {
     const queryParams = typeof params === 'object' && params !== null

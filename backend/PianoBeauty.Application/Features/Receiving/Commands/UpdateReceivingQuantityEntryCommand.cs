@@ -7,6 +7,7 @@ using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Receiving.DTOs;
+using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Receiving.Commands;
@@ -40,7 +41,7 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
         if (record is null)
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
 
-        if (record.Status is not ("Draft" or "Inspecting"))
+        if (record.Status is not ("Draft" or "Inspecting" or "PendingPlacement"))
             return Result<ReceivingRecordDto>.Failure("Phiếu nhập không còn ở trạng thái kiểm hàng", 409);
 
         var entry = record.QuantityEntries.FirstOrDefault(e => e.ReceivingQuantityEntryId == request.EntryId);
@@ -50,6 +51,18 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
         var oldQuantity = entry.Quantity;
         var newQuantity = request.Dto.Quantity;
         var delta = newQuantity - oldQuantity;
+
+        // Ở trạng thái "Chờ xếp kho" Owner chỉ được điều chỉnh vị trí lưu kho cho đàn;
+        // số lượng đã được xác nhận nên không được thay đổi nữa.
+        if (ReceivingRecordStatus.IsPendingPlacement(record.Status) && delta != 0)
+        {
+            return Result<ReceivingRecordDto>.Failure(
+                "Phiếu đã xác nhận đủ số lượng thực tế, chỉ được điều chỉnh vị trí lưu kho", 409);
+        }
+
+        // Ở trạng thái "Chờ xếp kho" các dòng đã qua kiểm tra (InspectionResult = Passed)
+        // nhưng chưa được ghi vào kho; Owner chỉ được đổi vị trí lưu kho cho chúng.
+        var isPendingPlacement = ReceivingRecordStatus.IsPendingPlacement(record.Status);
 
         var receivedAt = request.Dto.ReceivedAt?.ToUniversalTime() ?? entry.ReceivedAt;
 
@@ -101,10 +114,13 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
 
             var oldContainerName = entry.ContainerName;
             var isEntryOutside = !entry.BatchItemId.HasValue || (entry.Notes != null && entry.Notes.ToLower().Contains("ngoài po"));
+
             var currentEntryInstruments = record.Instruments
                 .Where(i => i.InstrumentTypeId == entry.InstrumentTypeId &&
                             i.ModelId == entry.ModelId &&
-                            i.InspectionResult == "Pending" &&
+                            (isPendingPlacement
+                                ? !i.MaterialisedInstrumentId.HasValue
+                                : i.InspectionResult == "Pending") &&
                             (i.Notes != null && i.Notes.Contains($"Container: {oldContainerName}")) &&
                             (isEntryOutside 
                                 ? (i.Notes != null && i.Notes.ToLower().Contains("ngoài po"))
@@ -190,7 +206,9 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                 var existingInstruments = record.Instruments
                     .Where(i => i.InstrumentTypeId == entry.InstrumentTypeId &&
                                 i.ModelId == entry.ModelId &&
-                                i.InspectionResult == "Pending" &&
+                                (isPendingPlacement
+                                    ? !i.MaterialisedInstrumentId.HasValue
+                                    : i.InspectionResult == "Pending") &&
                                 (i.Notes != null && i.Notes.Contains($"Container: {oldContainerName}")) &&
                                 (isEntryOutside 
                                     ? (i.Notes != null && i.Notes.ToLower().Contains("ngoài po"))
@@ -203,7 +221,9 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                     var more = record.Instruments
                         .Where(i => i.InstrumentTypeId == entry.InstrumentTypeId &&
                                     i.ModelId == entry.ModelId &&
-                                    i.InspectionResult == "Pending" &&
+                                    (isPendingPlacement
+                                        ? !i.MaterialisedInstrumentId.HasValue
+                                        : i.InspectionResult == "Pending") &&
                                     (i.Notes != null && i.Notes.Contains($"Container: {oldContainerName}")) &&
                                     !existingInstruments.Contains(i))
                         .Take(oldQuantity - existingInstruments.Count)
@@ -224,7 +244,13 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                         inst.SerialNumber = itemDetail.SerialNumber?.Trim();
                         inst.Year = itemDetail.Year;
                         inst.Origin = itemDetail.Origin?.Trim();
-                        inst.LocationId = itemDetail.LocationId ?? location?.LocationId ?? entry.LocationId;
+                        // Vị trí của chính cây đàn là chuẩn khi client gửi chi
+                        // tiết — null nghĩa là Owner chưa chọn ô cho cây này và
+                        // phải được giữ null. Chỉ kế thừa vị trí của dòng nhập khi
+                        // KHÔNG gửi chi tiết (luồng PO ghi nhận theo container).
+                        // Nếu không, nhiều cây sẽ dùng chung một ô lưu kho và
+                        // phiếu không thể gửi yêu cầu xếp kho.
+                        inst.LocationId = itemDetail.LocationId;
                         inst.IsRepairable = itemDetail.IsRepairable;
                     }
                     else if (location != null)

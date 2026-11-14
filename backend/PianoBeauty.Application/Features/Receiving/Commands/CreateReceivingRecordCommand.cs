@@ -89,6 +89,8 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
             ReceivingCode = receivingCode,
             SupplierId = request.Dto.SupplierId,
             BatchId = request.Dto.BatchId,
+            InvoiceNo = request.Dto.InvoiceNo?.Trim(),
+            ContractNo = request.Dto.ContractNo?.Trim(),
             Notes = request.Dto.Notes?.Trim(),
             // Header starts in Draft; AddReceivingInstrument / Inspect will
             // transition the aggregate as line items and inspections come in.
@@ -124,6 +126,8 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
         SupplierName = r.Supplier?.SupplierName,
         BatchId = r.BatchId,
         BatchCode = r.Batch?.BatchCode,
+        InvoiceNo = r.InvoiceNo,
+        ContractNo = r.ContractNo,
         Notes = r.Notes,
         Status = r.Status,
         CreatedBy = r.CreatedBy,

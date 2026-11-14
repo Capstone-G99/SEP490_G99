@@ -1,0 +1,811 @@
+[
+  {
+    "role": "ADMIN",
+    "actualRole": "ADMIN",
+    "loginStatus": 200,
+    "endpoints": {
+      "purchase-proposals": {
+        "status": 200,
+        "rows": 0
+      },
+      "batches": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/records": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "receiving/discrepancies": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/placement-tasks": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "instruments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "business-inventory/instrument-groups": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/sources": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/entries": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/payroll": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/employees": {
+        "status": 200,
+        "rows": 5
+      },
+      "accounting/orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/reports?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z": {
+        "status": 200,
+        "keys": [
+          "from",
+          "toExclusive",
+          "channels",
+          "total",
+          "cashIn",
+          "cashOut",
+          "missingHistoricalPrices"
+        ],
+        "counts": {
+          "channels": 4
+        }
+      },
+      "inspections": {
+        "status": 200,
+        "rows": 0
+      },
+      "inspection-items": {
+        "status": 200,
+        "rows": 0
+      },
+      "business-inventory/stocktakes": {
+        "status": 200,
+        "rows": 0
+      },
+      "inventory/adjustments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "order-handovers": {
+        "status": 200,
+        "rows": 0
+      },
+      "outbound-orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "repair-orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "inventory-audit-tasks": {
+        "status": 200,
+        "keys": [
+          "tasks",
+          "reports"
+        ],
+        "counts": {
+          "tasks": 0,
+          "reports": 0
+        }
+      },
+      "reports/inventory-summary?from=2026-11-01&to=2026-12-01": {
+        "status": 200,
+        "keys": [
+          "from",
+          "to",
+          "receivedCount",
+          "outboundCount",
+          "usedWaitingRepairCount",
+          "operations",
+          "activities",
+          "flow",
+          "stockTotal",
+          "stockComposition"
+        ],
+        "counts": {
+          "activities": 0,
+          "flow": 31,
+          "stockComposition": 0
+        }
+      }
+    }
+  },
+  {
+    "role": "WAREHOUSE_STAFF",
+    "actualRole": "WAREHOUSE_STAFF",
+    "loginStatus": 200,
+    "endpoints": {
+      "purchase-proposals": {
+        "status": 200,
+        "rows": 0
+      },
+      "batches": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/records": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "receiving/discrepancies": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/placement-tasks": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "instruments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "business-inventory/instrument-groups": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/sources": {
+        "status": 403
+      },
+      "accounting/entries": {
+        "status": 403
+      },
+      "accounting/payroll": {
+        "status": 403
+      },
+      "accounting/employees": {
+        "status": 403
+      },
+      "accounting/orders": {
+        "status": 403
+      },
+      "accounting/reports?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z": {
+        "status": 403
+      },
+      "inspections": {
+        "status": 200,
+        "rows": 0
+      },
+      "inspection-items": {
+        "status": 200,
+        "rows": 0
+      },
+      "business-inventory/stocktakes": {
+        "status": 200,
+        "rows": 0
+      },
+      "inventory/adjustments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "order-handovers": {
+        "status": 200,
+        "rows": 0
+      },
+      "outbound-orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "repair-orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "inventory-audit-tasks": {
+        "status": 200,
+        "keys": [
+          "tasks",
+          "reports"
+        ],
+        "counts": {
+          "tasks": 0,
+          "reports": 0
+        }
+      },
+      "reports/inventory-summary?from=2026-11-01&to=2026-12-01": {
+        "status": 200,
+        "keys": [
+          "from",
+          "to",
+          "receivedCount",
+          "outboundCount",
+          "usedWaitingRepairCount",
+          "operations",
+          "activities",
+          "flow",
+          "stockTotal",
+          "stockComposition"
+        ],
+        "counts": {
+          "activities": 0,
+          "flow": 31,
+          "stockComposition": 0
+        }
+      }
+    }
+  },
+  {
+    "role": "SALE_STAFF",
+    "actualRole": "SALE_STAFF",
+    "loginStatus": 200,
+    "endpoints": {
+      "purchase-proposals": {
+        "status": 200,
+        "rows": 0
+      },
+      "batches": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/records": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "receiving/discrepancies": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/placement-tasks": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "instruments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "business-inventory/instrument-groups": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/sources": {
+        "status": 403
+      },
+      "accounting/entries": {
+        "status": 403
+      },
+      "accounting/payroll": {
+        "status": 403
+      },
+      "accounting/employees": {
+        "status": 403
+      },
+      "accounting/orders": {
+        "status": 403
+      },
+      "accounting/reports?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z": {
+        "status": 403
+      },
+      "inspections": {
+        "status": 403
+      },
+      "inspection-items": {
+        "status": 403
+      },
+      "business-inventory/stocktakes": {
+        "status": 403
+      },
+      "inventory/adjustments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "order-handovers": {
+        "status": 200,
+        "rows": 0
+      },
+      "outbound-orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "repair-orders": {
+        "status": 403
+      },
+      "inventory-audit-tasks": {
+        "status": 200,
+        "keys": [
+          "tasks",
+          "reports"
+        ],
+        "counts": {
+          "tasks": 0,
+          "reports": 0
+        }
+      },
+      "reports/inventory-summary?from=2026-11-01&to=2026-12-01": {
+        "status": 200,
+        "keys": [
+          "from",
+          "to",
+          "receivedCount",
+          "outboundCount",
+          "usedWaitingRepairCount",
+          "operations",
+          "activities",
+          "flow",
+          "stockTotal",
+          "stockComposition"
+        ],
+        "counts": {
+          "activities": 0,
+          "flow": 31,
+          "stockComposition": 0
+        }
+      }
+    }
+  },
+  {
+    "role": "BUSINESS_OWNER",
+    "actualRole": "BUSINESS_OWNER",
+    "loginStatus": 200,
+    "endpoints": {
+      "purchase-proposals": {
+        "status": 200,
+        "rows": 0
+      },
+      "batches": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/records": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "receiving/discrepancies": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/placement-tasks": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "instruments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "business-inventory/instrument-groups": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/sources": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/entries": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/payroll": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/employees": {
+        "status": 200,
+        "rows": 5
+      },
+      "accounting/orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/reports?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z": {
+        "status": 200,
+        "keys": [
+          "from",
+          "toExclusive",
+          "channels",
+          "total",
+          "cashIn",
+          "cashOut",
+          "missingHistoricalPrices"
+        ],
+        "counts": {
+          "channels": 4
+        }
+      },
+      "inspections": {
+        "status": 200,
+        "rows": 0
+      },
+      "inspection-items": {
+        "status": 200,
+        "rows": 0
+      },
+      "business-inventory/stocktakes": {
+        "status": 200,
+        "rows": 0
+      },
+      "inventory/adjustments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "order-handovers": {
+        "status": 200,
+        "rows": 0
+      },
+      "outbound-orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "repair-orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "inventory-audit-tasks": {
+        "status": 200,
+        "keys": [
+          "tasks",
+          "reports"
+        ],
+        "counts": {
+          "tasks": 0,
+          "reports": 0
+        }
+      },
+      "reports/inventory-summary?from=2026-11-01&to=2026-12-01": {
+        "status": 200,
+        "keys": [
+          "from",
+          "to",
+          "receivedCount",
+          "outboundCount",
+          "usedWaitingRepairCount",
+          "operations",
+          "activities",
+          "flow",
+          "stockTotal",
+          "stockComposition"
+        ],
+        "counts": {
+          "activities": 0,
+          "flow": 31,
+          "stockComposition": 0
+        }
+      }
+    }
+  },
+  {
+    "role": "REPAIR_TECHNICIAN",
+    "actualRole": "REPAIR_TECHNICIAN",
+    "loginStatus": 200,
+    "endpoints": {
+      "purchase-proposals": {
+        "status": 200,
+        "rows": 0
+      },
+      "batches": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/records": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "receiving/discrepancies": {
+        "status": 200,
+        "rows": 0
+      },
+      "receiving/placement-tasks": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "instruments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "business-inventory/instrument-groups": {
+        "status": 200,
+        "rows": 0
+      },
+      "accounting/sources": {
+        "status": 403
+      },
+      "accounting/entries": {
+        "status": 403
+      },
+      "accounting/payroll": {
+        "status": 403
+      },
+      "accounting/employees": {
+        "status": 403
+      },
+      "accounting/orders": {
+        "status": 403
+      },
+      "accounting/reports?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z": {
+        "status": 403
+      },
+      "inspections": {
+        "status": 200,
+        "rows": 0
+      },
+      "inspection-items": {
+        "status": 200,
+        "rows": 0
+      },
+      "business-inventory/stocktakes": {
+        "status": 403
+      },
+      "inventory/adjustments": {
+        "status": 200,
+        "keys": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ],
+        "counts": {
+          "items": 0
+        }
+      },
+      "order-handovers": {
+        "status": 200,
+        "rows": 0
+      },
+      "outbound-orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "repair-orders": {
+        "status": 200,
+        "rows": 0
+      },
+      "inventory-audit-tasks": {
+        "status": 200,
+        "keys": [
+          "tasks",
+          "reports"
+        ],
+        "counts": {
+          "tasks": 0,
+          "reports": 0
+        }
+      },
+      "reports/inventory-summary?from=2026-11-01&to=2026-12-01": {
+        "status": 200,
+        "keys": [
+          "from",
+          "to",
+          "receivedCount",
+          "outboundCount",
+          "usedWaitingRepairCount",
+          "operations",
+          "activities",
+          "flow",
+          "stockTotal",
+          "stockComposition"
+        ],
+        "counts": {
+          "activities": 0,
+          "flow": 31,
+          "stockComposition": 0
+        }
+      }
+    }
+  }
+]

@@ -6,11 +6,12 @@ import { getCurrentUser } from './authStorage';
 export const AUDIT_TASKS_KEY = 'pb_inventory_audit_tasks_v2';
 export const AUDIT_REPORTS_KEY = 'pb_inventory_audit_reports_v2';
 const URL = '/api/v1/inventory-audit-tasks';
-const LEGACY_QUEUE_KEY = 'pb_inventory_audit_pending_migration';
 let syncing = null;
 let cacheRevision = 0;
 const accountKey = () => String(getCurrentUser()?.userId ?? getCurrentUser()?.id ?? '');
 const cacheKey = key => key + ':' + accountKey();
+const normalizeInstrumentResults = (results = {}) => Object.fromEntries(Object.entries(results || {}).map(([key, result]) => [key,
+  result?.conditionStatus === 'lost' ? { ...result, conditionStatus: 'wrong_location' } : result]));
 const isOwner = () => ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(String(getCurrentUser()?.roleCode || getCurrentUser()?.role || '').toUpperCase());
 export const isAuditTaskAssignedToUser = (task, user) => {
   const id = user?.userId ?? user?.id;
@@ -18,18 +19,6 @@ export const isAuditTaskAssignedToUser = (task, user) => {
 };
 
 function saveServerData(tasks, reports) {
-  // Keep local-only tasks until their assigning Owner can publish them, even
-  // when a Staff account signs in first on the same browser.
-  const legacy = readStorage(AUDIT_TASKS_KEY).filter(t => !t.serverBacked && t.createdById != null);
-  if (legacy.length) {
-    const queue = readStorage(LEGACY_QUEUE_KEY);
-    for (const task of legacy) if (!queue.some(t => t.id === task.id)) queue.push(task);
-    localStorage.setItem(LEGACY_QUEUE_KEY, JSON.stringify(queue));
-    const oldReports = readStorage(AUDIT_REPORTS_KEY);
-    const queuedReports = readStorage(LEGACY_QUEUE_KEY + '_reports');
-    for (const report of oldReports) if (!queuedReports.some(r => r.id === report.id)) queuedReports.push(report);
-    localStorage.setItem(LEGACY_QUEUE_KEY + '_reports', JSON.stringify(queuedReports));
-  }
   const taskJson = JSON.stringify(tasks);
   const reportJson = JSON.stringify(reports);
   if (localStorage.getItem(cacheKey(AUDIT_TASKS_KEY)) === taskJson && localStorage.getItem(cacheKey(AUDIT_REPORTS_KEY)) === reportJson) return;
@@ -67,22 +56,10 @@ export const inventoryAuditService = {
     if (syncing?.account === account) return syncing.promise;
     const promise = (async () => {
       const revision = cacheRevision;
-      const legacyTasks = [...new Map([...readStorage(LEGACY_QUEUE_KEY), ...readStorage(AUDIT_TASKS_KEY)]
-        .filter(t => !t.serverBacked && String(t.createdById) === account).map(t => [t.id, t])).values()];
-      if (isOwner() && legacyTasks.length) {
-        const backupKey = 'pb_inventory_audit_legacy_backup_' + account;
-        const reports = [...new Map([...readStorage(LEGACY_QUEUE_KEY + '_reports'), ...readStorage(AUDIT_REPORTS_KEY)].map(r => [r.id, r])).values()];
-        if (!localStorage.getItem(backupKey)) localStorage.setItem(backupKey, JSON.stringify({ tasks: legacyTasks, reports }));
-        await axiosClient.post(URL + '/import', { tasks: legacyTasks, reports });
-      }
       const { data } = await axiosClient.get(URL);
       if (accountKey() !== account) return { tasks: [], reports: [] };
       if (cacheRevision !== revision) return { tasks: this.getTasks(), reports: this.getReports() };
       saveServerData(data.tasks, data.reports);
-      if (isOwner()) {
-        const ids = new Set(data.tasks.map(t => t.id));
-        localStorage.setItem(LEGACY_QUEUE_KEY, JSON.stringify(readStorage(LEGACY_QUEUE_KEY).filter(t => !ids.has(t.id))));
-      }
       return data;
     })();
     syncing = { account, promise };
@@ -135,6 +112,29 @@ export const inventoryAuditService = {
     return data;
   },
 
+  async requestDeadlineExtension(taskId, reason, draft = {}) {
+    const account = accountKey();
+    const { data } = await axiosClient.post(`${URL}/${encodeURIComponent(taskId)}/extension-request`, {
+      reason: reason.trim(), draft: { ...draft, instrumentResults: normalizeInstrumentResults(draft.instrumentResults) },
+    });
+    if (accountKey() === account) {
+      cacheRevision++;
+      saveServerData(this.getTasks().map(task => task.id === taskId ? data : task), this.getReports());
+    }
+    return data;
+  },
+
+  async rejectDeadlineExtension(taskId) {
+    const account = accountKey();
+    const { data } = await axiosClient.post(`${URL}/${encodeURIComponent(taskId)}/extension-request/reject`);
+    if (accountKey() === account) {
+      cacheRevision++;
+      saveServerData(this.getTasks().map(task => task.id === taskId ? data.task : task),
+        [data.report, ...this.getReports().filter(report => report.taskId !== taskId)]);
+    }
+    return data.task;
+  },
+
   // Start task by staff
   async startTask(taskId) {
     const task = this.getTaskById(taskId);
@@ -166,15 +166,18 @@ export const inventoryAuditService = {
     const damagedInstruments = [];
     const lostInstruments = [];
     const normalInstruments = [];
+    const misplacedInstruments = [];
+    const foundElsewhereInstruments = [];
+    const normalizedInstrumentResults = normalizeInstrumentResults(instrumentResults);
 
-    Object.entries(instrumentResults || {}).forEach(([instId, res]) => {
+    Object.entries(normalizedInstrumentResults).forEach(([instId, res]) => {
       const originalItem = (task.items || []).find((it) => String(it.instrumentId || it.id) === String(instId));
       const isNew = String(originalItem?.condition || '').toLowerCase() === 'new' || 
                     String(originalItem?.condition || '').toLowerCase().includes('mới');
-      const isLost = res.conditionStatus === 'lost';
+      const isMisplaced = res.conditionStatus === 'wrong_location';
       // Đàn cũ không có trường hợp bị hỏng
-      const isDamaged = !isLost && isNew && res.conditionStatus === 'damaged';
-      const safeConditionStatus = isLost ? 'lost' : (isDamaged ? 'damaged' : 'normal');
+      const isDamaged = isNew && res.conditionStatus === 'damaged';
+      const safeConditionStatus = isMisplaced ? 'wrong_location' : (isDamaged ? 'damaged' : 'normal');
 
       const itemDetail = {
         instrumentId: instId,
@@ -185,14 +188,16 @@ export const inventoryAuditService = {
         originalStatus: originalItem?.status || 'Available',
         conditionStatus: safeConditionStatus,
         isNewDamaged: isDamaged && isNew,
-        isLost,
+        isLost: false,
         note: res.note || '',
         locationCode: originalItem?.locationCode || '',
         rawItem: originalItem,
       };
 
-      if (isLost) {
-        lostInstruments.push(itemDetail);
+      if (isMisplaced && res.locationTrace?.enabled && res.locationTrace.outcome === 'found') {
+        foundElsewhereInstruments.push(itemDetail);
+      } else if (isMisplaced && !(res.locationTrace?.enabled && res.locationTrace.outcome === 'pending')) {
+        misplacedInstruments.push(itemDetail);
       } else if (isDamaged) {
         damagedInstruments.push(itemDetail);
       } else {
@@ -208,13 +213,17 @@ export const inventoryAuditService = {
       submittedBy: submitter,
       submittedAt: new Date().toISOString(),
       generalNote: (generalNote || '').trim(),
-      instrumentResults,
+      instrumentResults: normalizedInstrumentResults,
       containerResults,
       locationSummaries,
       findings: {
         damagedCount: damagedInstruments.length,
         newDamagedCount: damagedInstruments.filter((d) => d.isNewDamaged).length,
         lostCount: lostInstruments.length,
+        wrongLocationCount: misplacedInstruments.length,
+        wrongLocationInstruments: misplacedInstruments,
+        foundElsewhereCount: foundElsewhereInstruments.length,
+        foundElsewhereInstruments,
         damagedInstruments,
         lostInstruments,
       },
@@ -366,12 +375,13 @@ export const inventoryAuditService = {
   },
 
   // Manager requests recheck / rejects report
-  async rejectReport(taskId, reason = '') {
+  async rejectReport(taskId, reason = '', deadline) {
     const currentUser = getCurrentUser();
     const managerName = currentUser?.fullName || currentUser?.username || 'Quản lý kho';
 
     await this.updateTask(taskId, {
       status: 'rejected',
+      deadline,
       rejectedAt: new Date().toISOString(),
       rejectedBy: managerName,
       rejectionReason: (reason || '').trim() || 'Quản lý yêu cầu kiểm tra lại số liệu.',

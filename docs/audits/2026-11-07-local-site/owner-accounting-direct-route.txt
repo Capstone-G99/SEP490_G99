@@ -1,0 +1,79 @@
+- complementary:
+  - generic: PianoBeauty
+  - navigation:
+    - link "Thống kê":
+      - /url: /admin-dashboard
+      - generic: Thống kê
+    - link "Quản lý Danh mục":
+      - /url: /master-data
+      - generic: Quản lý Danh mục
+    - link "Quản lý nhà cung cấp":
+      - /url: /supplier-management
+      - generic: Quản lý nhà cung cấp
+    - generic: Quản lý nhập hàng
+    - generic: Quản lý xuất hàng
+    - generic: Quản lý kho
+    - generic: Kiểm kê kho hàng
+    - generic: Quản lý sửa chữa
+    - link "Báo cáo":
+      - /url: /report
+      - generic: Báo cáo
+  - button "Đăng xuất khỏi hệ thống":
+    - strong: Đăng xuất
+    - generic: Thoát khỏi hệ thống
+  - button "Thu gọn thanh điều hướng" [expanded]:
+- main:
+  - button "Đóng mở thanh điều hướng":
+  - button "Thông báo":
+    - generic: "25"
+  - button "Mở trang quản lý hồ sơ":
+    - generic: manager
+    - generic: BUSINESS_OWNER
+    - generic "Đang hoạt động"
+  - heading "Kế toán và báo cáo quản trị" [level=1]
+  - button "Làm mới"
+  - tablist:
+    - tab "Báo cáo"
+    - tab "Thu/chi" [active] [selected]
+    - tab "Lương"
+    - tab "Theo dõi đơn"
+  - generic "Thêm nguồn tiền"
+  - option "Tiền mặt" [selected]
+  - option "Ngân hàng"
+  - text: Nguồn tiền
+  - combobox "Nguồn tiền":
+    - option "Chọn nguồn" [selected]
+  - text: Nghiệp vụ
+  - combobox "Nghiệp vụ":
+    - option "Thu bán hàng" [selected]
+    - option "Hoàn tiền"
+    - option "Chi lương"
+    - option "Chi phí vận hành"
+    - option "Chi mua hàng"
+    - option "Thu/chi khác"
+  - text: Thu/chi
+  - combobox "Thu/chi":
+    - option "Thu" [selected]
+    - option "Chi"
+  - text: Số tiền
+  - spinbutton "Số tiền"
+  - text: Đơn xuất
+  - combobox "Đơn xuất":
+    - option "Chọn đơn" [selected]
+  - text: Ngày thu/chi
+  - textbox "Ngày thu/chi": 2026-11-08
+  - text: Nội dung
+  - textbox "Nội dung"
+  - button "Ghi nhận"
+  - table:
+    - rowgroup:
+      - row "Ngày Nguồn Nghiệp vụ Thu/chi Số tiền Nội dung":
+        - columnheader "Ngày"
+        - columnheader "Nguồn"
+        - columnheader "Nghiệp vụ"
+        - columnheader "Thu/chi"
+        - columnheader "Số tiền"
+        - columnheader "Nội dung"
+    - rowgroup
+- button "Copy element":
+- button "Collapse toolbar" [expanded]:

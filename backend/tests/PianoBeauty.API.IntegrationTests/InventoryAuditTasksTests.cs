@@ -20,7 +20,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
     private InventoryAuditTasksController Controller(long id, string role)
     {
-        var controller = new InventoryAuditTasksController(new InventoryAuditStore(db, new Environment { ContentRootPath = root }), db, new Actor(id));
+        var controller = new InventoryAuditTasksController(new InventoryAuditStore(db), db, new Actor(id));
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
         { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test")) } };
         return controller;
@@ -35,11 +35,16 @@ public sealed class InventoryAuditTasksTests : IDisposable
         db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 21, LocationCode = "A1-01", IsActive = true });
         await db.SaveChangesAsync();
     }
-    private static JsonObject Input() => JsonNode.Parse("""
-        {"staffId":"7","staffName":"Forged","deadline":"2026-10-30","title":"Kiểm kê A1",
+    private static JsonObject Input()
+    {
+        var input = JsonNode.Parse("""
+        {"staffId":"7","staffName":"Forged","title":"Kiểm kê A1",
          "selectedLocations":[{"locationId":21,"locationCode":"A1-01"}],
          "items":[{"type":"INSTRUMENT","instrumentId":20,"modelName":"U3","serialNumber":"123","condition":"New","locationId":21}]}
         """)!.AsObject();
+        input["deadline"] = DateTimeOffset.UtcNow.AddDays(1).ToString("O");
+        return input;
+    }
     private static JsonObject Task(IActionResult result) => Assert.IsType<JsonObject>(Assert.IsType<OkObjectResult>(result).Value);
     private static JsonObject Data(IActionResult result) => JsonSerializerNode(Assert.IsType<OkObjectResult>(result).Value);
     private static JsonObject JsonSerializerNode(object? value) => System.Text.Json.JsonSerializer.SerializeToNode(value, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!.AsObject();
@@ -105,7 +110,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         var id = await Assign();
         var input = JsonNode.Parse("""{"instrumentResults":{"20":{"conditionStatus":"normal"}}}""")!.AsObject();
         await Controller(7, "WAREHOUSE_STAFF").Submit(id, input);
-        await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "rejected", ["rejectionReason"] = "Kiểm lại" });
+        await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "rejected", ["rejectionReason"] = "Kiểm lại", ["deadline"] = DateTimeOffset.UtcNow.AddHours(1).ToString("O") });
         Task(await Controller(7, "WAREHOUSE_STAFF").Update(id, new() { ["status"] = "in_progress" }))["status"]!.ToString().Should().Be("in_progress");
         await Controller(7, "WAREHOUSE_STAFF").Submit(id, input);
         Data(await Controller(1, "BUSINESS_OWNER").GetAll())["reports"]!.AsArray().Should().ContainSingle();
@@ -177,7 +182,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         var first = Task(await staff.Submit(id, JsonNode.Parse("""
             {"instrumentResults":{"20":{"conditionStatus":"lost","note":"Không tìm thấy"}},"generalNote":"Lần đầu"}
             """)!.AsObject()));
-        await owner.Update(id, new() { ["status"] = "rejected", ["rejectionReason"] = "Kiểm tra vị trí bên cạnh" });
+        await owner.Update(id, new() { ["status"] = "rejected", ["rejectionReason"] = "Kiểm tra vị trí bên cạnh", ["deadline"] = DateTimeOffset.UtcNow.AddHours(1).ToString("O") });
         var second = Task(await staff.Submit(id, JsonNode.Parse("""
             {"instrumentResults":{"20":{"conditionStatus":"normal","note":"Đã tìm thấy"}},
              "previousReports":[{"id":"forged"}],"review":{"status":"approved"},"items":[]}
@@ -259,6 +264,446 @@ public sealed class InventoryAuditTasksTests : IDisposable
         var tasks = Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]!.AsArray();
         tasks.Should().ContainSingle();
         tasks[0]!["status"]!.ToString().Should().Be("approved");
+    }
+
+    [Fact]
+    public async Task TasksAndReportsAreStoredInDatabaseRows()
+    {
+        var id = await Assign();
+        var report = JsonNode.Parse("""{"instrumentResults":{"20":{"conditionStatus":"normal"}}}""")!.AsObject();
+        await Controller(7, "WAREHOUSE_STAFF").Submit(id, report);
+        db.ChangeTracker.Clear();
+        var row = await db.InventoryAuditTasks.SingleAsync();
+        row.TaskId.Should().Be(id);
+        row.StaffId.Should().Be(7);
+        row.CreatedById.Should().Be(1);
+        row.Status.Should().Be("submitted");
+        JsonNode.Parse(row.ReportsJson)!.AsArray().Should().ContainSingle();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["reports"]!.AsArray().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task EmptyDatabaseDoesNotReloadLegacyJsonFile()
+    {
+        await Assign();
+        Directory.CreateDirectory(Path.Combine(root, "App_Data"));
+        await File.WriteAllTextAsync(Path.Combine(root, "App_Data", "inventory-audit.json"),
+            """{"tasks":[{"id":"STALE-FILE","staffId":7,"createdById":1}],"reports":[]}""");
+        db.InventoryAuditTasks.RemoveRange(db.InventoryAuditTasks);
+        await db.SaveChangesAsync();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]!.AsArray().Should().BeEmpty();
+        (await db.Users.CountAsync()).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task TimestampDeadlineIsPersistedAndOverdueWithinTheSameDay()
+    {
+        await Seed();
+        var owner = Controller(1, "BUSINESS_OWNER");
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var input = Input();
+        input["deadline"] = deadline.ToString("O");
+        var task = Task(await owner.Create(input, default));
+        task["deadline"]!.ToString().Should().Be(deadline.ToString("O"));
+        (await db.InventoryAuditTasks.SingleAsync()).Deadline.Should().Be(deadline.UtcDateTime);
+        var listed = Data(await owner.GetAll())["tasks"]!.AsArray().Single()!;
+        listed["isOverdue"]!.GetValue<bool>().Should().BeTrue();
+        listed["status"]!.ToString().Should().Be("pending");
+    }
+
+    [Fact]
+    public async Task OwnerCanExtendDeadlineByMinutesAndHistoryRetainsTheTime()
+    {
+        await Seed();
+        var owner = Controller(1, "BUSINESS_OWNER");
+        var deadline = DateTimeOffset.UtcNow.AddHours(1);
+        var input = Input();
+        input["deadline"] = deadline.ToString("O");
+        var id = Task(await owner.Create(input, default))["id"]!.ToString();
+        var extended = deadline.AddMinutes(30);
+        var updated = Task(await owner.Update(id, new()
+        {
+            ["deadline"] = extended.ToString("O"), ["extensionReason"] = "Cần thêm thời gian kiểm đếm"
+        }));
+        DateTimeOffset.Parse(updated["deadline"]!.ToString()).Should().Be(extended);
+        (await db.InventoryAuditTasks.SingleAsync()).Deadline.Should().Be(extended.UtcDateTime);
+        var entry = updated["deadlineExtensions"]!.AsArray().Single()!;
+        DateTimeOffset.Parse(entry["oldDeadline"]!.ToString()).Should().Be(deadline);
+        DateTimeOffset.Parse(entry["newDeadline"]!.ToString()).Should().Be(extended);
+        var result = await owner.Update(id, new()
+        {
+            ["deadline"] = deadline.ToString("O"), ["extensionReason"] = "Lùi thời hạn"
+        });
+        Assert.IsType<ObjectResult>(result).StatusCode.Should().Be(400);
+        Assert.IsType<ForbidResult>(await Controller(7, "WAREHOUSE_STAFF").Update(id, new()
+        {
+            ["deadline"] = extended.AddMinutes(30).ToString("O"), ["extensionReason"] = "Không được phép"
+        }));
+    }
+
+    [Fact]
+    public async Task OverdueStaffMustRequestExtensionAndWaitForOwnerBeforeSubmitting()
+    {
+        await Seed();
+        var owner = Controller(1, "BUSINESS_OWNER");
+        var staff = Controller(7, "WAREHOUSE_STAFF");
+        var input = Input(); input["deadline"] = DateTimeOffset.UtcNow.AddMinutes(-5).ToString("O");
+        var id = Task(await owner.Create(input, default))["id"]!.ToString();
+        var report = JsonNode.Parse("""{"instrumentResults":{"20":{"conditionStatus":"normal"}}}""")!.AsObject();
+        Assert.IsType<ObjectResult>(await staff.Submit(id, report)).StatusCode.Should().Be(409);
+        var requested = Task(await staff.RequestExtension(id, new()
+        {
+            ["reason"] = "  Cần thêm thời gian đối chiếu số lượng  ", ["requestedById"] = 999
+        }));
+        requested["extensionRequest"]!["reason"]!.ToString().Should().Be("Cần thêm thời gian đối chiếu số lượng");
+        requested["extensionRequest"]!["requestedById"]!.GetValue<long>().Should().Be(7);
+        requested["extensionRequest"]!["requestedBy"]!.ToString().Should().Be("Staff");
+        requested["status"]!.ToString().Should().Be("pending");
+        var visible = Data(await owner.GetAll())["tasks"]!.AsArray().Single()!;
+        visible["extensionRequest"]!["status"]!.ToString().Should().Be("pending");
+        Assert.IsType<ObjectResult>(await staff.RequestExtension(id, new() { ["reason"] = "Gửi lại" })).StatusCode.Should().Be(409);
+        Assert.IsType<ObjectResult>(await staff.Submit(id, report)).StatusCode.Should().Be(409);
+        Data(await owner.GetAll())["reports"]!.AsArray().Should().BeEmpty();
+        var extended = Task(await owner.Update(id, new()
+        {
+            ["deadline"] = DateTimeOffset.UtcNow.AddHours(1).ToString("O"), ["extensionReason"] = "Đồng ý gia hạn"
+        }));
+        extended["extensionRequest"]!["status"]!.ToString().Should().Be("approved");
+        extended["deadlineExtensions"]![0]!["request"]!["requestedById"]!.GetValue<long>().Should().Be(7);
+        Task(await staff.Submit(id, report))["taskId"]!.ToString().Should().Be(id);
+        var saved = Data(await owner.GetAll())["tasks"]!.AsArray().Single()!;
+        saved["history"]!.AsArray().Select(e => e!["action"]!.ToString()).Should()
+            .Equal("assigned", "extension_requested", "deadline_extended", "submitted");
+    }
+
+    [Fact]
+    public async Task ExtensionRequestsRequireAssigneeOverdueTaskAndNonEmptyReason()
+    {
+        var id = await Assign();
+        var staff = Controller(7, "WAREHOUSE_STAFF");
+        Assert.IsType<ObjectResult>(await staff.RequestExtension(id, new() { ["reason"] = "Chưa tới hạn" })).StatusCode.Should().Be(409);
+        Assert.IsType<ForbidResult>(await Controller(8, "WAREHOUSE_STAFF").RequestExtension(id, new() { ["reason"] = "Khác nhân viên" }));
+        Assert.IsType<ForbidResult>(await Controller(1, "BUSINESS_OWNER").RequestExtension(id, new() { ["reason"] = "Owner" }));
+        var row = await db.InventoryAuditTasks.SingleAsync();
+        var task = JsonNode.Parse(row.TaskJson)!.AsObject();
+        task["deadline"] = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
+        row.TaskJson = task.ToJsonString();
+        await db.SaveChangesAsync();
+        foreach (var reason in new[] { "  ", new string('x', 501) })
+            Assert.IsType<ObjectResult>(await staff.RequestExtension(id, new() { ["reason"] = reason })).StatusCode.Should().Be(400);
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]![0]!["extensionRequest"].Should().BeNull();
+        foreach (var status in new[] { "submitted", "approved", "completed", "cancelled" })
+        {
+            task["status"] = status;
+            row.TaskJson = task.ToJsonString();
+            await db.SaveChangesAsync();
+            Assert.IsType<ObjectResult>(await staff.RequestExtension(id, new() { ["reason"] = "Không hợp lệ" })).StatusCode.Should().Be(409);
+        }
+    }
+
+    [Fact]
+    public async Task RejectingExtensionAutoSubmitsSavedPartialResultsOnceAndKeepsUncheckedItems()
+    {
+        await Seed();
+        var owner = Controller(1, "BUSINESS_OWNER");
+        var staff = Controller(7, "WAREHOUSE_STAFF");
+        var input = Input();
+        input["deadline"] = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
+        input["items"]!.AsArray().Add(new JsonObject { ["type"] = "INSTRUMENT", ["instrumentId"] = 21, ["locationId"] = 21 });
+        var id = Task(await owner.Create(input, default))["id"]!.ToString();
+        await staff.RequestExtension(id, JsonNode.Parse("""
+            {"reason":"Chưa kiểm xong","draft":{"instrumentResults":{"20":{"conditionStatus":"normal","note":"Đã kiểm"}},
+             "containerResults":{},"locationSummaries":{},"generalNote":"Đã kiểm một phần", "isPartial":false}}
+            """)!.AsObject());
+        Assert.IsType<ForbidResult>(await staff.RejectExtension(id));
+        var rejected = Data(await owner.RejectExtension(id));
+        var report = rejected["report"]!;
+        report["isPartial"]!.GetValue<bool>().Should().BeTrue();
+        report["instrumentResults"]!["20"]!["conditionStatus"]!.ToString().Should().Be("normal");
+        report["instrumentResults"]!["21"].Should().BeNull();
+        report["items"]!.AsArray().Should().HaveCount(2);
+        report["generalNote"]!.ToString().Should().Be("Đã kiểm một phần");
+        report["findings"]!["lostCount"]!.GetValue<int>().Should().Be(0);
+        report["submittedById"]!.GetValue<long>().Should().Be(7);
+        report["autoSubmittedByOwnerId"]!.GetValue<long>().Should().Be(1);
+        rejected["task"]!["status"]!.ToString().Should().Be("submitted");
+        rejected["task"]!["extensionRequest"]!["status"]!.ToString().Should().Be("rejected");
+        Assert.IsType<ObjectResult>(await owner.RejectExtension(id)).StatusCode.Should().Be(409);
+        Assert.IsType<ObjectResult>(await staff.Submit(id, new())).StatusCode.Should().Be(409);
+        var state = Data(await owner.GetAll());
+        state["reports"]!.AsArray().Should().ContainSingle();
+        state["tasks"]![0]!["history"]!.AsArray().Select(e => e!["action"]!.ToString()).Should()
+            .Equal("assigned", "extension_requested", "extension_rejected", "submitted");
+        Task(await owner.Update(id, new() { ["status"] = "approved" }))["status"]!.ToString().Should().Be("approved");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecheckUsesNewFutureDeadlineAndKeepsThePriorReportAndDeadline(bool previousDeadlineExpired)
+    {
+        var id = await Assign();
+        var staff = Controller(7, "WAREHOUSE_STAFF");
+        var owner = Controller(1, "BUSINESS_OWNER");
+        var input = JsonNode.Parse("""{"instrumentResults":{"20":{"conditionStatus":"normal"}}}""")!.AsObject();
+        await staff.Submit(id, input);
+        var row = await db.InventoryAuditTasks.SingleAsync();
+        var stored = JsonNode.Parse(row.TaskJson)!.AsObject();
+        var previousDeadline = previousDeadlineExpired ? DateTimeOffset.UtcNow.AddDays(-1).ToString("O") : stored["deadline"]!.ToString();
+        stored["deadline"] = previousDeadline;
+        row.TaskJson = stored.ToJsonString();
+        await db.SaveChangesAsync();
+        var deadline = DateTimeOffset.UtcNow.AddHours(1);
+        var task = Task(await owner.Update(id, new()
+        {
+            ["status"] = "rejected", ["rejectionReason"] = "Đối chiếu lại số lượng", ["deadline"] = deadline.ToString("O")
+        }));
+        task["status"]!.ToString().Should().Be("rejected");
+        task["isOverdue"]!.GetValue<bool>().Should().BeFalse();
+        DateTimeOffset.Parse(task["deadline"]!.ToString()).Should().Be(deadline);
+        (await db.InventoryAuditTasks.SingleAsync()).Deadline.Should().Be(deadline.UtcDateTime);
+        task["recheckRequests"]![0]!["oldDeadline"]!.ToString().Should().Be(previousDeadline);
+        task["recheckRequests"]![0]!["newDeadline"]!.ToString().Should().Be(deadline.ToUniversalTime().ToString("O"));
+        var staffTask = Data(await staff.GetAll())["tasks"]![0]!;
+        staffTask["isOverdue"]!.GetValue<bool>().Should().BeFalse();
+        var report = Data(await owner.GetAll())["reports"]![0]!;
+        report["review"]!["previousDeadline"]!.ToString().Should().Be(previousDeadline);
+        report["review"]!["note"]!.ToString().Should().Be("Đối chiếu lại số lượng");
+        await staff.Update(id, new() { ["status"] = "in_progress" });
+        var resubmitted = Task(await staff.Submit(id, input));
+        resubmitted["previousReports"]!.AsArray().Should().ContainSingle();
+        resubmitted["previousReports"]![0]!["review"]!["deadline"]!.ToString().Should().Be(deadline.ToUniversalTime().ToString("O"));
+    }
+
+    [Fact]
+    public async Task RecheckWithoutAValidFutureDeadlineDoesNotChangeSubmittedTaskOrReport()
+    {
+        var id = await Assign();
+        await Controller(7, "WAREHOUSE_STAFF").Submit(id, JsonNode.Parse("""{"instrumentResults":{"20":{"conditionStatus":"normal"}}}""")!.AsObject());
+        var owner = Controller(1, "BUSINESS_OWNER");
+        var previousDeadline = Data(await owner.GetAll())["tasks"]![0]!["deadline"]!.ToString();
+        foreach (var deadline in new string?[] { null, "invalid", DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O") })
+        {
+            var update = new JsonObject { ["status"] = "rejected", ["rejectionReason"] = "Kiểm kê lại" };
+            if (deadline != null) update["deadline"] = deadline;
+            Assert.IsType<ObjectResult>(await owner.Update(id, update)).StatusCode.Should().Be(400);
+        }
+        var state = Data(await owner.GetAll());
+        state["tasks"]![0]!["status"]!.ToString().Should().Be("submitted");
+        state["tasks"]![0]!["deadline"]!.ToString().Should().Be(previousDeadline);
+        state["tasks"]![0]!["recheckRequests"].Should().BeNull();
+        state["reports"]![0]!["review"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task WrongLocationIsRecordedSeparatelyAndApprovalDoesNotMarkThePianoLost()
+    {
+        var id = await Assign();
+        db.Instruments.Add(new Instrument { InstrumentId = 20, InventoryNumber = "INS-20", SerialNumber = "123",
+            Condition = "Used", Status = "Available", LocationId = 21 });
+        await db.SaveChangesAsync();
+        var report = Task(await Controller(7, "WAREHOUSE_STAFF").Submit(id, JsonNode.Parse("""
+            {"instrumentResults":{"20":{"conditionStatus":"wrong_location","note":"Đàn ở vị trí khác"}}}
+            """)!.AsObject()));
+        report["findings"]!["wrongLocationCount"]!.GetValue<int>().Should().Be(1);
+        report["findings"]!["wrongLocationInstruments"]![0]!["instrumentId"]!.GetValue<int>().Should().Be(20);
+        report["findings"]!["lostCount"]!.GetValue<int>().Should().Be(0);
+        report["findings"]!["lostInstruments"]!.AsArray().Should().BeEmpty();
+        await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "approved" });
+        var piano = await db.Instruments.SingleAsync();
+        piano.Status.Should().Be("Available");
+        piano.LocationId.Should().Be(21);
+        piano.Condition.Should().Be("Used");
+    }
+
+    private async Task<string> AssignTraceTask()
+    {
+        await Seed();
+        var origin = await db.WarehouseLocations.SingleAsync();
+        origin.Zone = "Khu Đàn cơ"; origin.Aisle = "Dãy A"; origin.Rack = "1";
+        db.WarehouseLocations.AddRange(
+            new WarehouseLocation { LocationId = 22, LocationCode = "TRACE-2", Zone = "Khu Đàn cơ", Aisle = "Dãy A", Rack = "2", IsActive = true },
+            new WarehouseLocation { LocationId = 23, LocationCode = "TRACE-3", Zone = "Khu Đàn cơ", Aisle = "Dãy A", Rack = "3", IsActive = true });
+        db.Brands.Add(new Brand { BrandId = 1, BrandName = "Yamaha" });
+        db.InstrumentTypes.Add(new InstrumentType { InstrumentTypeId = 1, TypeName = "Piano" });
+        db.InstrumentModels.Add(new InstrumentModel { ModelId = 1, BrandId = 1, InstrumentTypeId = 1, ModelName = "U3" });
+        foreach (var (id, locationId) in new[] { (20, 21), (30, 22), (40, 23) })
+            db.Instruments.Add(new Instrument { InstrumentId = id, InventoryNumber = $"INS-{id}", SerialNumber = $"SERIAL-{id}",
+                ModelId = 1, InstrumentTypeId = 1, Condition = "Used", Status = "Available", LocationId = locationId });
+        await db.SaveChangesAsync();
+        return Task(await Controller(1, "BUSINESS_OWNER").Create(Input(), default))["id"]!.ToString();
+    }
+
+    private static JsonObject TraceInput(bool found)
+    {
+        var input = JsonNode.Parse("""
+        {"instrumentResults":{"20":{"conditionStatus":"wrong_location","locationTrace":{"enabled":true,"outcome":"forged","steps":[
+          {"locationId":21,"locationLabel":"forged","observation":"instrument","observedInstrumentId":30,"observedSerialNumber":"forged"},
+          {"locationId":22,"observation":"instrument","observedInstrumentId":40},
+          {"locationId":23,"observation":"empty"}
+        ]}}}}
+        """)!.AsObject();
+        if (found)
+        {
+            var last = input["instrumentResults"]!["20"]!["locationTrace"]!["steps"]![2]!;
+            last["observation"] = "instrument";
+            last["observedInstrumentId"] = 20;
+        }
+        return input;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LocationTraceSavesObservationsAndOnlyUpdatesAllLocationsWhenOwnerApproves(bool found)
+    {
+        var id = await AssignTraceTask();
+        var input = TraceInput(found);
+        if (found) input["instrumentResults"]!["20"]!["conditionStatus"] = "lost";
+        var report = Task(await Controller(7, "WAREHOUSE_STAFF").Submit(id, input));
+        var trace = report["instrumentResults"]!["20"]!["locationTrace"]!;
+        trace["outcome"]!.ToString().Should().Be(found ? "found" : "not_found");
+        trace["steps"]!.AsArray().Should().HaveCount(3);
+        trace["steps"]![0]!["locationLabel"]!.ToString().Should().Be("Khu Đàn cơ › Dãy A › Ô 1");
+        trace["steps"]![0]!["observedSerialNumber"]!.ToString().Should().Be("SERIAL-30");
+        report["findings"]!["wrongLocationCount"]!.GetValue<int>().Should().Be(found ? 0 : 1);
+        report["findings"]!["foundElsewhereCount"]!.GetValue<int>().Should().Be(found ? 1 : 0);
+        report["findings"]!["lostCount"]!.GetValue<int>().Should().Be(0);
+        if (found) trace["foundLocationId"]!.GetValue<long>().Should().Be(23);
+        (await db.Instruments.OrderBy(i => i.InstrumentId).Select(i => i.LocationId).ToListAsync()).Should().Equal(21, 22, 23);
+        Task(await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "approved" }));
+        (await db.Instruments.OrderBy(i => i.InstrumentId).Select(i => i.LocationId).ToListAsync()).Should().Equal(found ? 23 : null, 21, 22);
+        (await db.Instruments.Select(i => i.Status).ToListAsync()).Should().OnlyContain(status => status == "Available");
+        var movements = await db.InventoryTransactions.OrderBy(t => t.InstrumentId).ToListAsync();
+        movements.Should().HaveCount(3);
+        movements.Select(t => t.FromLocationId).Should().Equal(21, 22, 23);
+        movements.Select(t => t.ToLocationId).Should().Equal(found ? 23 : null, 21, 22);
+        movements.Should().OnlyContain(t => t.PerformedBy == 1 && t.ReferenceType == "InventoryAudit" && t.Notes!.Contains(id));
+        movements[0].TransactionType.Should().Be(found ? "AuditLocationCorrection" : "AuditLocationUnconfirmed");
+        var stored = Data(await Controller(1, "BUSINESS_OWNER").GetAll());
+        var approved = stored["tasks"]!.AsArray().Single()!.AsObject();
+        var savedReport = stored["reports"]!.AsArray().Single()!.AsObject();
+        await new InventoryAuditStockUpdater(db).Apply(approved, savedReport, 1);
+        (await db.InventoryTransactions.CountAsync()).Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData("moved")]
+    [InlineData("occupied")]
+    [InlineData("inactive")]
+    [InlineData("conflicting-result")]
+    [InlineData("held")]
+    public async Task ApprovalRejectsStaleOrConflictingLocationChainsWithoutMovingAnyPiano(string scenario)
+    {
+        var id = await AssignTraceTask();
+        var report = Task(await Controller(7, "WAREHOUSE_STAFF").Submit(id, TraceInput(true)));
+        if (scenario == "moved") (await db.Instruments.FindAsync(20L))!.LocationId = 22;
+        if (scenario == "inactive") (await db.WarehouseLocations.FindAsync(23L))!.IsActive = false;
+        if (scenario == "occupied") db.Instruments.Add(new Instrument { InstrumentId = 50, InventoryNumber = "EXTRA", ModelId = 1,
+            InstrumentTypeId = 1, Condition = "Used", Status = "Available", LocationId = 23 });
+        if (scenario == "held") db.RepairOrders.Add(new RepairOrder { RepairOrderId = 1, InstrumentId = 30, TechnicianId = 7,
+            Status = "INSPECTING", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
+        if (scenario == "conflicting-result")
+        {
+            var row = await db.InventoryAuditTasks.SingleAsync();
+            var saved = JsonNode.Parse(row.ReportsJson)!.AsArray();
+            saved[0]!["items"]!.AsArray().Add(new JsonObject { ["type"] = "INSTRUMENT", ["instrumentId"] = 30, ["locationId"] = 22 });
+            saved[0]!["instrumentResults"]!["30"] = new JsonObject { ["conditionStatus"] = "normal" };
+            row.ReportsJson = saved.ToJsonString();
+        }
+        await db.SaveChangesAsync();
+        var before = await db.Instruments.OrderBy(i => i.InstrumentId).Select(i => i.LocationId).ToListAsync();
+        Assert.IsType<ObjectResult>(await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "approved" })).StatusCode.Should().Be(409);
+        db.ChangeTracker.Clear();
+        (await db.Instruments.OrderBy(i => i.InstrumentId).Select(i => i.LocationId).ToListAsync()).Should().Equal(before);
+        (await db.InventoryTransactions.CountAsync()).Should().Be(0);
+        (await db.InventoryAuditStockApplications.CountAsync()).Should().Be(0);
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]![0]!["status"]!.ToString().Should().Be("submitted");
+    }
+
+    [Fact]
+    public async Task TwoPianosSwappedBetweenOccupiedCellsAreCorrectedTogetherAndAppearInBothHistories()
+    {
+        var id = await AssignTraceTask();
+        var input = TraceInput(true);
+        var steps = input["instrumentResults"]!["20"]!["locationTrace"]!["steps"]!.AsArray();
+        steps.RemoveAt(2); steps[1]!["observedInstrumentId"] = 20;
+        Task(await Controller(7, "WAREHOUSE_STAFF").Submit(id, input));
+        Task(await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "approved" }));
+        (await db.Instruments.OrderBy(i => i.InstrumentId).Select(i => i.LocationId).ToListAsync()).Should().Equal(22, 21, 23);
+        foreach (var instrumentId in new[] { 20, 30 })
+        {
+            var history = await new InventoryAuditItemHistory(db).Read(new JsonObject { ["type"] = "INSTRUMENT", ["instrumentId"] = instrumentId }, default);
+            history.Events.Should().ContainSingle(e => e.Action == "AuditLocationCorrection" && e.Actor == "Owner"
+                && e.FromLocationId == (instrumentId == 20 ? 21 : 22) && e.ToLocationId == (instrumentId == 20 ? 22 : 21));
+        }
+        (await db.InventoryTransactions.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ApprovedLegacyTraceIsReconciledOnceWithoutReapplyingStockOrOverwritingLaterMovements()
+    {
+        var id = await AssignTraceTask();
+        Task(await Controller(7, "WAREHOUSE_STAFF").Submit(id, TraceInput(true)));
+        var row = await db.InventoryAuditTasks.SingleAsync();
+        var task = JsonNode.Parse(row.TaskJson)!.AsObject();
+        var report = JsonNode.Parse(row.ReportsJson)!.AsArray()[0]!.AsObject();
+        task["status"] = "approved"; task["stockAppliedAt"] = DateTime.UtcNow.ToString("O");
+        row.Status = "approved"; row.TaskJson = task.ToJsonString();
+        db.InventoryAuditStockApplications.Add(new InventoryAuditStockApplication { ReportId = report["id"]!.ToString(),
+            TaskId = id, AppliedBy = 1, AppliedAt = DateTime.UtcNow, ChangesJson = "[]" });
+        await db.SaveChangesAsync();
+        var updater = new InventoryAuditStockUpdater(db);
+        await updater.ReconcileApproved(new InventoryAuditStore(db), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        (await db.Instruments.OrderBy(i => i.InstrumentId).Select(i => i.LocationId).ToListAsync()).Should().Equal(23, 21, 22);
+        (await db.InventoryTransactions.CountAsync()).Should().Be(3);
+        (await db.Instruments.FindAsync(20L))!.LocationId = 99;
+        await db.SaveChangesAsync();
+        await updater.ReconcileApproved(new InventoryAuditStore(db), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        (await db.Instruments.FindAsync(20L))!.LocationId.Should().Be(99);
+        (await db.InventoryTransactions.CountAsync()).Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData("incomplete")]
+    [InlineData("unknown")]
+    [InlineData("wrong-location")]
+    [InlineData("duplicate")]
+    [InlineData("origin")]
+    public async Task InvalidLocationTraceCannotSubmitAReport(string scenario)
+    {
+        var id = await AssignTraceTask();
+        var input = TraceInput(true);
+        var steps = input["instrumentResults"]!["20"]!["locationTrace"]!["steps"]!.AsArray();
+        if (scenario == "incomplete") { steps.RemoveAt(2); steps[1]!["observation"] = ""; steps[1]!.AsObject().Remove("observedInstrumentId"); }
+        if (scenario == "unknown") steps[0]!["observedInstrumentId"] = 999;
+        if (scenario == "wrong-location") steps[1]!["locationId"] = 23;
+        if (scenario == "duplicate") steps[1]!["observedInstrumentId"] = 30;
+        if (scenario == "origin") steps[0]!["observedInstrumentId"] = 20;
+        Assert.IsType<ObjectResult>(await Controller(7, "WAREHOUSE_STAFF").Submit(id, input)).StatusCode.Should().Be(400);
+        var saved = Data(await Controller(1, "BUSINESS_OWNER").GetAll());
+        saved["reports"]!.AsArray().Should().BeEmpty();
+        saved["tasks"]![0]!["status"]!.ToString().Should().Be("pending");
+    }
+
+    [Fact]
+    public async Task PendingComparisonSurvivesExtensionAndAutomaticPartialSubmissionWithoutInventingMissingOutcome()
+    {
+        var id = await AssignTraceTask();
+        var input = TraceInput(false);
+        var steps = input["instrumentResults"]!["20"]!["locationTrace"]!["steps"]!.AsArray();
+        steps.RemoveAt(2); steps.RemoveAt(1);
+        var row = await db.InventoryAuditTasks.SingleAsync();
+        var task = JsonNode.Parse(row.TaskJson)!.AsObject();
+        task["deadline"] = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
+        row.TaskJson = task.ToJsonString();
+        await db.SaveChangesAsync();
+        var requested = Task(await Controller(7, "WAREHOUSE_STAFF").RequestExtension(id, new() { ["reason"] = "Đang đối chiếu", ["draft"] = input }));
+        requested["extensionRequest"]!["draft"]!["instrumentResults"]!["20"]!["locationTrace"]!["outcome"]!.ToString().Should().Be("pending");
+        var rejected = Data(await Controller(1, "BUSINESS_OWNER").RejectExtension(id));
+        rejected["report"]!["instrumentResults"]!["20"]!["locationTrace"]!["steps"]!.AsArray().Should().ContainSingle();
+        rejected["report"]!["findings"]!["wrongLocationCount"]!.GetValue<int>().Should().Be(0);
+        rejected["report"]!["findings"]!["foundElsewhereCount"]!.GetValue<int>().Should().Be(0);
     }
 
     public void Dispose() { db.Dispose(); if (Directory.Exists(root)) Directory.Delete(root, true); }

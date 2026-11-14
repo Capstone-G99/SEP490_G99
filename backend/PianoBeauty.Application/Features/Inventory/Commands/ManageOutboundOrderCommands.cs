@@ -291,6 +291,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 if (instrument is null) continue;
 
                 var currentLocationId = instrument.LocationId ?? pickedItem.FromLocationId;
+                pickedItem.FromLocationId = currentLocationId;
                 instrument.Status = "Reserved";
                 instrument.UpdatedAt = now;
                 var transaction = await _uow.InventoryTransactions.AddAsync(new InventoryTransaction
@@ -681,7 +682,15 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                         }
                     }
                     var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
-                    if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
+                    if (instrument is not null && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)
+                        && (!item.WasIssued || oldStatus == "PendingDispatch"))
+                    {
+                        item.Status = "restock_pending";
+                        instrument.Status = "AwaitingRestock";
+                        instrument.UpdatedAt = now;
+                        await _uow.Instruments.UpdateAsync(instrument, ct);
+                    }
+                    else if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
                     {
                         var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
                         instrument.Status = condNorm == "Unrepairable" ? "PendingDisposal" : (condNorm == "Used" ? "Out-for-repair" : "Available");
@@ -795,6 +804,10 @@ public sealed class ConfirmOutboundRestockCommandHandler : IRequestHandler<Confi
                 // location), but it must be returned to its original shelf/bin.
                 var currentLocationId = instrument.LocationId;
                 var returnLocationId = item.FromLocationId;
+                var returnLocation = await _uow.WarehouseLocations.GetByIdForUpdateAsync(returnLocationId, ct);
+                var occupied = await _uow.Instruments.GetOccupiedLocationIdsAsync([returnLocationId], instrument.InstrumentId, ct);
+                if (returnLocation?.IsActive != true || returnLocation.LocationType != "INSTRUMENT" || occupied?.Contains(returnLocationId) == true)
+                    throw new BusinessRuleException("Không thể xếp lại vì ô giữ chỗ đã ngừng hoạt động hoặc đang được dùng cho đàn khác.");
                 var condition = InventoryLifecycle.NormalizeCondition(instrument.Condition);
                 instrument.Status = condition == "Unrepairable" ? "PendingDisposal" : "Available";
                 instrument.LocationId = returnLocationId;

@@ -10,6 +10,21 @@ import './AfterSales.css';
 const list = value => Array.isArray(value) ? value : value?.items || [];
 const parse = value => { try { return typeof value === 'string' ? JSON.parse(value) : value; } catch { return null; } };
 const statuses = { Requested: 'Chờ nhận về kho', Received: 'Đã nhận · Chờ xử lý', Inspected: 'Đã kiểm tra' };
+const columns = {
+  order: 'Đơn xuất / Sản phẩm',
+  date: 'Ngày nhận hoàn',
+  status: 'Trạng thái / Vị trí',
+  reason: 'Lý do hoàn',
+  receipt: 'Phiếu nhập kho',
+};
+
+function ReturnCell({ field, children }) {
+  return <td role="cell" className={`return-receiving-${field}`}>
+    <span className="return-receiving-label" aria-hidden="true">{columns[field]}</span>
+    {children}
+  </td>;
+}
+
 export default function CustomerReturns() {
   const role = currentRole();
   const allowed = ['BUSINESS_OWNER', 'OWNER', 'ADMIN', 'ACCOUNTANT', 'WAREHOUSE_STAFF', 'STAFF'].includes(role);
@@ -49,16 +64,31 @@ export default function CustomerReturns() {
         </div>
         <div className="after-sales-results">Hiển thị {rows.length} / {data.rows.length} đàn hoàn</div>
       </div>
-      <div className="business-table"><table><thead><tr><th>Đơn xuất / Sản phẩm</th><th>Ngày nhận hoàn</th><th>Trạng thái / Vị trí</th><th>Lý do hoàn</th><th>Phiếu nhập kho</th></tr></thead><tbody>
-        {rows.map(row => <tr key={row.customerReturnId}>
-          <td><strong>{row.orderCode}</strong><div>{row.serialNumber || row.inventoryNumber}</div></td>
-          <td>{businessDate(row.receivedAt, true)}</td>
-          <td><span className={`after-sales-badge ${row.status === 'Inspected' ? 'done' : 'processing'}`}>{statuses[row.status] || row.status}</span><div>{row.location ? [row.location.zone, row.location.aisle, row.location.rack, row.location.locationCode].filter(Boolean).join(' / ') : 'Chưa xác định vị trí'}</div></td>
-          <td>{row.reason || '—'}</td>
-          <td>{row.receiptId ? <Link to={`/supplier-batch-management/receiving/${row.receiptId}`}>Xem phiếu nhập #{row.receiptId}</Link> : <span>Chưa có phiếu nhập</span>}</td>
-        </tr>)}
-        {!state.busy && !rows.length && <tr><td colSpan={5}>Chưa có hàng hoàn phù hợp. Hàng sẽ xuất hiện khi có ghi nhận nhận hoàn vào kho.</td></tr>}
-      </tbody></table></div>
+      <div className="business-table return-receiving-table">
+        <table role="table" aria-label="Danh sách đàn hoàn">
+          <thead role="rowgroup"><tr role="row">
+            {Object.entries(columns).map(([field, label]) => <th key={field} role="columnheader" scope="col">{label}</th>)}
+          </tr></thead>
+          <tbody role="rowgroup">
+            {rows.map(row => <tr role="row" key={row.customerReturnId}>
+              <ReturnCell field="order">
+                <strong>{row.orderCode}</strong>
+                <div className="return-receiving-secondary">{row.serialNumber || row.inventoryNumber}</div>
+              </ReturnCell>
+              <ReturnCell field="date">{businessDate(row.receivedAt, true)}</ReturnCell>
+              <ReturnCell field="status">
+                <span className={`after-sales-badge ${row.status === 'Inspected' ? 'done' : 'processing'}`}>{statuses[row.status] || row.status}</span>
+                <div className="return-receiving-secondary">{row.location ? [row.location.zone, row.location.aisle, row.location.rack, row.location.locationCode].filter(Boolean).join(' / ') : 'Chưa xác định vị trí'}</div>
+              </ReturnCell>
+              <ReturnCell field="reason">{row.reason || '—'}</ReturnCell>
+              <ReturnCell field="receipt">
+                {row.receiptId ? <Link to={`/supplier-batch-management/receiving/${row.receiptId}`}>Xem phiếu nhập #{row.receiptId}</Link> : <span>Chưa có phiếu nhập</span>}
+              </ReturnCell>
+            </tr>)}
+            {!state.busy && !rows.length && <tr role="row"><td role="cell" className="return-receiving-empty" colSpan={Object.keys(columns).length}>Chưa có hàng hoàn phù hợp. Hàng sẽ xuất hiện khi có ghi nhận nhận hoàn vào kho.</td></tr>}
+          </tbody>
+        </table>
+      </div>
     </>}
   </BusinessLayout>;
 }

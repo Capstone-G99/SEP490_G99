@@ -1,11 +1,15 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Receiving.Commands;
 using PianoBeauty.Application.Features.Receiving.DTOs;
 using PianoBeauty.Application.Features.Receiving.Queries;
+using PianoBeauty.Domain;
+using PianoBeauty.Infrastructure.Persistence;
+using System.Text.Json;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -50,13 +54,39 @@ public sealed class ReceivingController : ControllerBase
     [HttpGet("{id:long}")]
     [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetById(long id)
+    public async Task<IActionResult> GetById(long id, [FromServices] PianoBeautyDbContext db, CancellationToken ct)
     {
-        var result = await _mediator.Send(new GetReceivingRecordByIdQuery(id));
+        var result = await _mediator.Send(new GetReceivingRecordByIdQuery(id), ct);
+        if (!result.IsSuccess || result.Data is not { } detail)
+            return Failure(result.StatusCode, result.Error);
 
-        return result.IsSuccess
-            ? Ok(result.Data)
-            : Failure(result.StatusCode, result.Error);
+        if (!string.IsNullOrWhiteSpace(detail.InvoiceNo))
+        {
+            var invoice = await db.CommercialInvoices.AsNoTracking().FirstOrDefaultAsync(
+                i => i.InvoiceNo == detail.InvoiceNo && i.ReceivingRecordId == id, ct);
+            if (string.IsNullOrWhiteSpace(detail.SupplierName) && !string.IsNullOrWhiteSpace(invoice?.SellerName))
+                detail.SupplierName = invoice.SellerName.Trim();
+
+            if (invoice is not null && invoice.ReceivingCode == detail.ReceivingCode)
+                detail.CanRecoverInvoiceDeduction = InvoiceReceivingController.IsInterruptedDeduction(detail.Status, detail.BatchId, invoice)
+                    && !await db.WarehousePlacementTasks.AnyAsync(t => t.ReceivingRecordId == id, ct);
+            if (detail.Status == ReceivingRecordStatus.Completed && !string.IsNullOrWhiteSpace(invoice?.ReceivingRecordJson))
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(invoice.ReceivingRecordJson);
+                    if (document.RootElement.ValueKind == JsonValueKind.Object
+                        && document.RootElement.TryGetProperty("items", out var items)
+                        && items.ValueKind == JsonValueKind.Array)
+                        detail.Items = items.Deserialize<List<InvoiceReceivedItemDto>>(InvoiceReceivingController.SnapshotJson);
+                }
+                catch (JsonException)
+                {
+                    // A legacy snapshot can use a different shape; the base receipt remains available.
+                }
+            }
+        }
+        return Ok(detail);
     }
 
     /// <summary>UC-57 — creates a receiving record header; supports batch receiving.</summary>
@@ -71,6 +101,29 @@ public sealed class ReceivingController : ControllerBase
 
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
+    /// UC-57 (rollback) — xoá phiếu nhập còn ở trạng thái <c>Draft</c>.
+    ///
+    /// Dùng khi quá trình ghi nhận dòng nhập bị lỗi giữa chừng: header phiếu nhập
+    /// đã tạo nhưng chỉ một phần dòng nhập được ghi thành công. Endpoint này dọn
+    /// sạch phiếu nhập + toàn bộ dòng nhập của nó để Owner có thể tạo lại từ đầu
+    /// mà không bị vướng dữ liệu dang dở.
+    /// </summary>
+    [HttpDelete("{id:long}")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(long id)
+    {
+        var result = await _mediator.Send(new DeleteReceivingRecordCommand(id));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
             : Failure(result.StatusCode, result.Error);
     }
 
@@ -241,6 +294,50 @@ public sealed class ReceivingController : ControllerBase
         [FromBody] InspectReceivingRecordDto dto)
     {
         var result = await _mediator.Send(new InspectReceivingRecordCommand(id, dto));
+
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
+    /// UC-58A — creates and assigns a warehouse-placement task for this receiving
+    /// record. Every received instrument must already have an active target
+    /// <c>INSTRUMENT</c> location; the placement items are generated server-side.
+    /// </summary>
+    [HttpPost("{id:long}/placement-tasks")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(WarehousePlacementTaskDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CreatePlacementTask(
+        long id,
+        [FromBody] CreateWarehousePlacementTaskDto dto)
+    {
+        var result = await _mediator.Send(new CreateWarehousePlacementTaskCommand(id, dto));
+
+        return result.IsSuccess
+            ? StatusCode(result.StatusCode, result.Data)
+            : Failure(result.StatusCode, result.Error);
+    }
+
+    /// <summary>
+    /// UC-58A — Business Owner confirms the instruments physically entered the
+    /// warehouse. The receiving record moves to <c>Completed</c> and the linked
+    /// PO batch is closed.
+    /// </summary>
+    [HttpPost("{id:long}/confirm-warehouse-receipt")]
+    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ConfirmWarehouseReceipt(long id)
+    {
+        var result = await _mediator.Send(new ConfirmWarehouseReceiptCommand(id));
 
         return result.IsSuccess
             ? Ok(result.Data)

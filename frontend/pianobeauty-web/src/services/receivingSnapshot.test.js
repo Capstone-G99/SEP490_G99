@@ -54,6 +54,13 @@ test('accessory uses its own receipt location rather than its current warehouse 
   assert.equal(getReceivingLocation({ accessoryId: 6, locationId: 99 }, receipt).locationId, 13);
 });
 
+test('accessory receipt labels only show the zone, including older saved labels', () => {
+  const item = { category: 'ACCESSORY', locationId: 11 };
+  const locations = [{ locationId: 11, zone: 'Khu phụ kiện A', aisle: 'Dãy 1' }];
+  assert.equal(formatReceivingLocation(item, locations), 'Khu phụ kiện A');
+  assert.equal(formatReceivingLocation({ ...item, locationLabelAtReceiving: 'Khu phụ kiện B › Dãy 2 › Vị trí 1' }), 'Khu phụ kiện B');
+});
+
 test('legacy location falls back to invoice; missing history does not use the live location', () => {
   assert.equal(getReceivingLocation({ serialNumber: 'S20', locationId: 99 }, [],
     [{ serialNo: 'S20', locationId: 11 }]).locationId, 11);

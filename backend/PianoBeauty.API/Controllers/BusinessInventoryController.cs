@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -25,9 +26,7 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     public record OrderPriceLine(long OutboundOrderItemId, decimal Price);
     public record OrderPricingInput(string SalesChannel, List<OrderPriceLine> Items);
     public record MaterialUsageInput(int UsedQuantity);
-    public record SupplementPartInput(long SparePartId, int Quantity);
-    public record SupplementMaterialsInput(string Reason, List<SupplementPartInput> Items);
-    public record IssueMaterialsInput(List<RepairMaterialPick>? Picks = null);
+    public record IssueMaterialsInput(List<RepairMaterialPick>? Picks = null, string? OverrideReason = null);
     public record ReconcileLotInput(long SparePartId, long BatchItemId, string ContainerName, int Quantity, long LocationId, DateTime ReceivedAt);
 
     [HttpGet("part-lot-sources")]
@@ -71,15 +70,25 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     public async Task<IActionResult> IssueMaterials(long id, CancellationToken ct,
         [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] IssueMaterialsInput? input = null)
     {
+        var overrideReason = input?.OverrideReason?.Trim();
+        if (overrideReason != null && (overrideReason.Length is 0 or > 300 || input?.Picks is not { Count: > 0 }))
+            return BadRequest("Lý do đổi thùng hoặc số lượng phải có từ 1 đến 300 ký tự và đi kèm thùng đã chọn.");
+
         IActionResult? failure = null;
         try
         {
             await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            var order = await db.RepairOrders.SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
+                failure = null;
+                db.ChangeTracker.Clear();
+                await using var tx = db.Database.IsRelational()
+                    ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
+                    : await db.Database.BeginTransactionAsync(ct);
+                var order = await db.RepairOrders.Include(o => o.AssignmentItem).ThenInclude(item => item!.Assignment)
+                    .SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
             if (order is null) { failure = NotFound(); return; }
-            if (User.IsInRole("REPAIR_TECHNICIAN") && order.TechnicianId != actor.UserId) { failure = Forbid(); return; }
+            if (User.IsInRole("REPAIR_TECHNICIAN") && !order.IsAssignedTo(actor.UserId)) { failure = Forbid(); return; }
+            if (order.IsOverdue(DateTime.UtcNow)) { failure = Conflict(new { error = new { message = RepairOrder.OverdueMessage } }); return; }
             if (order.Status != "APPROVED" || order.IsMaterialsIssued) { failure = Conflict("Đơn chưa duyệt hoặc linh kiện đã bàn giao."); return; }
             var details = await db.RepairDetails.Where(d => d.RepairOrderId == id).OrderByDescending(d => d.RepairDetailId).ToListAsync(ct);
             var activeDetail = details.FirstOrDefault(d => d.Status == "APPROVED") ?? details.FirstOrDefault();
@@ -90,9 +99,21 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
                             && !db.RepairMaterialAllocations.Any(a => a.RepairPartId == p.RepairPartId))
                 .ToListAsync(ct);
 
-            if (input?.Picks != null && input.Picks.Any(p => !parts.Any(part => part.RepairPartId == p.RepairPartId)))
+            if (User.IsInRole("REPAIR_TECHNICIAN") && activeDetail?.RepairType == "REPAIRABLE"
+                && parts.Any(part => part.SparePartId.HasValue) && input?.Picks is not { Count: > 0 })
+            { failure = BadRequest("Vui lòng chọn vị trí và số lượng linh kiện cần lấy."); return; }
+            if (input?.Picks != null && input.Picks.Any(p => !parts.Any(part => part.SparePartId.HasValue && part.RepairPartId == p.RepairPartId)))
             { failure = BadRequest("Dòng soạn linh kiện không thuộc đợt sửa chữa hiện tại."); return; }
             foreach (var part in parts) await InventoryValuation.ConsumeAsync(db, part, ct, input?.Picks);
+            if (overrideReason != null)
+            {
+                db.BusinessAuditEntries.Add(new BusinessAuditEntry
+                {
+                    EntityType = "RepairOrder", EntityId = id, Action = "RepairMaterialPickOverride",
+                    PerformedBy = actor.UserId ?? order.TechnicianId,
+                    AfterValue = System.Text.Json.JsonSerializer.Serialize(new { Note = overrideReason })
+                });
+            }
             order.IsMaterialsIssued = true; order.MaterialsIssuedBy = actor.UserId; order.MaterialsIssuedAt = DateTime.UtcNow; order.UpdatedAt = DateTime.UtcNow;
                 await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
             });
@@ -102,49 +123,6 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
             return Conflict("Tồn kho linh kiện vừa thay đổi hoặc đơn này đã được người khác lấy linh kiện. Vui lòng tải lại và thử lại.");
         }
         return failure ?? Ok();
-    }
-
-    [HttpPost("repairs/{id:long}/supplement-materials")]
-    [Authorize(Roles = "REPAIR_TECHNICIAN,ADMIN")]
-    public async Task<IActionResult> SupplementMaterials(long id, SupplementMaterialsInput input, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 4000
-            || input.Items is not { Count: > 0 } || input.Items.Any(i => i.Quantity <= 0)
-            || input.Items.Select(i => i.SparePartId).Distinct().Count() != input.Items.Count)
-            return BadRequest("Nhập lý do và danh sách linh kiện bổ sung với số lượng nguyên dương; không lặp linh kiện.");
-        IActionResult? failure = null;
-        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            var order = await db.RepairOrders.SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
-            if (order == null) { failure = NotFound(); return; }
-            if (!User.IsInRole("ADMIN") && order.TechnicianId != actor.UserId) { failure = Forbid(); return; }
-            if (order.Status != "IN_PROGRESS") { failure = Conflict("Chỉ đề xuất bổ sung khi đơn đang sửa chữa và chưa có đề xuất chờ duyệt."); return; }
-            var partIds = input.Items.Select(i => i.SparePartId).ToList();
-            var parts = await db.SpareParts.Where(p => partIds.Contains(p.SparePartId)).ToDictionaryAsync(p => p.SparePartId, ct);
-            if (parts.Count != partIds.Count) { failure = BadRequest("Linh kiện được chọn không còn tồn tại."); return; }
-            var now = DateTime.UtcNow;
-            var detail = new RepairDetail { RepairOrderId = id, RepairType = "MATERIAL_SUPPLEMENT",
-                Description = input.Reason.Trim(), Status = "PENDING_REVIEW", CreatedAt = now, UpdatedAt = now };
-            foreach (var line in input.Items)
-            {
-                var part = parts[line.SparePartId];
-                db.RepairParts.Add(new RepairPart { RepairDetail = detail, SparePartId = part.SparePartId,
-                    PartName = part.PartName, Quantity = line.Quantity, UnitCost = part.UnitPrice,
-                    TotalCost = line.Quantity * part.UnitPrice, CreatedAt = now, UpdatedAt = now });
-            }
-            order.Status = "PENDING_REVIEW";
-            order.IsMaterialsIssued = false;
-            order.UpdatedAt = now;
-            db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "RepairOrder", EntityId = id,
-                Action = "RepairMaterialSupplement", PerformedBy = actor.UserId ?? order.TechnicianId, OccurredAt = now,
-                BeforeValue = "IN_PROGRESS", AfterValue = System.Text.Json.JsonSerializer.Serialize(new {
-                    Note = $"Đề xuất cấp thêm: {string.Join("; ", input.Items.Select(i => $"{parts[i.SparePartId].PartName} × {i.Quantity}"))}. Lý do: {input.Reason.Trim()}",
-                    Items = input.Items }) });
-            await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-        });
-        return failure ?? Ok(new { success = true });
     }
 
     [HttpGet("repairs/{id:long}/review")]
@@ -199,7 +177,10 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     {
         var onlyMine = User.IsInRole("REPAIR_TECHNICIAN");
         return Ok(await db.RepairMaterialAllocations.AsNoTracking()
-            .Where(a => (!onlyMine || a.RepairPart.RepairDetail.RepairOrder.TechnicianId == actor.UserId)
+            .Where(a => (!onlyMine || a.RepairPart.RepairDetail.RepairOrder.TechnicianId == actor.UserId
+                && (a.RepairPart.RepairDetail.RepairOrder.AssignmentItem == null
+                    || a.RepairPart.RepairDetail.RepairOrder.AssignmentItem.Assignment.UnassignedAt == null
+                    || RepairOrder.ClosedStatuses.Contains(a.RepairPart.RepairDetail.RepairOrder.Status)))
                 && (!repairOrderId.HasValue || a.RepairPart.RepairDetail.RepairOrderId == repairOrderId))
             .Select(a => new { a.RepairMaterialAllocationId, a.RepairPartId, a.RepairPart.RepairDetailId, a.RepairPart.RepairDetail.RepairOrderId,
                 a.SparePartLotId, a.Lot.SparePartId, a.Lot.LocationId, a.Lot.ReceivingQuantityEntryId,
@@ -218,38 +199,68 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var allocation = await db.RepairMaterialAllocations.Include(a => a.Lot).ThenInclude(l => l.SparePart)
-                .Include(a => a.RepairPart).ThenInclude(p => p.RepairDetail).ThenInclude(d => d.RepairOrder).SingleOrDefaultAsync(a => a.RepairMaterialAllocationId == id, ct);
+                .Include(a => a.RepairPart).ThenInclude(p => p.RepairDetail).ThenInclude(d => d.RepairOrder)
+                    .ThenInclude(o => o.AssignmentItem).ThenInclude(i => i!.Assignment)
+                .SingleOrDefaultAsync(a => a.RepairMaterialAllocationId == id, ct);
             if (allocation is null) { failure = NotFound(); return; }
-            if (!User.IsInRole("ADMIN") && allocation.RepairPart.RepairDetail.RepairOrder.TechnicianId != actor.UserId) { failure = Forbid(); return; }
-            if (allocation.UsedQuantity != null || allocation.RepairPart.RepairDetail.RepairOrder.Status is not ("IN_PROGRESS" or "PENDING_QA"))
+            var order = allocation.RepairPart.RepairDetail.RepairOrder;
+            if (User.IsInRole("REPAIR_TECHNICIAN") && !order.IsAssignedTo(actor.UserId)) { failure = Forbid(); return; }
+            if (User.IsInRole("REPAIR_TECHNICIAN") && order.IsOverdue(DateTime.UtcNow))
+            { failure = Conflict(new { error = new { message = RepairOrder.OverdueMessage } }); return; }
+            if (allocation.UsedQuantity != null || order.Status is not ("IN_PROGRESS" or "PENDING_QA"))
             { failure = Conflict("Đã chốt tiêu hao hoặc đơn không đang sửa."); return; }
             if (input.UsedQuantity < 0 || input.UsedQuantity > allocation.Quantity) { failure = BadRequest("Số lượng thực dùng vượt số bàn giao."); return; }
-            var before = System.Text.Json.JsonSerializer.Serialize(new { allocation.Quantity, allocation.UsedQuantity,
-                allocation.ReturnedQuantity, StockQuantity = allocation.Lot.SparePart.StockQuantity, allocation.Lot.RemainingQuantity });
-            allocation.UsedQuantity = input.UsedQuantity; allocation.ReturnedQuantity = allocation.Quantity - input.UsedQuantity; allocation.Revision++;
-            allocation.Lot.RemainingQuantity += allocation.ReturnedQuantity; allocation.Lot.Revision++;
-            allocation.Lot.SparePart.StockQuantity += allocation.ReturnedQuantity; allocation.Lot.SparePart.UpdatedAt = DateTime.UtcNow;
+            var now = DateTime.UtcNow;
+            RecordMaterialUsage(allocation, input.UsedQuantity, order, now);
             var other = await db.RepairMaterialAllocations.Where(a => a.RepairPartId == allocation.RepairPartId && a.RepairMaterialAllocationId != id).ToListAsync(ct);
-            var allAllocations = other.Concat(new[] { allocation }).ToList();
-            var totalUsed = allAllocations.Sum(a => a.UsedQuantity ?? a.Quantity);
-            var totalCost = allAllocations.Sum(a => (a.UsedQuantity ?? a.Quantity) * a.UnitCost);
-            allocation.RepairPart.Quantity = totalUsed;
-            allocation.RepairPart.TotalCost = totalCost;
-            allocation.RepairPart.UnitCost = totalUsed > 0 ? Math.Round(totalCost / totalUsed, 2) : 0;
-            allocation.RepairPart.UpdatedAt = DateTime.UtcNow;
-            db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "RepairOrder",
-                EntityId = allocation.RepairPart.RepairDetail.RepairOrderId, Action = "RepairMaterialUsage",
-                PerformedBy = actor.UserId ?? allocation.RepairPart.RepairDetail.RepairOrder.TechnicianId,
-                BeforeValue = before, AfterValue = System.Text.Json.JsonSerializer.Serialize(new {
-                    Note = $"{allocation.RepairPart.PartName}: đã nhận {allocation.Quantity}, thực dùng {allocation.UsedQuantity}, hoàn kho {allocation.ReturnedQuantity}. Thùng: {allocation.Lot.ContainerName}.",
-                    allocation.RepairMaterialAllocationId, allocation.RepairPartId, allocation.SparePartLotId,
-                    allocation.Lot.LocationId, allocation.Quantity, allocation.UsedQuantity, allocation.ReturnedQuantity,
-                    StockQuantity = allocation.Lot.SparePart.StockQuantity, allocation.Lot.RemainingQuantity }) });
+            UpdateMaterialTotals(allocation.RepairPart, other.Append(allocation), now);
             await db.SaveChangesAsync(ct);
-            await InventoryValuation.RecalculateCostAsync(db, allocation.RepairPart.RepairDetail.RepairOrder.InstrumentId, ct);
+            await InventoryValuation.RecalculateCostAsync(db, order.InstrumentId, ct);
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         });
         return failure ?? Ok();
+    }
+
+    private void RecordMaterialUsage(RepairMaterialAllocation allocation, int usedQuantity, RepairOrder order, DateTime now)
+    {
+        var lot = allocation.Lot;
+        var stock = lot.SparePart;
+        var before = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            allocation.Quantity, allocation.UsedQuantity, allocation.ReturnedQuantity, stock.StockQuantity, lot.RemainingQuantity
+        });
+        allocation.UsedQuantity = usedQuantity;
+        allocation.ReturnedQuantity = allocation.Quantity - usedQuantity;
+        allocation.Revision++;
+        if (allocation.ReturnedQuantity > 0)
+        {
+            lot.RemainingQuantity += allocation.ReturnedQuantity;
+            lot.Revision++;
+            stock.StockQuantity += allocation.ReturnedQuantity;
+            stock.UpdatedAt = now;
+        }
+        var note = $"{allocation.RepairPart.PartName}: đã nhận {allocation.Quantity}, thực dùng {allocation.UsedQuantity}, hoàn kho {allocation.ReturnedQuantity}. Thùng: {lot.ContainerName}.";
+        db.BusinessAuditEntries.Add(new BusinessAuditEntry
+        {
+            EntityType = "RepairOrder", EntityId = order.RepairOrderId, Action = "RepairMaterialUsage",
+            PerformedBy = actor.UserId ?? order.TechnicianId, OccurredAt = now, BeforeValue = before,
+            AfterValue = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Note = LimitAuditNote(note), allocation.RepairMaterialAllocationId, allocation.RepairPartId, allocation.SparePartLotId,
+                lot.LocationId, allocation.Quantity, allocation.UsedQuantity, allocation.ReturnedQuantity,
+                stock.StockQuantity, lot.RemainingQuantity
+            })
+        });
+    }
+
+    private static string LimitAuditNote(string note) => note.Length > 250 ? note[..250] + "…" : note;
+
+    private static void UpdateMaterialTotals(RepairPart part, IEnumerable<RepairMaterialAllocation> allocations, DateTime now)
+    {
+        part.Quantity = allocations.Sum(a => a.UsedQuantity ?? a.Quantity);
+        part.TotalCost = allocations.Sum(a => (a.UsedQuantity ?? a.Quantity) * a.UnitCost);
+        part.UnitCost = part.Quantity > 0 ? Math.Round(part.TotalCost / part.Quantity, 2) : 0;
+        part.UpdatedAt = now;
     }
 
     [HttpPut("orders/{id:long}/prices")]
@@ -347,8 +358,19 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
         if (instrument is null) return NotFound();
         if (input.EstimatedCost < 0 || string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 2000) return BadRequest("Báo cáo không hợp lệ.");
         if (instrument.Status is "Sold" or "Lost" or "Scrapped" or "Dispatching" or "Reserved" or "PendingDisposal") return Conflict("Nhạc cụ không ở trạng thái kiểm định.");
-        if (input.RepairOrderId.HasValue && !await db.RepairOrders.AnyAsync(o => o.RepairOrderId == input.RepairOrderId && o.InstrumentId == input.InstrumentId
-            && (o.TechnicianId == actor.UserId || User.IsInRole("ADMIN") || User.IsInRole("BUSINESS_OWNER") || User.IsInRole("MANAGER") || User.IsInRole("WAREHOUSE_MANAGER")) && o.Status != "COMPLETED" && o.Status != "CANCELLED", ct)) return BadRequest("Đơn sửa chữa không thuộc kỹ thuật viên/nhạc cụ này.");
+        if (input.RepairOrderId.HasValue)
+        {
+            var order = await db.RepairOrders.AsNoTracking().Include(o => o.AssignmentItem).ThenInclude(i => i!.Assignment)
+                .SingleOrDefaultAsync(o => o.RepairOrderId == input.RepairOrderId && o.InstrumentId == input.InstrumentId
+                && (o.TechnicianId == actor.UserId || User.IsInRole("ADMIN") || User.IsInRole("BUSINESS_OWNER") || User.IsInRole("MANAGER") || User.IsInRole("WAREHOUSE_MANAGER")) && o.Status != "COMPLETED" && o.Status != "CANCELLED", ct);
+            if (order is null) return BadRequest("Đơn sửa chữa không thuộc kỹ thuật viên/nhạc cụ này.");
+            if (User.IsInRole("REPAIR_TECHNICIAN"))
+            {
+                if (!order.IsAssignedTo(actor.UserId)) return Forbid();
+                if (order.IsOverdue(DateTime.UtcNow)) return Conflict(new { error = new { message = RepairOrder.OverdueMessage } });
+            }
+            if (input.IsUnrepairable && order.HasReworkRequest()) return Conflict(RepairOrder.ReworkUnrepairableMessage);
+        }
         
         var existing = await db.InstrumentAssessments.FirstOrDefaultAsync(a => a.InstrumentId == input.InstrumentId && a.Status == "Pending", ct);
         if (existing != null)
@@ -375,49 +397,78 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
         IActionResult? failure = null;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await using var tx = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct)
+                : await db.Database.BeginTransactionAsync(ct);
+            if (db.Database.IsRelational())
+                await db.InstrumentAssessments.FromSqlInterpolated($"""
+                    SELECT * FROM `InstrumentAssessments` WHERE `InstrumentAssessmentId` = {id} FOR UPDATE
+                    """).AsNoTracking().ToListAsync(ct);
             var assessment = await db.InstrumentAssessments.Include(a => a.Instrument).SingleOrDefaultAsync(a => a.InstrumentAssessmentId == id, ct);
             if (assessment is null) { failure = NotFound(); return; }
             if (assessment.Status != "Pending") { failure = Conflict("Báo cáo đã được duyệt."); return; }
             if (assessment.Instrument.Status is "Sold" or "Lost" or "Scrapped" or "Dispatching" or "Reserved") { failure = Conflict("Trạng thái nhạc cụ đã thay đổi."); return; }
+            var order = assessment.RepairOrderId.HasValue
+                ? await db.RepairOrders.FindAsync([assessment.RepairOrderId.Value], ct)
+                : null;
+            if (input.Approve && assessment.IsUnrepairable && order?.HasReworkRequest() == true)
+            {
+                failure = Conflict(RepairOrder.ReworkUnrepairableMessage);
+                return;
+            }
+            WarehouseLocation? liquidationLocation = null;
+            if (input.Approve && assessment.IsUnrepairable && order != null)
+            {
+                if (order.Status is "COMPLETED" or "CANCELLED" or "UNREPAIRABLE")
+                { failure = Conflict("Đơn sửa chữa đã kết thúc."); return; }
+                liquidationLocation = await InstrumentStorageAvailability.FindLiquidationDestination(db, assessment.Instrument, ct);
+                if (liquidationLocation == null)
+                { failure = Conflict("Chưa có vị trí thanh lý phù hợp. Hãy cấu hình hoặc giải phóng vị trí thanh lý trước khi duyệt."); return; }
+            }
             assessment.Status = input.Approve ? "Approved" : "Rejected"; assessment.ReviewedBy = actor.UserId; assessment.ReviewedAt = DateTime.UtcNow;
             if (input.Approve && assessment.IsUnrepairable)
             {
-                if (assessment.RepairOrderId.HasValue)
+                if (order != null)
                 {
-                    var order = await db.RepairOrders.FindAsync([assessment.RepairOrderId.Value], ct);
-                    if (order != null)
+                    var parts = await db.RepairParts.Where(p => p.RepairDetail.RepairOrderId == order.RepairOrderId).ToListAsync(ct);
+                    if ((order.Status is "IN_PROGRESS" or "PENDING_QA") && await db.RepairMaterialAllocations.AnyAsync(
+                        a => a.RepairPart.RepairDetail.RepairOrderId == order.RepairOrderId && a.UsedQuantity == null, ct))
+                    { failure = Conflict("Cần chốt thực dùng/hoàn dư trước khi duyệt không thể sửa."); return; }
+                    foreach (var part in parts) await InventoryValuation.RestoreAsync(db, part, ct);
+                    var instrument = assessment.Instrument;
+                    if (instrument.LocationId != liquidationLocation!.LocationId)
                     {
-                        var parts = await db.RepairParts.Where(p => p.RepairDetail.RepairOrderId == order.RepairOrderId).ToListAsync(ct);
-                        if ((order.Status is "IN_PROGRESS" or "PENDING_QA") && await db.RepairMaterialAllocations.AnyAsync(
-                            a => a.RepairPart.RepairDetail.RepairOrderId == order.RepairOrderId && a.UsedQuantity == null, ct))
-                        { failure = Conflict("Cần chốt thực dùng/hoàn dư trước khi duyệt không thể sửa."); return; }
-                        foreach (var part in parts) await InventoryValuation.RestoreAsync(db, part, ct);
-                        order.Status = "UNREPAIRABLE";
-                        order.Notes = (string.IsNullOrWhiteSpace(order.Notes) ? "" : order.Notes + "\n\n") +
-                            $"[Owner đã duyệt: Đàn không thể sửa chữa - Chuyển sang Chờ thanh lý] Lý do: {assessment.Reason}";
-                        order.UpdatedAt = DateTime.UtcNow;
-                        var inspectedDetail = await db.RepairDetails
-                            .Where(d => d.RepairOrderId == order.RepairOrderId)
-                            .OrderByDescending(d => d.RepairDetailId)
-                            .FirstOrDefaultAsync(ct);
-                        if (inspectedDetail != null)
+                        db.InventoryTransactions.Add(new InventoryTransaction
                         {
-                            inspectedDetail.Status = "COMPLETED";
-                            inspectedDetail.UpdatedAt = DateTime.UtcNow;
-                        }
+                            InstrumentId = instrument.InstrumentId, TransactionType = "RepairLiquidationTransfer",
+                            FromLocationId = instrument.LocationId, ToLocationId = liquidationLocation.LocationId,
+                            ReferenceType = "RepairOrder", ReferenceId = order.RepairOrderId, PerformedBy = order.TechnicianId,
+                            TransactionDate = DateTime.UtcNow, Notes = "Chuyển đàn vào khu thanh lý sau khi duyệt báo cáo không thể sửa chữa."
+                        });
+                        instrument.LocationId = liquidationLocation.LocationId;
+                    }
+                    order.Status = "UNREPAIRABLE";
+                    order.Notes = (string.IsNullOrWhiteSpace(order.Notes) ? "" : order.Notes + "\n\n") +
+                        $"[Owner đã duyệt: Đàn không thể sửa chữa - Chuyển sang Chờ thanh lý] Lý do: {assessment.Reason}";
+                    order.UpdatedAt = DateTime.UtcNow;
+                    var inspectedDetail = await db.RepairDetails
+                        .Where(d => d.RepairOrderId == order.RepairOrderId)
+                        .OrderByDescending(d => d.RepairDetailId)
+                        .FirstOrDefaultAsync(ct);
+                    if (inspectedDetail != null)
+                    {
+                        inspectedDetail.Status = "COMPLETED";
+                        inspectedDetail.UpdatedAt = DateTime.UtcNow;
                     }
                 }
                 assessment.Instrument.Condition = "Unrepairable"; assessment.Instrument.Status = "PendingDisposal";
-                if (assessment.RepairOrderId.HasValue && await db.RepairOrders.AnyAsync(r => r.RepairOrderId == assessment.RepairOrderId
-                    && r.Notes != null && r.Notes.Contains("[AFTER_SALES_RETURN:"), ct))
+                if (order?.Notes?.Contains("[AFTER_SALES_RETURN:", StringComparison.Ordinal) == true)
                     assessment.Instrument.Status = "PendingStorage";
                 assessment.Instrument.IsUnrepairableReported = false; assessment.Instrument.UpdatedAt = DateTime.UtcNow;
                 await InventoryValuation.AssignVersionAsync(db, assessment.Instrument, ct);
             }
             else if (!input.Approve && assessment.RepairOrderId.HasValue)
             {
-                var order = await db.RepairOrders.FindAsync([assessment.RepairOrderId.Value], ct);
                 if (order != null && order.Status == "PENDING_REVIEW")
                 {
                     order.Status = "INSPECTING";
@@ -460,6 +511,9 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
         {
             var order = await db.RepairOrders.Include(o => o.Instrument).SingleOrDefaultAsync(o => o.RepairOrderId == repairOrderId, ct);
             if (order is null) return NotFound("Không tìm thấy đơn sửa chữa.");
+            if (input.Approve && order.HasReworkRequest()) return Conflict(RepairOrder.ReworkUnrepairableMessage);
+            if (input.Approve && order.Status is ("COMPLETED" or "CANCELLED" or "UNREPAIRABLE"))
+                return Conflict("Đơn sửa chữa đã kết thúc.");
             assessment = new InstrumentAssessment
             {
                 InstrumentId = order.InstrumentId,

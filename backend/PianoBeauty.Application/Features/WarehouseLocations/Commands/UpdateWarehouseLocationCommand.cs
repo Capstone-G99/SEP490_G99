@@ -29,6 +29,12 @@ public class UpdateWarehouseLocationCommandHandler : IRequestHandler<UpdateWareh
         var locationType = string.Equals(request.Dto.LocationType, "SPARE_PART", StringComparison.OrdinalIgnoreCase)
             ? "SPARE_PART"
             : "INSTRUMENT";
+        if (!request.Dto.IsActive || locationType != "INSTRUMENT")
+        {
+            var holds = await _locationRepository.GetInstrumentHoldsAsync(cancellationToken);
+            if (holds?.ContainsKey(location.LocationId) == true)
+                return Result<WarehouseLocationDto>.Failure("Không thể ngừng sử dụng ô đang giữ chỗ cho đàn.", 409);
+        }
 
         location.LocationName = request.Dto.LocationName?.Trim();
         location.Description = request.Dto.Description?.Trim();

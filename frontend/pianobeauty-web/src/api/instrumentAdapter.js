@@ -1,4 +1,5 @@
 import warehouseTransferService from '../services/warehouseTransferService';
+import { REPAIR_WORKSPACE_NAMES } from '../utils/storageLocations';
 const statusLabels = {
   PendingDisposal: 'CHỜ THANH LÝ',
   PendingDisposalTransfer: 'CHỜ ĐIỀU CHUYỂN THANH LÝ',
@@ -6,6 +7,7 @@ const statusLabels = {
   'CHỜ ĐIỀU CHUYỂN THANH LÝ': 'CHỜ ĐIỀU CHUYỂN THANH LÝ',
   PendingInspection: 'CHỜ KIỂM ĐỊNH',
   PendingStorage: 'CHỜ STAFF CẤT HÀNG',
+  AwaitingRestock: 'CHỜ XẾP LẠI KHO',
   Available: 'CÓ SẴN',
   'Có sẵn': 'CÓ SẴN',
   Reserved: 'CHỜ XUẤT',
@@ -33,10 +35,19 @@ const normalizedStatusLabels = Object.fromEntries(
   Object.entries(statusLabels).map(([status, label]) => [status.toLowerCase(), label]),
 );
 
+export function getInstrumentStatusLabel(status, { sentenceCase = false } = {}) {
+  const label = normalizedStatusLabels[String(status || '').trim().toLowerCase()];
+  if (!label) return status;
+  return sentenceCase ? label.charAt(0) + label.slice(1).toLocaleLowerCase('vi-VN') : label;
+}
+
 export function toInstrumentView(item, catalogs) {
   const model = catalogs.models.find((entry) => entry.modelId === item.modelId);
   const brand = catalogs.brands.find((entry) => entry.brandId === model?.brandId);
   const location = catalogs.locations.find((entry) => entry.locationId === item.locationId);
+  const locationCode = location?.locationCode || item.locationCode || '';
+  const workspaceName = REPAIR_WORKSPACE_NAMES[locationCode];
+  const locationName = location?.locationName || item.locationName || workspaceName || '';
 
   const statusStr = String(item.status || '').trim().toLowerCase();
   const condStr = String(item.condition || '').trim().toLowerCase();
@@ -48,7 +59,7 @@ export function toInstrumentView(item, catalogs) {
 
   const isUnrepairable = condStr === 'unrepairable' || condStr === 'không thể sửa chữa';
 
-  let displayStatus = normalizedStatusLabels[statusStr] || item.status;
+  let displayStatus = getInstrumentStatusLabel(item.status);
   if (isRepaired) {
     displayStatus = 'ĐÃ SỬA CHỮA';
   } else if (isUnderRepair) {
@@ -107,9 +118,10 @@ export function toInstrumentView(item, catalogs) {
     condition: displayCondition,
     status: displayStatus,
     sellingPrice: item.sellingPrice,
-    location: (location?.rack ? (String(location.rack).startsWith('Ô') ? location.rack : ('Ô ' + location.rack)) : (location?.locationName || location?.locationCode || '')),
-    locationCode: location?.locationCode || '',
-    locationName: location?.locationName || '',
+    location: (location?.rack ? (String(location.rack).startsWith('Ô') ? location.rack : ('Ô ' + location.rack)) : (locationName || locationCode)),
+    locationCode,
+    locationName,
+    isRepairWorkspace: Boolean(workspaceName),
     locationObj: location || null,
     locationId: item.locationId,
     warehouseId: item.warehouseId,

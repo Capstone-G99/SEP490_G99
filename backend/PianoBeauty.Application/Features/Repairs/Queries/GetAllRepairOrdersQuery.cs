@@ -17,15 +17,18 @@ public sealed class GetAllRepairOrdersQueryHandler
     private readonly IRepairOrderRepository _repairOrderRepository;
     private readonly IOutboundOrderRepository _outboundOrderRepository;
     private readonly IOrderHandoverRepository _orderHandoverRepository;
+    private readonly IRepairDetailRepository _repairDetailRepository;
 
     public GetAllRepairOrdersQueryHandler(
         IRepairOrderRepository repairOrderRepository,
         IOutboundOrderRepository outboundOrderRepository,
-        IOrderHandoverRepository orderHandoverRepository)
+        IOrderHandoverRepository orderHandoverRepository,
+        IRepairDetailRepository repairDetailRepository)
     {
         _repairOrderRepository = repairOrderRepository;
         _outboundOrderRepository = outboundOrderRepository;
         _orderHandoverRepository = orderHandoverRepository;
+        _repairDetailRepository = repairDetailRepository;
     }
 
     public async Task<Result<IReadOnlyList<RepairOrderDto>>> Handle(
@@ -40,6 +43,9 @@ public sealed class GetAllRepairOrdersQueryHandler
                 : request.Status.Trim().ToUpperInvariant(),
             cancellationToken);
 
+        var reportTypes = await _repairDetailRepository.GetLatestTypesAsync(
+            orders.Where(order => order.Status is "APPROVED" or "PENDING_REVIEW")
+                .Select(order => order.RepairOrderId).ToArray(), cancellationToken);
         var outboundOrders = await _outboundOrderRepository.GetAllAsync(cancellationToken);
         var handovers = await _orderHandoverRepository.GetAllAsync(cancellationToken: cancellationToken);
         // Commands apply cancellation using material receipt, and preserve removed
@@ -56,10 +62,11 @@ public sealed class GetAllRepairOrdersQueryHandler
 
         return Result<IReadOnlyList<RepairOrderDto>>.Success(orders.Select(order =>
         {
+            var reportType = reportTypes.GetValueOrDefault(order.RepairOrderId);
             // Returned instruments use workshop repair and a separate storage task.
             // They must not be grouped with preparation for their original sale.
             if (order.Notes?.Contains("[AFTER_SALES_RETURN:", StringComparison.Ordinal) == true)
-                return RepairMappings.ToOrderDto(order);
+                return RepairMappings.ToOrderDto(order, latestRepairType: reportType);
             sources.TryGetValue(order.RepairOrderId, out var source);
             PianoBeauty.Domain.Entities.OrderHandover? handover = null;
             var isHandoverOrder = source != null
@@ -81,7 +88,8 @@ public sealed class GetAllRepairOrdersQueryHandler
             return RepairMappings.ToOrderDto(order,
                 sourceOutboundOrderId: source?.OutboundOrderId ?? handover?.OutboundOrderId,
                 sourceOutboundOrderCode: source?.OrderCode ?? handover?.OutboundOrder?.OrderCode,
-                sourceHandoverCode: isHandoverOrder ? handover!.HandoverCode : null);
+                sourceHandoverCode: isHandoverOrder ? handover!.HandoverCode : null,
+                latestRepairType: reportType);
         }).ToList());
     }
 }

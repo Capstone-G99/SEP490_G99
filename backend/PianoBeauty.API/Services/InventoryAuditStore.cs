@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -6,11 +7,10 @@ using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.Services;
 
-public sealed class InventoryAuditStore(PianoBeautyDbContext db, IWebHostEnvironment environment)
+public sealed class InventoryAuditStore(PianoBeautyDbContext db)
 {
+    // Requests use scoped DbContexts; serialize read/edit/save within this API.
     private static readonly SemaphoreSlim Gate = new(1, 1);
-    private const string StateKey = "inventory-audit";
-    private readonly string legacyPath = Path.Combine(environment.ContentRootPath, "App_Data", "inventory-audit.json");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public async Task<T> Access<T>(Func<InventoryAuditState, Task<T>> action, bool save = false)
@@ -18,35 +18,51 @@ public sealed class InventoryAuditStore(PianoBeautyDbContext db, IWebHostEnviron
         await Gate.WaitAsync();
         try
         {
-            var record = await db.OperationalStates.SingleOrDefaultAsync(x => x.StateKey == StateKey);
-            var state = record is not null
-                ? JsonSerializer.Deserialize<InventoryAuditState>(record.PayloadJson, Json) ?? new()
-                : File.Exists(legacyPath)
-                    ? JsonSerializer.Deserialize<InventoryAuditState>(await File.ReadAllTextAsync(legacyPath), Json) ?? new()
-                    : new InventoryAuditState();
-            var result = await action(state);
-            if (save || record is null)
+            var stored = await db.InventoryAuditTasks.AsNoTracking().ToListAsync();
+            var state = new InventoryAuditState();
+            foreach (var row in stored)
             {
-                if (record is null)
+                state.Tasks.Add(JsonNode.Parse(row.TaskJson)!.AsObject());
+                state.Reports.AddRange(JsonSerializer.Deserialize<List<JsonObject>>(row.ReportsJson, Json) ?? []);
+            }
+            var result = await action(state);
+            if (save)
+            {
+                // Stock approval can clear the shared change tracker, so track
+                // task rows only after the action has finished updating stock.
+                var rows = await db.InventoryAuditTasks.ToListAsync();
+                var ids = state.Tasks.Select(t => Text(t, "id")).ToHashSet();
+                db.InventoryAuditTasks.RemoveRange(rows.Where(r => !ids.Contains(r.TaskId)));
+                foreach (var task in state.Tasks)
                 {
-                    record = new OperationalState { StateKey = StateKey };
-                    db.OperationalStates.Add(record);
+                    var id = Text(task, "id");
+                    var row = rows.SingleOrDefault(r => r.TaskId == id);
+                    if (row is null)
+                    {
+                        row = new InventoryAuditTask { TaskId = id };
+                        db.InventoryAuditTasks.Add(row);
+                    }
+                    row.Title = Text(task, "title");
+                    row.StaffId = long.Parse(Text(task, "staffId"), CultureInfo.InvariantCulture);
+                    row.CreatedById = long.Parse(Text(task, "createdById"), CultureInfo.InvariantCulture);
+                    row.Status = Text(task, "status");
+                    row.Deadline = Date(task, "deadline");
+                    row.CreatedAt = Date(task, "createdAt");
+                    row.UpdatedAt = Date(task, "updatedAt");
+                    row.TaskJson = task.ToJsonString(Json);
+                    row.ReportsJson = JsonSerializer.Serialize(state.Reports.Where(r => Text(r, "taskId") == id), Json);
                 }
-                else if (db.Entry(record).State == EntityState.Detached)
-                {
-                    // Stock reconciliation deliberately clears its change tracker.
-                    // Reattach the state row before persisting the stamped report.
-                    db.OperationalStates.Attach(record);
-                }
-                record.PayloadJson = JsonSerializer.Serialize(state, Json);
-                record.Revision++;
-                record.UpdatedAt = DateTime.UtcNow;
                 await db.SaveChangesAsync();
             }
             return result;
         }
         finally { Gate.Release(); }
     }
+
+    private static string Text(JsonObject value, string key) => value[key]?.ToString() ?? "";
+    private static DateTime Date(JsonObject value, string key) => DateTime.TryParse(Text(value, key),
+        CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var date)
+        ? date : DateTime.UtcNow;
 }
 
 public sealed class InventoryAuditState

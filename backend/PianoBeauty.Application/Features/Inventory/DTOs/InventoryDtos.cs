@@ -194,12 +194,15 @@ public class InventoryTransactionDto
 
     public long? FromLocationId { get; set; }
     public string? FromLocationCode { get; set; }
+    public string? FromLocationLabel { get; set; }
     public long? ToLocationId { get; set; }
     public string? ToLocationCode { get; set; }
+    public string? ToLocationLabel { get; set; }
     public string? ReferenceType { get; set; }
     public long? ReferenceId { get; set; }
     public long PerformedBy { get; set; }
     public string? PerformedByUsername { get; set; }
+    public string? PerformedByFullName { get; set; }
     public DateTime TransactionDate { get; set; }
     public string? Notes { get; set; }
 }

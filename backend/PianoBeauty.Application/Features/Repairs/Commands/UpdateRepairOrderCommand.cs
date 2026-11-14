@@ -160,6 +160,8 @@ public sealed class UpdateRepairOrderCommandHandler
             startDate = DateTime.UtcNow;
         }
 
+        var hasReworkRequest = repairOrder.HasReworkRequest()
+            || (repairOrder.Status == "PENDING_QA" && nextStatus == "INSPECTING");
         repairOrder.TechnicianId = request.Dto.TechnicianId;
         repairOrder.Status = nextStatus;
         repairOrder.StartDate = startDate;
@@ -171,6 +173,9 @@ public sealed class UpdateRepairOrderCommandHandler
         foreach (var marker in cancellationMarkers)
             if (repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) != true)
                 repairOrder.Notes = $"{repairOrder.Notes}\n{marker}";
+
+        if (hasReworkRequest && !repairOrder.HasReworkRequest())
+            repairOrder.Notes = $"{repairOrder.Notes}\n{RepairOrder.ReworkRequestMarker}".Trim();
 
         if (nextStatus == "NOT_FOUND" && repairOrder.Notes?.Contains("[KHÔNG TÌM THẤY ĐÀN]", StringComparison.Ordinal) != true)
         {

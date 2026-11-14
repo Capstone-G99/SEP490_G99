@@ -1,4 +1,5 @@
 import { getExpectedQuantity, isInspectionResultValid } from "./inventoryInspectionRules.js";
+import { isInstrumentInspectionComplete } from './inventoryLocationTrace.js';
 
 const hasQuantity = value => value !== null && value !== undefined && String(value).trim() !== ''
   && Number.isFinite(Number(value)) && Number(value) >= 0;
@@ -11,7 +12,7 @@ export function getInventoryInspectionProgress(locations, instruments, container
     let total = 0, completed = 0;
     for (const item of location.instrumentItems || []) {
       total++; instrumentCount++;
-      if (['normal', 'damaged', 'lost'].includes(instruments[item.instrumentId || item.id]?.conditionStatus)) completed++;
+      if (isInstrumentInspectionComplete(instruments[item.instrumentId || item.id], item.instrumentId || item.id)) completed++;
     }
     for (const [items, isAccessory] of [[location.accessoryItems || [], true], [location.containerItems || [], false]]) {
       for (const item of items) {

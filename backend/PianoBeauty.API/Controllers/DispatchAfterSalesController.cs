@@ -32,6 +32,7 @@ public partial class DispatchOrdersController
         var ids = (data?["repairOrderIds"] as JsonArray)?.Select(n => JsonInteger(n)!.Value).ToList() ?? [];
         return Ok(await db.RepairOrders.AsNoTracking().Where(r => ids.Contains(r.RepairOrderId))
             .Select(r => new { r.RepairOrderId, r.InstrumentId, r.Status, r.Instrument.SerialNumber, r.Instrument.InventoryNumber,
+                r.Instrument.LocationId,
                 r.CompletionDate, r.UpdatedAt, ReportNotes = r.Notes,
                 Reports = db.RepairDetails.Where(d => d.RepairOrderId == r.RepairOrderId)
                     .OrderByDescending(d => d.RepairDetailId)
@@ -178,10 +179,22 @@ public partial class DispatchOrdersController
                 return Conflict("Chờ KTV hoàn tất xử lý tất cả đàn trước khi cất hàng.");
             if (input.Items == null || input.Items.Count != tasks.Count || input.Items.Select(i => i.InstrumentId).Distinct().Count() != tasks.Count)
                 return BadRequest("Chọn vị trí cất cho từng đàn, không trùng.");
-            if (input.Items.Select(i => i.LocationId).Distinct().Count() != tasks.Count)
+            var locationIds = input.Items.Select(i => i.LocationId).Distinct().ToList();
+            var locations = await db.WarehouseLocations.Where(l => locationIds.Contains(l.LocationId))
+                .ToDictionaryAsync(l => l.LocationId, token);
+            var alreadyInLiquidation = input.Items.Where(item =>
+                tasks.Any(task => task.InstrumentId == item.InstrumentId && task.Status == "UNREPAIRABLE")
+                && dispatch.OutboundOrder.Items.Any(outbound => outbound.InstrumentId == item.InstrumentId
+                    && outbound.Instrument.LocationId == item.LocationId)
+                && locations.TryGetValue(item.LocationId, out var location) && IsLiquidationLocation(location))
+                .Select(item => item.InstrumentId).ToHashSet();
+            if (input.Items.GroupBy(i => i.LocationId).Any(group => group.Count() > 1
+                && (!locations.TryGetValue(group.Key, out var location) || !string.IsNullOrWhiteSpace(location.Rack)
+                    || group.Any(item => !alreadyInLiquidation.Contains(item.InstrumentId)))))
                 return BadRequest("Mỗi ô chỉ cất một cây đàn. Chọn các ô trống khác nhau.");
             foreach (var target in input.Items.OrderBy(i => i.LocationId))
-                if (await InstrumentStorageAvailability.IsOccupied(db, target.LocationId, token))
+                if (!alreadyInLiquidation.Contains(target.InstrumentId)
+                    && await InstrumentStorageAvailability.IsOccupied(db, target.LocationId, token))
                     return Conflict("Vị trí cất đã có đàn hoặc đang được giữ chỗ nhập hàng. Làm mới và chọn ô trống khác.");
             var accessoryPlan = data["accessoryItems"] as JsonArray ?? new JsonArray();
             var accessoryInputs = input.Accessories ?? [];
@@ -220,7 +233,7 @@ public partial class DispatchOrdersController
             foreach (var task in tasks)
             {
                 var result = input.Items.SingleOrDefault(i => i.InstrumentId == task.InstrumentId);
-                var location = result == null ? null : await db.WarehouseLocations.SingleOrDefaultAsync(l => l.LocationId == result.LocationId, token);
+                var location = result == null ? null : locations.GetValueOrDefault(result.LocationId);
                 if (location?.IsActive != true || location.LocationType != "INSTRUMENT"
                     || (task.Status == "UNREPAIRABLE") != IsLiquidationLocation(location))
                     return BadRequest("Đàn sửa xong cất ngoài khu thanh lý; đàn không thể sửa cất vào khu thanh lý.");
@@ -228,9 +241,10 @@ public partial class DispatchOrdersController
                 var instrument = outboundItem.Instrument;
                 instrument.LocationId = location.LocationId; instrument.Condition = task.Status == "COMPLETED" ? "Repaired" : "Unrepairable";
                 instrument.Status = task.Status == "COMPLETED" ? "Available" : "PendingDisposal"; instrument.UpdatedAt = DateTime.UtcNow;
-                db.InventoryTransactions.Add(new InventoryTransaction { InstrumentId = instrument.InstrumentId, TransactionType = "ReturnStored",
-                    ToLocationId = location.LocationId, ReferenceType = "DispatchOrder", ReferenceId = id,
-                    PerformedBy = actor.UserId!.Value, TransactionDate = DateTime.UtcNow, Notes = "Staff xác nhận cất hàng hoàn sau sửa chữa." });
+                if (!alreadyInLiquidation.Contains(task.InstrumentId))
+                    db.InventoryTransactions.Add(new InventoryTransaction { InstrumentId = instrument.InstrumentId, TransactionType = "ReturnStored",
+                        ToLocationId = location.LocationId, ReferenceType = "DispatchOrder", ReferenceId = id,
+                        PerformedBy = actor.UserId!.Value, TransactionDate = DateTime.UtcNow, Notes = "Staff xác nhận cất hàng hoàn sau sửa chữa." });
                 var outboundItemId = outboundItem.OutboundOrderItemId;
                 var returned = await db.CustomerReturns.SingleAsync(r => r.OutboundOrderItemId == outboundItemId, token);
                 returned.Status = "Inspected"; returned.LocationId = location.LocationId;
