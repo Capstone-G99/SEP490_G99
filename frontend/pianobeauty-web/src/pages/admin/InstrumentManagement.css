@@ -2589,3 +2589,29 @@
 .im-meta-notes em {
   color: #475569;
 }
+
+.im-showroom-btn {
+  color: #047857;
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+}
+.im-showroom-btn:hover:not(:disabled) { color: #065f46; border-color: #34d399; background: #d1fae5; }
+.im-showroom-title { display: flex; align-items: center; gap: 8px; color: #047857; }
+
+.im-showroom-instrument {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid #d1fae5;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #475569;
+  font-size: 13px;
+}
+
+.im-showroom-instrument strong { color: #1e293b; font-size: 14px; }
+.im-showroom-label { display: block; margin-bottom: 6px; color: #334155; font-size: 13px; font-weight: 600; }
+.im-showroom-empty { margin: 8px 0 0; color: #b45309; font-size: 12px; line-height: 1.5; }
+.im-showroom-confirm-text { margin: 0; color: #334155; font-size: 14px; line-height: 1.5; }

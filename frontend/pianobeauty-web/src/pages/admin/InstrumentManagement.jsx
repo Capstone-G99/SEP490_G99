@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
 import instrumentService from "../../api/instrumentService";
+import inventoryService from "../../api/inventoryService";
 import repairService from "../../api/repairService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
 import { isEmptyInstrumentLocation } from "../../utils/storageLocations";
@@ -36,6 +37,7 @@ import {
   ArrowRight,
   Clock,
   Undo2,
+  Store,
 } from "lucide-react";
 import "./PersonnelManagement.css";
 import "./InstrumentManagement.css";
@@ -213,6 +215,7 @@ export default function InstrumentManagement() {
   const [selectedStaffId, setSelectedStaffId] = useState("");
   const [selectedLiquidationLocationId, setSelectedLiquidationLocationId] = useState("");
   const [liquidationNotes, setLiquidationNotes] = useState("");
+  const [isMovingToShowroom, setIsMovingToShowroom] = useState(false);
 
   const modelTabOptions = useMemo(() => catalogs.models
     .filter((model) => model.isActive !== false)
@@ -374,6 +377,8 @@ export default function InstrumentManagement() {
 
     const formatLocationObject = (loc) => {
       if (!loc) return "Chưa xếp vị trí";
+      const locationSearchText = normalizeLocationText([loc.zone, loc.locationCode, loc.locationName, loc.description].join(" "));
+      if (locationSearchText.includes("showroom") || locationSearchText.includes("trung bay")) return "Showroom";
       const zone = loc.zone || (loc.description?.includes("Đàn Cũ") ? "Khu vực Đàn Cũ" : (loc.description?.includes("Đàn Mới") ? "Khu vực Đàn Mới" : "Khu vực Kho"));
       const aisle = loc.aisle || "Dãy chung";
       const rack = loc.rack ? (String(loc.rack).startsWith("Ô") ? loc.rack : ('Ô ' + loc.rack)) : (loc.locationName || loc.locationCode || "");
@@ -418,10 +423,11 @@ export default function InstrumentManagement() {
         );
         if (t.transactionType === "TransferOut" && pairedTransfer) return;
         const isTransfer = ["TRANSFER", "TransferIn", "TransferOut"].includes(t.transactionType);
+        const isShowroomTransfer = normalizeLocationText(t.notes).includes("showroom");
         const fromLabel = getLocLabelByIdOrCode(t.fromLocationId || (t.transactionType === "TransferIn" ? pairedTransfer?.fromLocationId : null), t.fromLocationCode || pairedTransfer?.fromLocationCode);
         const toLabel = t.transactionType === "PickingCompleted"
           ? "Soạn hàng"
-          : getLocLabelByIdOrCode(t.toLocationId, t.toLocationCode);
+          : isShowroomTransfer ? "Showroom" : getLocLabelByIdOrCode(t.toLocationId, t.toLocationCode);
         events.push({
           id: 'api-' + t.inventoryTransactionId,
           date: new Date(t.transactionDate),
@@ -434,11 +440,11 @@ export default function InstrumentManagement() {
                 ? "Đã xếp lại vào kho"
                 : t.transactionType === "Adjustment"
                   ? "Điều chỉnh tồn kho"
-              : (isTransfer ? "Điều chuyển vị trí" : t.transactionType),
+              : isShowroomTransfer ? "Chuyển qua trưng bày Showroom" : (isTransfer ? "Điều chuyển vị trí" : t.transactionType),
           from: fromLabel,
           to: toLabel,
-          performedBy: t.performedByUsername || "Hệ thống",
-          notes: t.notes || "Giao dịch thay đổi vị trí kho",
+          performedBy: isShowroomTransfer ? "Owner" : (t.performedByUsername || "Hệ thống"),
+          notes: isShowroomTransfer ? null : (t.notes || "Giao dịch thay đổi vị trí kho"),
           isCurrent: false,
         });
       });
@@ -507,6 +513,11 @@ export default function InstrumentManagement() {
     const locId = item.locationId || item.raw?.locationId;
     const loc = item.locationObj || catalogs.locations.find((l) => Number(l.locationId) === Number(locId));
     if (!loc) return item.location || "Chưa xếp";
+    const locationSearchText = String([loc.zone, loc.locationCode, loc.locationName, loc.description].filter(Boolean).join(" "))
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    if (locationSearchText.includes("showroom") || locationSearchText.includes("trung bay")) return "Showroom";
     const rackStr = loc.rack ? (String(loc.rack).startsWith("Ô") ? loc.rack : ('Ô ' + loc.rack)) : "";
     if (loc.aisle && rackStr) return loc.aisle + ' › ' + rackStr;
     if (rackStr) return rackStr;
@@ -562,6 +573,10 @@ export default function InstrumentManagement() {
   const isLiquidationLocation = (location) => {
     const searchable = normalizeLocationText([getLocationZone(location), location.locationCode, location.locationName, location.description].join(" "));
     return searchable.includes("thanh ly") || searchable.includes("liquidation") || /^tl(?:-|$)/i.test(String(location.locationCode || ""));
+  };
+  const isShowroomLocation = (location) => {
+    const searchable = normalizeLocationText([getLocationZone(location), location.locationCode, location.locationName, location.description].join(" "));
+    return searchable.includes("showroom") || searchable.includes("trung bay");
   };
   const selectableLocations = useMemo(() => catalogs.locations.filter((location) => locationPickerPurpose === "filter"
     ? location.isActive !== false : isEmptyInstrumentLocation(location)), [catalogs.locations, locationPickerPurpose]);
@@ -944,6 +959,49 @@ export default function InstrumentManagement() {
   const isReservedForOutbound = (item) => {
     const status = String(item?.raw?.status || item?.status || '').trim().toLowerCase();
     return status === 'reserved' || status === 'chờ xuất';
+  };
+
+  const canMoveToShowroom = (item) => {
+    const condition = normalizeLocationText(item?.raw?.condition || item?.condition);
+    const status = normalizeLocationText(item?.raw?.status || item?.status);
+    return condition === "new"
+      || condition.includes("dan moi")
+      || condition === "repaired"
+      || condition.includes("da sua chua")
+      || status === "repaired"
+      || status.includes("da sua chua");
+  };
+
+  const isItemInShowroom = (item) => {
+    const locationId = item?.locationId || item?.raw?.locationId;
+    const location = item?.locationObj
+      || item?.raw?.location
+      || catalogs.locations.find((candidate) => Number(candidate.locationId) === Number(locationId));
+    return Boolean(location && isShowroomLocation(location));
+  };
+
+  const openShowroomModal = async (item) => {
+    setInventoryActionModal({ type: "showroom", item });
+  };
+
+  const handleMoveToShowroom = async () => {
+    const item = inventoryActionModal?.item;
+    if (!item) return;
+    setIsMovingToShowroom(true);
+    try {
+      await inventoryService.transferInstrument({
+        instrumentId: item.instrumentId,
+        toLocationId: 0,
+        notes: "Chuyển đàn qua trưng bày Showroom",
+      });
+      setInventoryActionModal(null);
+      showToast("Đã chuyển đàn qua trưng bày Showroom thành công.");
+      await loadData(page);
+    } catch (cause) {
+      showToast(apiErrorMessage(cause, "Không thể chuyển đàn qua Showroom."), true);
+    } finally {
+      setIsMovingToShowroom(false);
+    }
   };
 
   const groupedInstruments = useMemo(() => {
@@ -1428,6 +1486,17 @@ export default function InstrumentManagement() {
                                                 >
                                                   <Pencil size={16} />
                                                 </button>
+                                                {canMoveToShowroom(item) && !isItemInShowroom(item) && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => openShowroomModal(item)}
+                                                    className="im-icon-btn im-showroom-btn"
+                                                    disabled={isReservedForOutbound(item)}
+                                                    title={isReservedForOutbound(item) ? "Không thể chuyển đàn đang chờ xuất" : "Chuyển qua trưng bày Showroom"}
+                                                  >
+                                                    <Store size={16} />
+                                                  </button>
+                                                )}
                                                 {item.status === "CHỜ ĐIỀU CHUYỂN THANH LÝ" ||
                                                 item.raw?.status === "PendingDisposalTransfer" ||
                                                 Boolean(warehouseTransferService.getPendingTaskForInstrument?.(item.instrumentId)) ? (
@@ -1488,6 +1557,37 @@ export default function InstrumentManagement() {
           </div>
         </div>
       </main>
+
+      {inventoryActionModal?.type === "showroom" && (
+        <div className="im-modal-overlay" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !isMovingToShowroom) setInventoryActionModal(null);
+        }}>
+          <div className="im-modal im-action-modal" style={{ maxWidth: "520px" }} role="dialog" aria-modal="true" aria-labelledby="showroom-modal-title">
+            <div className="im-modal-header">
+              <h3 id="showroom-modal-title" className="im-modal-title im-showroom-title">
+                <Store size={20} /> Chuyển qua trưng bày Showroom
+              </h3>
+              <button type="button" className="im-close-btn" disabled={isMovingToShowroom} onClick={() => setInventoryActionModal(null)}><X size={20} /></button>
+            </div>
+            <div className="im-action-modal-body">
+              <div className="im-showroom-instrument">
+                <strong>{inventoryActionModal.item.brand} {inventoryActionModal.item.model}</strong>
+                <span>Serial: {inventoryActionModal.item.serial || "—"}</span>
+                <span>Vị trí hiện tại: {formatItemLocationLabel(inventoryActionModal.item)}</span>
+              </div>
+              <p className="im-showroom-confirm-text">
+                Xác nhận chuyển cây đàn này sang khu trưng bày Showroom?
+              </p>
+            </div>
+            <div className="im-modal-footer">
+              <button type="button" className="im-btn im-btn-secondary" disabled={isMovingToShowroom} onClick={() => setInventoryActionModal(null)}>Hủy</button>
+              <button type="button" className="im-btn im-btn-primary" disabled={isMovingToShowroom} onClick={handleMoveToShowroom}>
+                {isMovingToShowroom ? "Đang chuyển..." : "Xác nhận chuyển"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {inventoryActionModal?.type === "liquidation" && (
         <div className="im-modal-overlay" onMouseDown={(event) => {

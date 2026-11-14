@@ -78,14 +78,36 @@ public class TransferInventoryCommandHandler
                 $"Không thể chuyển nhạc cụ đang ở trạng thái '{instrument.Status}'", 409);
         }
 
+        var moveToShowroom = request.Dto.ToLocationId == 0;
+        WarehouseLocation? targetLocation;
+        if (moveToShowroom)
+        {
+            targetLocation = await _uow.WarehouseLocations.GetByCodeAsync("SHOWROOM");
+            if (targetLocation is null)
+            {
+                targetLocation = await _uow.WarehouseLocations.AddAsync(new WarehouseLocation
+                {
+                    LocationCode = "SHOWROOM",
+                    LocationName = "Showroom",
+                    LocationType = "INSTRUMENT",
+                    Zone = "Showroom",
+                    Description = "Khu vực trưng bày Showroom dùng chung",
+                    IsActive = true
+                });
+            }
+            request.Dto.ToLocationId = targetLocation.LocationId;
+        }
+        else
+        {
+            targetLocation = await _uow.WarehouseLocations.GetByIdAsync(request.Dto.ToLocationId);
+        }
+
         if (instrument.LocationId == request.Dto.ToLocationId)
         {
             return Result<TransferInventoryResultDto>.Failure(
                 "Nhạc cụ đã ở vị trí đích", 400);
         }
 
-        var targetLocation = await _uow.WarehouseLocations.GetByIdAsync(
-            request.Dto.ToLocationId);
         if (targetLocation is null)
         {
             return Result<TransferInventoryResultDto>.Failure(
@@ -150,16 +172,19 @@ public class TransferInventoryCommandHandler
                 return;
             }
 
-            var occupiedLocationIds = await _uow.Instruments.GetOccupiedLocationIdsAsync(
-                new[] { targetLocation.LocationId },
-                instrument.InstrumentId,
-                ct);
-            var options = await _uow.WarehouseLocations.GetWithCountAsync();
-            if (occupiedLocationIds.Contains(targetLocation.LocationId)
-                || options?.Any(o => o.Location.LocationId == targetLocation.LocationId && o.InstrumentCount > 0) == true)
+            if (!moveToShowroom)
             {
-                targetOccupied = true;
-                return;
+                var occupiedLocationIds = await _uow.Instruments.GetOccupiedLocationIdsAsync(
+                    new[] { targetLocation.LocationId },
+                    instrument.InstrumentId,
+                    ct);
+                var options = await _uow.WarehouseLocations.GetWithCountAsync();
+                if (occupiedLocationIds.Contains(targetLocation.LocationId)
+                    || options?.Any(o => o.Location.LocationId == targetLocation.LocationId && o.InstrumentCount > 0) == true)
+                {
+                    targetOccupied = true;
+                    return;
+                }
             }
 
             transferOut = await _uow.InventoryTransactions.AddAsync(new InventoryTransaction
@@ -236,7 +261,7 @@ public class TransferInventoryCommandValidator : AbstractValidator<TransferInven
             .GreaterThan(0).WithMessage("ID nhạc cụ không hợp lệ");
 
         RuleFor(x => x.Dto.ToLocationId)
-            .GreaterThan(0).WithMessage("ID vị trí kho đích không hợp lệ");
+            .GreaterThanOrEqualTo(0).WithMessage("ID vị trí kho đích không hợp lệ");
 
         RuleFor(x => x.Dto.Notes)
             .MaximumLength(1000).WithMessage("Ghi chú không được vượt quá 1000 ký tự");
