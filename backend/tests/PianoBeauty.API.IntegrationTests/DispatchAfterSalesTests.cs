@@ -41,7 +41,7 @@ public partial class BusinessOperationsTests
         await Save(db); return id;
     }
 
-    private static DispatchOrdersController.AssignReturnInput ReturnAssignment(int revision) => new(revision, 1, 2, 0,
+    private static DispatchOrdersController.AssignReturnInput ReturnAssignment(int revision) => new(revision, 1, 0,
         [new(1, "Store", 3), new(2, "Store", 4)]);
 
     [Fact]
@@ -51,7 +51,7 @@ public partial class BusinessOperationsTests
         var sale = As(new DispatchOrdersController(db, new Actor(3)), "SALE_STAFF");
         (await sale.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<OkObjectResult>();
         var owner = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
-        (await owner.AssignReturnedRepair(id, new(1, 1, 2, 3), default)).Should().BeOfType<BadRequestObjectResult>();
+        (await owner.AssignReturnedRepair(id, new(1, 1, 3), default)).Should().BeOfType<BadRequestObjectResult>();
         db.Instruments.Add(new Instrument { InventoryNumber = "BLOCKER", ModelId = 1, InstrumentTypeId = 1,
             Condition = "Unrepairable", Status = "PendingDisposal", LocationId = 3 });
         await Save(db);
@@ -75,7 +75,7 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database(); var id = await SeedAfterSales(db);
         var owner = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
-        (await owner.AssignReturnedRepair(id, new(0, 1, 2, 1), default)).Should().BeOfType<ConflictObjectResult>();
+        (await owner.AssignReturnedRepair(id, new(0, 1, 1), default)).Should().BeOfType<ConflictObjectResult>();
         var wrongRole = As(new DispatchOrdersController(db, new Actor(2)), "WAREHOUSE_STAFF");
         (await wrongRole.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<ForbidResult>();
         var sale = As(new DispatchOrdersController(db, new Actor(3)), "SALE_STAFF");

@@ -114,8 +114,6 @@ public sealed class DispatchOrderAutoCompletionService(
                         item.Instrument.Status = InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument.Condition) == "Unrepairable" ? "Scrapped" : "Sold";
                         item.Instrument.UpdatedAt = utcNow;
                     }
-                    var handover = await db.OrderHandovers.SingleOrDefaultAsync(h => h.OutboundOrderId == order.OutboundOrderId, ct);
-                    if (handover != null) { handover.Status = "COMPLETED"; handover.UpdatedAt = utcNow; }
                     db.BusinessAuditEntries.Add(new BusinessAuditEntry
                     {
                         EntityType = "DispatchOrder", EntityId = dispatch.DispatchOrderId, Action = "AutoCompleteAfter7Days",

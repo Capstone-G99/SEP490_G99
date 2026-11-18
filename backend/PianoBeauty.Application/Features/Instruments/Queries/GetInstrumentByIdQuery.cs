@@ -28,12 +28,9 @@ public class GetInstrumentByIdQueryHandler : IRequestHandler<GetInstrumentByIdQu
         {
             InstrumentId = instrument.InstrumentId,
             InventoryNumber = instrument.InventoryNumber,
-            BatchId = instrument.BatchId,
             InstrumentTypeId = instrument.InstrumentTypeId,
             ModelId = instrument.ModelId,
             SerialNumber = instrument.SerialNumber,
-            Color = instrument.Color,
-            Size = instrument.Size,
             Year = instrument.Year,
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,
@@ -60,11 +57,6 @@ public class GetInstrumentByIdQueryHandler : IRequestHandler<GetInstrumentByIdQu
                     BrandId = instrument.Model.Brand.BrandId,
                     BrandName = instrument.Model.Brand.BrandName
                 } : null
-            } : null,
-            Batch = instrument.Batch != null ? new BatchSummaryDto
-            {
-                BatchId = instrument.Batch.BatchId,
-                BatchCode = instrument.Batch.BatchCode
             } : null,
             Location = instrument.Location != null ? new LocationSummaryDto
             {

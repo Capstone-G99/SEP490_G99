@@ -6,12 +6,9 @@ namespace PianoBeauty.Domain.Entities
     {
         public long InstrumentId { get; set; }
         public string InventoryNumber { get; set; } = null!;
-        public long? BatchId { get; set; }
         public long InstrumentTypeId { get; set; }
         public long ModelId { get; set; }
         public string? SerialNumber { get; set; }
-        public string? Color { get; set; }
-        public string? Size { get; set; }
         public int? Year { get; set; }
         public string? Origin { get; set; }
         public string Condition { get; set; } = null!;
@@ -33,7 +30,6 @@ namespace PianoBeauty.Domain.Entities
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
 
-        public Batch? Batch { get; set; }
         public InstrumentType InstrumentType { get; set; } = null!;
         public InstrumentModel Model { get; set; } = null!;
         public WarehouseLocation? Location { get; set; }

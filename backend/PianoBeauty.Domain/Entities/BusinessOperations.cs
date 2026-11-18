@@ -20,7 +20,6 @@ public class SparePartLot
 {
     public long SparePartLotId { get; set; }
     public long SparePartId { get; set; }
-    public long? BatchItemId { get; set; }
     public long? ReceivingQuantityEntryId { get; set; }
     public string ContainerName { get; set; } = "";
     public decimal UnitCost { get; set; }
@@ -30,7 +29,7 @@ public class SparePartLot
     public DateTime ReceivedAt { get; set; }
     public int Revision { get; set; }
     public SparePart SparePart { get; set; } = null!;
-    public BatchItem? BatchItem { get; set; }
+    public ReceivingQuantityEntry? ReceivingQuantityEntry { get; set; }
 }
 
 public class RepairMaterialAllocation

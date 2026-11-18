@@ -10,7 +10,13 @@ public sealed class UpdateOutboundOrderCommandHandlerTests
     private readonly Mock<IUnitOfWork> _uow = new();
     private readonly Mock<IOutboundOrderRepository> _orders = new();
 
-    public UpdateOutboundOrderCommandHandlerTests() => _uow.SetupGet(x => x.OutboundOrders).Returns(_orders.Object);
+    public UpdateOutboundOrderCommandHandlerTests()
+    {
+        _uow.SetupGet(x => x.OutboundOrders).Returns(_orders.Object);
+        _uow.Setup(x => x.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<CancellationToken, Task>, CancellationToken>((action, token) => action(token));
+    }
 
     [Fact]
     public async Task Handle_WhenOrderDoesNotExist_ReturnsNotFound()
@@ -36,7 +42,6 @@ public sealed class UpdateOutboundOrderCommandHandlerTests
     }
 
     [Theory]
-    [InlineData("PendingDispatch")]
     [InlineData("Dispatched")]
     [InlineData("Completed")]
     [InlineData("Failed")]
@@ -52,6 +57,43 @@ public sealed class UpdateOutboundOrderCommandHandlerTests
 
         result.StatusCode.Should().Be(409);
         _orders.Verify(x => x.UpdateAsync(It.IsAny<OutboundOrder>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenUnassignedOrderIsAlreadyWaitingPicking_AllowsSaleContentUpdate()
+    {
+        var order = Order();
+        order.Status = "Assigned";
+        order.AssignedTo = null;
+        _orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        _orders.Setup(x => x.CodeExistsAsync("PXK-NEW", 1, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        var dto = Dto();
+        dto.AssignedTo = null;
+        dto.CustomerName = "Khách hàng cập nhật";
+        var result = await new UpdateOutboundOrderCommandHandler(_uow.Object).Handle(new(1, dto), default);
+
+        result.IsSuccess.Should().BeTrue();
+        order.AssignedTo.Should().BeNull();
+        _orders.Verify(x => x.UpdateAsync(order, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenOrderIsPendingDispatch_KeepsPendingDispatchAfterSaleEdit()
+    {
+        var order = Order();
+        order.Status = "PendingDispatch";
+        order.DispatchOrder = new DispatchOrder { DispatchOrderId = 7, OutboundOrderId = order.OutboundOrderId };
+        _orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        _orders.Setup(x => x.CodeExistsAsync("PXK-NEW", 1, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        var dto = Dto();
+        dto.Status = "PendingDispatch";
+        dto.CustomerName = "Khách hàng cập nhật";
+        var result = await new UpdateOutboundOrderCommandHandler(_uow.Object).Handle(new(1, dto), default);
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be("PendingDispatch");
     }
 
     private static UpdateOutboundOrderDto Dto() => new()

@@ -16,6 +16,7 @@ function createService(overrides = {}) {
     instrumentTypeService: collection,
     receivingService: { getAll: async () => ({ items: [{ receivingRecordId: 1 }], total: 42 }) },
     sparePartPurchaseService: { getCount: async () => 203 },
+    outboundOrderService: { getOrders: async () => [{ outboundOrderId: 1 }] },
     ...overrides,
   };
   return vm.runInNewContext(source, context);
@@ -25,26 +26,49 @@ test('statistics combine both receipt totals, including purchases beyond the lis
   const result = await createService().getStatistics();
   assert.equal(result.receivingTotal, 245);
   assert.equal(result.instruments.length, 2);
+  assert.equal(result.outboundOrders.length, 1);
+  assert.equal(result.outboundOrdersAvailable, true);
 });
 
-test('a failed receipt request cannot silently become a zero total', async () => {
+test('a failed outbound request does not hide the core statistics', async () => {
+  const result = await createService({
+    outboundOrderService: { getOrders: async () => { throw new Error('Outbound API unavailable'); } },
+  }).getStatistics();
+
+  assert.equal(result.instruments.length, 2);
+  assert.equal(result.receivingTotal, 245);
+  assert.equal(result.outboundOrders, null);
+  assert.equal(result.outboundOrdersAvailable, false);
+});
+
+test('a failed receipt counter does not hide inventory or silently become zero', async () => {
   const failure = new Error('Receipt API unavailable');
-  await assert.rejects(createService({ receivingService: { getAll: async () => { throw failure; } } }).getStatistics(),
-    error => error === failure);
-  await assert.rejects(createService({ sparePartPurchaseService: { getCount: async () => { throw failure; } } }).getStatistics(),
-    error => error === failure);
+  for (const override of [
+    { receivingService: { getAll: async () => { throw failure; } } },
+    { sparePartPurchaseService: { getCount: async () => { throw failure; } } },
+  ]) {
+    const result = await createService(override).getStatistics();
+    assert.equal(result.instruments.length, 2);
+    assert.equal(result.receivingTotal, null);
+    assert.equal(result.receivingTotalAvailable, false);
+  }
 });
 
-test('empty data is successful but failure of any required source remains an error', async () => {
+test('empty data is successful and failed reference data falls back to empty collections', async () => {
   const empty = await createService({ instrumentService: { getEveryItem: async () => [] },
     receivingService: { getAll: async () => ({ items: [], total: 0 }) },
     sparePartPurchaseService: { getCount: async () => 0 } }).getStatistics();
   assert.equal(empty.instruments.length, 0);
   assert.equal(empty.receivingTotal, 0);
   for (const name of ['brandService', 'instrumentModelService', 'instrumentTypeService']) {
-    await assert.rejects(createService({ [name]: { getAll: async () => { throw new Error(name); } } }).getStatistics(),
-      { message: name });
+    const result = await createService({ [name]: { getAll: async () => { throw new Error(name); } } }).getStatistics();
+    const property = { brandService: 'brands', instrumentModelService: 'models', instrumentTypeService: 'types' }[name];
+    assert.equal(result.instruments.length, 2);
+    assert.equal(result[property].length, 0);
   }
+});
+
+test('inventory failure remains a page-level error', async () => {
   await assert.rejects(createService({ instrumentService: { getEveryItem: async () => { throw new Error('Inventory unavailable'); } } }).getStatistics(),
     { message: 'Inventory unavailable' });
 });

@@ -41,7 +41,7 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
             code = $"BG-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
         }
 
-        if (await _uow.OrderHandovers.CodeExistsAsync(code, cancellationToken: cancellationToken))
+        if (await _uow.OutboundOrders.CodeExistsAsync($"PXK-{code}", cancellationToken: cancellationToken))
             return Result<OrderHandoverSummaryDto>.Failure($"Mã đơn bàn giao '{code}' đã tồn tại", 409);
 
         if (request.Dto.Items == null || request.Dto.Items.Count == 0)
@@ -59,6 +59,8 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
             var inst = await _uow.Instruments.GetByIdAsync(id);
             if (inst == null)
                 return Result<OrderHandoverSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
+            if (inst.Status is "Reserved" or "Dispatching" or "Sold" or "Lost" or "Scrapped")
+                return Result<OrderHandoverSummaryDto>.Failure($"Nhạc cụ ID {id} không còn khả dụng để xuất kho.", 409);
             instruments.Add(inst);
         }
         var accessoryRequests = request.Dto.Items.Where(item => item.AccessoryId.HasValue)
@@ -87,7 +89,7 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
         {
             OrderCode = outboundOrderCode,
             OutboundDate = request.Dto.ExpectedDeliveryDate ?? now,
-            Status = "PendingReview", // Chờ xem xét
+            Status = "Assigned", // Sale tạo đơn xong: chờ Owner phân công và kho soạn hàng
             SalesChannel = string.IsNullOrWhiteSpace(request.Dto.SalesChannel) ? "Retail" : request.Dto.SalesChannel.Trim(),
             IsLiquidation = instruments.Any(i => InventoryLifecycle.NormalizeCondition(i.Condition) == "Unrepairable"),
             WorkflowData = $"[Bàn giao #{code} từ Sale: {staff?.FullName ?? staff?.Username ?? "Sale Staff"}]\n" +
@@ -102,6 +104,18 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
         };
 
         outboundOrder.WorkflowData = OrderHandoverDeliveryInfo.Apply(outboundOrder.WorkflowData, request.Dto);
+        if (accessoryRequests.Count > 0)
+        {
+            var accessoryData = request.Dto.Items.Where(item => item.AccessoryId.HasValue).Select(item => new
+            {
+                accessoryId = item.AccessoryId!.Value,
+                item.Quantity,
+                item.SalePrice,
+                notes = item.Notes?.Trim()
+            });
+            outboundOrder.WorkflowData +=
+                $"\n[ACCESSORY_ITEMS:{System.Text.Json.JsonSerializer.Serialize(accessoryData)}:ACCESSORY_ITEMS]";
+        }
 
         var handover = new OrderHandover
         {
@@ -164,7 +178,8 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
                 });
             }
 
-            await _uow.OrderHandovers.AddAsync(handover, ct);
+            // OrderHandovers and OrderHandoverItems are no longer physical tables.
+            // The Sale request is persisted directly through OutboundOrder and its items.
             await _uow.SaveChangesAsync(ct);
         }, cancellationToken);
 
@@ -172,7 +187,7 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
 
         return Result<OrderHandoverSummaryDto>.Success(new OrderHandoverSummaryDto
         {
-            OrderHandoverId = handover.OrderHandoverId,
+            OrderHandoverId = outboundOrder.OutboundOrderId,
             HandoverCode = handover.HandoverCode,
             SaleStaffId = handover.SaleStaffId,
             SaleStaffName = staff?.FullName ?? staff?.Username ?? "Sale Staff",
@@ -740,16 +755,6 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
                 handover.Status = "PENDING";
             }
             else if (outbound.Status == "Inspected") outbound.Status = "Picking";
-            if (outbound.Status == "Assigned")
-            {
-                var remainingRepairs = await _uow.RepairOrders.GetByInstrumentIdsAsync(
-                    outbound.Items.Select(item => item.InstrumentId).Distinct().ToList(), ct);
-                if (OutboundRepairReadiness.IsReady(outbound, remainingRepairs))
-                {
-                    outbound.Status = "Picking";
-                    handover.Status = "PICKING";
-                }
-            }
             outbound.UpdatedAt = now;
             await _uow.OutboundOrders.UpdateAsync(outbound, ct);
             await _uow.OrderHandovers.UpdateAsync(handover, ct);

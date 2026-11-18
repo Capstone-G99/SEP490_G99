@@ -20,6 +20,9 @@ public class CreateReceivingRecordDto
     public string? Notes { get; set; }
     public DateTime? ReceivedDate { get; set; }
     public long? AssignedTechnicianId { get; set; }
+    public string? PortOfLoading { get; set; }
+    public string? PortOfDischarge { get; set; }
+    public string? ContainerName { get; set; }
 }
 
 /// <summary>Payload to add an instrument line to a <c>ReceivingRecord</c> (UC-58).</summary>
@@ -120,6 +123,10 @@ public class ReceivingRecordDto
     public long? AssignedTechnicianId { get; set; }
     public string? AssignedTechnicianName { get; set; }
     public string? AssignedTechnicianUsername { get; set; }
+    public string? PortOfLoading { get; set; }
+    public string? PortOfDischarge { get; set; }
+    public string? ContainerName { get; set; }
+    public decimal? CifTotal { get; set; }
     public DateTime ReceivedDate { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -137,9 +144,6 @@ public sealed record InvoiceReceivedItemDto(
     decimal Price, string? Maker = null, string? ModelNo = null, string? SerialNo = null, string? Condition = null,
     bool IsExtra = false);
 
-/// <summary>Lightweight BatchItem projection included in ReceivingRecordDto so the
-/// SparePart-only receiving flow can render columns such as spare part name,
-/// ordered quantity, unit price and SparePartId without an extra round-trip.</summary>
 public class ReceivingBatchItemDto
 {
     public long BatchItemId { get; set; }
@@ -152,7 +156,6 @@ public class ReceivingBatchItemDto
     public long? SparePartId { get; set; }
     public string? SparePartCode { get; set; }
     public string? SparePartCategory { get; set; }
-    /// <summary>True nếu đây là linh kiện (thay cho magic InstrumentTypeId=1, ModelId=1).</summary>
     public bool IsSparePart { get; set; }
     public int? PackageQuantity { get; set; }
     public int? QuantityPerPackage { get; set; }
@@ -170,7 +173,6 @@ public class ReceivingQuantityComparisonDto
     public int ActualQuantity { get; set; }
     public int Difference { get; set; }
     public string Status { get; set; } = null!;
-    // F-5: Giúp frontend phân biệt Linh kiện vs Đàn khi render
     public bool IsSparePart { get; set; }
     public long? SparePartId { get; set; }
     public string? SparePartCode { get; set; }
@@ -219,6 +221,9 @@ public class ReceivingRecordSummaryDto
     public string? Notes { get; set; }
     public string Status { get; set; } = null!;
     public long CreatedBy { get; set; }
+    public string? PortOfLoading { get; set; }
+    public string? PortOfDischarge { get; set; }
+    public string? ContainerName { get; set; }
     public DateTime ReceivedDate { get; set; }
     public DateTime CreatedAt { get; set; }
 }

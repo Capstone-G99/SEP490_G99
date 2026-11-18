@@ -7,6 +7,8 @@ using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 using System.Text.Json.Nodes;
 using PianoBeauty.API.Services;
+using PianoBeauty.Application.Features.Inventory.DTOs;
+using PianoBeauty.Application.Features.Inventory.Queries;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -256,7 +258,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                             var lot = await db.SparePartLots.SingleOrDefaultAsync(l => l.SparePartLotId == lotId, ct);
                             if (lot != null && lot.LocationId == location.LocationId) { lot.RemainingQuantity += take; lot.Revision++; }
                             else db.SparePartLots.Add(new SparePartLot { SparePartId = part.SparePartId, LocationId = location.LocationId,
-                                ContainerName = lot?.ContainerName ?? $"Hoàn linh kiện DSP-{dispatch.DispatchOrderId}", BatchItemId = lot?.BatchItemId,
+                                ContainerName = lot?.ContainerName ?? $"Hoàn linh kiện DSP-{dispatch.DispatchOrderId}",
                                 ReceivingQuantityEntryId = lot?.ReceivingQuantityEntryId, UnitCost = allocation!["unitCost"]!.GetValue<decimal>(),
                                 ReceivedQuantity = take, RemainingQuantity = take, ReceivedAt = DateTime.UtcNow });
                             remaining -= take;
@@ -333,6 +335,44 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
     private IQueryable<DispatchOrder> Query() => db.DispatchOrders
         .Include(d => d.ReturnReceivingRecord)
         .Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).ThenInclude(i => i.Model).ThenInclude(m => m.Brand);
+
+    private async Task<OrderHandover> OutboundProjectionAsync(OutboundOrder order, CancellationToken ct)
+    {
+        var delivery = OrderHandoverDeliveryInfo.Read(order.WorkflowData);
+        var saleStaff = await db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.UserId == order.CreatedBy, ct);
+        var accessoryPlan = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData);
+        var accessoryIds = accessoryPlan.Select(item => item.AccessoryId).Distinct().ToList();
+        var accessories = await db.Accessories.AsNoTracking()
+            .Where(item => accessoryIds.Contains(item.AccessoryId)).ToDictionaryAsync(item => item.AccessoryId, ct);
+        return new OrderHandover
+        {
+            OrderHandoverId = order.OutboundOrderId,
+            HandoverCode = order.OrderCode,
+            SaleStaffId = order.CreatedBy,
+            SaleStaff = saleStaff!,
+            CustomerName = delivery?.RecipientName ?? string.Empty,
+            CustomerPhone = delivery?.RecipientPhone,
+            DeliveryAddress = delivery?.RecipientAddress,
+            SalesChannel = order.SalesChannel,
+            ExpectedDeliveryDate = order.OutboundDate,
+            Status = order.Status,
+            Notes = delivery?.DeliveryNotes,
+            OutboundOrderId = order.OutboundOrderId,
+            OutboundOrder = order,
+            CreatedAt = order.CreatedAt,
+            UpdatedAt = order.UpdatedAt,
+            Items = accessoryPlan.Select(item => new OrderHandoverItem
+            {
+                OrderHandoverItemId = item.AccessoryId,
+                OrderHandoverId = order.OutboundOrderId,
+                AccessoryId = item.AccessoryId,
+                Accessory = accessories.GetValueOrDefault(item.AccessoryId),
+                Quantity = item.Quantity,
+                SalePrice = item.SalePrice,
+                Notes = item.Notes
+            }).ToList()
+        };
+    }
 
     private static int DispatchAccessoryQuantity(OrderHandoverItem item)
     {
@@ -443,13 +483,6 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
     public async Task<IActionResult> GetAll(CancellationToken ct)
     {
         var dispatches = await Query().AsNoTracking().OrderByDescending(d => d.CreatedAt).ToListAsync(ct);
-        var outboundOrderIds = dispatches.Select(d => d.OutboundOrderId).Distinct().ToList();
-        var handovers = await db.OrderHandovers.AsNoTracking()
-            .Include(h => h.SaleStaff)
-            .Include(h => h.Items).ThenInclude(i => i.Accessory)
-            .Where(h => h.OutboundOrderId.HasValue && outboundOrderIds.Contains(h.OutboundOrderId.Value))
-            .ToListAsync(ct);
-        var handoverMap = handovers.ToDictionary(h => h.OutboundOrderId!.Value);
 
         var instrumentIds = dispatches.SelectMany(d => d.OutboundOrder.Items).Select(i => i.InstrumentId).Distinct().ToList();
         var repairCostMap = instrumentIds.ToDictionary(id => id, _ => 0m);
@@ -473,7 +506,10 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             foreach (var cost in legacyCosts) repairCostMap[cost.InstrumentId] += cost.Cost;
         }
 
-        return Ok(dispatches.Select(d => View(d, handoverMap.GetValueOrDefault(d.OutboundOrderId), repairCostMap)));
+        // OrderHandovers/OrderHandoverItems are no longer physical tables.
+        // Dispatch and after-sales data are read from OutboundOrders,
+        // OutboundOrderItems and the workflow sections stored on OutboundOrders.
+        return Ok(dispatches.Select(d => View(d, repairCosts: repairCostMap)));
     }
 
     [HttpPut("{id:long}")]
@@ -559,20 +595,27 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 requestedReturn["isPartial"] = selected.Count < shipped.Count;
                 if (requestedReturn["isPartial"]!.GetValue<bool>()) requestedReturn["refund"] = false;
                 // Each returned piano carries one unit of every accessory type.
-                var returnHandover = await db.OrderHandovers.Include(h => h.Items).SingleOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, ct);
+                // Accessory sale rows are stored in the OutboundOrder workflow now;
+                // use AccessoryId as the stable row key for the return workflow.
                 var accessoryPlan = new JsonArray();
-                foreach (var group in (returnHandover?.Items ?? []).Where(i => i.AccessoryId.HasValue
-                    && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
-                    && i.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) != true).GroupBy(i => i.AccessoryId))
+                JsonArray accessoryRows;
+                try
                 {
-                    var needed = selected.Count;
-                    foreach (var row in group.OrderBy(i => i.OrderHandoverItemId))
+                    accessoryRows = JsonNode.Parse(ExtractSection(dispatch.OutboundOrder.WorkflowData, "ACCESSORY_ITEMS") ?? "[]") as JsonArray ?? [];
+                }
+                catch (System.Text.Json.JsonException) { accessoryRows = []; }
+                foreach (var row in accessoryRows.OfType<JsonObject>())
+                {
+                    var accessoryId = JsonInteger(row["accessoryId"]);
+                    var soldQuantity = JsonInteger(row["quantity"]) ?? 0;
+                    var take = Math.Min(selected.Count, Math.Max(0, (int)soldQuantity));
+                    if (!accessoryId.HasValue || take <= 0) continue;
+                    accessoryPlan.Add(new JsonObject
                     {
-                        var take = Math.Min(needed, Math.Max(0, DispatchAccessoryQuantity(row) - ReturnedAccessoryQuantity(row)));
-                        if (take <= 0) continue;
-                        accessoryPlan.Add(new JsonObject { ["orderHandoverItemId"] = row.OrderHandoverItemId, ["quantity"] = take });
-                        needed -= take;
-                    }
+                        ["orderHandoverItemId"] = accessoryId.Value,
+                        ["accessoryId"] = accessoryId.Value,
+                        ["quantity"] = take
+                    });
                 }
                 requestedReturn["accessoryItems"] = accessoryPlan;
                 requestedReturn["previousDispatchStatus"] = dispatch.Status == "Returned"
@@ -614,20 +657,20 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             else if (input.AccessoryReturns != null && !input.ReceiveIntoLiquidation)
             { failure = BadRequest("Chọn vị trí phụ kiện trong thao tác xác nhận nhận hàng hoàn."); return; }
 
+            var order = dispatch.OutboundOrder;
             var accessoryReturns = new List<(OrderHandoverItem Item, WarehouseLocation Location)>();
             if (input.ReceiveIntoLiquidation || input.ReceiveReturnAccessoriesOnly)
             {
-                var handover = await db.OrderHandovers.Include(h => h.Items).ThenInclude(i => i.Accessory)
-                    .SingleOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, ct);
+                var handover = await OutboundProjectionAsync(order, ct);
                 var plannedAccessories = existingReturn?["accessoryItems"] as JsonArray;
                 var alreadyReceivedAccessories = existingReturn?["receivedAccessories"] as JsonArray;
-                var pendingAccessories = handover?.Items.Where(i => i.AccessoryId.HasValue
+                var pendingAccessories = handover.Items.Where(i => i.AccessoryId.HasValue
                     && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
                     && i.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) != true
                     && i.Notes?.Contains("[CUSTOMER_RETURN_RESTOCKED]", StringComparison.Ordinal) != true
                     && DispatchAccessoryQuantity(i) > ReturnedAccessoryQuantity(i)
                     && (plannedAccessories == null || plannedAccessories.Any(n => JsonInteger(n?["orderHandoverItemId"]) == i.OrderHandoverItemId))
-                    && (plannedAccessories == null || alreadyReceivedAccessories?.Any(n => JsonInteger(n?["orderHandoverItemId"]) == i.OrderHandoverItemId) != true)).ToList() ?? [];
+                    && (plannedAccessories == null || alreadyReceivedAccessories?.Any(n => JsonInteger(n?["orderHandoverItemId"]) == i.OrderHandoverItemId) != true)).ToList();
                 int PlannedQuantity(OrderHandoverItem item) => plannedAccessories == null ? DispatchAccessoryQuantity(item)
                     : (int)(JsonInteger(plannedAccessories.Single(n => JsonInteger(n?["orderHandoverItemId"]) == item.OrderHandoverItemId)?["quantity"]) ?? 0);
                 var selections = input.AccessoryReturns ?? [];
@@ -728,7 +771,6 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 if (!new[] { "BUSINESS_OWNER", "OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(User.IsInRole))
                 { failure = Forbid(); return; }
             }
-            var order = dispatch.OutboundOrder;
             var issued = order.Items.Where(i => !i.ReplacedByItemId.HasValue
                 && (i.Notes == null || !i.Notes.Contains("[REMOVED_FROM_HANDOVER]"))
                 && (i.WasIssued || i.Status == "pass")).ToList();
@@ -927,6 +969,15 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                         PerformedBy = actor.UserId.Value
                     });
                 }
+                var updatedAccessoryPlan = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData).ToList();
+                foreach (var (returnedItem, _) in accessoryReturns)
+                {
+                    var plannedItem = updatedAccessoryPlan.FirstOrDefault(item => item.AccessoryId == returnedItem.AccessoryId);
+                    if (plannedItem != null) plannedItem.Notes = returnedItem.Notes;
+                }
+                order.WorkflowData = UpsertSection(order.WorkflowData, "ACCESSORY_ITEMS",
+                    System.Text.Json.JsonSerializer.Serialize(updatedAccessoryPlan,
+                        new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
                 returnData["receivedAccessories"] = receivedAccessories;
                 directReturnUpdate = returnData.ToJsonString();
             }
@@ -986,13 +1037,6 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             }
             if (nextStatus == "Delivering" && dispatch.Status == "PendingDispatch")
             {
-                var paymentConfirmed = dispatch.PaymentStatus != "Unpaid"
-                    || ExtractSection(order.WorkflowData, "PAYMENT_CONFIRMED") == "true";
-                if (!paymentConfirmed)
-                {
-                    failure = Conflict("Phải cập nhật trạng thái thanh toán trước khi tạo đơn xuất hàng.");
-                    return;
-                }
                 var effDelivery = input.DeliveryInfo ?? ExtractSection(order.WorkflowData, "DELIVERY_INFO");
                 if (string.IsNullOrWhiteSpace(effDelivery))
                 {
@@ -1073,7 +1117,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                     receipt.Instruments.Add(new ReceivingInstrument
                     {
                         InstrumentTypeId = instrument.InstrumentTypeId, ModelId = instrument.ModelId,
-                        SerialNumber = instrument.SerialNumber, Color = instrument.Color, Size = instrument.Size,
+                        SerialNumber = instrument.SerialNumber,
                         Year = instrument.Year, Origin = instrument.Origin, Condition = instrumentCondition, LocationId = instrument.LocationId,
                         PurchasePrice = effectivePurchasePrice, CurrentCostPrice = effectivePurchasePrice,
                         InspectionResult = requiresInspection ? "Pending" : isUnrepairable ? "Failed" : "Passed", IsRepairable = requiresInspection || !isUnrepairable, MaterialisedInstrumentId = instrument.InstrumentId,
@@ -1162,23 +1206,6 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             };
             order.UpdatedAt = now; order.Revision++;
 
-            var linkedHandover = await db.OrderHandovers.FirstOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, ct);
-            if (linkedHandover != null)
-            {
-                var targetHandoverStatus = nextStatus switch
-                {
-                    "Delivered" => "COMPLETED",
-                    "Returned" => "RETURNED",
-                    "Returning" => "RETURNED",
-                    "Delivering" => "DELIVERING",
-                    _ => "DISPATCHED"
-                };
-                if (linkedHandover.Status != targetHandoverStatus)
-                {
-                    linkedHandover.Status = targetHandoverStatus;
-                    linkedHandover.UpdatedAt = now;
-                }
-            }
             db.BusinessAuditEntries.Add(new BusinessAuditEntry
             {
                 EntityType = "DispatchOrder", EntityId = id, Action = "Update",
@@ -1190,10 +1217,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
         var repairCostMap = new Dictionary<long, decimal>();
         if (failure == null && dispatch != null)
         {
-            ho = await db.OrderHandovers.AsNoTracking()
-                .Include(h => h.SaleStaff)
-                .Include(h => h.Items).ThenInclude(i => i.Accessory)
-                .FirstOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, ct);
+            ho = await OutboundProjectionAsync(dispatch.OutboundOrder, ct);
             foreach (var item in dispatch.OutboundOrder.Items)
             {
                 repairCostMap[item.InstrumentId] = await InventoryValuation.SpentRepairCostAsync(db, item.InstrumentId, ct);

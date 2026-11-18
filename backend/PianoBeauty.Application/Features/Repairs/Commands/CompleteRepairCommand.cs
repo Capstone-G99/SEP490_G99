@@ -16,17 +16,15 @@ public sealed class CompleteRepairCommandHandler
     private readonly IInstrumentRepository _instrumentRepository;
     private readonly IRepairDetailRepository _repairDetailRepository;
     private readonly IOutboundOrderRepository _outboundOrderRepository;
-    private readonly IOrderHandoverRepository _orderHandoverRepository;
 
     public CompleteRepairCommandHandler(IRepairOrderRepository repairOrderRepository, IInstrumentRepository instrumentRepository,
         IRepairDetailRepository repairDetailRepository, IOutboundOrderRepository outboundOrderRepository,
-        IOrderHandoverRepository orderHandoverRepository)
+        IOrderHandoverRepository? orderHandoverRepository = null)
     {
         _repairOrderRepository = repairOrderRepository;
         _instrumentRepository = instrumentRepository;
         _repairDetailRepository = repairDetailRepository;
         _outboundOrderRepository = outboundOrderRepository;
-        _orderHandoverRepository = orderHandoverRepository;
     }
 
     public async Task<Result<RepairOrderDto>> Handle(
@@ -118,8 +116,7 @@ public sealed class CompleteRepairCommandHandler
         if (linkedSummary != null && linkedSummary.Status is "Assigned" or "Picking")
         {
             var outbound = await _outboundOrderRepository.GetByIdAsync(linkedSummary.OutboundOrderId, cancellationToken);
-            var handover = await _orderHandoverRepository.GetByOutboundOrderIdAsync(linkedSummary.OutboundOrderId, cancellationToken);
-            if (outbound != null && handover != null)
+            if (outbound != null)
             {
                 var activeInstrumentItems = outbound.Items.Where(item => !item.ReplacedByItemId.HasValue
                     && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true).ToList();
@@ -150,10 +147,7 @@ public sealed class CompleteRepairCommandHandler
                     outbound.Status = "Picking";
                     outbound.UpdatedAt = now;
                     outbound.Revision++;
-                    handover.Status = "PICKING";
-                    handover.UpdatedAt = now;
                     await _outboundOrderRepository.UpdateAsync(outbound, cancellationToken);
-                    await _orderHandoverRepository.UpdateAsync(handover, cancellationToken);
                 }
             }
         }

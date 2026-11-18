@@ -48,7 +48,7 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
             if (part is null || source is null || !await db.WarehouseLocations.AnyAsync(l => l.LocationId == input.LocationId && l.IsActive, ct)) { failure = BadRequest("Nguồn PO hoặc vị trí không hợp lệ."); return; }
             var known = await db.SparePartLots.Where(l => l.SparePartId == input.SparePartId).SumAsync(l => (int?)l.RemainingQuantity, ct) ?? 0;
             if (input.Quantity > part.StockQuantity - known) { failure = Conflict("Số lượng vượt tồn cũ chưa đối chiếu."); return; }
-            db.SparePartLots.Add(new SparePartLot { SparePartId = input.SparePartId, BatchItemId = input.BatchItemId, ContainerName = input.ContainerName.Trim(),
+            db.SparePartLots.Add(new SparePartLot { SparePartId = input.SparePartId, ContainerName = input.ContainerName.Trim(),
                 UnitCost = source.ProposedPurchasePrice, ReceivedQuantity = input.Quantity, RemainingQuantity = input.Quantity, LocationId = input.LocationId, ReceivedAt = input.ReceivedAt });
             db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "SparePart", EntityId = input.SparePartId, Action = "LegacyLotReconciliation",
                 BeforeValue = (part.StockQuantity - known).ToString(), AfterValue = $"{part.StockQuantity - known - input.Quantity}; PO line {input.BatchItemId}; {input.ContainerName}", PerformedBy = actor.UserId!.Value });
@@ -129,7 +129,7 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN")]
     public async Task<IActionResult> RepairReview(long id, CancellationToken ct)
     {
-        var order = await db.RepairOrders.AsNoTracking().Include(o => o.Instrument).ThenInclude(i => i.PriceVersion).SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
+        var order = await db.RepairOrders.AsNoTracking().Include(o => o.Instrument).SingleOrDefaultAsync(o => o.RepairOrderId == id, ct);
         if (order is null) return NotFound();
         var partsEstimate = await db.RepairParts.Where(p => p.RepairDetail.RepairOrderId == id).SumAsync(p => (decimal?)p.TotalCost, ct) ?? 0;
         var assessment = await db.InstrumentAssessments.Where(a => a.RepairOrderId == id).OrderByDescending(a => a.CreatedAt).FirstOrDefaultAsync(ct);
@@ -176,11 +176,14 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     public async Task<IActionResult> RepairMaterials(CancellationToken ct, [FromQuery] long? repairOrderId = null)
     {
         var onlyMine = User.IsInRole("REPAIR_TECHNICIAN");
+        // Materialize as List so EF parameter extraction does not bind the
+        // array Contains call through the .NET 10 ReadOnlySpan overload.
+        var closedStatuses = RepairOrder.ClosedStatuses.ToList();
         return Ok(await db.RepairMaterialAllocations.AsNoTracking()
             .Where(a => (!onlyMine || a.RepairPart.RepairDetail.RepairOrder.TechnicianId == actor.UserId
                 && (a.RepairPart.RepairDetail.RepairOrder.AssignmentItem == null
                     || a.RepairPart.RepairDetail.RepairOrder.AssignmentItem.Assignment.UnassignedAt == null
-                    || RepairOrder.ClosedStatuses.Contains(a.RepairPart.RepairDetail.RepairOrder.Status)))
+                    || closedStatuses.Contains(a.RepairPart.RepairDetail.RepairOrder.Status)))
                 && (!repairOrderId.HasValue || a.RepairPart.RepairDetail.RepairOrderId == repairOrderId))
             .Select(a => new { a.RepairMaterialAllocationId, a.RepairPartId, a.RepairPart.RepairDetailId, a.RepairPart.RepairDetail.RepairOrderId,
                 a.SparePartLotId, a.Lot.SparePartId, a.Lot.LocationId, a.Lot.ReceivingQuantityEntryId,
@@ -282,14 +285,14 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF,REPAIR_TECHNICIAN,ACCOUNTANT,SALE_STAFF,SALE")]
     public async Task<IActionResult> InstrumentGroups(CancellationToken ct)
     {
-        var instruments = await db.Instruments.AsNoTracking().Include(i => i.Model).ThenInclude(m => m.Brand).Include(i => i.PriceVersion)
+        var instruments = await db.Instruments.AsNoTracking().Include(i => i.Model).ThenInclude(m => m.Brand)
             .Where(i => i.Status != "Sold" && i.Status != "Lost" && i.Status != "Scrapped" && i.Status != "Dispatching").ToListAsync(ct);
         await InstrumentSellingPrices.ApplyAsync(db, instruments, ct);
         return Ok(instruments.GroupBy(i => new { i.ModelId, i.Condition, i.InstrumentPriceVersionId, i.IsSurplus, i.PurchasePrice })
             .Select(g => new { g.Key.ModelId, g.Key.Condition, PriceVersionId = g.Key.InstrumentPriceVersionId,
                 BrandId = g.First().Model.BrandId, BrandName = g.First().Model.Brand.BrandName, ModelName = g.First().Model.ModelName,
                 PriceGroupCondition = InstrumentPricing.ConditionKey(g.Key.Condition),
-                Version = g.First().PriceVersion?.Version, PurchasePrice = g.First().PriceVersion?.PurchasePrice ?? g.Key.PurchasePrice,
+                Version = (int?)null, PurchasePrice = g.Key.PurchasePrice,
                 SellingPrice = g.First().SellingPrice, g.Key.IsSurplus, Quantity = g.Count(),
                 Legacy = g.Key.InstrumentPriceVersionId == null,
                 Instruments = g.OrderBy(i => i.ReceivedAt ?? i.CreatedAt).ThenBy(i => i.InstrumentId).Select(i => new {
@@ -300,9 +303,8 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
     public async Task<IActionResult> SellingPrice(long id, PriceInput input, CancellationToken ct)
     {
-        var version = await db.InstrumentPriceVersions.FindAsync([id], ct);
-        if (version is null) return NotFound();
-        return await new InstrumentSellingPricesController(db, actor).SetPrice(new(version.ModelId, version.Condition, input.Price), ct);
+        await Task.CompletedTask;
+        return StatusCode(StatusCodes.Status410Gone, "Chức năng giá bán theo phiên bản đã được gỡ bỏ.");
     }
 
     [HttpGet("part-groups")]
@@ -310,13 +312,17 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     public async Task<IActionResult> PartGroups(CancellationToken ct)
     {
         var parts = await db.SpareParts.AsNoTracking().ToListAsync(ct);
-        var lots = await db.SparePartLots.AsNoTracking().Include(l => l.BatchItem).ThenInclude(i => i!.Batch).ToListAsync(ct);
+        var lots = await db.SparePartLots.AsNoTracking()
+            .Include(l => l.ReceivingQuantityEntry).ThenInclude(e => e!.BatchItem).ThenInclude(i => i!.Batch)
+            .ToListAsync(ct);
         return Ok(parts.Select(p => new { p.SparePartId, p.PartCode, p.PartName, p.Unit, p.StockQuantity,
             UnreconciledQuantity = p.StockQuantity - lots.Where(l => l.SparePartId == p.SparePartId).Sum(l => l.RemainingQuantity),
             Prices = lots.Where(l => l.SparePartId == p.SparePartId && l.RemainingQuantity > 0).GroupBy(l => l.UnitCost).OrderBy(g => g.Key)
                 .Select(g => new { UnitCost = g.Key, Containers = g.Count(), Quantity = g.Sum(l => l.RemainingQuantity),
                     Lots = g.OrderBy(l => l.RemainingQuantity).ThenBy(l => l.ReceivedAt).Select(l => new { l.SparePartLotId,
-                        l.ContainerName, l.BatchItemId, PurchaseOrder = l.BatchItem?.Batch?.BatchCode, l.LocationId, l.RemainingQuantity, l.ReceivedAt }) }) }));
+                        l.ContainerName, BatchItemId = l.ReceivingQuantityEntry?.BatchItemId,
+                        PurchaseOrder = l.ReceivingQuantityEntry?.BatchItem?.Batch?.BatchCode,
+                        l.LocationId, l.RemainingQuantity, l.ReceivedAt }) }) }));
     }
 
     [HttpGet("part-recommendations/{id:long}")]

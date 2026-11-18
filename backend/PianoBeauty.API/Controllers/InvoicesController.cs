@@ -364,6 +364,20 @@ public class InvoicesController : ControllerBase
                 var existingRec = await _dbContext.ReceivingRecords
                     .FirstOrDefaultAsync(r => r.ReceivingCode.ToLower() == invoice.ReceivingCode.ToLower());
 
+                var sourceContract = invoice.ContractId.HasValue
+                    ? await _dbContext.SalesContracts.FindAsync(invoice.ContractId.Value)
+                    : await _dbContext.SalesContracts.FirstOrDefaultAsync(c =>
+                        invoice.ContractNo != null && c.ContractNo.ToLower() == invoice.ContractNo.ToLower());
+
+                var supplierId = await _dbContext.Suppliers
+                    .Where(s => invoice.SellerName != null &&
+                                s.SupplierName.ToLower() == invoice.SellerName.ToLower())
+                    .Select(s => (long?)s.SupplierId)
+                    .FirstOrDefaultAsync();
+                var portOfLoading = invoice.PortOfLoading ?? sourceContract?.PortOfLoading;
+                var portOfDischarge = invoice.PortOfDischarge ?? sourceContract?.PortOfDischarge;
+                var containerName = sourceContract?.ContainerInfo;
+
                 if (existingRec == null)
                 {
                     // Phiếu nhập phát sinh từ hóa đơn thương mại được tạo qua
@@ -375,8 +389,7 @@ public class InvoicesController : ControllerBase
                     var newRec = new ReceivingRecord
                     {
                         ReceivingCode = invoice.ReceivingCode,
-                        SupplierId = 1,
-                        BatchId = null,
+                        SupplierId = supplierId,
                         InvoiceNo = invoice.InvoiceNo,
                         ContractNo = invoice.ContractNo,
                         Notes = invoice.CompensationNote ?? $"Phiếu nhập kho cho hóa đơn {invoice.InvoiceNo}",
@@ -386,7 +399,9 @@ public class InvoicesController : ControllerBase
                         CreatedAt = DateTime.UtcNow,
                         UpdatedAt = DateTime.UtcNow,
                         CifTotal = invoice.FinalTotalAmount ?? invoice.TotalAmount,
-                        ContainerName = invoice.PortOfDischarge
+                        PortOfLoading = portOfLoading,
+                        PortOfDischarge = portOfDischarge,
+                        ContainerName = containerName
                     };
                     await _dbContext.ReceivingRecords.AddAsync(newRec);
                 }
@@ -396,6 +411,10 @@ public class InvoicesController : ControllerBase
                     // Draft → PendingPlacement → InTransitToWarehouse →
                     // AwaitingWarehouseConfirmation → Completed do nghiệp vụ quyết định.
                     existingRec.CifTotal = invoice.FinalTotalAmount ?? invoice.TotalAmount;
+                    existingRec.SupplierId = supplierId ?? existingRec.SupplierId;
+                    existingRec.PortOfLoading = portOfLoading ?? existingRec.PortOfLoading;
+                    existingRec.PortOfDischarge = portOfDischarge ?? existingRec.PortOfDischarge;
+                    existingRec.ContainerName = containerName ?? existingRec.ContainerName;
                     existingRec.UpdatedAt = DateTime.UtcNow;
                 }
             }

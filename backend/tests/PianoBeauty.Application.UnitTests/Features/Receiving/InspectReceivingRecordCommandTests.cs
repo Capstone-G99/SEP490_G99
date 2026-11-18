@@ -381,7 +381,6 @@ public sealed class InspectReceivingRecordCommandTests
         createdInstruments[0].InventoryNumber.Should().Be($"INS-{DateTime.UtcNow:yyyyMMdd}-0005");
         createdInstruments[1].InventoryNumber.Should().Be($"INS-{DateTime.UtcNow:yyyyMMdd}-0006");
         createdInstruments.Should().OnlyContain(i => i.Status == "Available");
-        createdInstruments.Should().OnlyContain(i => i.BatchId == 8);
         createdInstruments[0].SerialNumber.Should().Be("SN-1");
         createdInstruments[1].SerialNumber.Should().Be("SN-2");
         createdInstruments[0].PurchasePrice.Should().Be(1000m);

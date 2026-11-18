@@ -50,4 +50,5 @@ public interface IReceivingRecordRepository
     Task<bool> BatchExistsAsync(long batchId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ReceivingRecord>> GetByBatchIdAsync(long batchId, CancellationToken cancellationToken = default);
+
 }

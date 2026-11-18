@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage.js";
 import userService from "../../api/userService.js";
 import { apiErrorMessage } from "../../api/apiError.js";
-import { businessGet, businessPost } from "../../api/businessService.js";
 import modal from "../../services/modalService.js";
 
 import {
@@ -129,16 +128,10 @@ export default function PersonnelPage() {
     if (!silent) setLoading(true);
     setLoadError("");
     try {
-      const [result, roleResult, empSalaryResult] = await Promise.all([
+      const [result, roleResult] = await Promise.all([
         userService.getEveryUser(),
         userService.getRoles(),
-        businessGet("accounting/employees").catch(() => []),
       ]);
-      const salaryMap = new Map();
-      (empSalaryResult || []).forEach((emp) => {
-        const currentSalary = emp.salaries?.[0]?.monthlySalary ?? null;
-        salaryMap.set(emp.userId, currentSalary);
-      });
       setRoles(roleResult.map((item) => ({ ...item, displayName: roleLabels[item.roleCode] || item.roleName })));
       setStaff(result.items.map((item) => ({
         id: item.userId,
@@ -149,7 +142,6 @@ export default function PersonnelPage() {
         roleId: item.roleId,
         skill: "",
         status: item.isActive ? "Đang hoạt động" : "Ngừng hoạt động",
-        salary: salaryMap.get(item.userId) ?? null,
         jobs: 0,
         email: item.email || "",
         phone: item.phone || "",
@@ -210,14 +202,13 @@ export default function PersonnelPage() {
   }, [currentPage, totalPages]);
 
   const exportCSV = () => {
-    const headers = ["STT", "Họ và tên", "Tên người dùng", "Vai trò", "Mức lương (VNĐ)", "Trạng thái", "Ngày tạo", "Ngày cập nhật"];
+    const headers = ["STT", "Họ và tên", "Tên người dùng", "Vai trò", "Trạng thái", "Ngày tạo", "Ngày cập nhật"];
 
     const rows = filteredStaff.map((person, index) => [
       index + 1,
       person.name,
       person.account,
       person.role,
-      person.salary != null && person.salary !== "" ? person.salary : "-",
       person.status,
       person.date,
       person.updatedDate,
@@ -270,7 +261,6 @@ export default function PersonnelPage() {
       roleId: roles[0]?.roleId || 0,
       skill: "",
       status: "Đang hoạt động",
-      salary: "",
       jobs: 0,
       account: "",
       password: "",
@@ -285,7 +275,7 @@ export default function PersonnelPage() {
 
   const openStaffModal = (person, mode) => {
     setSelectedStaff(person);
-    setFormData(mode === "edit" ? { ...person, password: "", salary: person.salary ?? "" } : { ...person, salary: person.salary ?? "" });
+    setFormData(mode === "edit" ? { ...person, password: "" } : { ...person });
     setFormError("");
     setModalMode(mode);
   };
@@ -339,9 +329,8 @@ export default function PersonnelPage() {
     }
 
     try {
-      let targetUserId = selectedStaff?.id;
       if (modalMode === "add") {
-        const created = await userService.create({
+        await userService.create({
           username: normalizedAccount,
           email: formData.email.trim(),
           password: formData.password,
@@ -349,7 +338,6 @@ export default function PersonnelPage() {
           phone: formData.phone.trim(),
           roleId: formData.roleId,
         });
-        targetUserId = created?.userId;
       } else if (modalMode === "edit" && selectedStaff) {
         await userService.update(selectedStaff.id, {
           username: normalizedAccount,
@@ -363,16 +351,6 @@ export default function PersonnelPage() {
         }
       }
 
-      if (targetUserId && formData.salary !== undefined && formData.salary !== "" && formData.salary !== null) {
-        const newSalary = Number(formData.salary);
-        if (!Number.isNaN(newSalary) && newSalary >= 0) {
-          await businessPost("accounting/salaries", {
-            userId: targetUserId,
-            amount: newSalary,
-            effectiveFrom: new Date().toISOString().slice(0, 10),
-          });
-        }
-      }
 
       closeModal();
       await loadStaff({ silent: true });
@@ -557,7 +535,6 @@ export default function PersonnelPage() {
                   <col className="personnel-col-index" />
                   <col className="personnel-col-name" />
                   <col className="personnel-col-role" />
-                  <col className="personnel-col-salary" />
                   <col className="personnel-col-status" />
                   <col className="personnel-col-date" />
                   <col className="personnel-col-date" />
@@ -571,7 +548,6 @@ export default function PersonnelPage() {
 
                     <th>Vai trò</th>
 
-                    <th>Mức lương</th>
 
                     <th>Trạng thái</th>
 
@@ -601,15 +577,6 @@ export default function PersonnelPage() {
                         </strong>
                       </td>
 
-                      <td className="personnel-salary-cell">
-                        {person.salary != null && person.salary !== "" ? (
-                          <strong className="personnel-salary-value">
-                            {Number(person.salary).toLocaleString("vi-VN")} đ
-                          </strong>
-                        ) : (
-                          <span className="personnel-empty-dash">-</span>
-                        )}
-                      </td>
 
                       <td>
                         <span
@@ -664,7 +631,7 @@ export default function PersonnelPage() {
 
                   {filteredStaff.length === 0 && (
                     <tr className="personnel-empty-row">
-                      <td colSpan={8} className="personnel-empty">
+                      <td colSpan={7} className="personnel-empty">
                         Không tìm thấy người dùng phù hợp.
                       </td>
                     </tr>
@@ -757,14 +724,6 @@ export default function PersonnelPage() {
                       <span>Tài khoản đăng nhập</span>
                       <strong>
                         {formData.account || "Chưa tạo tài khoản"}
-                      </strong>
-                    </div>
-                    <div>
-                      <span>Mức lương</span>
-                      <strong className="personnel-profile-salary">
-                        {formData.salary != null && formData.salary !== ""
-                          ? `${Number(formData.salary).toLocaleString("vi-VN")} đ/tháng`
-                          : "Chưa cấu hình"}
                       </strong>
                     </div>
                     <div>
@@ -888,18 +847,6 @@ export default function PersonnelPage() {
                         onChange={handleFormChange}
                         placeholder="Nhập số điện thoại"
                         required
-                      />
-                    </label>
-                    <label className="personnel-modal-field">
-                      <span>Mức lương (VNĐ / tháng)</span>
-                      <input
-                        type="number"
-                        name="salary"
-                        min="0"
-                        step="100000"
-                        value={formData.salary ?? ""}
-                        onChange={handleFormChange}
-                        placeholder="Ví dụ: 15000000"
                       />
                     </label>
                   </div>

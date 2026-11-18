@@ -4,6 +4,7 @@ using MediatR;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Application.Common.Models;
 using PianoBeauty.Application.Features.Inventory.DTOs;
+using System.Text.Json;
 
 namespace PianoBeauty.Application.Features.Inventory.Queries;
 
@@ -26,6 +27,13 @@ public sealed class GetOutboundOrdersQueryHandler
         return receivedCount == 0 ? null : receivedCount < shipped.Count ? "PartiallyReturned" : "Returned";
     }
 
+    private static bool IsActiveItem(OutboundOrderItem item) =>
+        !item.ReplacedByItemId.HasValue
+        && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true;
+
+    public static bool IsRepairTechnician(User? user) =>
+        user?.Role?.RoleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN";
+
     public async Task<Result<IReadOnlyList<OutboundOrderSummaryDto>>> Handle(GetOutboundOrdersQuery request, CancellationToken cancellationToken)
     {
         var orders = await _repository.GetAllAsync(cancellationToken);
@@ -47,14 +55,19 @@ public sealed class GetOutboundOrdersQueryHandler
         IsLiquidation = order.IsLiquidation,
         Status = order.Status,
         ReturnStatus = GetReturnStatus(order),
-        ItemCount = order.Items.Count,
-        InstrumentIds = order.Items.Where(i => !i.ReplacedByItemId.HasValue).Select(i => i.InstrumentId).ToList(),
+        ItemCount = order.Items.Count(IsActiveItem),
+        CreatedBy = order.CreatedBy,
+        CreatedByName = order.Creator?.FullName ?? order.Creator?.Username,
+        CustomerName = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientName,
+        CustomerPhone = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientPhone,
+        DeliveryAddress = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientAddress,
+        InstrumentIds = order.Items.Where(IsActiveItem).Select(i => i.InstrumentId).ToList(),
         CreatedAt = order.CreatedAt,
         UpdatedAt = order.UpdatedAt,
         AssignedTo = order.AssignedTo,
         AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username,
         RepairTechnicianNames = order.Items
-            .Where(item => item.RepairOrder?.Technician != null)
+            .Where(item => IsRepairTechnician(item.RepairOrder?.Technician))
             .Select(item => item.RepairOrder!.Technician.FullName ?? item.RepairOrder.Technician.Username)
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct()
@@ -69,6 +82,23 @@ public sealed class GetOutboundOrdersQueryHandler
 public sealed class GetOutboundOrderByIdQueryHandler
     : IRequestHandler<GetOutboundOrderByIdQuery, Result<OutboundOrderDetailDto>>
 {
+    private const string AccessoryStartTag = "[ACCESSORY_ITEMS:";
+    private const string AccessoryEndTag = ":ACCESSORY_ITEMS]";
+
+    public static IReadOnlyList<OutboundAccessoryItemDto> ReadAccessories(string? workflowData)
+    {
+        var start = workflowData?.IndexOf(AccessoryStartTag, StringComparison.Ordinal) ?? -1;
+        if (start < 0) return [];
+        start += AccessoryStartTag.Length;
+        var end = workflowData!.IndexOf(AccessoryEndTag, start, StringComparison.Ordinal);
+        if (end < 0) return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<OutboundAccessoryItemDto>>(workflowData[start..end],
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+        }
+        catch (JsonException) { return []; }
+    }
     private readonly IOutboundOrderRepository _repository;
     private readonly IRepairOrderRepository _repairOrderRepository;
     private readonly IRepairPartRepository? _repairPartRepository;
@@ -109,8 +139,9 @@ public sealed class GetOutboundOrderByIdQueryHandler
 
         var instrumentIds = order.Items.Select(x => x.InstrumentId).Distinct().ToList();
         var repairOrders = await _repairOrderRepository.GetByInstrumentIdsAsync(instrumentIds, cancellationToken);
-        var handover = _orderHandoverRepository == null ? null
-            : await _orderHandoverRepository.GetByOutboundOrderIdAsync(order.OutboundOrderId, cancellationToken);
+        // OrderHandovers is no longer a physical table. Outbound order details
+        // are now the source of truth for Sale and warehouse workflows.
+        OrderHandover? handover = null;
         var repairOrderIds = repairOrders.Select(x => x.RepairOrderId).ToHashSet();
         var repairParts = new List<RepairPart>();
         if (_repairPartRepository != null)
@@ -168,6 +199,8 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 InstrumentId = item.InstrumentId,
                 SalePrice = item.SalePrice,
                 CostPrice = item.CostPrice,
+                PurchasePrice = item.Instrument?.PurchasePrice,
+                CurrentCostPrice = item.Instrument?.CurrentCostPrice,
                 WasIssued = item.WasIssued,
                 InventoryNumber = item.Instrument?.InventoryNumber ?? "",
                 SerialNumber = item.Instrument?.SerialNumber,
@@ -183,7 +216,9 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 RepairOrderId = ro?.RepairOrderId ?? item.RepairOrderId,
                 RepairStatus = ro?.Status,
                 RepairTechnicianId = ro?.TechnicianId,
-                RepairTechnicianName = ro?.Technician?.FullName ?? ro?.Technician?.Username,
+                RepairTechnicianName = GetOutboundOrdersQueryHandler.IsRepairTechnician(ro?.Technician)
+                    ? ro!.Technician!.FullName ?? ro.Technician.Username
+                    : null,
                 RepairReportHasParts = ro != null && repairParts.Any(p => p.RepairDetail?.RepairOrderId == ro.RepairOrderId),
                 RemovedFromHandover = item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true
             };
@@ -218,12 +253,19 @@ public sealed class GetOutboundOrderByIdQueryHandler
         ReturnStatus = GetOutboundOrdersQueryHandler.GetReturnStatus(order),
             ItemCount = activeDtos.Count,
             CreatedBy = order.CreatedBy,
+            CreatedByName = order.Creator?.FullName ?? order.Creator?.Username,
+            CustomerName = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientName,
+            CustomerPhone = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientPhone,
+            DeliveryAddress = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientAddress,
+            DeliveryInfo = OrderHandoverDeliveryInfo.Read(order.WorkflowData),
+            Notes = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.DeliveryNotes,
+            Accessories = ReadAccessories(order.WorkflowData),
             CreatedAt = order.CreatedAt,
             UpdatedAt = order.UpdatedAt,
             AssignedTo = order.AssignedTo,
             AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username,
             RepairTechnicianNames = repairOrders
-                .Where(repair => repair.Technician != null)
+                .Where(repair => GetOutboundOrdersQueryHandler.IsRepairTechnician(repair.Technician))
                 .Select(repair => repair.Technician.FullName ?? repair.Technician.Username)
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct()

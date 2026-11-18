@@ -32,6 +32,68 @@ public class OutboundLifecycleTests
     private static UpdateOutboundOrderCommand Complete(string status = "Completed") => new(1, new UpdateOutboundOrderDto
         { OrderCode = "OUT", OutboundDate = DateTime.UtcNow, Status = status });
 
+    [Fact]
+    public async Task SaleAddingPianoWhilePickingReturnsOrderToWaitingPicking()
+    {
+        var order = Order("");
+        order.Status = "Picking";
+        order.AssignedTo = 5;
+        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<RepairOrder>());
+        uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
+        instruments.Setup(x => x.GetByIdAsync(2)).ReturnsAsync(new Instrument
+        {
+            InstrumentId = 2, InventoryNumber = "INS-2", Condition = "New", Status = "Available", LocationId = 1
+        });
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1,
+            new UpdateOutboundOrderDto { OrderCode = "OUT", Status = "Picking", InstrumentIds = [1, 2] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be("Assigned");
+        order.AssignedTo.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task SaleRemovingPianoWhilePickingKeepsCurrentStatus()
+    {
+        var order = Order("", "");
+        order.Status = "Picking";
+        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<RepairOrder>());
+        uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1,
+            new UpdateOutboundOrderDto { OrderCode = "OUT", Status = "Picking", InstrumentIds = [1] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be("Picking");
+    }
+
+    [Fact]
+    public async Task SaleRemovingPianoBeforeOwnerAssignmentKeepsWaitingPicking()
+    {
+        var order = Order("", "");
+        order.Status = "Assigned";
+        order.AssignedTo = null;
+        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<RepairOrder>());
+        uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1,
+            new UpdateOutboundOrderDto { OrderCode = "OUT", Status = "Assigned", InstrumentIds = [1] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be("Assigned");
+        order.AssignedTo.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(true, false, "CANCELLED")]
     [InlineData(true, true, "APPROVED")]

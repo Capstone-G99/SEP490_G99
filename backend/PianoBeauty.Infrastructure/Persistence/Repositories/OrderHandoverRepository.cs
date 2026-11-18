@@ -1,115 +1,143 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Features.Inventory.DTOs;
+using PianoBeauty.Application.Features.Inventory.Queries;
 using PianoBeauty.Domain.Entities;
+using System.Text.Json;
 
 namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
-public sealed class OrderHandoverRepository : IOrderHandoverRepository
+// Compatibility adapter for the retired /order-handovers API. OutboundOrders
+// is the sole source of truth; this repository never accesses legacy tables.
+public sealed class OrderHandoverRepository(PianoBeautyDbContext context) : IOrderHandoverRepository
 {
-    private readonly PianoBeautyDbContext _context;
+    private IQueryable<OutboundOrder> Query() => context.OutboundOrders
+        .Include(order => order.Creator).Include(order => order.DispatchOrder)
+        .Include(order => order.Items).ThenInclude(item => item.Instrument).ThenInclude(item => item.Model).ThenInclude(model => model.Brand)
+        .Include(order => order.Items).ThenInclude(item => item.Instrument).ThenInclude(item => item.Location);
 
-    public OrderHandoverRepository(PianoBeautyDbContext context)
+    private async Task<OrderHandover> ProjectAsync(OutboundOrder order, CancellationToken ct)
     {
-        _context = context;
+        var delivery = OrderHandoverDeliveryInfo.Read(order.WorkflowData);
+        var accessoryPlan = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData);
+        var ids = accessoryPlan.Select(item => item.AccessoryId).Distinct().ToList();
+        var accessories = await context.Accessories.AsNoTracking().Where(item => ids.Contains(item.AccessoryId))
+            .ToDictionaryAsync(item => item.AccessoryId, ct);
+        var result = new OrderHandover
+        {
+            OrderHandoverId = order.OutboundOrderId, HandoverCode = order.OrderCode,
+            SaleStaffId = order.CreatedBy, SaleStaff = order.Creator,
+            CustomerName = delivery?.RecipientName ?? string.Empty, CustomerPhone = delivery?.RecipientPhone,
+            DeliveryAddress = delivery?.RecipientAddress, SalesChannel = order.SalesChannel,
+            ExpectedDeliveryDate = order.OutboundDate, Status = MapStatus(order), Notes = delivery?.DeliveryNotes,
+            OutboundOrderId = order.OutboundOrderId, OutboundOrder = order,
+            CreatedAt = order.CreatedAt, UpdatedAt = order.UpdatedAt
+        };
+        foreach (var item in order.Items)
+            result.Items.Add(new OrderHandoverItem { OrderHandoverItemId = item.OutboundOrderItemId,
+                OrderHandoverId = order.OutboundOrderId, InstrumentId = item.InstrumentId, Quantity = 1,
+                SalePrice = item.SalePrice, Notes = item.Notes, Instrument = item.Instrument, OrderHandover = result });
+        foreach (var item in accessoryPlan)
+            result.Items.Add(new OrderHandoverItem { OrderHandoverItemId = item.AccessoryId,
+                OrderHandoverId = order.OutboundOrderId, AccessoryId = item.AccessoryId, Quantity = item.Quantity,
+                SalePrice = item.SalePrice, Notes = item.Notes, Accessory = accessories.GetValueOrDefault(item.AccessoryId),
+                OrderHandover = result });
+        return result;
     }
 
-    public async Task<IReadOnlyList<OrderHandover>> GetAllAsync(
-        string? status = null,
-        string? search = null,
+    private static string MapStatus(OutboundOrder order) => order.Status switch
+    {
+        "Cancelled" => "CANCELLED", "Completed" => "COMPLETED", "Failed" => "RETURNED",
+        "Returning" => "RETURNED", "PendingDispatch" => "PENDING_DISPATCH", "Dispatched" => "DISPATCHED",
+        "Inspected" => "INSPECTED", "Picking" => "PICKING", "Assigned" => "WAITING_PICKING",
+        "PendingReview" => "PENDING", _ => order.Status.ToUpperInvariant()
+    };
+
+    public async Task<IReadOnlyList<OrderHandover>> GetAllAsync(string? status = null, string? search = null,
         CancellationToken cancellationToken = default)
     {
-        var query = _context.OrderHandovers
-            .Include(x => x.SaleStaff)
-            .Include(x => x.OutboundOrder).ThenInclude(o => o.DispatchOrder)
-            .Include(x => x.Items).ThenInclude(i => i.Instrument).ThenInclude(inst => inst.Model).ThenInclude(m => m.Brand)
-            .Include(x => x.Items).ThenInclude(i => i.Instrument).ThenInclude(inst => inst.Location)
-            .Include(x => x.Items).ThenInclude(i => i.Accessory)
-            .AsNoTracking()
-            .AsQueryable();
-
-        if (!string.IsNullOrWhiteSpace(status))
-        {
-            var st = status.Trim();
-            if (st is "WAITING_PICKING" or "OUTBOUND_CREATED")
-            {
-                query = query.Where(x => x.Status == "WAITING_PICKING" || x.Status == "OUTBOUND_CREATED");
-            }
-            else
-            {
-                query = query.Where(x => x.Status == st);
-            }
-        }
-
+        var query = Query().AsNoTracking();
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var term = search.Trim().ToLowerInvariant();
-            query = query.Where(x =>
-                x.HandoverCode.ToLower().Contains(term) ||
-                x.CustomerName.ToLower().Contains(term) ||
-                (x.CustomerPhone != null && x.CustomerPhone.Contains(term)) ||
-                (x.SaleStaff.FullName != null && x.SaleStaff.FullName.ToLower().Contains(term)) ||
-                (x.SaleStaff.Username != null && x.SaleStaff.Username.ToLower().Contains(term)));
+            var term = search.Trim().ToLower();
+            query = query.Where(order => order.OrderCode.ToLower().Contains(term)
+                || (order.Creator.FullName != null && order.Creator.FullName.ToLower().Contains(term))
+                || order.Creator.Username.ToLower().Contains(term));
         }
-
-        return await query
-            .OrderByDescending(x => x.CreatedAt)
-            .ToListAsync(cancellationToken);
+        var orders = await query.OrderByDescending(order => order.CreatedAt).ToListAsync(cancellationToken);
+        var result = new List<OrderHandover>();
+        foreach (var order in orders) result.Add(await ProjectAsync(order, cancellationToken));
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var requested = status.Trim().ToUpperInvariant();
+            result = result.Where(item => requested is "WAITING_PICKING" or "OUTBOUND_CREATED"
+                ? item.Status is "WAITING_PICKING" or "OUTBOUND_CREATED" : item.Status == requested).ToList();
+        }
+        return result;
     }
 
-    public Task<OrderHandover?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
+    public async Task<OrderHandover?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
     {
-        return _context.OrderHandovers
-            .Include(x => x.SaleStaff)
-            .Include(x => x.OutboundOrder).ThenInclude(o => o.DispatchOrder)
-            .Include(x => x.Items).ThenInclude(i => i.Instrument).ThenInclude(inst => inst.Model).ThenInclude(m => m.Brand)
-            .Include(x => x.Items).ThenInclude(i => i.Instrument).ThenInclude(inst => inst.Location)
-            .Include(x => x.Items).ThenInclude(i => i.Accessory)
-            .FirstOrDefaultAsync(x => x.OrderHandoverId == id, cancellationToken);
+        var order = await Query().FirstOrDefaultAsync(item => item.OutboundOrderId == id, cancellationToken);
+        return order == null ? null : await ProjectAsync(order, cancellationToken);
     }
 
-    public Task<OrderHandover?> GetByOutboundOrderIdAsync(long outboundOrderId, CancellationToken cancellationToken = default)
-    {
-        return _context.OrderHandovers
-            .Include(x => x.SaleStaff)
-            .Include(x => x.OutboundOrder).ThenInclude(o => o.DispatchOrder)
-            .Include(x => x.Items)
-            .ThenInclude(i => i.Accessory)
-            .FirstOrDefaultAsync(x => x.OutboundOrderId == outboundOrderId, cancellationToken);
-    }
+    public Task<OrderHandover?> GetByOutboundOrderIdAsync(long id, CancellationToken cancellationToken = default) =>
+        GetByIdAsync(id, cancellationToken);
 
-    public Task<bool> CodeExistsAsync(string code, long? excludeId = null, CancellationToken cancellationToken = default)
-    {
-        return _context.OrderHandovers.AnyAsync(
-            x => x.HandoverCode == code && (!excludeId.HasValue || x.OrderHandoverId != excludeId),
-            cancellationToken);
-    }
+    public Task<bool> CodeExistsAsync(string code, long? excludeId = null, CancellationToken cancellationToken = default) =>
+        context.OutboundOrders.AnyAsync(order => order.OrderCode == code
+            && (!excludeId.HasValue || order.OutboundOrderId != excludeId), cancellationToken);
 
-    public async Task<OrderHandover> AddAsync(OrderHandover handover, CancellationToken cancellationToken = default)
-    {
-        var now = DateTime.UtcNow;
-        if (handover.CreatedAt == default) handover.CreatedAt = now;
-        if (handover.UpdatedAt == default) handover.UpdatedAt = now;
-        _context.OrderHandovers.Add(handover);
-        await _context.SaveChangesAsync(cancellationToken);
-        return handover;
-    }
+    public Task<OrderHandover> AddAsync(OrderHandover handover, CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("Create an OutboundOrder instead of an OrderHandover.");
 
     public async Task UpdateAsync(OrderHandover handover, CancellationToken cancellationToken = default)
     {
-        handover.UpdatedAt = DateTime.UtcNow;
-        _context.OrderHandovers.Update(handover);
-        await _context.SaveChangesAsync(cancellationToken);
+        var order = await Query().FirstOrDefaultAsync(item => item.OutboundOrderId == handover.OrderHandoverId, cancellationToken)
+            ?? throw new InvalidOperationException("OutboundOrder not found.");
+        var delivery = OrderHandoverDeliveryInfo.Read(order.WorkflowData) ?? new();
+        delivery.RecipientName = handover.CustomerName; delivery.RecipientPhone = handover.CustomerPhone;
+        delivery.RecipientAddress = handover.DeliveryAddress; delivery.DeliveryNotes = handover.Notes;
+        order.WorkflowData = OrderHandoverDeliveryInfo.Write(order.WorkflowData, delivery);
+        order.Status = handover.Status.ToUpperInvariant() switch
+        {
+            "CANCELLED" => "Cancelled", "COMPLETED" => "Completed", "RETURNED" => "Failed",
+            "PENDING_DISPATCH" => "PendingDispatch", "DISPATCHED" or "DELIVERING" => "Dispatched",
+            "INSPECTED" => "Inspected", "PICKING" => "Picking", "WAITING_PICKING" => "Assigned",
+            "PENDING" => "PendingReview", _ => order.Status
+        };
+        foreach (var projectedItem in handover.Items.Where(item => item.InstrumentId.HasValue))
+        {
+            var item = order.Items.FirstOrDefault(row => row.OutboundOrderItemId == projectedItem.OrderHandoverItemId);
+            if (item == null) continue;
+            item.Status = projectedItem.Notes?.Contains("[RESTOCK_PENDING]", StringComparison.Ordinal) == true
+                ? "restock_pending" : item.Status;
+            item.Notes = projectedItem.Notes;
+        }
+        var accessoryPlan = handover.Items.Where(item => item.AccessoryId.HasValue).Select(item => new OutboundAccessoryItemDto
+        {
+            AccessoryId = item.AccessoryId!.Value, Quantity = item.Quantity,
+            SalePrice = item.SalePrice, Notes = item.Notes
+        }).ToList();
+        if (accessoryPlan.Count > 0)
+            order.WorkflowData = UpsertSection(order.WorkflowData, "ACCESSORY_ITEMS",
+                JsonSerializer.Serialize(accessoryPlan, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        order.UpdatedAt = DateTime.UtcNow; order.Revision++;
+        await context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task DeleteAsync(OrderHandover handover, CancellationToken cancellationToken = default)
+    private static string UpsertSection(string? source, string section, string content)
     {
-        _context.OrderHandovers.Remove(handover);
-        await _context.SaveChangesAsync(cancellationToken);
+        var text = source ?? string.Empty;
+        var startTag = $"[{section}:"; var endTag = $":{section}]";
+        var start = text.IndexOf(startTag, StringComparison.Ordinal);
+        var end = start < 0 ? -1 : text.IndexOf(endTag, start, StringComparison.Ordinal);
+        if (end >= 0) text = text.Remove(start, end + endTag.Length - start).Trim();
+        return string.IsNullOrWhiteSpace(text) ? $"{startTag}{content}{endTag}"
+            : $"{text}\n{startTag}{content}{endTag}";
     }
-}
 
+    public Task DeleteAsync(OrderHandover handover, CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("Delete or cancel the OutboundOrder instead.");
+}

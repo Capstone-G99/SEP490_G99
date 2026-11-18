@@ -26,15 +26,12 @@ public sealed class DetachedRepairRecovery(PianoBeautyDbContext db, IRepairPartR
                 .LastOrDefault();
             if (match == null) continue;
             var code = match.Groups[1].Value.Trim();
-            var handover = await db.OrderHandovers.Include(h => h.Items)
-                .SingleOrDefaultAsync(h => h.HandoverCode == code, ct);
-            if (handover?.OutboundOrderId == null) continue;
-            // Sale may have added the instrument back since its earlier removal.
-            if (handover.Items.Any(item => item.InstrumentId == repair.InstrumentId
-                && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)) continue;
             var outbound = await db.OutboundOrders.Include(order => order.Items)
-                .SingleOrDefaultAsync(order => order.OutboundOrderId == handover.OutboundOrderId, ct);
+                .SingleOrDefaultAsync(order => order.OrderCode == code, ct);
             if (outbound == null) continue;
+            // Sale may have added the instrument back since its earlier removal.
+            if (outbound.Items.Any(item => item.InstrumentId == repair.InstrumentId
+                && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)) continue;
             var item = outbound.Items.FirstOrDefault(row => row.InstrumentId == repair.InstrumentId);
             if (item != null && (item.WasIssued || item.ReplacedByItemId.HasValue
                 || (item.RepairOrderId.HasValue && item.RepairOrderId != repair.RepairOrderId))) continue;

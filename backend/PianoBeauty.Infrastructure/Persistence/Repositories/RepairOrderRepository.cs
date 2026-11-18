@@ -28,7 +28,7 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
                     .ThenInclude(model => model.Brand)
             .Include(order => order.Instrument)
                 .ThenInclude(instrument => instrument.Location)
-            .Include(order => order.Technician)
+            .Include(order => order.Technician).ThenInclude(user => user!.Role)
             .AsNoTracking()
             .AsQueryable();
 
@@ -41,7 +41,8 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
         {
             query = query.Where(order => order.TechnicianId == technicianId.Value &&
                 (order.AssignmentItem == null || order.AssignmentItem.Assignment.UnassignedAt == null ||
-                    RepairOrder.ClosedStatuses.Contains(order.Status)));
+                    order.Status == "COMPLETED" || order.Status == "CANCELLED" ||
+                    order.Status == "REJECTED" || order.Status == "UNREPAIRABLE"));
         }
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -68,7 +69,7 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
                     .ThenInclude(model => model.Brand)
             .Include(order => order.Instrument)
                 .ThenInclude(instrument => instrument.Location)
-            .Include(order => order.Technician)
+            .Include(order => order.Technician).ThenInclude(user => user!.Role)
             .Where(order => ids.Contains(order.InstrumentId))
             .OrderByDescending(order => order.CreatedAt)
             .ThenByDescending(order => order.RepairOrderId)
@@ -86,7 +87,7 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
                     .ThenInclude(model => model.Brand)
             .Include(order => order.Instrument)
                 .ThenInclude(instrument => instrument.Location)
-            .Include(order => order.Technician)
+            .Include(order => order.Technician).ThenInclude(user => user!.Role)
             .SingleOrDefaultAsync(order => order.RepairOrderId == repairOrderId, cancellationToken);
     }
 

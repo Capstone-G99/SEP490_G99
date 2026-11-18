@@ -39,60 +39,60 @@ export default function HandoverDetailModal({
     setLoading(true);
     setError('');
 
-    orderHandoverService
-      .getById(handoverSummary.orderHandoverId)
-      .then(async (data) => {
-        if (active && data) {
-          let normalized = data;
-          if (data.outboundOrderId) {
-            const outbound = await outboundOrderService.getById(data.outboundOrderId).catch(() => null);
-            if (outbound?.status === 'Inspected') normalized = { ...data, status: 'INSPECTED' };
-            const statusByOutboundStatus = {
-              PendingReview: 'WAITING_PICKING',
-              Assigned: 'PICKING',
-              Picking: 'PICKING',
-              Inspected: 'INSPECTED',
-              PendingDispatch: 'PENDING_DISPATCH',
-              Dispatched: 'DISPATCHED',
-              Returning: 'RETURNING',
-              Returned: 'RETURNED',
-              Completed: 'COMPLETED',
-              Cancelled: 'CANCELLED',
-            };
-            const outboundItemByInstrument = new Map(
-              (outbound?.items || []).map((item) => [Number(item.instrumentId), item])
-            );
-            normalized = {
-              ...data,
-              status: statusByOutboundStatus[outbound?.status] || data.status,
-              assignedStaffName: outbound?.assignedStaffName || null,
-              repairTechnicianNames: Array.from(new Set([
-                ...(outbound?.repairTechnicianNames || []),
-                ...(outbound?.items || []).map((item) => item.repairTechnicianName),
-              ].filter(Boolean))),
-              outboundOrder: outbound,
-              removedInstrumentItems: outbound?.allItems || outbound?.items || [],
-              items: (data.items || []).map((item) => {
-                if (item.itemType === 'ACCESSORY' || item.accessoryId) {
-                  return { ...item, accessoryInspection: parseAccessoryInspection(item.notes) };
-                }
-                const outboundItem = outboundItemByInstrument.get(Number(item.instrumentId));
-                return { ...item, inspectionStatus: outboundItem?.status || '' };
-              }),
-            };
-            if (['PICKING', 'INSPECTED'].includes(normalized.status)) {
-              const instrumentsComplete = (outbound?.items || []).filter((item) => !item.removedFromHandover).every((item) => {
-                const status = String(item.status || '').trim().toLowerCase();
-                return ['pass', 'unrepairable', 'missing', 'lost', 'damaged', 'scratched'].includes(status);
-              });
-              const accessoryItems = (normalized.items || []).filter((item) => !item.removedFromHandover
-                && (item.itemType === 'ACCESSORY' || item.accessoryId));
-              const accessoriesComplete = accessoryItems.every((item) => Boolean(item.accessoryInspection));
-              normalized.status = instrumentsComplete && accessoriesComplete ? 'INSPECTED' : 'PICKING';
-            }
-          }
-          if (active) setDetail(normalized);
-        }
+    outboundOrderService
+      .getById(handoverSummary.outboundOrderId || handoverSummary.orderHandoverId)
+      .then((outbound) => {
+        if (!active || !outbound) return;
+        const statusByOutboundStatus = {
+          PendingReview: 'WAITING_PICKING',
+          Assigned: 'WAITING_PICKING',
+          Picking: 'PICKING',
+          Inspected: 'INSPECTED',
+          PendingDispatch: 'PENDING_DISPATCH',
+          Dispatched: 'DISPATCHED',
+          Returning: 'RETURNING',
+          Returned: 'RETURNED',
+          Completed: 'COMPLETED',
+          Cancelled: 'CANCELLED',
+        };
+        const items = (outbound.items || []).map((item) => ({
+          ...item,
+          orderHandoverItemId: item.outboundOrderItemId,
+          orderHandoverId: outbound.outboundOrderId,
+          itemType: 'INSTRUMENT',
+          quantity: 1,
+          brandName: item.makerName,
+          locationName: item.fromLocationName,
+          inspectionStatus: item.status || '',
+        }));
+        setDetail({
+          ...handoverSummary,
+          orderHandoverId: outbound.outboundOrderId,
+          handoverCode: outbound.orderCode,
+          outboundOrderId: outbound.outboundOrderId,
+          outboundOrderCode: outbound.orderCode,
+          customerName: outbound.customerName || handoverSummary.customerName,
+          customerPhone: outbound.customerPhone || handoverSummary.customerPhone,
+          deliveryAddress: outbound.deliveryAddress || handoverSummary.deliveryAddress,
+          saleStaffId: outbound.createdBy,
+          saleStaffName: outbound.createdByName || handoverSummary.saleStaffName,
+          salesChannel: outbound.salesChannel || 'Retail',
+          expectedDeliveryDate: outbound.outboundDate,
+          createdAt: outbound.createdAt,
+          updatedAt: outbound.updatedAt,
+          status: statusByOutboundStatus[outbound.status] || outbound.status,
+          assignedStaffName: outbound.assignedStaffName || null,
+          repairTechnicianNames: Array.from(new Set([
+            ...(outbound.repairTechnicianNames || []),
+            ...items.map((item) => item.repairTechnicianName),
+          ].filter(Boolean))),
+          outboundOrder: outbound,
+          removedInstrumentItems: outbound.allItems || items,
+          instrumentCount: items.length,
+          accessoryCount: 0,
+          itemCount: items.length,
+          items,
+        });
       })
       .catch((err) => {
         if (active) setError(apiErrorMessage(err, 'Không thể tải chi tiết đơn xuất hàng.'));
@@ -121,7 +121,7 @@ export default function HandoverDetailModal({
   const formatHandoverStatus = (status) => {
     switch (status) {
       case 'PENDING':
-        return <span className="outbound-status pending_review">Chờ xem xét</span>;
+        return <span className="outbound-status assigned">Chờ soạn hàng</span>;
       case 'WAITING_PICKING':
       case 'OUTBOUND_CREATED':
         return <span className="outbound-status assigned">Chờ soạn hàng</span>;
@@ -349,7 +349,7 @@ export default function HandoverDetailModal({
         {/* Modal Action Buttons */}
         <div className="handover-detail-footer">
           <div className="handover-detail-footer-actions">
-            {isSaleStaff && ['PENDING', 'WAITING_PICKING', 'PICKING', 'INSPECTED'].includes(detail?.status) && (
+            {isSaleStaff && ['PENDING', 'WAITING_PICKING', 'OUTBOUND_CREATED', 'PICKING', 'INSPECTED', 'PENDING_DISPATCH'].includes(detail?.status) && (
               <button type="button" className="outbound-button secondary" onClick={() => onEdit?.({ ...detail, items: activeItems })}>
                 Chỉnh sửa đơn
               </button>

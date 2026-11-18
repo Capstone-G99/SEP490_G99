@@ -7,9 +7,15 @@ public static class OrderHandoverAccessorySchema
     public static async Task EnsureAsync(PianoBeautyDbContext db, CancellationToken cancellationToken = default)
     {
         if (!db.Database.IsRelational()) return;
-        await db.Database.ExecuteSqlRawAsync("ALTER TABLE orderhandoveritems MODIFY COLUMN InstrumentId BIGINT NULL", cancellationToken);
         var connection = db.Database.GetDbConnection();
         if (connection.State != System.Data.ConnectionState.Open) await connection.OpenAsync(cancellationToken);
+        await using (var tableCheck = connection.CreateCommand())
+        {
+            tableCheck.CommandText = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'orderhandoveritems'";
+            if (Convert.ToInt64(await tableCheck.ExecuteScalarAsync(cancellationToken)) == 0) return;
+        }
+
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE orderhandoveritems MODIFY COLUMN InstrumentId BIGINT NULL", cancellationToken);
         foreach (var (name, sql) in new[]
         {
             ("AccessoryId", "ALTER TABLE orderhandoveritems ADD COLUMN AccessoryId BIGINT NULL"),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowUpRight, ChevronRight, CircleAlert, Clock3, Download, Package, PackageCheck, Warehouse, Wrench } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CircleAlert, Clock3, Download, Package, PackageCheck, Truck, Warehouse, Wrench } from "lucide-react";
 import dashboardService from "../../api/dashboardService";
 import { getCurrentUser } from "../../api/authStorage";
 import { getInstrumentStatusLabel } from "../../api/instrumentAdapter";
@@ -70,7 +70,10 @@ export default function Dashboard() {
 
   const instruments = overview?.instruments;
   const total = instruments?.length ?? 0;
-  const receivingTotal = overview?.receivingTotal ?? 0;
+  const receivingAvailable = overview?.receivingTotalAvailable !== false;
+  const receivingTotal = receivingAvailable ? (overview?.receivingTotal ?? 0) : null;
+  const outboundAvailable = overview?.outboundOrdersAvailable !== false;
+  const outboundTotal = outboundAvailable ? (overview?.outboundOrders?.length ?? 0) : null;
   const waitingRepairCount = (instruments || []).filter((item) =>
     getInstrumentStatusLabel(item.status) === "CHỜ SỬA CHỮA"
   ).length;
@@ -103,9 +106,12 @@ export default function Dashboard() {
   const stats = [
     { title: "Tổng nhạc cụ", value: total, description: "Toàn bộ nhạc cụ đã ghi nhận", icon: Package },
     { title: "Chờ sửa chữa", value: waitingRepairCount, description: "Nhạc cụ đang chờ sửa chữa", icon: Wrench },
-    { title: "Phiếu tiếp nhận", value: receivingTotal, description: "Gồm phiếu nhập nhạc cụ, linh kiện và phụ kiện", icon: PackageCheck },
+    { title: "Phiếu tiếp nhận", value: receivingTotal,
+      description: receivingAvailable ? "Gồm phiếu nhập nhạc cụ, linh kiện và phụ kiện" : "Tạm thời không tải được dữ liệu tiếp nhận", icon: PackageCheck },
+    { title: "Đơn xuất hàng", value: outboundTotal,
+      description: outboundAvailable ? "Dữ liệu trực tiếp từ OutboundOrders" : "Tạm thời không tải được dữ liệu đơn xuất", icon: Truck },
   ];
-  const empty = !loading && !error && total === 0 && receivingTotal === 0;
+  const empty = !loading && !error && total === 0 && (receivingTotal === 0 || receivingTotal === null) && (outboundTotal === 0 || outboundTotal === null);
 
   const handleExport = () => {
     if (loading || error || latestInstruments.length === 0) return;
@@ -151,7 +157,7 @@ export default function Dashboard() {
               {stats.map(({ title, value, description, icon: Icon }) => <article className="statistics-card" key={title}>
                 <div className="statistics-card-top"><span className="statistics-stat-icon"><Icon size={18} aria-hidden="true" /></span></div>
                 {loading ? <div className="statistics-skeleton-stat" aria-hidden="true"><span className="statistics-skeleton" /><span className="statistics-skeleton statistics-skeleton-large" /><span className="statistics-skeleton statistics-skeleton-small" /></div> : <>
-                  <p className="statistics-stat-label">{title}</p><p className="statistics-stat-value">{numberFormat.format(value)}</p><p className="statistics-stat-detail">{description}</p>
+                  <p className="statistics-stat-label">{title}</p><p className="statistics-stat-value">{value === null ? "—" : numberFormat.format(value)}</p><p className="statistics-stat-detail">{description}</p>
                 </>}
               </article>)}
             </div></section>

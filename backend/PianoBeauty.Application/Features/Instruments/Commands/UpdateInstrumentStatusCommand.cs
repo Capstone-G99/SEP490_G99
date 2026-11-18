@@ -39,12 +39,9 @@ public class UpdateInstrumentStatusCommandHandler : IRequestHandler<UpdateInstru
         {
             InstrumentId = instrument.InstrumentId,
             InventoryNumber = instrument.InventoryNumber,
-            BatchId = instrument.BatchId,
             InstrumentTypeId = instrument.InstrumentTypeId,
             ModelId = instrument.ModelId,
             SerialNumber = instrument.SerialNumber,
-            Color = instrument.Color,
-            Size = instrument.Size,
             Year = instrument.Year,
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,

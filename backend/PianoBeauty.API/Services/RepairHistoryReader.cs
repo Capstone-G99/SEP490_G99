@@ -178,15 +178,11 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
             .Include(i => i.OutboundOrder).ThenInclude(o => o.Creator)
             .Include(i => i.OutboundOrder).ThenInclude(o => o.AssignedStaff)
             .Where(i => i.RepairOrderId == repairOrderId).ToListAsync(ct);
-        var outboundIds = outboundItems.Select(i => i.OutboundOrderId).Distinct().ToList();
-        var handovers = outboundIds.Count == 0 ? new List<OrderHandover>() : await db.OrderHandovers.AsNoTracking()
-            .Where(h => h.OutboundOrderId.HasValue && outboundIds.Contains(h.OutboundOrderId.Value)).ToListAsync(ct);
         var relatedOrders = outboundItems.GroupBy(i => i.OutboundOrderId).Select(group =>
         {
             var outbound = group.First().OutboundOrder;
-            var handover = handovers.FirstOrDefault(h => h.OutboundOrderId == outbound.OutboundOrderId);
             return new RelatedOrder(outbound.OutboundOrderId, outbound.OrderCode, outbound.Status,
-                handover?.HandoverCode, outbound.Creator?.FullName, outbound.AssignedStaff?.FullName);
+                outbound.OrderCode, outbound.Creator?.FullName, outbound.AssignedStaff?.FullName);
         }).ToList();
         return new(order.RepairOrderId, order.Status,
             new(instrument.InstrumentId, instrument.SerialNumber ?? instrument.InventoryNumber,

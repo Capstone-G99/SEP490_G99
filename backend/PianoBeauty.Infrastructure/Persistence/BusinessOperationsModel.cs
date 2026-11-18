@@ -20,25 +20,9 @@ internal static class BusinessOperationsModel
             b.HasIndex(x => x.ReturnReceivingRecordId).IsUnique();
         });
         model.Entity<OutboundOrderItem>().Property(x => x.IssuedCondition).HasMaxLength(50);
-        model.Entity<InstrumentSellingPriceGroup>(b =>
-        {
-            b.HasKey(x => x.InstrumentSellingPriceGroupId);
-            b.Property(x => x.Condition).HasMaxLength(50);
-            b.Property(x => x.SellingPrice).HasPrecision(18, 2);
-            b.Property(x => x.Revision).IsConcurrencyToken();
-            // ModelId identifies a model within its brand.
-            b.HasIndex(x => new { x.ModelId, x.Condition }).IsUnique();
-            b.HasOne(x => x.Model).WithMany().HasForeignKey(x => x.ModelId).OnDelete(DeleteBehavior.Restrict);
-            b.HasOne<User>().WithMany().HasForeignKey(x => x.ConfiguredBy).OnDelete(DeleteBehavior.Restrict);
-        });
-        model.Entity<InstrumentPriceVersion>(b =>
-        {
-            b.HasKey(x => x.InstrumentPriceVersionId);
-            b.Property(x => x.Condition).HasMaxLength(50);
-            b.HasIndex(x => new { x.ModelId, x.Condition, x.Version }).IsUnique();
-            b.HasOne(x => x.Model).WithMany().HasForeignKey(x => x.ModelId).OnDelete(DeleteBehavior.Restrict);
-        });
-        model.Entity<Instrument>().HasOne(x => x.PriceVersion).WithMany().HasForeignKey(x => x.InstrumentPriceVersionId).OnDelete(DeleteBehavior.Restrict);
+        model.Ignore<InstrumentSellingPriceGroup>();
+        model.Ignore<InstrumentPriceVersion>();
+        model.Entity<Instrument>().Ignore(x => x.PriceVersion);
         model.Entity<SparePartLot>(b =>
         {
             b.HasKey(x => x.SparePartLotId);
@@ -47,8 +31,7 @@ internal static class BusinessOperationsModel
             b.Property(x => x.RemainingQuantity).IsConcurrencyToken();
             b.HasIndex(x => new { x.SparePartId, x.UnitCost });
             b.HasOne(x => x.SparePart).WithMany().HasForeignKey(x => x.SparePartId).OnDelete(DeleteBehavior.Restrict);
-            b.HasOne(x => x.BatchItem).WithMany().HasForeignKey(x => x.BatchItemId).OnDelete(DeleteBehavior.Restrict);
-            b.HasOne<ReceivingQuantityEntry>().WithMany().HasForeignKey(x => x.ReceivingQuantityEntryId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.ReceivingQuantityEntry).WithMany().HasForeignKey(x => x.ReceivingQuantityEntryId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<WarehouseLocation>().WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<RepairMaterialAllocation>(b =>
@@ -142,7 +125,7 @@ internal static class BusinessOperationsModel
         model.Entity<RepairOrder>().Property(x => x.IsMaterialsIssued).IsConcurrencyToken();
         model.Entity<Batch>().Property(x => x.UpdatedAt).IsConcurrencyToken();
         model.Entity<ReceivingQuantityEntry>().Property(x => x.PurchaseUnitPrice).HasPrecision(18, 2);
-        var businessTypes = new[] { typeof(InstrumentPriceVersion), typeof(SparePartLot), typeof(RepairMaterialAllocation),
+        var businessTypes = new[] { typeof(SparePartLot), typeof(RepairMaterialAllocation),
             typeof(InstrumentAssessment), typeof(SalarySetting), typeof(PayrollEntry), typeof(CashEntry), typeof(OutboundOrderItem) };
         foreach (var type in model.Model.GetEntityTypes().Where(t => businessTypes.Contains(t.ClrType)))
         foreach (var property in type.GetProperties().Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))

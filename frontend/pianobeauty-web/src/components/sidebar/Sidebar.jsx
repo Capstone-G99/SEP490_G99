@@ -5,7 +5,6 @@ import inventoryAuditService, { isAuditTaskAssignedToUser } from "../../api/inve
 import repairService from "../../api/repairService";
 import { businessGet } from "../../api/businessService";
 import outboundOrderService from "../../api/outboundOrderService";
-import orderHandoverService from "../../api/orderHandoverService";
 import { receivingService } from "../../api/supplyService";
 import userService from "../../api/userService";
 import warehouseTransferService from "../../services/warehouseTransferService";
@@ -460,43 +459,39 @@ function Sidebar() {
             setUncompletedOutboundCount(myTasks.length);
           }
         } else if (isSale) {
-          const [handovers, dispatchOrders] = await Promise.all([
-            orderHandoverService.getAll().catch(() => []),
+          const [orders, dispatchOrders] = await Promise.all([
+            outboundOrderService.getOrders().catch(() => []),
             businessGet('dispatch-orders').catch(() => [])
           ]);
           if (isMounted) {
-            const myHandovers = Array.isArray(handovers) ? handovers.filter((h) => {
-              const matchSale = !currentUserId || String(h.saleStaffId) === String(currentUserId);
-              return matchSale && h.status === "PENDING";
+            const myOrders = Array.isArray(orders) ? orders.filter((order) => {
+              const matchSale = !currentUserId || String(order.createdBy) === String(currentUserId);
+              return matchSale && ["PendingReview", "Assigned", "Picking", "Inspected"].includes(order.status);
             }) : [];
             const myDispatches = Array.isArray(dispatchOrders) ? dispatchOrders.filter((d) => {
               const matchSale = !currentUserId || String(d.handoverInfo?.saleStaffId) === String(currentUserId);
               return matchSale && (d.status === "PendingDispatch" || d.status === "Delivering");
             }) : [];
-            setUncompletedHandoverCount(myHandovers.length);
+            setUncompletedHandoverCount(myOrders.length);
             setUncompletedDispatchCount(myDispatches.length);
-            setUncompletedOutboundCount(myHandovers.length + myDispatches.length);
+            setUncompletedOutboundCount(myOrders.length + myDispatches.length);
           }
         } else if (isOwner) {
-          const [orders, handovers, dispatchOrders] = await Promise.all([
+          const [orders, dispatchOrders] = await Promise.all([
             outboundOrderService.getOrders().catch(() => []),
-            orderHandoverService.getAll().catch(() => []),
             businessGet('dispatch-orders').catch(() => [])
           ]);
           if (isMounted) {
             const pendingOrders = Array.isArray(orders)
               ? orders.filter((o) => o.status === "PendingReview" || o.status === "Inspected").length
               : 0;
-            const pendingHandovers = Array.isArray(handovers)
-              ? handovers.filter((h) => h.status === "PENDING").length
-              : 0;
             const pendingDispatches = Array.isArray(dispatchOrders)
               ? dispatchOrders.filter((d) => d.status === "PendingDispatch" || d.status === "Delivering").length
               : 0;
             setUncompletedOrderCount(pendingOrders);
-            setUncompletedHandoverCount(pendingHandovers);
+            setUncompletedHandoverCount(0);
             setUncompletedDispatchCount(pendingDispatches);
-            setUncompletedOutboundCount(pendingOrders + pendingHandovers + pendingDispatches);
+            setUncompletedOutboundCount(pendingOrders + pendingDispatches);
           }
         } else {
           if (isMounted) setUncompletedOutboundCount(0);

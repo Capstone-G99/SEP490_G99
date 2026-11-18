@@ -56,7 +56,7 @@ const hasFinalAccessoryInspection = (notes) =>
 const STATUS_MAP = {
   Draft: { label: 'Bản nháp', class: 'draft' },
   PendingReview: { label: 'Chờ soạn hàng', class: 'assigned' },
-  Assigned: { label: 'Chờ KTV hoàn tất', class: 'assigned' },
+  Assigned: { label: 'Chờ soạn hàng', class: 'assigned' },
   Picking: { label: 'Đang soạn hàng', class: 'picking' },
   Inspected: { label: 'Đã soạn hàng', class: 'inspected' },
   PendingDispatch: { label: 'Chờ xuất', class: 'assigned' },
@@ -77,7 +77,7 @@ const PART_STATUS_LIST = [
 ];
 
 const HANDOVER_STATUS_LIST = [
-  { value: 'PENDING', label: 'Chờ xem xét' },
+  { value: 'PENDING', label: 'Chờ soạn hàng' },
   { value: 'WAITING_PICKING', label: 'Chờ soạn hàng' },
   { value: 'PICKING', label: 'Đang soạn hàng' },
   { value: 'INSPECTED', label: 'Đã kiểm hàng' },
@@ -290,54 +290,38 @@ export default function OutboundOrderManagement() {
   const loadHandovers = useCallback(async () => {
     setHandoverLoading(true);
     try {
-      const [data, outboundOrders] = await Promise.all([
-        orderHandoverService.getAll(),
-        outboundOrderService.getOrders(),
-      ]);
-      const outboundStatusById = new Map((Array.isArray(outboundOrders) ? outboundOrders : [])
-        .map((order) => [String(order.outboundOrderId), order.status]));
-      const handoverList = Array.isArray(data) ? data : [];
-      const details = await Promise.all(handoverList.map((handover) =>
-        !['Assigned', 'Picking', 'Inspected'].includes(outboundStatusById.get(String(handover.outboundOrderId)))
-          && handover.instrumentCount != null && handover.accessoryCount != null
-          ? Promise.resolve(null)
-          : orderHandoverService.getById(handover.orderHandoverId).catch(() => null)
-      ));
-      const outboundDetails = await Promise.all(handoverList.map((handover) =>
-        ['Assigned', 'Picking', 'Inspected'].includes(outboundStatusById.get(String(handover.outboundOrderId))) && handover.outboundOrderId
-          ? outboundOrderService.getById(handover.outboundOrderId).catch(() => null)
-          : Promise.resolve(null)
-      ));
-      const normalized = handoverList.map((handover, index) => {
-        const outboundStatus = outboundStatusById.get(String(handover.outboundOrderId));
-        const handoverStatusByOutboundStatus = {
-          PendingReview: 'WAITING_PICKING',
-          Assigned: 'PICKING',
-          Picking: 'PICKING',
-          Inspected: 'INSPECTED',
-          PendingDispatch: 'PENDING_DISPATCH',
-          Dispatched: 'DISPATCHED',
-          Returning: 'RETURNING',
-          Returned: 'RETURNED',
-          Completed: 'COMPLETED',
-          Cancelled: 'CANCELLED',
-        };
-        let effectiveStatus = handoverStatusByOutboundStatus[outboundStatus] || handover.status;
-        const detailItems = details[index]?.items || [];
-        if (['Assigned', 'Picking', 'Inspected'].includes(outboundStatus)) {
-          const instrumentsComplete = (outboundDetails[index]?.items || []).every((item) => isFinalInspectionStatus(item.status));
-          const accessoryItems = detailItems.filter((item) => item.itemType === 'ACCESSORY' || item.accessoryId);
-          const accessoriesComplete = accessoryItems.every((item) => hasFinalAccessoryInspection(item.notes));
-          effectiveStatus = instrumentsComplete && accessoriesComplete ? 'INSPECTED' : 'PICKING';
-        }
-        const instrumentCount = handover.instrumentCount ?? detailItems
-          .filter((item) => item.itemType !== 'ACCESSORY' && !item.accessoryId)
-          .reduce((sum, item) => sum + Number(item.quantity || 1), 0);
-        const accessoryCount = handover.accessoryCount ?? detailItems
-          .filter((item) => item.itemType === 'ACCESSORY' || item.accessoryId)
-          .reduce((sum, item) => sum + Number(item.quantity || 1), 0);
-        return { ...handover, status: effectiveStatus, instrumentCount, accessoryCount };
-      });
+      const outboundOrders = await outboundOrderService.getOrders();
+      const statusMap = {
+        PendingReview: 'WAITING_PICKING',
+        Assigned: 'WAITING_PICKING',
+        Picking: 'PICKING',
+        Inspected: 'INSPECTED',
+        PendingDispatch: 'PENDING_DISPATCH',
+        Dispatched: 'DISPATCHED',
+        Returning: 'RETURNING',
+        Returned: 'RETURNED',
+        Completed: 'COMPLETED',
+        Cancelled: 'CANCELLED',
+      };
+      const normalized = (Array.isArray(outboundOrders) ? outboundOrders : []).map((order) => ({
+        orderHandoverId: order.outboundOrderId,
+        handoverCode: order.orderCode,
+        outboundOrderId: order.outboundOrderId,
+        outboundOrderCode: order.orderCode,
+        customerName: order.customerName || 'Khách hàng',
+        customerPhone: order.customerPhone || '',
+        deliveryAddress: order.deliveryAddress || '',
+        saleStaffId: order.createdBy,
+        saleStaffName: order.createdByName || 'Sale Staff',
+        salesChannel: order.salesChannel || 'Retail',
+        expectedDeliveryDate: order.outboundDate,
+        status: statusMap[order.status] || order.status,
+        instrumentCount: Number(order.itemCount || 0),
+        accessoryCount: 0,
+        itemCount: Number(order.itemCount || 0),
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt,
+      }));
       setHandovers(normalized);
     } catch (cause) {
       console.error('Error loading handovers:', cause);
@@ -379,9 +363,12 @@ export default function OutboundOrderManagement() {
           const outboundDetail = detailResult.status === 'fulfilled' ? detailResult.value : null;
           const names = (outboundDetail?.items || [])
             .map((item) => item.repairTechnicianName)
-            .filter(Boolean);
+            .filter((name) => name && !/\(\s*sale\b/i.test(String(name)));
           let effectiveStatus = order.returnStatus || order.status;
-          if (['Assigned', 'Picking', 'Inspected'].includes(order.status) && outboundDetail) {
+          // Assigned means the order is waiting for Manager assignment. Only
+          // orders that have actually entered Picking may derive their display
+          // status from submitted picking results.
+          if (['Picking', 'Inspected'].includes(order.status) && outboundDetail) {
             const instrumentsComplete = (outboundDetail.items || []).every((item) => isFinalInspectionStatus(item.status));
             const accessoryResult = accessoryDetailResults[index];
             const handoverDetail = accessoryResult.status === 'fulfilled' ? accessoryResult.value : null;
@@ -394,7 +381,8 @@ export default function OutboundOrderManagement() {
             status: effectiveStatus,
             repairTechnicianNames: names.length > 0
               ? [...new Set(names)]
-              : (order.repairTechnicianNames || []),
+              : (order.repairTechnicianNames || [])
+                .filter((name) => name && !/\(\s*sale\b/i.test(String(name))),
           };
         }));
       }
@@ -491,12 +479,20 @@ export default function OutboundOrderManagement() {
 
   const handleCancelHandover = async (handoverId, reason = '') => {
     try {
-      const beforeCancel = await orderHandoverService.getById(handoverId).catch(() => null);
-      const assignedOutbound = beforeCancel?.outboundOrderId
-        ? await outboundOrderService.getById(beforeCancel.outboundOrderId).catch(() => null)
-        : null;
-      await orderHandoverService.cancel(handoverId, reason);
-      const cancelled = await orderHandoverService.getById(handoverId);
+      const assignedOutbound = await outboundOrderService.getById(handoverId);
+      const beforeCancel = {
+        ...assignedOutbound,
+        orderHandoverId: assignedOutbound.outboundOrderId,
+        handoverCode: assignedOutbound.orderCode,
+        outboundOrderId: assignedOutbound.outboundOrderId,
+      };
+      await outboundOrderService.update(assignedOutbound.outboundOrderId, {
+        orderCode: assignedOutbound.orderCode,
+        outboundDate: assignedOutbound.outboundDate,
+        status: 'Cancelled',
+        notes: reason ? `Lý do hủy đơn: ${reason}` : 'Đơn xuất hàng đã bị hủy bởi Sale Staff.',
+      });
+      const cancelled = { ...beforeCancel, status: 'CANCELLED', cancellationReason: reason };
       const saleDisplayName = user?.fullName || user?.username || 'Sale Staff';
       const notification = isSaleStaff
         ? buildHandoverCancelledForOwnerNotification(cancelled, saleDisplayName)
@@ -510,7 +506,7 @@ export default function OutboundOrderManagement() {
           targetUsername: assignedOutbound.assignedStaffName,
           title: 'Đơn xuất hàng đã bị hủy',
           desc: `Sale Staff đã hủy đơn ${beforeCancel?.handoverCode || `#${handoverId}`}. Vui lòng xử lý hàng đã soạn theo nhiệm vụ được hiển thị.`,
-          data: { outboundOrderId: assignedOutbound.outboundOrderId, handoverId },
+          data: { outboundOrderId: assignedOutbound.outboundOrderId, handoverId: assignedOutbound.outboundOrderId },
         });
       }
       const technicianIds = [...new Set((assignedOutbound?.items || [])
@@ -520,7 +516,7 @@ export default function OutboundOrderManagement() {
         type: 'OUTBOUND_ORDER_CANCELLED', role: 'REPAIR_TECHNICIAN', targetUserId: technicianId,
         title: 'Đơn xuất hàng đã bị hủy',
         desc: `Sale Staff đã hủy đơn ${beforeCancel?.handoverCode || `#${handoverId}`}. Chỉ tiếp tục các Đơn sửa đã có báo cáo kiểm định; các Đơn sửa còn lại đã được hủy.`,
-        data: { outboundOrderId: assignedOutbound?.outboundOrderId, handoverId },
+        data: { outboundOrderId: assignedOutbound?.outboundOrderId, handoverId: assignedOutbound?.outboundOrderId },
       }));
       await Promise.all([loadHandovers(), loadOrders()]);
     } catch (cause) {
@@ -1138,7 +1134,7 @@ export default function OutboundOrderManagement() {
                       <td role="cell" data-label="Ngày gửi">{formatDate(item.createdAt)}</td>
                       <td role="cell" data-label="Trạng thái">
                         {item.status === 'PENDING' && (
-                          <span className="outbound-status pending_review">Chờ xem xét</span>
+                          <span className="outbound-status assigned">Chờ soạn hàng</span>
                         )}
                         {(item.status === 'WAITING_PICKING' || item.status === 'OUTBOUND_CREATED') && (
                           <span className="outbound-status assigned">
@@ -1193,7 +1189,7 @@ export default function OutboundOrderManagement() {
                           >
                             <Eye size={16} />
                           </button>
-                          {isSaleStaff && ['PENDING', 'WAITING_PICKING', 'PICKING', 'INSPECTED'].includes(item.status) && (
+                          {isSaleStaff && ['PENDING', 'WAITING_PICKING', 'OUTBOUND_CREATED', 'PICKING', 'INSPECTED', 'PENDING_DISPATCH'].includes(item.status) && (
                             <button
                               type="button"
                               title="Chỉnh sửa đơn xuất hàng"

@@ -233,8 +233,8 @@ public class CancelOrderHandoverTests
     }
 
     [Theory]
-    [InlineData("COMPLETED", false, "Picking")]
-    [InlineData("IN_PROGRESS", false, "Picking")]
+    [InlineData("COMPLETED", false, "Assigned")]
+    [InlineData("IN_PROGRESS", false, "Assigned")]
     [InlineData("COMPLETED", true, "Assigned")]
     public async Task RemovingUsedPianoReleasesNewPianoAndAccessoriesUnlessAnotherActiveRepairRemains(
         string removedRepairStatus, bool anotherRepair, string expected)
@@ -264,7 +264,7 @@ public class CancelOrderHandoverTests
 
         result.IsSuccess.Should().BeTrue();
         order.Status.Should().Be(expected);
-        if (expected == "Picking") handover.Status.Should().Be("PICKING");
+        handover.Status.Should().Be("WAITING_PICKING");
         removed.Notes.Should().Contain("[REMOVED_FROM_HANDOVER]");
         order.Items.Single(item => item.InstrumentId == 5).Status.Should().BeNull();
         handover.Items.Single(item => item.AccessoryId == 3).Notes.Should().BeNull();

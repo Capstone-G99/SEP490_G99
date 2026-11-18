@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { login, logout } from "../../api/authService";
+import { getCurrentUser, hasSession, login, logout } from "../../api/authService";
 import {
   Music2,
   Mail,
@@ -14,18 +14,46 @@ import {
 } from "lucide-react";
 import "./Login.css";
 
+const REMEMBERED_EMAIL_KEY = "pb_remembered_login_email";
+
+const homePathForRole = (role) => {
+  switch (String(role || "").trim().toUpperCase()) {
+    case "ACCOUNTANT": return "/accounting";
+    case "ADMIN": return "/personnel-management";
+    case "BUSINESS_OWNER":
+    case "OWNER": return "/owner/dashboard";
+    case "MANAGER":
+    case "WAREHOUSE_MANAGER": return "/manager/inventory-task-assignment";
+    case "STAFF":
+    case "WAREHOUSE_STAFF": return "/staff/inventory-stocktake";
+    case "REPAIR_TECHNICIAN": return "/staff/repair-tasks";
+    case "SALE_STAFF":
+    case "SALE": return "/outbound-orders?tab=handovers";
+    default: return null;
+  }
+};
+
 export default function Login() {
   const navigate = useNavigate();
 
-  const [form, setForm] = useState({
-    email: "",
+  const [form, setForm] = useState(() => {
+    const rememberedEmail = localStorage.getItem(REMEMBERED_EMAIL_KEY) || "";
+    return {
+    email: rememberedEmail,
     password: "",
-    remember: false,
+    remember: Boolean(rememberedEmail),
+    };
   });
 
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!hasSession()) return;
+    const path = homePathForRole(getCurrentUser()?.role);
+    if (path) navigate(path, { replace: true });
+  }, [navigate]);
 
   const handleChange = (event) => {
     const { name, value, checked, type } = event.target;
@@ -49,45 +77,16 @@ export default function Login() {
 
     try {
       const user = await login(form.email, form.password, form.remember);
+      if (form.remember) localStorage.setItem(REMEMBERED_EMAIL_KEY, form.email.trim());
+      else localStorage.removeItem(REMEMBERED_EMAIL_KEY);
       localStorage.removeItem("sidebar-collapsed");
 
-      // Redirect according to role
-      switch (user.role) {
-  case "ACCOUNTANT":
-    navigate("/accounting");
-    break;
-  case "ADMIN":
-    navigate("/personnel-management");
-    break;
-
-  case "BUSINESS_OWNER":
-  case "OWNER":
-    navigate("/owner/dashboard");
-    break;
-
-  case "MANAGER":
-  case "WAREHOUSE_MANAGER":
-    navigate("/manager/inventory-task-assignment");
-    break;
-
-  case "STAFF":
-  case "WAREHOUSE_STAFF":
-    navigate("/staff/inventory-stocktake");
-    break;
-
-  case "REPAIR_TECHNICIAN":
-    navigate("/staff/repair-tasks");
-    break;
-
-  case "SALE_STAFF":
-  case "SALE":
-    navigate("/outbound-orders?tab=handovers");
-    break;
-
-  default:
-    setError("Vai trò tài khoản không hợp lệ.");
-    logout();
-}
+      const path = homePathForRole(user.role);
+      if (path) navigate(path, { replace: true });
+      else {
+        setError("Vai trò tài khoản không hợp lệ.");
+        logout();
+      }
     } catch (err) {
       setError(err.message || "Đăng nhập thất bại. Vui lòng thử lại.");
     } finally {

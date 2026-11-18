@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -75,7 +75,8 @@ const parseAccessoryAvailableQuantity = (notes, fallback) => {
 };
 
 export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initialHandover = null }) {
-  const isEditing = Boolean(initialHandover?.orderHandoverId);
+  const editingOutboundOrderId = initialHandover?.outboundOrderId || initialHandover?.orderHandoverId;
+  const isEditing = Boolean(editingOutboundOrderId);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -104,6 +105,11 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
 
   // Map of instrumentId -> { instrument, salePrice, notes }
   const [selectedItems, setSelectedItems] = useState(new Map());
+  const selectionSession = useRef(null);
+  const pendingSelection = useRef(null);
+  const [selectionBusy, setSelectionBusy] = useState(false);
+  const [heldByOthers, setHeldByOthers] = useState(new Set());
+  const [unavailableItems, setUnavailableItems] = useState(new Set());
   const [selectedAccessories, setSelectedAccessories] = useState(new Map());
   const phoneValidationError = customerPhone.length > 0 && !normalizeVietnamPhone(customerPhone)
     ? 'Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0.'
@@ -148,7 +154,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
       warehouseLocationService.getAll().catch(() => []),
       accessoryService.getAll().catch(() => []),
       isEditing
-        ? orderHandoverService.getById(initialHandover.orderHandoverId)
+        ? outboundOrderService.getById(editingOutboundOrderId)
         : Promise.resolve(null),
     ])
       .then(async ([insts, modelList, brandList, locList, accessoryList, handoverDetail]) => {
@@ -188,12 +194,13 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
         });
 
         if (handoverDetail) {
-          const outboundDetail = handoverDetail.outboundOrderId
-            ? await outboundOrderService.getById(handoverDetail.outboundOrderId).catch(() => null)
-            : null;
+          const outboundDetail = handoverDetail;
           const outboundByInstrument = new Map((outboundDetail?.items || [])
             .map((item) => [Number(item.instrumentId), String(item.status || '').toLowerCase()]));
-          const activeHandoverItems = (handoverDetail.items || [])
+          const activeHandoverItems = [
+            ...(handoverDetail.items || []),
+            ...(handoverDetail.accessories || []).map(item => ({ ...item, itemType: 'ACCESSORY' })),
+          ]
             .filter((item) => !item.removedFromHandover
               && !String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]'))
             .filter((item) => !item.instrumentId
@@ -206,7 +213,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
           setCustomerPhone(handoverDetail.customerPhone || '');
           setDeliveryAddress(handoverDetail.deliveryAddress || '');
           setSalesChannel(handoverDetail.salesChannel || 'Retail');
-          setExpectedDeliveryDate(handoverDetail.expectedDeliveryDate?.slice(0, 10) || '');
+          setExpectedDeliveryDate((handoverDetail.outboundDate || handoverDetail.expectedDeliveryDate)?.slice(0, 10) || '');
           setNotes(handoverDetail.notes || '');
           setDeliveryInfo({ ...EMPTY_DELIVERY_INFO, ...handoverDetail.deliveryInfo });
 
@@ -275,7 +282,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
     return () => {
       active = false;
     };
-  }, [isOpen, isEditing, initialHandover?.orderHandoverId]);
+  }, [isOpen, isEditing, editingOutboundOrderId]);
 
   const conditionTag = (condition) => {
     const normalized = String(condition || '').trim().toLowerCase();
@@ -367,8 +374,67 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
     });
   }, [stockInstruments, models, brands, locations, search, conditionFilter, brandFilter]);
 
-  const toggleSelect = (instrument) => {
-    if (isLostInstrument(instrument)) return;
+  useEffect(() => {
+    if (!isOpen || isEditing) return;
+    const session = globalThis.crypto.randomUUID();
+    selectionSession.current = session;
+    setHeldByOthers(new Set());
+    setUnavailableItems(new Set());
+    let refreshing = false;
+    const refresh = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const ids = await orderHandoverService.refreshSelection(session);
+        if (selectionSession.current === session) setHeldByOthers(new Set(ids));
+      } catch {
+        // The next refresh retries; the server still checks every selection.
+      } finally {
+        refreshing = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 2000);
+    return () => {
+      window.clearInterval(timer);
+      selectionSession.current = null;
+      pendingSelection.current = null;
+      setSelectionBusy(false);
+      void orderHandoverService.releaseSelection(session).catch(() => {});
+    };
+  }, [isOpen, isEditing]);
+
+  const toggleSelect = async (instrument) => {
+    const id = instrument.instrumentId;
+    const removing = selectedItems.has(id);
+    if (submitting || pendingSelection.current || isLostInstrument(instrument)
+      || (!removing && (heldByOthers.has(id) || unavailableItems.has(id)))) return;
+    const session = selectionSession.current;
+    if (session) {
+      pendingSelection.current = session;
+      setSelectionBusy(true);
+      try {
+        if (removing) await orderHandoverService.releaseSelection(session, id);
+        else await orderHandoverService.holdInstrument(session, id);
+        if (selectionSession.current !== session) {
+          if (!removing) void orderHandoverService.releaseSelection(session, id).catch(() => {});
+          return;
+        }
+        setError('');
+      } catch (error) {
+        if (selectionSession.current !== session) return;
+        const status = error.response?.status;
+        if (status === 409) setHeldByOthers(previous => new Set([...previous, id]));
+        if (status === 422) setUnavailableItems(previous => new Set([...previous, id]));
+        setError(error.response?.data?.error?.message || 'Không thể cập nhật giữ chỗ. Vui lòng thử lại.');
+        return;
+      } finally {
+        if (pendingSelection.current === session) {
+          pendingSelection.current = null;
+          setSelectionBusy(false);
+        }
+      }
+    }
     setSelectedItems((prev) => {
       const next = new Map(prev);
       if (next.has(instrument.instrumentId)) {
@@ -418,7 +484,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
   });
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || pendingSelection.current) return;
 
     if (!customerName.trim()) {
       return setError('Vui lòng nhập họ và tên khách hàng.');
@@ -467,8 +533,25 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
       };
 
       const result = isEditing
-        ? await orderHandoverService.update(initialHandover.orderHandoverId, payload)
-        : await orderHandoverService.create(payload);
+        ? await outboundOrderService.update(editingOutboundOrderId, {
+            orderCode: initialHandover?.outboundOrderCode || initialHandover?.handoverCode,
+            outboundDate: payload.expectedDeliveryDate || new Date().toISOString(),
+            status: initialHandover?.outboundStatus || ({
+              PENDING: 'PendingReview', WAITING_PICKING: 'Assigned', OUTBOUND_CREATED: 'Assigned', PICKING: 'Picking',
+              INSPECTED: 'Inspected', PENDING_DISPATCH: 'PendingDispatch', CANCELLED: 'Cancelled', COMPLETED: 'Completed',
+            }[initialHandover?.status] || initialHandover?.status || 'PendingReview'),
+            assignedTo: initialHandover?.assignedTo || null,
+            instrumentIds: payload.items.filter(item => item.instrumentId).map(item => item.instrumentId),
+            customerName: payload.customerName,
+            customerPhone: payload.customerPhone,
+            deliveryAddress: payload.deliveryAddress,
+            deliveryInfo: payload.deliveryInfo,
+            notes: payload.notes,
+            accessories: payload.items.filter(item => item.accessoryId).map(item => ({
+              accessoryId: item.accessoryId, quantity: item.quantity, salePrice: item.salePrice, notes: item.notes,
+            })),
+          })
+        : await orderHandoverService.create(payload, selectionSession.current);
 
       // Gửi thông báo đến Owner
       try {
@@ -828,16 +911,18 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                     {pagedInstruments.map((item) => {
                       const isSelected = selectedItems.has(item.instrumentId);
                       const isLost = isLostInstrument(item);
+                      const isHeld = !isSelected && heldByOthers.has(item.instrumentId);
+                      const isUnavailable = unavailableItems.has(item.instrumentId);
+                      const isDisabled = isLost || isHeld || isUnavailable || selectionBusy || submitting;
                       const model = models.find((m) => Number(m.modelId) === Number(item.modelId));
                       const cond = conditionTag(item.condition);
 
                       return (
                         <div
                           key={item.instrumentId}
-                          className={`handover-inst-card ${isSelected ? 'selected' : ''} ${isLost ? 'disabled lost' : ''}`}
-                          onClick={() => toggleSelect(item)}
-                          aria-disabled={isLost}
-                          title={isLost ? 'Đàn đã được báo mất, không thể chọn để xuất kho' : undefined}
+                          className={`handover-inst-card ${isSelected ? 'selected' : ''} ${isDisabled ? 'disabled' : ''} ${isLost ? 'lost' : ''}`}
+                          onClick={isDisabled ? undefined : () => toggleSelect(item)}
+                          aria-disabled={isDisabled}
                         >
                           <span className="handover-checkbox">
                             {isSelected && <Check size={14} />}
@@ -849,7 +934,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                                 {model?.modelName || `Model #${item.modelId}`}
                               </span>
                               <span className={`handover-condition-badge ${cond.className}`}>
-                                {isLost ? 'Bị mất' : cond.label}
+                                {isLost ? 'Bị mất' : isHeld ? 'Đang được chọn' : isUnavailable ? 'Không khả dụng' : cond.label}
                               </span>
                             </div>
 
@@ -959,7 +1044,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               <button
                 type="submit"
                 className={`handover-btn-primary ${selectedList.length === 0 && selectedAccessoryList.length === 0 ? 'missing-instrument' : ''}`}
-                disabled={submitting || !deliveryAddress.trim() || Boolean(phoneValidationError) || hasInvalidAccessoryQuantity || (selectedList.length === 0 && selectedAccessoryList.length === 0)}
+                disabled={submitting || selectionBusy || !deliveryAddress.trim() || Boolean(phoneValidationError) || hasInvalidAccessoryQuantity || (selectedList.length === 0 && selectedAccessoryList.length === 0)}
               >
                 <Send size={15} />
                 <span>

@@ -30,7 +30,6 @@ import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import repairService from "../../api/repairService";
 import outboundOrderService from "../../api/outboundOrderService";
-import orderHandoverService from "../../api/orderHandoverService";
 import instrumentService from "../../api/instrumentService";
 import sparePartService from "../../api/sparePartService";
 import repairOutboundService from "../../api/repairOutboundService";
@@ -213,40 +212,6 @@ export default function RepairTaskStaff() {
         ...task,
         hasRequestedParts: orderIdsWithRequestedParts.has(Number(task.repairOrderId)),
       }));
-
-      if (enrichedTasks.some((task) => !task.sourceHandoverCode)) {
-        try {
-          const handovers = await orderHandoverService.getAll();
-          const linkedHandovers = (Array.isArray(handovers) ? handovers : [])
-            .filter((handover) => handover.outboundOrderId && String(handover.status || '').toUpperCase() !== 'CANCELLED');
-          const outboundResults = await Promise.allSettled(
-            linkedHandovers.map((handover) => outboundOrderService.getById(handover.outboundOrderId))
-          );
-          const sourceByRepairOrderId = new Map();
-          outboundResults.forEach((result, index) => {
-            if (result.status !== 'fulfilled') return;
-            const handover = linkedHandovers[index];
-            const outbound = result.value;
-            (outbound.allItems || outbound.items || []).forEach((item) => {
-              if (!item.repairOrderId) return;
-              sourceByRepairOrderId.set(String(item.repairOrderId), {
-                sourceOutboundOrderId: handover.outboundOrderId,
-                sourceOutboundOrderCode: handover.outboundOrderCode || outbound.orderCode,
-                sourceHandoverCode: handover.handoverCode,
-                instrumentCondition: item.condition,
-              });
-            });
-          });
-          enrichedTasks = enrichedTasks.map((task) => ({
-            ...task,
-            ...(task.sourceHandoverCode || task.notes?.includes('[AFTER_SALES_RETURN:') ? {} : sourceByRepairOrderId.get(String(task.repairOrderId))),
-            instrumentCondition: task.instrumentCondition
-              || sourceByRepairOrderId.get(String(task.repairOrderId))?.instrumentCondition,
-          }));
-        } catch (sourceError) {
-          console.warn('Không thể đối chiếu nhóm đơn bàn giao:', sourceError);
-        }
-      }
 
       setTasks(enrichedTasks);
       window.dispatchEvent(new CustomEvent('repair-task-updated'));

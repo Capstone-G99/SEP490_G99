@@ -67,8 +67,14 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
       businessGet('dispatch-orders'), owner ? userService.getEveryUser() : [],
       owner || staff ? warehouseLocationService.getOptions() : [],
     ]);
-    const visibleOrders = list(orders).filter(order => (!selectedOrderId || Number(order.outboundOrderId) === Number(selectedOrderId))
-      && (owner || (staff && Number(parse(order.directReturn)?.warehouseStaffId) === userId)));
+    // Warehouse staff must be able to see a returned order as soon as it
+    // reaches the warehouse, including the period before Owner assigns the
+    // storage task. Action permissions remain governed by assignment/status.
+    const visibleOrders = list(orders).filter(order => {
+      const assignedStaffId = Number(parse(order.directReturn)?.warehouseStaffId);
+      return (!selectedOrderId || Number(order.outboundOrderId) === Number(selectedOrderId))
+        && (owner || !assignedStaffId || assignedStaffId === userId);
+    });
     const tasks = (await Promise.all(visibleOrders.filter(o => parse(o.directReturn)?.repairOrderIds?.length)
       .map(o => businessGet(`dispatch-orders/${o.dispatchOrderId}/return-tasks`)))).flat();
     return { orders: visibleOrders, users: list(users), locations: list(locations), repairs: tasks };
@@ -80,7 +86,6 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
   }, [state.load]);
   const data = state.data || { orders: [], users: [], locations: [], repairs: [] };
   const technicians = data.users.filter(u => u.isActive !== false && ['REPAIR_TECHNICIAN', 'TECHNICIAN'].includes(u.roleCode));
-  const warehouseStaff = data.users.filter(u => u.isActive !== false && ['WAREHOUSE_STAFF', 'STAFF'].includes(u.roleCode));
   const field = (key, name, value) => setForms(previous => ({ ...previous, [key]: { ...previous[key], [name]: value } }));
   const select = (key, name, title, options) => <label><span>{title} <span className="after-sales-required">*</span></span><select aria-label={title} required value={forms[key]?.[name] || ''}
     onChange={e => field(key, name, e.target.value)}><option value="">{options.length ? '— Chọn —' : 'Không còn lựa chọn phù hợp'}</option>{options.map(option =>
@@ -98,7 +103,8 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
   const orders = data.orders.filter(order => {
     const returned = parse(order.directReturn); const repair = parse(order.onSiteRepair);
     return owner ? (returned && returned.status !== 'Cancelled') || (repair && repair.status !== 'Cancelled')
-      : staff && returned?.status !== 'Cancelled' && Number(returned?.warehouseStaffId) === userId;
+      : staff && returned && returned.status !== 'Cancelled'
+        && (!Number(returned.warehouseStaffId) || Number(returned.warehouseStaffId) === userId);
   });
   const title = staff ? 'Cất hàng hoàn vào kho' : 'Xử lý sau bán hàng';
   const getTasks = returned => (returned?.repairOrderIds || []).map(id => data.repairs.find(r => Number(r.repairOrderId) === Number(id)));
@@ -228,14 +234,13 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
             {owner && returned.status === 'ArrivedAtWarehouse' && <form className="after-sales-form" onSubmit={event => {
               event.preventDefault(); state.run(async () => {
                 await businessPost(`dispatch-orders/${key}/assign-return`, { revision: order.revision,
-                  technicianId: Number(form.technicianId), warehouseStaffId: Number(form.warehouseStaffId), locationId: 0,
+                  technicianId: Number(form.technicianId), locationId: 0,
                   items: returned.instrumentIds.map(instrumentId => ({ instrumentId, decision: 'Store', locationId: Number(form[`waiting-${instrumentId}`]) })) });
                 notify('Nhiệm vụ sửa đàn hoàn', order, 'REPAIR_TECHNICIAN', Number(form.technicianId));
-                notify('Nhiệm vụ cất hàng hoàn', order, 'WAREHOUSE_STAFF', Number(form.warehouseStaffId));
+                notify('Nhiệm vụ cất hàng hoàn', order, 'WAREHOUSE_STAFF');
               });
             }}>
               {select(key, 'technicianId', 'KTV sửa chữa', people(technicians))}
-              {select(key, 'warehouseStaffId', 'Staff cất hàng sau sửa', people(warehouseStaff))}
               {returned.instrumentIds.map(instrumentId => { const item = order.items?.find(i => Number(i.instrumentId) === Number(instrumentId)); return <div key={instrumentId}>{select(key, `waiting-${instrumentId}`,
                 `Vị trí chờ sửa chữa ${item?.serialNumber || item?.inventoryNumber || 'đàn #' + instrumentId}`, positions('INSTRUMENT', false,
                   returned.instrumentIds.filter(id => id !== instrumentId).map(id => form[`waiting-${id}`])))}</div>; })}

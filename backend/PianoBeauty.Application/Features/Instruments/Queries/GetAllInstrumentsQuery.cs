@@ -184,7 +184,7 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
                        string.Equals(request.SortBy, "ReceivedDateAsc", StringComparison.OrdinalIgnoreCase);
 
         var sortedInstruments = sortAsc
-            ? instruments.OrderBy(i => i.ReceivedAt ?? i.Batch?.ReceivedDate ?? i.CreatedAt)
+            ? instruments.OrderBy(i => i.ReceivedAt ?? i.CreatedAt)
             : instruments.OrderByDescending(i => i.CreatedAt);
 
         var pagedInstruments = sortedInstruments
@@ -196,15 +196,12 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
         {
             InstrumentId = i.InstrumentId,
             InventoryNumber = i.InventoryNumber,
-            BatchId = i.BatchId,
             InstrumentTypeId = i.InstrumentTypeId,
             InstrumentTypeName = i.InstrumentType?.TypeName,
             ModelId = i.ModelId,
             ModelName = i.Model?.ModelName,
             BrandName = i.Model?.Brand?.BrandName,
             SerialNumber = i.SerialNumber,
-            Color = i.Color,
-            Size = i.Size,
             Year = i.Year,
             Condition = i.Condition,
             PurchasePrice = i.PurchasePrice,
@@ -215,7 +212,7 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             LocationCode = i.Location?.LocationCode,
             LocationName = i.Location?.LocationName,
             Notes = i.Notes,
-            ReceivedDate = i.ReceivedAt ?? i.Batch?.ReceivedDate ?? i.CreatedAt,
+            ReceivedDate = i.ReceivedAt ?? i.CreatedAt,
             CreatedAt = i.CreatedAt,
             UpdatedAt = i.UpdatedAt
         }).ToList();

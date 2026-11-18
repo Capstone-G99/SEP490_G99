@@ -7,7 +7,6 @@ import { invoiceService } from "../../services/invoiceService";
 import warehouseTransferService from "../../services/warehouseTransferService";
 import inventoryAuditService from "../../api/inventoryAuditService";
 import repairService from "../../api/repairService";
-import orderHandoverService from "../../api/orderHandoverService";
 import outboundOrderService from "../../api/outboundOrderService";
 import { businessGet } from "../../api/businessService";
 import {
@@ -286,10 +285,22 @@ export function Header() {
       const syncOrderHandovers = async () => {
         const isSaleAccount = ["SALE_STAFF", "SALE"].includes(role);
         if (!isOwnerAccount && !isSaleAccount && !isWarehouseStaffAccount) return;
-        const handovers = await orderHandoverService.getAll();
-        const outboundById = isWarehouseStaffAccount
-          ? new Map((await outboundOrderService.getOrders()).map((order) => [String(order.outboundOrderId), order]))
-          : new Map();
+        const outboundOrders = await outboundOrderService.getOrders();
+        const outboundById = new Map((Array.isArray(outboundOrders) ? outboundOrders : [])
+          .map((order) => [String(order.outboundOrderId), order]));
+        const handovers = (Array.isArray(outboundOrders) ? outboundOrders : []).map((order) => ({
+          orderHandoverId: order.outboundOrderId,
+          outboundOrderId: order.outboundOrderId,
+          handoverCode: order.orderCode,
+          orderCode: order.orderCode,
+          saleStaffId: order.createdBy,
+          saleStaffName: order.createdByName,
+          status: order.status === 'Cancelled' ? 'CANCELLED'
+            : order.status === 'PendingReview' ? 'PENDING'
+              : String(order.status || '').toUpperCase(),
+          createdAt: order.createdAt,
+          updatedAt: order.updatedAt,
+        }));
         for (const handover of Array.isArray(handovers) ? handovers : []) {
           if (isWarehouseStaffAccount) {
             const outbound = outboundById.get(String(handover.outboundOrderId));

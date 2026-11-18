@@ -75,8 +75,6 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
         instrument.InstrumentTypeId = request.Dto.InstrumentTypeId;
         instrument.ModelId = request.Dto.ModelId;
         instrument.SerialNumber = request.Dto.SerialNumber;
-        instrument.Color = request.Dto.Color;
-        instrument.Size = request.Dto.Size;
         instrument.Year = request.Dto.Year;
         instrument.Condition = request.Dto.Condition;
         instrument.PurchasePrice = request.Dto.PurchasePrice;
@@ -97,12 +95,9 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
         {
             InstrumentId = instrument.InstrumentId,
             InventoryNumber = instrument.InventoryNumber,
-            BatchId = instrument.BatchId,
             InstrumentTypeId = instrument.InstrumentTypeId,
             ModelId = instrument.ModelId,
             SerialNumber = instrument.SerialNumber,
-            Color = instrument.Color,
-            Size = instrument.Size,
             Year = instrument.Year,
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,
@@ -132,12 +127,6 @@ public class UpdateInstrumentCommandValidator : AbstractValidator<UpdateInstrume
 
         RuleFor(x => x.Dto.SerialNumber)
             .MaximumLength(100).WithMessage("Số serial không được vượt quá 100 ký tự");
-
-        RuleFor(x => x.Dto.Color)
-            .MaximumLength(50).WithMessage("Màu sắc không được vượt quá 50 ký tự");
-
-        RuleFor(x => x.Dto.Size)
-            .MaximumLength(50).WithMessage("Kích thước không được vượt quá 50 ký tự");
 
         RuleFor(x => x.Dto.Condition)
             .NotEmpty().WithMessage("Tình trạng không được để trống");

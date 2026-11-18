@@ -93,11 +93,12 @@ public static class ReceivingMaterialisation
             .Where(i => i.MaterialisedInstrumentId.HasValue)
             .GroupBy(i => i.MaterialisedInstrumentId!.Value)
             .ToDictionary(g => g.Key, g => g.First().Condition);
+        var materialisedIds = originalConditions.Keys.ToHashSet();
 
         // Đếm số đàn đã nhập theo (model, điều kiện PO) để nhận diện hàng "nhập dư PO"
         // (giá nhập = 0) — cùng quy tắc với luồng kiểm hàng truyền thống.
         var alreadyReceived = (await uow.Instruments.GetAllAsync() ?? Array.Empty<Instrument>())
-            .Where(i => i.BatchId == record.BatchId && !i.IsSurplus)
+            .Where(i => materialisedIds.Contains(i.InstrumentId) && !i.IsSurplus)
             .GroupBy(i => (
                 i.ModelId,
                 NormalizePoCondition(originalConditions.GetValueOrDefault(i.InstrumentId) ?? i.Condition)))
@@ -157,12 +158,9 @@ public static class ReceivingMaterialisation
             var instrument = new Instrument
             {
                 InventoryNumber = inventoryNumber,
-                BatchId = record.BatchId,
                 InstrumentTypeId = line.InstrumentTypeId,
                 ModelId = line.ModelId,
                 SerialNumber = line.SerialNumber,
-                Color = line.Color,
-                Size = line.Size,
                 Condition = isUnrepairable ? "Unrepairable" : (line.Condition ?? "New"),
                 PurchasePrice = price,
                 CurrentCostPrice = price,

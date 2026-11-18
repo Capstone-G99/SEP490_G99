@@ -67,6 +67,11 @@ public class OutboundOrderSummaryDto
     public string Status { get; set; } = null!;
     public string? ReturnStatus { get; set; }
     public int ItemCount { get; set; }
+    public long CreatedBy { get; set; }
+    public string? CreatedByName { get; set; }
+    public string? CustomerName { get; set; }
+    public string? CustomerPhone { get; set; }
+    public string? DeliveryAddress { get; set; }
     public List<long> InstrumentIds { get; set; } = [];
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -97,6 +102,20 @@ public class UpdateOutboundOrderDto
     public List<UpdateOutboundOrderItemDto>? Items { get; set; }
     public List<UpdateOutboundAccessoryItemDto>? AccessoryItems { get; set; }
     public List<long>? InstrumentIds { get; set; }
+    public string? CustomerName { get; set; }
+    public string? CustomerPhone { get; set; }
+    public string? DeliveryAddress { get; set; }
+    public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
+    public string? Notes { get; set; }
+    public List<OutboundAccessoryItemDto>? Accessories { get; set; }
+}
+
+public class OutboundAccessoryItemDto
+{
+    public long AccessoryId { get; set; }
+    public int Quantity { get; set; }
+    public decimal? SalePrice { get; set; }
+    public string? Notes { get; set; }
 }
 
 public class UpdateOutboundOrderItemDto
@@ -123,15 +142,19 @@ public class SwapOutboundOrderItemDto
 
 public class OutboundOrderDetailDto : OutboundOrderSummaryDto
 {
-    public long CreatedBy { get; set; }
     public IReadOnlyList<OutboundOrderItemDto> Items { get; set; } = [];
     public IReadOnlyList<OutboundOrderItemDto> AllItems { get; set; } = [];
+    public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
+    public string? Notes { get; set; }
+    public IReadOnlyList<OutboundAccessoryItemDto> Accessories { get; set; } = [];
 }
 
 public class OutboundOrderItemDto
 {
     public decimal? SalePrice { get; set; }
     public decimal? CostPrice { get; set; }
+    public decimal? PurchasePrice { get; set; }
+    public decimal? CurrentCostPrice { get; set; }
     public bool WasIssued { get; set; }
     public long OutboundOrderItemId { get; set; }
     public long InstrumentId { get; set; }

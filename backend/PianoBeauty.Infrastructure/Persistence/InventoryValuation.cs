@@ -25,24 +25,10 @@ public static class InventoryValuation
     public static async Task AssignVersionAsync(PianoBeautyDbContext db, Instrument instrument, CancellationToken ct)
     {
         instrument.Condition = InventoryLifecycle.NormalizeCondition(instrument.Condition);
-        var current = instrument.PriceVersion ?? (instrument.InstrumentPriceVersionId.HasValue
-            ? await db.InstrumentPriceVersions.FindAsync([instrument.InstrumentPriceVersionId.Value], ct) : null);
-        if (current is not null && current.Condition == instrument.Condition && current.ModelId == instrument.ModelId)
-        {
-            instrument.PurchasePrice = current.PurchasePrice;
-            return;
-        }
-        var price = instrument.IsSurplus ? 0 : instrument.PurchasePrice;
-        var versions = await db.InstrumentPriceVersions.Where(v => v.ModelId == instrument.ModelId && v.Condition == instrument.Condition).OrderByDescending(v => v.Version).ToListAsync(ct);
-        var latest = versions.FirstOrDefault(v => v.IsSurplus == instrument.IsSurplus);
-        if (latest is null || latest.PurchasePrice != price)
-        {
-            latest = new InstrumentPriceVersion { ModelId = instrument.ModelId, Condition = instrument.Condition,
-                Version = (versions.FirstOrDefault()?.Version ?? 0) + 1, PurchasePrice = price, IsSurplus = instrument.IsSurplus };
-            db.InstrumentPriceVersions.Add(latest);
-        }
-        instrument.PriceVersion = latest;
-        instrument.PurchasePrice = price;
+        if (instrument.IsSurplus) instrument.PurchasePrice = 0;
+        instrument.InstrumentPriceVersionId = null;
+        instrument.PriceVersion = null;
+        await Task.CompletedTask;
     }
 
     public static async Task CreateReceivedLotsAsync(PianoBeautyDbContext db, ReceivingRecord record, CancellationToken ct)
@@ -93,7 +79,6 @@ public static class InventoryValuation
                         db.SparePartLots.Add(new SparePartLot
                         {
                             SparePartId = item.SparePartId.Value,
-                            BatchItemId = item.BatchItemId,
                             ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
                             ContainerName = entry.ContainerName,
                             UnitCost = 0,
@@ -113,7 +98,6 @@ public static class InventoryValuation
                         db.SparePartLots.Add(new SparePartLot
                         {
                             SparePartId = item.SparePartId.Value,
-                            BatchItemId = item.BatchItemId,
                             ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
                             ContainerName = $"{entry.ContainerName} (Trong PO)",
                             UnitCost = item.ProposedPurchasePrice,
@@ -127,7 +111,6 @@ public static class InventoryValuation
                         db.SparePartLots.Add(new SparePartLot
                         {
                             SparePartId = item.SparePartId.Value,
-                            BatchItemId = item.BatchItemId,
                             ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
                             ContainerName = $"{entry.ContainerName} (Ngoài PO)",
                             UnitCost = 0,
@@ -146,7 +129,6 @@ public static class InventoryValuation
                         db.SparePartLots.Add(new SparePartLot
                         {
                             SparePartId = item.SparePartId.Value,
-                            BatchItemId = item.BatchItemId,
                             ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
                             ContainerName = entry.ContainerName,
                             UnitCost = item.ProposedPurchasePrice,
@@ -199,7 +181,6 @@ public static class InventoryValuation
                 db.SparePartLots.Add(new SparePartLot
                 {
                     SparePartId = matchingPart.SparePartId,
-                    BatchItemId = null,
                     ReceivingQuantityEntryId = entry.ReceivingQuantityEntryId,
                     ContainerName = entry.ContainerName,
                     UnitCost = 0,

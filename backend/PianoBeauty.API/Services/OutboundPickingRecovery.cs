@@ -20,13 +20,9 @@ public sealed class OutboundPickingRecovery(PianoBeautyDbContext db, ILogger? lo
                 .Select(item => item.RepairOrderId!.Value).Distinct().ToList();
             var repairs = await db.RepairOrders.Where(repair => ids.Contains(repair.RepairOrderId)).ToListAsync(ct);
             if (!OutboundRepairReadiness.IsReady(order, repairs)) continue;
-            var handover = await db.OrderHandovers.SingleOrDefaultAsync(h => h.OutboundOrderId == order.OutboundOrderId, ct);
-            if (handover == null || handover.Status == "CANCELLED") continue;
             order.Status = "Picking";
             order.UpdatedAt = DateTime.UtcNow;
             order.Revision++;
-            handover.Status = "PICKING";
-            handover.UpdatedAt = order.UpdatedAt;
             count++;
         }
         if (count > 0) await db.SaveChangesAsync(ct);

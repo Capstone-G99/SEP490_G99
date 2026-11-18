@@ -35,10 +35,12 @@ import { Header } from '../../components/header/Header';
 import RepairDetailModal from './RepairDetailModal';
 import './OutboundOrderManagement.css';
 
+const formatPurchasePrice = (value) => `${Number(value).toLocaleString('vi-VN')} đ`;
+
 const STATUS_MAP = {
   Draft: { label: 'Bản nháp', class: 'draft' },
-  PendingReview: { label: 'Chờ soạn hàng', class: 'pending_review' },
-  Assigned: { label: 'Chờ KTV hoàn tất', class: 'pending_review' },
+  PendingReview: { label: 'Chờ soạn hàng', class: 'assigned' },
+  Assigned: { label: 'Chờ soạn hàng', class: 'assigned' },
   Picking: { label: 'Đang soạn hàng', class: 'picking' },
   Inspected: { label: 'Đã soạn hàng', class: 'inspected' },
   PendingDispatch: { label: 'Chờ xuất', class: 'assigned' },
@@ -252,6 +254,7 @@ export default function OutboundOrderDetail() {
   const isPickingMode = modeParam === 'picking' || (isStaff && modeParam !== 'view');
 
   const [detail, setDetail] = useState(null);
+  const hasReturnOrder = Boolean(detail?.returnStatus);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
@@ -308,7 +311,7 @@ export default function OutboundOrderDetail() {
       const [data, locationData, handovers] = await Promise.all([
         outboundOrderService.getById(orderId),
         warehouseLocationService.getAll({ isActive: '' }),
-        orderHandoverService.getAll().catch(() => []),
+        Promise.resolve([]),
       ]);
       const itemsMissingProductInfo = (data.items || []).filter((item) => !item.modelName || !item.makerName);
       let enrichedData = data;
@@ -338,7 +341,11 @@ export default function OutboundOrderDetail() {
         Number(handover.outboundOrderId) === Number(data.outboundOrderId)
         || handover.outboundOrderCode === data.orderCode
       );
-      let accessoryItems = [];
+      let accessoryItems = (enrichedData.accessories || []).map((item) => ({
+        ...item,
+        orderHandoverItemId: item.orderHandoverItemId || item.accessoryId,
+        itemType: 'ACCESSORY',
+      }));
       if (linkedHandover?.orderHandoverId) {
         const handoverDetail = await orderHandoverService.getById(linkedHandover.orderHandoverId).catch(() => null);
         accessoryItems = (handoverDetail?.items || []).filter((item) =>
@@ -485,14 +492,20 @@ export default function OutboundOrderDetail() {
 
   useEffect(() => {
     if (!isOwner()) return;
-    Promise.all([
+    Promise.allSettled([
       userService.getEveryUser(),
       repairService.getOrders(),
     ])
-      .then(([userData, repairOrderData]) => {
+      .then(([userResult, repairOrderResult]) => {
+        const userData = userResult.status === 'fulfilled' ? userResult.value : null;
+        const repairOrderData = repairOrderResult.status === 'fulfilled' ? repairOrderResult.value : [];
         const list = userData?.items || userData || [];
         setAllUsers(Array.isArray(list) ? list : []);
         setRepairOrders(Array.isArray(repairOrderData) ? repairOrderData : []);
+        if (userResult.status === 'rejected')
+          console.warn('Không thể tải danh sách nhân sự:', userResult.reason);
+        if (repairOrderResult.status === 'rejected')
+          console.warn('Không thể tải số lượng đơn sửa chữa:', repairOrderResult.reason);
       })
       .catch((err) => {
         console.warn('Không thể tải danh sách nhân sự và đơn sửa chữa:', err);
@@ -513,7 +526,8 @@ export default function OutboundOrderDetail() {
   const requiresWarehousePicking = true;
 
   const warehouseStaffMembers = useMemo(() => allUsers.filter(
-    (user) => user.isActive !== false && ['WAREHOUSE_STAFF', 'STAFF'].includes(user.roleCode)
+    (user) => user.isActive !== false
+      && ['WAREHOUSE_STAFF', 'STAFF'].includes(String(user.roleCode || user.role || '').trim().toUpperCase())
   ), [allUsers]);
 
   const assignedWarehouseStaff = useMemo(() => {
@@ -524,7 +538,7 @@ export default function OutboundOrderDetail() {
   const assignedRepairTechnician = useMemo(() => {
     const technicianIds = (detail?.items || []).map((item) => Number(item.repairTechnicianId)).filter(Boolean);
     return allUsers.find((user) => technicianIds.includes(Number(user.userId))
-      && ['REPAIR_TECHNICIAN', 'TECHNICIAN'].includes(user.roleCode)) || null;
+      && ['REPAIR_TECHNICIAN', 'TECHNICIAN'].includes(String(user.roleCode || user.role || '').trim().toUpperCase())) || null;
   }, [detail?.items, allUsers]);
 
   const needsAdditionalWarehouseAssignment = hasUnsubmittedWarehouseItems && allUsers.length > 0 && !assignedWarehouseStaff;
@@ -539,11 +553,13 @@ export default function OutboundOrderDetail() {
   const eligibleStaffMembers = useMemo(() => {
     if (hasUsedUnrepaired) {
       return allUsers.filter(
-        (user) => user.isActive !== false && ['REPAIR_TECHNICIAN', 'TECHNICIAN'].includes(user.roleCode)
+        (user) => user.isActive !== false
+          && ['REPAIR_TECHNICIAN', 'TECHNICIAN'].includes(String(user.roleCode || user.role || '').trim().toUpperCase())
       );
     }
     return allUsers.filter(
-      (user) => user.isActive !== false && ['WAREHOUSE_STAFF', 'STAFF'].includes(user.roleCode)
+      (user) => user.isActive !== false
+        && ['WAREHOUSE_STAFF', 'STAFF'].includes(String(user.roleCode || user.role || '').trim().toUpperCase())
     );
   }, [allUsers, hasUsedUnrepaired]);
 
@@ -584,7 +600,7 @@ export default function OutboundOrderDetail() {
 
     // Ưu tiên 1: Lấy từ OrderHandover liên kết
     try {
-      const handovers = await orderHandoverService.getAll().catch(() => []);
+      const handovers = [];
       const linkedHandover = Array.isArray(handovers)
         ? handovers.find(
             (h) =>
@@ -644,18 +660,15 @@ export default function OutboundOrderDetail() {
         instrumentIds: (detail.items || []).filter(i => !i.removedFromHandover).map(i => i.instrumentId),
       });
 
-      // Đơn chỉ có đàn mới hoặc chỉ có đàn thanh lý có thể chuyển thẳng sang
-      // nhặt hàng. Các đơn còn lại giữ Assigned cho tới khi KTV hoàn tất toàn
-      // bộ kiểm định/sửa chữa; backend sẽ mở bước Picking cho nhân viên kho.
-      if (!hasUsedUnrepaired) {
-        await outboundOrderService.update(detail.outboundOrderId, {
-          orderCode: detail.orderCode,
-          outboundDate: detail.outboundDate,
-          status: 'Picking',
-          assignedTo: primaryAssigneeId,
-          technicianId: null,
-        });
-      }
+      // Sau khi Manager phân công đủ nhân sự, cả Sale và Manager đều nhìn thấy
+      // đơn ở trạng thái Đang soạn hàng.
+      await outboundOrderService.update(detail.outboundOrderId, {
+        orderCode: detail.orderCode,
+        outboundDate: detail.outboundDate,
+        status: 'Picking',
+        assignedTo: primaryAssigneeId,
+        technicianId: hasUsedUnrepaired ? Number(targetStaffId) : null,
+      });
 
       const staff = allUsers.find((u) => Number(u.userId) === Number(targetStaffId));
       const staffRole = (staff?.roleCode || staff?.role || '').trim().toUpperCase();
@@ -1162,7 +1175,7 @@ export default function OutboundOrderDetail() {
               └──
             </span>
           </td>
-          <td colSpan={5} className="outbound-branch-content-cell">
+          <td colSpan={hasReturnOrder ? 7 : 6} className="outbound-branch-content-cell">
             <div className="outbound-branch-banner">
               <div className="outbound-branch-header">
                 <span className="outbound-branch-tag">
@@ -1329,7 +1342,7 @@ export default function OutboundOrderDetail() {
                 }}
               >
                 <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#374151', fontSize: '13px' }}>
-                  <span>Phân nhân viên:</span>
+                  <span>{hasUsedUnrepaired ? 'Phân công kỹ thuật viên:' : 'Phân công nhân viên kho:'}</span>
                   <select
                     value={selectedStaffId}
                     onChange={(e) => setSelectedStaffId(e.target.value)}
@@ -1475,8 +1488,10 @@ export default function OutboundOrderDetail() {
                         <th className="outbound-serial-heading">Mã / Serial</th>
                         <th>Tình trạng đàn</th>
                         <th>Vị trí lấy hàng</th>
+                        <th>Giá nhập</th>
+                        {hasReturnOrder && <th>Trạng thái đơn</th>}
                         <th style={{ width: isPickingMode ? '220px' : '200px' }}>
-                          {isPickingMode ? 'Trạng thái kiểm hàng' : 'Kết quả kiểm hàng kho'}
+                          {isPickingMode ? 'Trạng thái kiểm hàng' : 'Kết quả soạn hàng'}
                         </th>
                         <th>
                           {isPickingMode ? 'Ghi lý do / Ghi chú kiểm hàng' : 'Ghi chú kiểm hàng / Sự cố'}
@@ -1496,6 +1511,10 @@ export default function OutboundOrderDetail() {
                             || warehouseGroup === 'New'
                             || warehouseGroup === 'Unrepairable';
                           const wasInspectionSubmitted = isSubmittedInspectionStatus(item.status) || item.removedFromHandover;
+                          const purchasePrice = item.purchasePrice ?? item.costPrice;
+                          const repairCost = item.purchasePrice != null && item.currentCostPrice != null
+                            ? Number(item.currentCostPrice) - Number(item.purchasePrice)
+                            : 0;
 
                           return (
                             <Fragment key={item.outboundOrderItemId || index}>
@@ -1523,6 +1542,15 @@ export default function OutboundOrderDetail() {
                                 <td>
                                   {getLocationName(item.fromLocationId, item.condition)}
                                 </td>
+                                <td style={{ whiteSpace: 'nowrap' }}>
+                                  {purchasePrice == null ? '—' : <strong>{formatPurchasePrice(purchasePrice)}</strong>}
+                                  {repairCost > 0 && (
+                                    <div style={{ color: '#b45309', fontSize: '12px', fontWeight: 600, marginTop: '3px' }}>
+                                      + {formatPurchasePrice(repairCost)} sửa chữa
+                                    </div>
+                                  )}
+                                </td>
+                                {hasReturnOrder && <td>{formatStatus(detail.returnStatus)}</td>}
                                 <td>
                                   {isPickingMode ? (
                                     item.repairStatus && item.repairStatus !== 'COMPLETED' && inspection.status !== 'pass' && inspection.status !== 'unrepairable' ? (
@@ -1743,6 +1771,8 @@ export default function OutboundOrderDetail() {
                               </span>
                             </td>
                             <td>Kho phụ kiện</td>
+                            <td>—</td>
+                            {hasReturnOrder && <td>{formatStatus(detail.returnStatus)}</td>}
                             <td>
                               {isPickingMode ? (
                                 <>
@@ -1819,7 +1849,7 @@ export default function OutboundOrderDetail() {
                         </>
                       ) : (
                         <tr>
-                          <td colSpan="6" className="outbound-empty">
+                          <td colSpan={hasReturnOrder ? 8 : 7} className="outbound-empty">
                             Không có sản phẩm trong đơn này.
                           </td>
                         </tr>
@@ -1987,7 +2017,7 @@ export default function OutboundOrderDetail() {
 
                   <div style={{ marginBottom: '16px' }}>
                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                      Chọn nhân viên phụ trách <span style={{ color: '#dc2626' }}>*</span>
+                      {hasUsedUnrepaired ? 'Chọn kỹ thuật viên phụ trách' : 'Chọn nhân viên kho phụ trách'} <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <select
                       value={selectedStaffId}

@@ -39,14 +39,19 @@ public sealed partial class RepairOrdersController
         return await WriteAssignment(db, async () =>
         {
             var now = DateTime.UtcNow;
+            // Keep query parameters as List<T>. With .NET 10, array.Contains inside an
+            // EF Core 8 expression may bind through ReadOnlySpan<T>, which EF's
+            // parameter extractor cannot compile and throws before executing SQL.
+            var instrumentIds = input.InstrumentIds.Distinct().ToList();
+            var closedStatuses = RepairOrder.ClosedStatuses.ToList();
             if (input.Deadline.UtcDateTime <= now) return BadRequest(Error("Hạn hoàn thành phải sau thời điểm hiện tại."));
             if (!await IsActiveTechnician(db, input.TechnicianId, ct)) return BadRequest(Error("Vui lòng chọn kỹ thuật viên đang hoạt động."));
-            var instruments = await db.Instruments.Where(i => input.InstrumentIds.Contains(i.InstrumentId)).ToListAsync(ct);
-            if (instruments.Count != input.InstrumentIds.Count) return BadRequest(Error("Có nhạc cụ đã bị xóa. Vui lòng tải lại danh sách."));
-            if (instruments.Any(i => i.Status.ToUpperInvariant() is "SOLD" or "SCRAPPED" or "LOST" or "RESERVED" or "PENDINGDISPOSAL"
+            var instruments = await db.Instruments.Where(i => instrumentIds.Contains(i.InstrumentId)).ToListAsync(ct);
+            if (instruments.Count != instrumentIds.Count) return BadRequest(Error("Có nhạc cụ đã bị xóa. Vui lòng tải lại danh sách."));
+            if (instruments.Any(i => (i.Status ?? string.Empty).ToUpperInvariant() is "SOLD" or "SCRAPPED" or "LOST" or "RESERVED" or "PENDINGDISPOSAL"
                 or "PENDINGDISPOSALTRANSFER" or "PENDINGINSPECTION" or "DISPATCHING" or "UNDER-REPAIR"
                 || InventoryLifecycle.NormalizeCondition(i.Condition) == "Unrepairable")
-                || await db.RepairOrders.AnyAsync(o => input.InstrumentIds.Contains(o.InstrumentId) && !RepairOrder.ClosedStatuses.Contains(o.Status), ct))
+                || await db.RepairOrders.AnyAsync(o => instrumentIds.Contains(o.InstrumentId) && !closedStatuses.Contains(o.Status), ct))
                 return Conflict(Error("Có nhạc cụ không còn đủ điều kiện hoặc đã có đơn sửa chữa đang xử lý."));
 
             var assignment = new RepairAssignment { Deadline = input.Deadline.UtcDateTime };

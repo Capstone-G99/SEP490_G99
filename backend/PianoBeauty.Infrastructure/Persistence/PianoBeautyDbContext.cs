@@ -26,7 +26,6 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<BatchItem> BatchItems { get; set; } = null!;
         public DbSet<DiscrepancyReport> DiscrepancyReports { get; set; } = null!;
         public DbSet<Instrument> Instruments { get; set; } = null!;
-        public DbSet<InstrumentSellingPriceGroup> InstrumentSellingPriceGroups { get; set; } = null!;
         public DbSet<WarehouseLocation> WarehouseLocations { get; set; } = null!;
         public DbSet<WarehouseFloorPlan> WarehouseFloorPlans => Set<WarehouseFloorPlan>();
         public DbSet<InventoryTransaction> InventoryTransactions { get; set; } = null!;
@@ -135,7 +134,6 @@ namespace PianoBeauty.Infrastructure.Persistence
                 entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
             });
         }
-        public DbSet<InstrumentPriceVersion> InstrumentPriceVersions => Set<InstrumentPriceVersion>();
         public DbSet<SparePartLot> SparePartLots => Set<SparePartLot>();
         public DbSet<RepairMaterialAllocation> RepairMaterialAllocations => Set<RepairMaterialAllocation>();
         public DbSet<InstrumentAssessment> InstrumentAssessments => Set<InstrumentAssessment>();

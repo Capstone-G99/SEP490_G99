@@ -406,7 +406,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         var command = new InspectReceivingRecordCommand(1, new InspectReceivingRecordDto { Result = "Passed", LineResults = [new ReceivingLineInspectionItemDto { ReceivingInstrumentId = 1, Result = "Passed" }] });
         (await handler.Handle(command, default)).IsSuccess.Should().BeTrue();
         part.StockQuantity.Should().Be(2);
-        var lot = await db.SparePartLots.SingleAsync(); lot.UnitCost.Should().Be(10); lot.RemainingQuantity.Should().Be(2); lot.BatchItemId.Should().Be(2);
+        var lot = await db.SparePartLots.SingleAsync(); lot.UnitCost.Should().Be(10); lot.RemainingQuantity.Should().Be(2); lot.ReceivingQuantityEntryId.Should().Be(2);
         (await db.Instruments.SingleAsync()).PurchasePrice.Should().Be(100);
         (await handler.Handle(command, default)).StatusCode.Should().Be(409);
         part.StockQuantity.Should().Be(2); (await db.SparePartLots.CountAsync()).Should().Be(1);

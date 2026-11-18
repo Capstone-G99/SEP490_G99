@@ -71,12 +71,9 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
         var instrument = new Instrument
         {
             InventoryNumber = request.Dto.InventoryNumber,
-            BatchId = request.Dto.BatchId,
             InstrumentTypeId = request.Dto.InstrumentTypeId,
             ModelId = request.Dto.ModelId,
             SerialNumber = request.Dto.SerialNumber,
-            Color = request.Dto.Color,
-            Size = request.Dto.Size,
             Year = request.Dto.Year,
             Condition = request.Dto.Condition,
             PurchasePrice = request.Dto.PurchasePrice,
@@ -105,15 +102,12 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
         {
             InstrumentId = instrument.InstrumentId,
             InventoryNumber = instrument.InventoryNumber,
-            BatchId = instrument.BatchId,
             InstrumentTypeId = instrument.InstrumentTypeId,
             InstrumentTypeName = instrument.InstrumentType?.TypeName,
             ModelId = instrument.ModelId,
             ModelName = instrument.Model?.ModelName,
             BrandName = instrument.Model?.Brand?.BrandName,
             SerialNumber = instrument.SerialNumber,
-            Color = instrument.Color,
-            Size = instrument.Size,
             Year = instrument.Year,
             Condition = instrument.Condition,
             PurchasePrice = instrument.PurchasePrice,
@@ -144,12 +138,6 @@ public class CreateInstrumentCommandValidator : AbstractValidator<CreateInstrume
 
         RuleFor(x => x.Dto.SerialNumber)
             .MaximumLength(100).WithMessage("Số serial không được vượt quá 100 ký tự");
-
-        RuleFor(x => x.Dto.Color)
-            .MaximumLength(50).WithMessage("Màu sắc không được vượt quá 50 ký tự");
-
-        RuleFor(x => x.Dto.Size)
-            .MaximumLength(50).WithMessage("Kích thước không được vượt quá 50 ký tự");
 
         RuleFor(x => x.Dto.Condition)
             .NotEmpty().WithMessage("Tình trạng không được để trống");

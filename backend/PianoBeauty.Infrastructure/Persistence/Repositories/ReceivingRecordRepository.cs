@@ -27,8 +27,6 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
             supplierId, warehouseId, status, search);
 
         return await query
-            .Include(r => r.Batch)
-                .ThenInclude(b => b!.ParentBatch)
             .OrderByDescending(r => r.ReceivedDate)
             .ThenByDescending(r => r.ReceivingRecordId)
             .Skip((page - 1) * pageSize)
@@ -84,15 +82,6 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
     {
         return await _context.ReceivingRecords
             .Include(r => r.Supplier)
-            .Include(r => r.Batch)
-                .ThenInclude(b => b!.BatchItems)
-                    .ThenInclude(i => i.InstrumentType)
-            .Include(r => r.Batch)
-                .ThenInclude(b => b!.BatchItems)
-                    .ThenInclude(i => i.InstrumentModel)
-            .Include(r => r.Batch)
-                .ThenInclude(b => b!.BatchItems)
-                    .ThenInclude(i => i.SparePart)
             .Include(r => r.CreatedByUser)
             .Include(r => r.AssignedTechnician)
             .Include(r => r.Instruments)
@@ -111,13 +100,9 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
             .Include(r => r.QuantityEntries)
                 .ThenInclude(e => e.Model)
             .Include(r => r.QuantityEntries)
-                .ThenInclude(e => e.BatchItem)
-            .Include(r => r.QuantityEntries)
                 .ThenInclude(e => e.CreatedByUser)
             .Include(r => r.QuantityEntries)
                 .ThenInclude(e => e.Location)
-            .Include(r => r.Inspections)
-                .ThenInclude(insp => insp.Inspector)
             .SingleOrDefaultAsync(r => r.ReceivingRecordId == receivingRecordId, cancellationToken);
     }
 
@@ -179,8 +164,9 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
         long batchId,
         CancellationToken cancellationToken = default)
     {
-        return _context.Batches
-            .AnyAsync(b => b.BatchId == batchId, cancellationToken);
+        // Purchase-order tables were intentionally removed from the physical
+        // database. New receiving records are invoice/direct receipts only.
+        return Task.FromResult(false);
     }
 
     public async Task<IReadOnlyList<ReceivingRecord>> GetByBatchIdAsync(

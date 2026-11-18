@@ -16,18 +16,15 @@ public sealed class GetAllRepairOrdersQueryHandler
 {
     private readonly IRepairOrderRepository _repairOrderRepository;
     private readonly IOutboundOrderRepository _outboundOrderRepository;
-    private readonly IOrderHandoverRepository _orderHandoverRepository;
     private readonly IRepairDetailRepository _repairDetailRepository;
 
     public GetAllRepairOrdersQueryHandler(
         IRepairOrderRepository repairOrderRepository,
         IOutboundOrderRepository outboundOrderRepository,
-        IOrderHandoverRepository orderHandoverRepository,
         IRepairDetailRepository repairDetailRepository)
     {
         _repairOrderRepository = repairOrderRepository;
         _outboundOrderRepository = outboundOrderRepository;
-        _orderHandoverRepository = orderHandoverRepository;
         _repairDetailRepository = repairDetailRepository;
     }
 
@@ -47,12 +44,10 @@ public sealed class GetAllRepairOrdersQueryHandler
             orders.Where(order => order.Status is "APPROVED" or "PENDING_REVIEW")
                 .Select(order => order.RepairOrderId).ToArray(), cancellationToken);
         var outboundOrders = await _outboundOrderRepository.GetAllAsync(cancellationToken);
-        var handovers = await _orderHandoverRepository.GetAllAsync(cancellationToken: cancellationToken);
-        // Commands apply cancellation using material receipt, and preserve removed
-        // outbound rows so cancelled products stay grouped under their source order.
-        var handoversByOutboundId = handovers
-            .Where(handover => handover.OutboundOrderId.HasValue)
-            .ToDictionary(handover => handover.OutboundOrderId!.Value);
+        // The legacy handover tables were removed. Keep the historical matching
+        // fallback empty and resolve current work only from outbound order items.
+        var handovers = Array.Empty<PianoBeauty.Domain.Entities.OrderHandover>();
+        var handoversByOutboundId = new Dictionary<long, PianoBeauty.Domain.Entities.OrderHandover>();
         var sources = outboundOrders
             .SelectMany(outbound => outbound.Items
                 .Where(item => item.RepairOrderId.HasValue)

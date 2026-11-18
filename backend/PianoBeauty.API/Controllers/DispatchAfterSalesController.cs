@@ -11,7 +11,7 @@ namespace PianoBeauty.API.Controllers;
 public partial class DispatchOrdersController
 {
     public record ReturnArrivalInput(int Revision);
-    public record AssignReturnInput(int Revision, long TechnicianId, long WarehouseStaffId, long LocationId,
+    public record AssignReturnInput(int Revision, long TechnicianId, long LocationId,
         IReadOnlyList<ReturnInspectionInput>? Items = null);
     public record StoreReturnInput(int Revision, IReadOnlyList<ReturnInspectionInput> Items,
         IReadOnlyList<AccessoryReturnInput>? Accessories = null);
@@ -26,9 +26,10 @@ public partial class DispatchOrdersController
         var dispatch = await Query().AsNoTracking().SingleOrDefaultAsync(d => d.DispatchOrderId == id, ct);
         if (dispatch == null) return NotFound();
         var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN");
-        var isAssignedStaff = new[] { "WAREHOUSE_STAFF", "STAFF" }.Any(User.IsInRole)
-            && JsonInteger(data?["warehouseStaffId"]) == actor.UserId;
-        if (!IsAfterSalesOwner() && !isAssignedStaff) return Forbid();
+        var assignedStaffId = JsonInteger(data?["warehouseStaffId"]);
+        var canViewAsStaff = new[] { "WAREHOUSE_STAFF", "STAFF" }.Any(User.IsInRole)
+            && (!assignedStaffId.HasValue || assignedStaffId == actor.UserId);
+        if (!IsAfterSalesOwner() && !canViewAsStaff) return Forbid();
         var ids = (data?["repairOrderIds"] as JsonArray)?.Select(n => JsonInteger(n)!.Value).ToList() ?? [];
         return Ok(await db.RepairOrders.AsNoTracking().Where(r => ids.Contains(r.RepairOrderId))
             .Select(r => new { r.RepairOrderId, r.InstrumentId, r.Status, r.Instrument.SerialNumber, r.Instrument.InventoryNumber,
@@ -76,8 +77,9 @@ public partial class DispatchOrdersController
         ChangeAfterSales(id, input.Revision, async (dispatch, data, token) =>
         {
             if (!new[] { "SALE_STAFF", "SALE" }.Any(User.IsInRole)) return Forbid();
-            var handover = await db.OrderHandovers.AsNoTracking().SingleOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, token);
-            if (handover != null && handover.SaleStaffId != actor.UserId) return Forbid();
+            // The Sale Staff who created the outbound order owns the return flow.
+            // OrderHandovers was retired and must not be queried here.
+            if (dispatch.OutboundOrder.CreatedBy != actor.UserId) return Forbid();
             if (dispatch.Status != "Returning" || data["status"]?.ToString() != "ReturnRequested")
                 return Conflict("Chỉ xác nhận hàng đang chuyển hoàn, chưa nhận về kho.");
             data["status"] = "ArrivedAtWarehouse";
@@ -96,10 +98,8 @@ public partial class DispatchOrdersController
             if (dispatch.Status != "Returning" || data["status"]?.ToString() != "ArrivedAtWarehouse")
                 return Conflict("Sales Staff phải xác nhận đơn hoàn đã về kho trước khi phân công.");
             var technician = await db.Users.Include(u => u.Role).SingleOrDefaultAsync(u => u.UserId == input.TechnicianId, token);
-            var staff = await db.Users.Include(u => u.Role).SingleOrDefaultAsync(u => u.UserId == input.WarehouseStaffId, token);
-            if (technician?.IsActive != true || technician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN")
-                || staff?.IsActive != true || staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF"))
-                return BadRequest("Chọn KTV và nhân viên kho đang hoạt động, đúng vai trò.");
+            if (technician?.IsActive != true || technician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                return BadRequest("Chọn KTV đang hoạt động, đúng vai trò.");
             var selected = data["instrumentIds"] as JsonArray;
             var items = dispatch.OutboundOrder.Items.Where(i => selected?.Any(n => JsonInteger(n) == i.InstrumentId) == true
                 && !i.ReplacedByItemId.HasValue && i.WasIssued
@@ -158,7 +158,7 @@ public partial class DispatchOrdersController
             await db.SaveChangesAsync(token);
             dispatch.ReturnReceivingRecordId = receipt.ReceivingRecordId;
             data["status"] = "RepairAssigned"; data["technicianId"] = technician.UserId; data["technicianName"] = technician.FullName;
-            data["warehouseStaffId"] = staff.UserId; data["warehouseStaffName"] = staff.FullName;
+            data.Remove("warehouseStaffId"); data.Remove("warehouseStaffName");
             data["assignedAt"] = now; data["receivedAt"] = now;
             data["repairOrderIds"] = new JsonArray(tasks.Select(t => (JsonNode?)JsonValue.Create(t.RepairOrderId)).ToArray());
             return null;
@@ -169,8 +169,9 @@ public partial class DispatchOrdersController
     public Task<IActionResult> StoreReturnedRepair(long id, StoreReturnInput input, CancellationToken ct) =>
         ChangeAfterSales(id, input.Revision, async (dispatch, data, token) =>
         {
+            var assignedStaffId = JsonInteger(data["warehouseStaffId"]);
             if (!new[] { "WAREHOUSE_STAFF", "STAFF" }.Any(User.IsInRole)
-                || JsonInteger(data["warehouseStaffId"]) != actor.UserId) return Forbid();
+                || (assignedStaffId.HasValue && assignedStaffId != actor.UserId)) return Forbid();
             if (data["status"]?.ToString() != "RepairAssigned" || data["repairOrderIds"] is not JsonArray taskIds)
                 return Conflict("Đơn chưa được phân công cất hàng hoặc đã hoàn tất.");
             var ids = taskIds.Select(n => JsonInteger(n)!.Value).ToList();
@@ -201,32 +202,29 @@ public partial class DispatchOrdersController
             if (accessoryInputs.Count != accessoryPlan.Count
                 || accessoryInputs.Select(a => a.OrderHandoverItemId).Distinct().Count() != accessoryPlan.Count)
                 return BadRequest("Chọn vị trí cất cho tất cả phụ kiện hoàn.");
-            var handover = await db.OrderHandovers.Include(h => h.Items).ThenInclude(i => i.Accessory)
-                .SingleOrDefaultAsync(h => h.OutboundOrderId == dispatch.OutboundOrderId, token);
             var receivedAccessories = new JsonArray();
             var accessoryLocations = new Dictionary<long, long>();
             foreach (var planned in accessoryPlan)
             {
                 var itemId = JsonInteger(planned?["orderHandoverItemId"]);
-                var item = handover?.Items.SingleOrDefault(i => i.OrderHandoverItemId == itemId && i.AccessoryId.HasValue);
+                var accessoryId = JsonInteger(planned?["accessoryId"]) ?? itemId;
+                var accessory = accessoryId.HasValue
+                    ? await db.Accessories.SingleOrDefaultAsync(a => a.AccessoryId == accessoryId.Value, token)
+                    : null;
                 var target = accessoryInputs.SingleOrDefault(a => a.OrderHandoverItemId == itemId);
                 var location = target == null ? null : await db.WarehouseLocations.SingleOrDefaultAsync(l => l.LocationId == target.LocationId, token);
                 var quantity = JsonInteger(planned?["quantity"]) ?? 0;
-                if (item?.Accessory == null || location?.IsActive != true || !IsAccessoryReturnLocation(location)
-                    || quantity <= 0 || quantity > DispatchAccessoryQuantity(item) - ReturnedAccessoryQuantity(item)
-                    || (long)item.Accessory.StockQuantity + quantity > int.MaxValue)
+                if (accessory == null || location?.IsActive != true || !IsAccessoryReturnLocation(location)
+                    || quantity <= 0 || (long)accessory.StockQuantity + quantity > int.MaxValue)
                     return BadRequest("Phụ kiện, số lượng hoặc vị trí cất không hợp lệ.");
-                if (accessoryLocations.TryGetValue(item.Accessory.AccessoryId, out var existingLocation) && existingLocation != location.LocationId)
+                if (accessoryLocations.TryGetValue(accessory.AccessoryId, out var existingLocation) && existingLocation != location.LocationId)
                     return BadRequest("Các dòng cùng loại phụ kiện phải cất cùng vị trí.");
-                accessoryLocations[item.Accessory.AccessoryId] = location.LocationId;
-                item.Accessory.StockQuantity += (int)quantity; item.Accessory.LocationId = location.LocationId;
-                item.Accessory.UpdatedAt = DateTime.UtcNow;
-                var total = ReturnedAccessoryQuantity(item) + quantity;
-                item.Notes = System.Text.RegularExpressions.Regex.Replace(item.Notes ?? "", @"\n?\[CUSTOMER_RETURN_QUANTITY:\d+\]", "")
-                    + $"\n[CUSTOMER_RETURN_QUANTITY:{total}]" + (total >= DispatchAccessoryQuantity(item) ? "\n[CUSTOMER_RETURN_RESTOCKED]" : "");
-                receivedAccessories.Add(new JsonObject { ["orderHandoverItemId"] = item.OrderHandoverItemId,
-                    ["accessoryId"] = item.AccessoryId, ["accessoryName"] = item.Accessory.AccessoryName, ["quantity"] = quantity,
-                    ["unit"] = item.Accessory.Unit, ["locationId"] = location.LocationId, ["locationName"] = location.LocationName,
+                accessoryLocations[accessory.AccessoryId] = location.LocationId;
+                accessory.StockQuantity += (int)quantity; accessory.LocationId = location.LocationId;
+                accessory.UpdatedAt = DateTime.UtcNow;
+                receivedAccessories.Add(new JsonObject { ["orderHandoverItemId"] = itemId,
+                    ["accessoryId"] = accessory.AccessoryId, ["accessoryName"] = accessory.AccessoryName, ["quantity"] = quantity,
+                    ["unit"] = accessory.Unit, ["locationId"] = location.LocationId, ["locationName"] = location.LocationName,
                     ["receivedAt"] = DateTime.UtcNow, ["receivedByUserId"] = actor.UserId!.Value });
             }
             var inspectionResults = new JsonArray();
@@ -256,12 +254,14 @@ public partial class DispatchOrdersController
                     ["decision"] = task.Status == "COMPLETED" ? "Resale" : "Liquidation", ["locationId"] = location.LocationId,
                     ["locationName"] = location.LocationName, ["notes"] = "Staff đã xác nhận cất hàng sau khi KTV xử lý." });
             }
+            var storingStaffName = await db.Users.Where(u => u.UserId == actor.UserId)
+                .Select(u => u.FullName ?? u.Username).FirstOrDefaultAsync(token);
             data["status"] = "Completed"; data["storedAt"] = DateTime.UtcNow; data["storedByUserId"] = actor.UserId!.Value;
+            data["storedBy"] = storingStaffName; data["warehouseStaffId"] = actor.UserId.Value; data["warehouseStaffName"] = storingStaffName;
             data["receivedAccessories"] = receivedAccessories;
             data["inspectionResults"] = inspectionResults; data["isProductMatched"] = true;
             data["isRepairable"] = tasks.Any(t => t.Status == "COMPLETED");
             dispatch.Status = "Returned"; dispatch.ReturnedAt = DateTime.UtcNow; dispatch.OutboundOrder.Status = "Failed";
-            if (handover != null) { handover.Status = "RETURNED"; handover.UpdatedAt = DateTime.UtcNow; }
             return null;
         }, ct);
 }

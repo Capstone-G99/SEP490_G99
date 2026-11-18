@@ -17,6 +17,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => e.PurchaseProposalId).IsUnique();
             builder.HasIndex(e => e.ParentBatchId);
 
+            // BatchId was removed from Instruments. Without explicitly ignoring
+            // this legacy navigation EF creates a shadow Instruments.BatchId and
+            // every instrument query fails against the current database schema.
+            builder.Ignore(e => e.Instruments);
+
             builder.HasOne(e => e.Supplier)
                 .WithMany()
                 .HasForeignKey(e => e.SupplierId)

@@ -138,19 +138,6 @@ public sealed class CreateOutboundOrderCommandHandler
 
             await _uow.SaveChangesAsync(ct);
 
-            if (request.Dto.HandoverId.HasValue)
-            {
-                var handover = await _uow.OrderHandovers.GetByIdAsync(request.Dto.HandoverId.Value, ct);
-                if (handover != null)
-                {
-                    handover.Status = "WAITING_PICKING";
-                    handover.OutboundOrderId = order.OutboundOrderId;
-                    handover.OutboundOrder = order;
-                    handover.UpdatedAt = now;
-                    await _uow.OrderHandovers.UpdateAsync(handover, ct);
-                    await _uow.SaveChangesAsync(ct);
-                }
-            }
             }, cancellationToken);
         }
         catch (DbUpdateConcurrencyException)

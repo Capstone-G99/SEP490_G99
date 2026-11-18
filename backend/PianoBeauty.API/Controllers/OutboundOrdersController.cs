@@ -42,18 +42,39 @@ public sealed class OutboundOrdersController : ControllerBase
     }
 
     [HttpPut("{id:long}")]
-    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "BUSINESS_OWNER,OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,WAREHOUSE_STAFF,STAFF,REPAIR_TECHNICIAN,TECHNICIAN,SALE_STAFF,SALE")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateOutboundOrderDto dto, CancellationToken cancellationToken)
     {
         var status = dto.Status.Trim().ToUpperInvariant();
-        if ((status is "COMPLETED" or "CANCELLED" || dto.InstrumentIds != null) && !User.IsInRole("BUSINESS_OWNER") && !User.IsInRole("ADMIN")) return Forbid();
-        if (!User.IsInRole("BUSINESS_OWNER") && !User.IsInRole("ADMIN"))
+        var isOwner = User.IsInRole("BUSINESS_OWNER") || User.IsInRole("OWNER") || User.IsInRole("ADMIN");
+        var isSale = User.IsInRole("SALE_STAFF") || User.IsInRole("SALE");
+        var order = await _orders.GetByIdAsync(id, cancellationToken);
+        if (order is null) return NotFound();
+
+        if (status == "COMPLETED" && !isOwner) return Forbid();
+        if (status == "CANCELLED" && !isOwner && !isSale) return Forbid();
+        if (isSale)
         {
-            var order = await _orders.GetByIdAsync(id, cancellationToken);
-            if (order is null) return NotFound();
+            // Sale may revise their own order until delivery starts. Status
+            // changes caused by adding/removing instruments are decided by the
+            // application handler from the authoritative current status.
+            if (!_actor.UserId.HasValue || order.CreatedBy != _actor.UserId.Value) return Forbid();
+            var editableStatuses = new[] { "PendingReview", "Assigned", "Picking", "Inspected", "PendingDispatch" };
+            if (!editableStatuses.Contains(order.Status, StringComparer.OrdinalIgnoreCase)) return Forbid();
+
+            // Sale may cancel their own order. For ordinary content edits, the
+            // modal can hold a stale display status while Manager changes the
+            // workflow, so preserve the authoritative server status.
+            if (status != "CANCELLED") dto.Status = order.Status;
+            dto.AssignedTo = null;
+            dto.TechnicianId = null;
+        }
+        else if (!isOwner)
+        {
             var isStaffOrTech = User.IsInRole("WAREHOUSE_STAFF") || User.IsInRole("STAFF")
                              || User.IsInRole("REPAIR_TECHNICIAN") || User.IsInRole("TECHNICIAN");
             if (!isStaffOrTech && order.AssignedTo != _actor.UserId) return Forbid();
+            if (dto.InstrumentIds != null) return Forbid();
             if (order.Status == "Inspected" && status != "INSPECTED") return Forbid();
         }
         var result = await _mediator.Send(new UpdateOutboundOrderCommand(id, dto), cancellationToken);

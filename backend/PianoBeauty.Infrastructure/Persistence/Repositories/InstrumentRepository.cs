@@ -16,7 +16,7 @@ public class InstrumentRepository : IInstrumentRepository
 
     public async Task<Instrument?> GetByIdAsync(long id)
     {
-        var instrument = await _context.Instruments.Include(i => i.PriceVersion).SingleOrDefaultAsync(i => i.InstrumentId == id);
+        var instrument = await _context.Instruments.SingleOrDefaultAsync(i => i.InstrumentId == id);
         if (instrument is not null) await InstrumentSellingPrices.ApplyAsync(_context, [instrument]);
         return instrument;
     }
@@ -24,7 +24,6 @@ public class InstrumentRepository : IInstrumentRepository
     public async Task<Instrument?> GetByIdWithDetailsAsync(long id)
     {
         var instrument = await _context.Instruments
-            .Include(i => i.Batch)
             .Include(i => i.InstrumentType)
             .Include(i => i.Model)
             .ThenInclude(m => m.Brand)
@@ -53,7 +52,6 @@ public class InstrumentRepository : IInstrumentRepository
             .Include(i => i.Model)
             .ThenInclude(m => m.Brand)
             .Include(i => i.Location)
-            .Include(i => i.Batch)
             .OrderByDescending(i => i.CreatedAt)
             .ToListAsync();
         await InstrumentSellingPrices.ApplyAsync(_context, instruments);
