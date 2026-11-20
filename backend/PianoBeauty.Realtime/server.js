@@ -69,8 +69,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     publishKey: process.env.SOCKET_IO_PUBLISH_KEY,
     allowedOrigins: (process.env.SOCKET_IO_ALLOWED_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean),
   });
-  const port = Number(process.env.SOCKET_IO_PORT || 5001);
-  const host = process.env.SOCKET_IO_HOST || '127.0.0.1';
+  // Railway injects PORT and reaches the container through its network
+  // interface. Keep SOCKET_IO_* as explicit overrides for local/embedded use.
+  const port = Number(process.env.SOCKET_IO_PORT || process.env.PORT || 5001);
+  const host = process.env.SOCKET_IO_HOST || '0.0.0.0';
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('Configure PORT or SOCKET_IO_PORT with a valid TCP port.');
+  }
   app.server.listen(port, host, () => console.log(`Socket.IO notifications listening on ${host}:${port}`));
   app.server.on('error', error => { console.error(`Socket.IO startup failed: ${error.code || error.message}`); process.exitCode = 1; });
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, async () => { await app.close(); });

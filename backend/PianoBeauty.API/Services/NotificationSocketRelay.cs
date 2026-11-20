@@ -24,7 +24,19 @@ public sealed class NotificationSocketRelay(
             logger.LogError("Configure Realtime:PublishKey (32+ characters) for the Socket.IO relay.");
             return;
         }
-        var serverUrl = new Uri(configuration["Realtime:ServerUrl"] ?? "http://127.0.0.1:5001");
+        var configuredServerUrl = configuration["Realtime:ServerUrl"]?.Trim();
+        if (string.IsNullOrWhiteSpace(configuredServerUrl))
+            configuredServerUrl = "http://127.0.0.1:5001";
+        if (!Uri.TryCreate(configuredServerUrl, UriKind.Absolute, out var serverUrl)
+            && !configuredServerUrl.Contains("://", StringComparison.Ordinal))
+            Uri.TryCreate($"https://{configuredServerUrl}", UriKind.Absolute, out serverUrl);
+        if (serverUrl == null || serverUrl.Scheme is not ("http" or "https")
+            || string.IsNullOrWhiteSpace(serverUrl.Host))
+        {
+            logger.LogError(
+                "Realtime:ServerUrl is invalid. Configure an absolute HTTP(S) URL or hostname; realtime relay is disabled.");
+            return;
+        }
         using var client = httpClients.CreateClient(nameof(NotificationSocketRelay));
         client.BaseAddress = serverUrl;
         client.Timeout = TimeSpan.FromSeconds(3);
