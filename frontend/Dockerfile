@@ -1,22 +1,31 @@
-FROM node:24-alpine AS development-dependencies-env
-COPY . /app
+# syntax=docker/dockerfile:1
+
+FROM node:22-alpine AS build
 WORKDIR /app
+
+COPY pianobeauty-web/package.json pianobeauty-web/package-lock.json ./
 RUN npm ci
 
-FROM node:24-alpine AS production-dependencies-env
-COPY ./package.json package-lock.json /app/
-WORKDIR /app
-RUN npm ci --omit=dev
+COPY pianobeauty-web/ ./
 
-FROM node:24-alpine AS build-env
-COPY . /app/
-COPY --from=development-dependencies-env /app/node_modules /app/node_modules
-WORKDIR /app
+# Vite embeds these values into the static bundle at build time.
+ARG VITE_API_BASE_URL
+ARG VITE_SOCKET_IO_URL
+ARG VITE_SOCKET_IO_PATH=/socket.io
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
+    VITE_SOCKET_IO_URL=$VITE_SOCKET_IO_URL \
+    VITE_SOCKET_IO_PATH=$VITE_SOCKET_IO_PATH
+
 RUN npm run build
 
-FROM node:24-alpine
-COPY ./package.json package-lock.json /app/
-COPY --from=production-dependencies-env /app/node_modules /app/node_modules
-COPY --from=build-env /app/build /app/build
-WORKDIR /app
-CMD ["npm", "run", "start"]
+FROM nginx:1.27-alpine AS runtime
+
+ENV PORT=8080 \
+    NGINX_ENVSUBST_FILTER=PORT
+
+COPY --from=build /app/dist /usr/share/nginx/html
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+
+EXPOSE 8080
+
+CMD ["nginx", "-g", "daemon off;"]
