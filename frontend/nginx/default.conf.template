@@ -18,6 +18,15 @@ server {
         add_header Cache-Control "public, immutable";
     }
 
+    # PDF.js uses an ES module worker. Some nginx images do not map the .mjs
+    # extension, causing browsers to reject the worker as application/octet-stream.
+    location ~* \.mjs$ {
+        try_files $uri =404;
+        default_type application/javascript;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }
