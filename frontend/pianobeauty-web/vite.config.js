@@ -4,6 +4,18 @@ import react from '@vitejs/plugin-react'
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        // pdfjs-dist ships its worker as .mjs. Some production proxies serve
+        // that extension with a non-JavaScript MIME type, so publish module
+        // assets as .js while preserving their ES module contents.
+        assetFileNames: (assetInfo) => assetInfo.name?.endsWith('.mjs')
+          ? 'assets/[name]-[hash].js'
+          : 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': {
