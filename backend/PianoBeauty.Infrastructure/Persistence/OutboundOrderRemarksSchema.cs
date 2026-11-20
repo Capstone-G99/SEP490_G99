@@ -15,7 +15,7 @@ public static class OutboundOrderWorkflowDataSchema
             var hasWorkflowData = false;
             await using (var command = connection.CreateCommand())
             {
-                command.CommandText = "SHOW COLUMNS FROM outboundorders LIKE 'WorkflowData'";
+                command.CommandText = "SHOW COLUMNS FROM `OutboundOrders` LIKE 'WorkflowData'";
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 hasWorkflowData = await reader.ReadAsync(cancellationToken);
             }
@@ -23,14 +23,14 @@ public static class OutboundOrderWorkflowDataSchema
             if (!hasWorkflowData)
             {
                 await using var add = connection.CreateCommand();
-                add.CommandText = "ALTER TABLE outboundorders ADD COLUMN WorkflowData LONGTEXT NULL";
+                add.CommandText = "ALTER TABLE `OutboundOrders` ADD COLUMN `WorkflowData` LONGTEXT NULL";
                 await add.ExecuteNonQueryAsync(cancellationToken);
             }
 
             var hasLegacyRemarks = false;
             await using (var command = connection.CreateCommand())
             {
-                command.CommandText = "SHOW COLUMNS FROM outboundorders LIKE 'Remarks'";
+                command.CommandText = "SHOW COLUMNS FROM `OutboundOrders` LIKE 'Remarks'";
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 hasLegacyRemarks = await reader.ReadAsync(cancellationToken);
             }
@@ -38,11 +38,11 @@ public static class OutboundOrderWorkflowDataSchema
             if (hasLegacyRemarks)
             {
                 await using var migrate = connection.CreateCommand();
-                migrate.CommandText = "UPDATE outboundorders SET WorkflowData = Remarks WHERE WorkflowData IS NULL";
+                migrate.CommandText = "UPDATE `OutboundOrders` SET `WorkflowData` = `Remarks` WHERE `WorkflowData` IS NULL";
                 await migrate.ExecuteNonQueryAsync(cancellationToken);
 
                 await using var drop = connection.CreateCommand();
-                drop.CommandText = "ALTER TABLE outboundorders DROP COLUMN Remarks";
+                drop.CommandText = "ALTER TABLE `OutboundOrders` DROP COLUMN `Remarks`";
                 await drop.ExecuteNonQueryAsync(cancellationToken);
             }
         }
