@@ -3,7 +3,7 @@ import Login from "./pages/login/login";
 import ErrorBoundary from "./components/ErrorBoundary";
 import PersonnelManagement from "./pages/admin/PersonnelManagement";
 import Dashboard from "./pages/admin/Dashboard";
-import ForgotPassword from "./pages/login/forgotPassword";
+import ForgotPassword from "./pages/login/ForgotPassword";
 import ResetPassword from "./pages/login/ResetPassword";
 import VerifyOTP from "./pages/login/VerifyOTP";
 import WarehouseLocation from "./pages/admin/WarehouseLocation";

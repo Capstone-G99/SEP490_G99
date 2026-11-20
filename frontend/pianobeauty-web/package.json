@@ -4,8 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "check:import-case": "node scripts/check-import-casing.mjs",
+    "dev": "npm run check:import-case && vite",
+    "build": "npm run check:import-case && vite build",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview"
   },

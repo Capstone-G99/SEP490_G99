@@ -7,7 +7,7 @@ import {
   Music2,
   ShieldCheck,
 } from "lucide-react";
-import "./Login.css";
+import "./login.css";
 import "./VerifyOTP.css";
 
 export default function VerifyOTP() {

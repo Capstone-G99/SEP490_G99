@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   Info,
 } from "lucide-react";
-import "./Login.css";
+import "./login.css";
 
 const REMEMBERED_EMAIL_KEY = "pb_remembered_login_email";
 
