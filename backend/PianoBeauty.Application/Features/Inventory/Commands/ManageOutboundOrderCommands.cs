@@ -88,6 +88,9 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         var actor = _currentUser?.UserId ?? order.CreatedBy;
         var newlyMissingItems = new List<OutboundOrderItem>();
         var newlyPickedItems = new List<OutboundOrderItem>();
+        var currentActor = _currentUser?.UserId is long currentUserId && _users is not null
+            ? await _users.GetByIdAsync(currentUserId, cancellationToken) : null;
+        var isWarehouseStaff = currentActor?.Role?.RoleCode?.Trim().ToUpperInvariant() is "WAREHOUSE_STAFF" or "STAFF";
 
         if (request.Dto.Items is not null && request.Dto.Items.Count > 0)
         {
@@ -98,6 +101,12 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 {
                     var wasMissing = InventoryLifecycle.IsLostReport(item.Status);
                     var requestedInspection = itemDto.Status?.Trim().ToLowerInvariant();
+                    if (isWarehouseStaff && requestedInspection == "pass" && item.RepairOrderId.HasValue)
+                    {
+                        var repair = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, cancellationToken);
+                        if (!string.Equals(repair?.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+                            return Result<OutboundOrderSummaryDto>.Failure("Chưa thể nhặt đàn vì KTV chưa hoàn tất sửa chữa.", 409);
+                    }
                     if (requestedInspection == "pass"
                         && (!item.InventoryTransactionId.HasValue
                             || !string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)
@@ -303,7 +312,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
 
         if (string.Equals(newStatus, "Picking", StringComparison.OrdinalIgnoreCase) && _currentUser?.UserId != null && _users != null)
         {
-            var currentActor = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
             if (currentActor?.Role?.RoleCode is ("WAREHOUSE_STAFF" or "STAFF"))
             {
                 order.AssignedTo = currentActor.UserId;

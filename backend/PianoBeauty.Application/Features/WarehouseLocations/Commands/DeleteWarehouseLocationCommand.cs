@@ -28,6 +28,9 @@ public class DeleteWarehouseLocationCommandHandler : IRequestHandler<DeleteWareh
             return Result.Failure("Không tìm thấy vị trí", 404);
         }
 
+        if (location.IsActive && await _repository.HasStockOrPendingMovementAsync([location.LocationId], cancellationToken))
+            return Result.Failure("Không thể xóa vị trí đang chứa hàng hoặc có giao dịch chưa hoàn tất.", 409);
+
         if (string.Equals(location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase))
         {
             var occupied = await _instrumentRepository.GetOccupiedLocationIdsAsync(

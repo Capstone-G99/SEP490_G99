@@ -290,8 +290,11 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
                       positions('INSTRUMENT', task.status === 'UNREPAIRABLE',
                         tasks.filter(other => other.instrumentId !== task.instrumentId).map(other => form[`item-${other.instrumentId}`])))}</div>;
                 })}
-                {(returned.accessoryItems || []).map(item => <div key={item.orderHandoverItemId}>{select(key, `accessory-${item.orderHandoverItemId}`,
-                  `Vị trí cất phụ kiện #${item.orderHandoverItemId} · ${item.quantity} cái`, positions('ACCESSORY'))}</div>)}
+                {(returned.accessoryItems || []).map(item => {
+                  const accessory = (order.accessories || []).find(row => Number(row.orderHandoverItemId) === Number(item.orderHandoverItemId));
+                  return <div key={item.orderHandoverItemId}>{select(key, `accessory-${item.orderHandoverItemId}`,
+                    `Vị trí cất ${accessory?.accessoryName || `phụ kiện #${item.orderHandoverItemId}`} · ${item.quantity} ${accessory?.unit || 'cái'}`, positions('ACCESSORY'))}</div>;
+                })}
                 <button type="submit">Xác nhận đã xếp hàng lại vào kho</button>
               </form>}
             </>}

@@ -11,6 +11,9 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
 {
     private readonly PianoBeautyDbContext _context;
 
+    public Task<bool> HasStockOrPendingMovementAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default) =>
+        WarehouseLocationOccupancy.HasStockOrPendingMovementAsync(_context, locationIds, cancellationToken);
+
     public WarehouseLocationRepository(PianoBeautyDbContext context)
     {
         _context = context;

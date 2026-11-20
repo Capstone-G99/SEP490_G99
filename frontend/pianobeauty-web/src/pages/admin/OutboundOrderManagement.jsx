@@ -6,7 +6,6 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
-  Download,
   Eye,
   FilterX,
   PackageCheck,
@@ -26,7 +25,6 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import outboundOrderService from '../../api/outboundOrderService';
-import { downloadDispatchInvoice } from '../../api/dispatchInvoiceService';
 import repairOutboundService from '../../api/repairOutboundService';
 import repairService from '../../api/repairService';
 import orderHandoverService from '../../api/orderHandoverService';
@@ -172,7 +170,6 @@ export default function OutboundOrderManagement() {
   const [allRepairMaterials, setAllRepairMaterials] = useState([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
-  const [exportingInvoiceIds, setExportingInvoiceIds] = useState(() => new Set());
 
   useEffect(() => {
     const media = window.matchMedia(MOBILE_VIEWPORT);
@@ -477,22 +474,6 @@ export default function OutboundOrderManagement() {
       setError(apiErrorMessage(cause, 'Không thể lấy thông tin chi tiết phiếu xuất kho.'));
     } finally {
       setDetailLoading(false);
-    }
-  };
-
-  const handleInvoiceExport = async (order) => {
-    const { dispatchOrderId, orderCode } = order;
-    setExportingInvoiceIds((current) => new Set(current).add(dispatchOrderId));
-    try {
-      await downloadDispatchInvoice(dispatchOrderId, orderCode, true);
-    } catch (cause) {
-      modal.alert(cause.message, 'Không thể xuất Excel hóa đơn', { variant: 'danger' });
-    } finally {
-      setExportingInvoiceIds((current) => {
-        const next = new Set(current);
-        next.delete(dispatchOrderId);
-        return next;
-      });
     }
   };
 
@@ -1359,17 +1340,6 @@ export default function OutboundOrderManagement() {
                               >
                                 <Eye size={16} />
                               </button>
-                              {isOwner && item.status === 'Dispatched' && item.dispatchOrderId != null && (
-                                <button
-                                  type="button"
-                                  className="action-btn"
-                                  onClick={() => handleInvoiceExport(item)}
-                                  disabled={exportingInvoiceIds.has(item.dispatchOrderId)}
-                                >
-                                  <Download size={16} aria-hidden="true" />
-                                  {exportingInvoiceIds.has(item.dispatchOrderId) ? 'Đang tạo file Excel…' : 'Xuất file Invoice'}
-                                </button>
-                              )}
                               {!isStaff
                                 && !handovers.some((h) => String(h.outboundOrderId) === String(item.outboundOrderId))
                                 && ['Draft', 'PendingReview', 'Assigned', 'Picking', 'Inspected'].includes(item.status) && (

@@ -29,8 +29,12 @@
 .nc-tabs button > span { font-size: 10px; background: #e8e4f4; border-radius: 4px; padding: 1px 4px; font-variant-numeric: tabular-nums; }
 .nc-mark-read { display: flex; align-items: center; gap: 5px; padding: 7px 0; border: 0; background: transparent; color: #7c3aed; font-size: 11px; font-weight: 600; cursor: pointer; }
 .nc-mark-read:disabled { color: #a4adbc; cursor: default; }
+.nc-toolbar-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+.nc-delete-read:not(:disabled) { color: #b42318; }
 .nc-list { flex: 1; min-height: 100px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #d6d9e6 transparent; }
-.nc-item { position: relative; width: 100%; display: flex; align-items: flex-start; gap: 12px; padding: 17px 20px; text-align: left; font: inherit; border: 0; border-bottom: 1px solid #f0f2f6; background: #fff; cursor: pointer; transition: background .15s; }
+.nc-item { position: relative; width: 100%; display: flex; align-items: flex-start; padding: 0 12px 0 0; border-bottom: 1px solid #f0f2f6; background: #fff; transition: background .15s; }
+.nc-item-open { min-width: 0; flex: 1; display: flex; align-items: flex-start; gap: 12px; padding: 17px 8px 17px 20px; text-align: left; font: inherit; border: 0; background: transparent; cursor: pointer; }
+.nc-item-delete { margin-top: 12px; }
 .nc-item:last-child { border-bottom: 0; }
 .nc-item.nc-unread { background: #faf8ff; }
 .nc-item:hover { background: #f1eefb; }
@@ -61,7 +65,7 @@
   .nc-panel { position: fixed; top: 64px; right: 12px; width: calc(100vw - 24px); max-height: calc(100dvh - 84px); }
   .nc-heading { padding: 18px 16px 14px; }
   .nc-toolbar { padding-left: 14px; padding-right: 14px; }
-  .nc-item { padding: 15px 16px; }
+  .nc-item-open { padding: 15px 8px 15px 16px; }
   .nc-toast-stack { right: 16px; bottom: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .nc-panel, .nc-toast { animation: none; } }

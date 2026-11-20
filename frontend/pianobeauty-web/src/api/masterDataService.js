@@ -29,6 +29,9 @@ export const instrumentModelService = collection(API_ENDPOINTS.instrumentModels)
 export const warehouseService = collection(API_ENDPOINTS.warehouses);
 export const warehouseLocationService = {
   ...collection(API_ENDPOINTS.warehouseLocations),
+  async deactivateMany(locationIds, areaName = null) {
+    await axiosClient.post(`${API_ENDPOINTS.warehouseLocations}/deactivate`, { locationIds, areaName });
+  },
   async updateLabels(id, payload) {
     await axiosClient.put(`${API_ENDPOINTS.warehouseLocations}/${id}/labels`, payload);
   },

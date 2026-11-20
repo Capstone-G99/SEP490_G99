@@ -14,12 +14,15 @@ import {
   buildHandoverCancelledNotification,
   buildHandoverSubmittedForOwnerNotification,
   buildHandoverUpdatedForOwnerNotification,
+  buildOutboundReadyForDispatchNotification,
 } from "../../services/handoverNotificationRules";
 import { buildRepairNotFoundNotification, buildRepairReworkNotification } from "../../services/repairNotificationRules";
 import { Ship, X, ArrowRight } from "lucide-react";
 import NotificationCenter from "./NotificationCenter";
-import { visibleNotificationsFor } from "../../services/notificationRules";
+import { notificationKey, visibleNotificationsFor } from "../../services/notificationRules";
+import { deleteReadNotifications, deletedNotificationStorageKey, readDeletedNotificationKeys } from "../../services/deletedNotifications";
 import { subscribeNotificationChanges } from "../../services/notificationRealtime";
+import { buildSalePickingCompletedNotification } from "../../services/outboundPickingNotification";
 import "./Header.css";
 
 export function Header() {
@@ -30,6 +33,7 @@ export function Header() {
   const [user, setUser] = useState(() => getCurrentUser());
   const [notifications, setNotifications] = useState(() => notificationService.getAll());
   const [notificationsReady, setNotificationsReady] = useState(false);
+  const [, setDeletedVersion] = useState(0);
   const [portModalAlert, setPortModalAlert] = useState(null);
 
   useEffect(() => {
@@ -325,6 +329,8 @@ export function Header() {
           }
           if (isSaleAccount) {
             if (String(handover.saleStaffId) !== String(userId)) continue;
+            const pickingNotification = buildSalePickingCompletedNotification(outboundById.get(String(handover.outboundOrderId)));
+            if (pickingNotification) notificationService.add(pickingNotification);
             const cancelledNotification = buildHandoverCancelledNotification(handover);
             if (cancelledNotification) notificationService.add(cancelledNotification);
             continue;
@@ -334,6 +340,8 @@ export function Header() {
             handover.saleStaffName || "Sale Staff"
           );
           if (cancelledNotification) notificationService.add(cancelledNotification);
+          const dispatchNotification = buildOutboundReadyForDispatchNotification(outboundById.get(String(handover.outboundOrderId)));
+          if (dispatchNotification) notificationService.add(dispatchNotification);
           const updatedNotification = buildHandoverUpdatedForOwnerNotification(handover);
           if (updatedNotification) notificationService.add(updatedNotification);
           const submittedNotification = buildHandoverSubmittedForOwnerNotification(handover);
@@ -480,6 +488,13 @@ export function Header() {
   const isTechnician = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(userRole) || userRole.includes("TECH") || userRole.includes("THUAT");
   const isSaleStaff = ["SALE_STAFF", "SALE"].includes(userRole) || userRole.includes("SALE");
   const currentUserId = String(user?.userId || user?.id || "");
+  useEffect(() => {
+    const onStorage = event => {
+      if (event.key === deletedNotificationStorageKey(currentUserId)) setDeletedVersion(value => value + 1);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [currentUserId]);
 
   const handleNotificationClick = (n) => {
     if (n.type === 'AFTER_SALES_TASK' || n.type === 'AFTER_SALES_ASSIGNED' || n.type === 'RETURN_ARRIVED' || n.type === 'AFTER_SALES_REPAIR_REQUESTED') {
@@ -549,7 +564,7 @@ export function Header() {
       setShowNotifications(false);
       const orderId = n.data?.outboundOrderId || n.outboundOrderId;
       if (isSaleStaff) {
-        navigate("/outbound-orders?tab=handovers", {
+        navigate(orderId ? `/outbound-orders?tab=handovers&handoverId=${encodeURIComponent(orderId)}` : "/outbound-orders?tab=handovers", {
           state: { outboundOrderId: orderId },
         });
       } else if (isTechnician || isWarehouseStaff) {
@@ -594,7 +609,12 @@ export function Header() {
     }
   };
 
-  const visibleNotifications = visibleNotificationsFor(notifications, user);
+  const deletedKeys = readDeletedNotificationKeys(localStorage, currentUserId);
+  const visibleNotifications = visibleNotificationsFor(notifications, user)
+    .filter(notification => !deletedKeys.has(notificationKey(notification)));
+  const deleteNotifications = items => {
+    if (deleteReadNotifications(localStorage, currentUserId, items)) setDeletedVersion(value => value + 1);
+  };
 
   const unreadCount = visibleNotifications.filter((n) => !n.isRead).length;
 
@@ -639,6 +659,7 @@ export function Header() {
 
               <NotificationCenter notifications={visibleNotifications} open={showNotifications}
                 onClose={() => { setShowNotifications(false); notificationRef.current?.querySelector('.header-action-button')?.focus(); }} onSelect={handleNotificationClick} onMarkAllRead={markAllAsRead}
+                onDeleteRead={deleteNotifications}
                 accountKey={currentUserId + ':' + userRole} liveReady={notificationsReady} />
             </div>
 

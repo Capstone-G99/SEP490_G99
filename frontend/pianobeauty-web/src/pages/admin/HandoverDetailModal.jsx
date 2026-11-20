@@ -2,20 +2,15 @@ import { useEffect, useState } from 'react';
 import { CalendarDays, Hash, MapPin, PackageOpen, Phone, ShoppingBag, Truck, User, X } from 'lucide-react';
 import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
+import accessoryService from '../../api/accessoryService';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatCalendarDate, formatDateTime as formatDate } from '../../utils/dateUtils';
 import modal from '../../services/modalService';
 import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
 import { getHandoverCancellationReason, getHandoverSaleNotes } from '../../utils/handoverCancellation';
-
-const parseAccessoryInspection = (notes = '') => {
-  const match = String(notes).match(/^\[OUTBOUND_PICKING:status=(pass|missing);available=(\d+)\](?:\r?\n)?/i);
-  return match ? {
-    status: match[1].toLowerCase(),
-    availableQuantity: Number(match[2]),
-    reason: String(notes).slice(match[0].length),
-  } : null;
-};
+import { handoverDetailAccessories } from '../../utils/handoverDetailItems';
+import { buildOutboundReadyForDispatchNotification } from '../../services/handoverNotificationRules';
+import { notificationService } from '../../services/notificationService';
 
 export default function HandoverDetailModal({
   handoverSummary,
@@ -41,8 +36,16 @@ export default function HandoverDetailModal({
 
     outboundOrderService
       .getById(handoverSummary.outboundOrderId || handoverSummary.orderHandoverId)
-      .then((outbound) => {
+      .then(async (outbound) => {
         if (!active || !outbound) return;
+        const handovers = await orderHandoverService.getAll().catch(() => []);
+        const linked = (Array.isArray(handovers) ? handovers : []).find(item =>
+          Number(item.outboundOrderId) === Number(outbound.outboundOrderId));
+        const handover = linked ? await orderHandoverService.getById(linked.orderHandoverId).catch(() => null) : null;
+        const needsCatalog = !handover?.items?.some(item => item.accessoryId != null)
+          && (outbound.accessories || []).length > 0;
+        const catalog = needsCatalog ? await accessoryService.getAll().catch(() => []) : [];
+        if (!active) return;
         const statusByOutboundStatus = {
           PendingReview: 'WAITING_PICKING',
           Assigned: 'WAITING_PICKING',
@@ -55,16 +58,18 @@ export default function HandoverDetailModal({
           Completed: 'COMPLETED',
           Cancelled: 'CANCELLED',
         };
-        const items = (outbound.items || []).map((item) => ({
+        const instrumentItems = (outbound.items || []).map((item) => ({
           ...item,
           orderHandoverItemId: item.outboundOrderItemId,
-          orderHandoverId: outbound.outboundOrderId,
+          orderHandoverId: handover?.orderHandoverId || outbound.outboundOrderId,
           itemType: 'INSTRUMENT',
           quantity: 1,
           brandName: item.makerName,
           locationName: item.fromLocationName,
           inspectionStatus: item.status || '',
         }));
+        const accessoryItems = handoverDetailAccessories(outbound.accessories || [], handover?.items || [], Array.isArray(catalog) ? catalog : catalog?.items || []);
+        const items = [...instrumentItems, ...accessoryItems];
         setDetail({
           ...handoverSummary,
           orderHandoverId: outbound.outboundOrderId,
@@ -87,9 +92,9 @@ export default function HandoverDetailModal({
             ...items.map((item) => item.repairTechnicianName),
           ].filter(Boolean))),
           outboundOrder: outbound,
-          removedInstrumentItems: outbound.allItems || items,
-          instrumentCount: items.length,
-          accessoryCount: 0,
+          removedInstrumentItems: outbound.allItems || instrumentItems,
+          instrumentCount: instrumentItems.length,
+          accessoryCount: accessoryItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0),
           itemCount: items.length,
           items,
         });
@@ -198,6 +203,11 @@ export default function HandoverDetailModal({
     setError('');
     try {
       await orderHandoverService.finalize(detail.orderHandoverId);
+      const notification = buildOutboundReadyForDispatchNotification({
+        outboundOrderId: detail.outboundOrderId, orderCode: detail.outboundOrderCode || detail.handoverCode,
+        status: 'PendingDispatch', updatedAt: new Date().toISOString(),
+      });
+      if (notification) notificationService.add(notification);
       setDetail((previous) => ({ ...previous, status: 'PENDING_DISPATCH' }));
       await onUpdated?.();
       await modal.alert('Đã xuất hàng và tạo đơn chờ giao thành công.', 'Thành công', { variant: 'success' });
@@ -318,7 +328,7 @@ export default function HandoverDetailModal({
                     const isAccessory = item.itemType === 'ACCESSORY' || item.accessoryId;
                     const cond = conditionTag(item.condition);
                     return (
-                      <tr key={item.orderHandoverItemId || idx}>
+                      <tr key={`${isAccessory ? 'accessory' : 'instrument'}-${item.orderHandoverItemId || item.accessoryId || idx}-${idx}`}>
                         <td><strong>{idx + 1}</strong></td>
                         <td>
                           <strong>{(isAccessory ? item.accessoryName : item.modelName || item.brandName) || '—'}</strong>

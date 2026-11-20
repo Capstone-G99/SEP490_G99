@@ -1,4 +1,6 @@
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
@@ -63,6 +65,41 @@ public sealed class WarehouseFloorPlanController(PianoBeautyDbContext db) : Cont
             return Conflict(new { message = "Sơ đồ đã được thay đổi ở phiên khác. Hãy đóng cấu hình và tải lại trước khi chỉnh sửa." });
 
         var active = await db.WarehouseLocations.Where(l => l.IsActive).ToListAsync(ct);
+        var locationsToDeactivate = new HashSet<long>();
+        if (saved is not null)
+        {
+            var previous = JsonSerializer.Deserialize<WarehouseFloorPlanDocument>(saved.DocumentJson, Json)!;
+            var removedAreas = previous.Areas.Where(old => !document.Areas.Any(current =>
+                current.Id == old.Id && current.Category == old.Category)).ToList();
+            var removedAreaIds = removedAreas.Select(a => a.Id).ToHashSet();
+            var oldLocationIds = previous.Rows.Where(r => r.AreaId is not null && removedAreaIds.Contains(r.AreaId))
+                .SelectMany(r => r.LocationIds).ToHashSet();
+            var removedLocations = active.Where(l => oldLocationIds.Contains(l.LocationId) || removedAreas.Any(a =>
+                string.Equals(l.Zone?.Trim(), a.Name.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                (a.Category == "ACCESSORY" && l.Description?.Contains(AccessoryAreaMarker(a.Id), StringComparison.Ordinal) == true)))
+                .Select(l => l.LocationId).ToList();
+            if (await WarehouseLocationOccupancy.HasStockOrPendingMovementAsync(db, removedLocations, ct))
+                return Conflict(new { message = "Không thể xóa hoặc đổi loại khu vực vì vẫn còn hàng, vị trí giữ chỗ hoặc giao dịch chưa hoàn tất." });
+            var deletedAreas = previous.Areas.Where(old => !document.Areas.Any(current => current.Id == old.Id)).ToList();
+            var deletedAreaIds = deletedAreas.Select(a => a.Id).ToHashSet();
+            foreach (var location in active.Where(l => deletedAreas.Any(a =>
+                string.Equals(l.Zone?.Trim(), a.Name.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                (a.Category == "ACCESSORY" && l.Description?.Contains(AccessoryAreaMarker(a.Id), StringComparison.Ordinal) == true))))
+                locationsToDeactivate.Add(location.LocationId);
+            foreach (var old in previous.Rows.Where(r => !document.Rows.Any(current => current.Id == r.Id) ||
+                (r.AreaId is not null && deletedAreaIds.Contains(r.AreaId))))
+                foreach (var id in old.LocationIds) locationsToDeactivate.Add(id);
+            var removedRowLocations = previous.Rows.Where(old => old.AreaId is not null)
+                .SelectMany(old =>
+                {
+                    var current = document.Rows.FirstOrDefault(row => row.Id == old.Id);
+                    return current?.AreaId is null ? old.LocationIds : old.LocationIds.Except(current.LocationIds);
+                }).Distinct().ToList();
+            if (await WarehouseLocationOccupancy.HasStockOrPendingMovementAsync(db, removedRowLocations, ct))
+                return Conflict(new { message = "Không thể xóa dãy hoặc ô vì vẫn còn hàng, vị trí giữ chỗ hoặc giao dịch chưa hoàn tất." });
+            if (await WarehouseLocationOccupancy.HasStockOrPendingMovementAsync(db, locationsToDeactivate, ct))
+                return Conflict(new { message = "Không thể xóa khu vực hoặc dãy vì vẫn còn hàng hoặc giao dịch chưa hoàn tất." });
+        }
         var byId = active.ToDictionary(l => l.LocationId);
         var reboundIds=document.Rows.Where(r=>r.AreaId is not null).SelectMany(r=>r.LocationIds).ToHashSet();
         foreach(var row in document.Rows.Where(r=>r.AreaId is not null))
@@ -100,10 +137,23 @@ public sealed class WarehouseFloorPlanController(PianoBeautyDbContext db) : Cont
             return BadRequest(new { message = "Số kệ phải từ 1 đến 200. Dãy kệ có sẵn vượt 200 chỉ được giảm số lượng." });
 
         var removedRacks = rackRows.SelectMany(r => r.LocationIds.OrderBy(id => id).Skip(r.Count)).ToList();
-        if (removedRacks.Count > 0 && await HasRackStockOrPendingMovement(removedRacks, ct))
+        if (removedRacks.Count > 0 && await WarehouseLocationOccupancy.HasStockOrPendingMovementAsync(db, removedRacks, ct))
             return Conflict(new { message = "Không thể giảm số kệ vì có kệ cần bỏ vẫn đang chứa hàng hoặc có giao dịch nhập, hoàn kho chưa hoàn tất." });
 
+        var accessoryMarkers = document.Areas.Where(a => a.Category is "ACCESSORY" or "LIQUIDATION")
+            .Select(a => AccessoryAreaMarker(a.Id)).ToHashSet(StringComparer.Ordinal);
+        var removedAccessoryLocations = active.Where(l =>
+        {
+            var marker = Regex.Match(l.Description ?? "", @"\[floor-area:[A-F0-9]{64}\]").Value;
+            return marker.Length > 0 && !accessoryMarkers.Contains(marker);
+        }).ToList();
+        var removedAccessoryIds = removedAccessoryLocations.Select(l => l.LocationId).ToList();
+        if (await WarehouseLocationOccupancy.HasStockOrPendingMovementAsync(db, removedAccessoryIds, ct))
+            return Conflict(new { message = "Không thể xóa khu vực vì vẫn còn hàng hoặc giao dịch chưa hoàn tất." });
+
         foreach (var id in removedRacks) byId[id].IsActive = false;
+        foreach (var location in removedAccessoryLocations) location.IsActive = false;
+        foreach (var location in active.Where(l => locationsToDeactivate.Contains(l.LocationId))) location.IsActive = false;
 
         var pending = new Dictionary<FloorRow, List<WarehouseLocation>>();
         foreach (var row in document.Rows.Where(r => r.AreaId is not null))
@@ -155,6 +205,34 @@ public sealed class WarehouseFloorPlanController(PianoBeautyDbContext db) : Cont
             row.SourceType = area.Category == "SPARE_PART" ? "SPARE_PART" : "INSTRUMENT";
         }
 
+        // Open accessory areas have no rows, but receiving still needs a real
+        // warehouse location to reference. Keep its identity when an area is renamed.
+        foreach (var area in document.Areas.Where(a => a.Category is "ACCESSORY" or "LIQUIDATION"))
+        {
+            var marker = AccessoryAreaMarker(area.Id);
+            var location = active.FirstOrDefault(l => l.Description?.Contains(marker, StringComparison.Ordinal) == true);
+            if (location is not null)
+            {
+                location.Zone = area.Name.Trim();
+                location.LocationName = area.Name.Trim();
+                continue;
+            }
+
+            if (document.Rows.Any(r => r.AreaId == area.Id) || active.Any(l =>
+                string.Equals(l.Zone?.Trim(), area.Name.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                ((area.Category == "ACCESSORY" && string.Equals(l.LocationType, "ACCESSORY", StringComparison.OrdinalIgnoreCase)) ||
+                 (l.Description?.Contains($"[cat:{area.Category}]", StringComparison.OrdinalIgnoreCase) ?? false))))
+                continue;
+
+            db.WarehouseLocations.Add(new WarehouseLocation
+            {
+                LocationCode = $"{(area.Category == "ACCESSORY" ? "PK" : "TL")}-{Guid.NewGuid():N}",
+                LocationName = area.Name.Trim(), Zone = area.Name.Trim(),
+                LocationType = area.Category == "ACCESSORY" ? "ACCESSORY" : "INSTRUMENT",
+                Description = $"[cat:{area.Category}] {marker}", IsActive = true
+            });
+        }
+
         // Save new locations first so their assigned IDs can be included in the layout.
         await db.SaveChangesAsync(ct);
         foreach (var (row, locations) in pending) row.LocationIds.AddRange(locations.Select(l => l.LocationId));
@@ -164,6 +242,9 @@ public sealed class WarehouseFloorPlanController(PianoBeautyDbContext db) : Cont
         await db.SaveChangesAsync(ct);
         return Ok(document);
     }
+
+    private static string AccessoryAreaMarker(string id) =>
+        $"[floor-area:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)))}]";
 
     private async Task<bool> HasRackStockOrPendingMovement(List<long> rackIds, CancellationToken ct) =>
         await db.SparePartLots.AnyAsync(l => l.LocationId.HasValue && rackIds.Contains(l.LocationId.Value) && l.RemainingQuantity > 0, ct)

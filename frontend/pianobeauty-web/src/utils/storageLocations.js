@@ -40,3 +40,10 @@ export const availableInstrumentLocations = (locations, selectedIds = []) => {
   return locations.filter(location => isEmptyInstrumentLocation(location)
     && !selected.has(String(location.locationId)));
 };
+
+// Keep archived cell gaps only while their instrument row still exists.
+export const archivedCellsInActiveRows = (active, archived, zoneName) => {
+  const key = loc => JSON.stringify([zoneName(loc).trim().toLocaleLowerCase('vi'), String(loc.aisle || '').trim().toLocaleLowerCase('vi')]);
+  const rows = new Set(active.filter(loc => loc.locationType === 'INSTRUMENT' && loc.rack).map(key));
+  return archived.filter(loc => loc.locationType === 'INSTRUMENT' && loc.rack && rows.has(key(loc)));
+};

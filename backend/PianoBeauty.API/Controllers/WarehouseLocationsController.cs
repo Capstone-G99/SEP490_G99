@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,7 @@ using PianoBeauty.Application.Features.WarehouseLocations.DTOs;
 using PianoBeauty.Application.Features.WarehouseLocations.Queries;
 using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Infrastructure.Persistence;
+using PianoBeauty.API.Services;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -151,6 +153,72 @@ public class WarehouseLocationsController : ControllerBase
         return result.IsSuccess
             ? NoContent()
             : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
+    }
+
+    public sealed record DeactivateLocationsRequest(List<long> LocationIds, string? AreaName = null);
+
+    [HttpPost("deactivate")]
+    [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
+    public async Task<IActionResult> Deactivate([FromBody] DeactivateLocationsRequest request, CancellationToken ct)
+    {
+        var ids = request.LocationIds?.Distinct().ToList() ?? [];
+        if (ids.Count == 0 || ids.Count > 1000 || ids.Any(id => id <= 0))
+            return BadRequest(new { message = "Danh sách vị trí không hợp lệ." });
+
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            _dbContext.ChangeTracker.Clear();
+            await using var tx = _dbContext.Database.IsRelational()
+                ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct) : null;
+            var locations = await _dbContext.WarehouseLocations.Where(l => ids.Contains(l.LocationId)).ToListAsync(ct);
+            if (locations.Count != ids.Count)
+                return Conflict(new { message = "Một vị trí không còn tồn tại. Hãy tải lại danh sách." });
+            if (await WarehouseLocationOccupancy.HasStockOrPendingMovementAsync(_dbContext, ids, ct))
+                return Conflict(new { message = "Không thể xóa vì khu vực, dãy hoặc ô vẫn còn hàng hay giao dịch chưa hoàn tất." });
+            var floorPlan = await _dbContext.WarehouseFloorPlans.SingleOrDefaultAsync(p => p.Id == 1, ct);
+            if (floorPlan is not null)
+            {
+                var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+                var document = JsonSerializer.Deserialize<WarehouseFloorPlanDocument>(floorPlan.DocumentJson, json)!;
+                var removedIds = ids.ToHashSet();
+                var changed = false;
+                foreach (var row in document.Rows.ToList())
+                {
+                    if (!row.LocationIds.Any(removedIds.Contains)) continue;
+                    var remaining = row.LocationIds.Where(id => !removedIds.Contains(id)).ToList();
+                    if (remaining.Count == 0) document.Rows.Remove(row);
+                    else { row.LocationIds = remaining; row.Count = remaining.Count; }
+                    changed = true;
+                }
+                if (!string.IsNullOrWhiteSpace(request.AreaName))
+                {
+                    var name = request.AreaName.Trim();
+                    var area = document.Areas.FirstOrDefault(a => string.Equals(a.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+                    if (area is not null)
+                    {
+                        var others = await _dbContext.WarehouseLocations.AnyAsync(l => l.IsActive && !ids.Contains(l.LocationId)
+                            && l.Zone != null && l.Zone.Trim().ToUpper() == name.ToUpper(), ct);
+                        if (others || document.Rows.Any(r => r.AreaId == area.Id && r.LocationIds.Count > 0))
+                            return Conflict(new { message = "Khu vực đã thay đổi. Hãy tải lại trước khi xóa." });
+                        document.Rows.RemoveAll(r => r.AreaId == area.Id);
+                        document.Areas.Remove(area);
+                        changed = true;
+                    }
+                }
+                if (changed)
+                {
+                    document.Revision = Guid.NewGuid().ToString("N");
+                    floorPlan.Revision = document.Revision;
+                    floorPlan.DocumentJson = JsonSerializer.Serialize(document, json);
+                    floorPlan.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+            foreach (var location in locations) location.IsActive = false;
+            await _dbContext.SaveChangesAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
+            return NoContent();
+        });
     }
 
     /// <summary>

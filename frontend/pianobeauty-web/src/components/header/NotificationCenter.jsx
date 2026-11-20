@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, BellOff, CheckCheck, X, ArrowUpRight, Ship, Wrench, Truck, ClipboardList } from 'lucide-react';
+import { Bell, BellOff, CheckCheck, Trash2, X, ArrowUpRight, Ship, Wrench, Truck, ClipboardList } from 'lucide-react';
 import { notificationKey, notificationTimeLabel, notificationTimestamp } from '../../services/notificationRules';
 import './NotificationCenter.css';
 
@@ -38,7 +38,7 @@ const readDuration = () => {
   catch { return 3000; }
 };
 
-export default function NotificationCenter({ notifications, open, onClose, onSelect, onMarkAllRead, accountKey, liveReady }) {
+export default function NotificationCenter({ notifications, open, onClose, onSelect, onMarkAllRead, onDeleteRead, accountKey, liveReady }) {
   const [tab, setTab] = useState('all');
   const [duration, setDuration] = useState(readDuration);
   const [toasts, setToasts] = useState([]);
@@ -47,6 +47,7 @@ export default function NotificationCenter({ notifications, open, onClose, onSel
   const account = useRef(accountKey);
   const panel = useRef(null);
   const unreadCount = notifications.filter(item => !item.isRead).length;
+  const readItems = notifications.filter(item => item.isRead);
 
   useEffect(() => {
     const timer = setInterval(() => updateClock(value => value + 1), 60000);
@@ -88,16 +89,22 @@ export default function NotificationCenter({ notifications, open, onClose, onSel
           <button type="button" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>Tất cả</button>
           <button type="button" aria-pressed={tab === 'unread'} onClick={() => setTab('unread')}>Chưa đọc <span>{unreadCount}</span></button>
         </div>
-        <button type="button" className="nc-mark-read" disabled={!unreadCount} onClick={onMarkAllRead} title="Đánh dấu tất cả đã đọc"><CheckCheck size={16} /><span>Đọc tất cả</span></button>
+        <div className="nc-toolbar-actions">
+          <button type="button" className="nc-mark-read" disabled={!unreadCount} onClick={onMarkAllRead} title="Đánh dấu tất cả đã đọc"><CheckCheck size={16} /><span>Đọc tất cả</span></button>
+          <button type="button" className="nc-mark-read nc-delete-read" disabled={!readItems.length} onClick={() => onDeleteRead(readItems)} title="Xóa tất cả thông báo đã đọc"><Trash2 size={15} /><span>Xóa đã đọc</span></button>
+        </div>
       </div>
       <div className="nc-list">
         {!filtered.length ? <div className="nc-empty"><BellOff size={30} /><strong>{tab === 'unread' ? 'Không còn thông báo chưa đọc' : 'Chưa có thông báo'}</strong><p>Thông báo mới sẽ xuất hiện tại đây.</p></div>
-          : filtered.map(notification => <button type="button" key={notificationKey(notification)} className={`nc-item ${notification.isRead ? '' : 'nc-unread'}`} onClick={() => select(notification)}>
-            <NotificationIcon notification={notification} />
-            <span className="nc-item-content"><span className="nc-item-title">{notification.title}</span><span className="nc-item-desc">{notification.desc}</span>
-              <span className="nc-item-time" title={notificationTimestamp(notification) ? new Date(notificationTimestamp(notification)).toLocaleString('vi-VN') : undefined}>{notificationTimeLabel(notification)}</span></span>
-            {!notification.isRead && <span className="nc-unread-dot" aria-label="Chưa đọc" />}
-          </button>)}
+          : filtered.map(notification => <div key={notificationKey(notification)} className={`nc-item ${notification.isRead ? '' : 'nc-unread'}`}>
+            <button type="button" className="nc-item-open" onClick={() => select(notification)}>
+              <NotificationIcon notification={notification} />
+              <span className="nc-item-content"><span className="nc-item-title">{notification.title}</span><span className="nc-item-desc">{notification.desc}</span>
+                <span className="nc-item-time" title={notificationTimestamp(notification) ? new Date(notificationTimestamp(notification)).toLocaleString('vi-VN') : undefined}>{notificationTimeLabel(notification)}</span></span>
+              {!notification.isRead && <span className="nc-unread-dot" aria-label="Chưa đọc" />}
+            </button>
+            {notification.isRead && <button type="button" className="nc-icon-button nc-item-delete" aria-label={`Xóa thông báo ${notification.title}`} title="Xóa thông báo đã đọc" onClick={() => onDeleteRead([notification])}><Trash2 size={16} /></button>}
+          </div>)}
       </div>
       <div className="nc-footer"><label htmlFor="nc-duration">Popup thông báo mới</label><select id="nc-duration" value={duration} onChange={event => {
         const value = Number(event.target.value); setDuration(value);

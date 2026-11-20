@@ -25,7 +25,7 @@ const homePathForRole = (role) => {
     case "MANAGER":
     case "WAREHOUSE_MANAGER": return "/manager/inventory-task-assignment";
     case "STAFF":
-    case "WAREHOUSE_STAFF": return "/staff/inventory-stocktake";
+    case "WAREHOUSE_STAFF": return "/outbound-orders?tab=tasks";
     case "REPAIR_TECHNICIAN": return "/staff/repair-tasks";
     case "SALE_STAFF":
     case "SALE": return "/outbound-orders?tab=handovers";

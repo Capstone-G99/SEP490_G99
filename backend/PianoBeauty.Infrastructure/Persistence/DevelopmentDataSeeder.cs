@@ -13,15 +13,15 @@ namespace PianoBeauty.Infrastructure.Persistence;
 public static class DevelopmentDataSeeder
 {
     public const string AdminEmail = "admin@pianobeauty.local";
-    public const string AdminPassword = "PianoDev123!";
+    public const string AdminPassword = "123";
     public const string StaffEmail = "staff@pianobeauty.local";
-    public const string StaffPassword = "PianoStaff123!";
+    public const string StaffPassword = "123";
     public const string ManagerEmail = "manager@pianobeauty.local";
-    public const string ManagerPassword = "PianoManager123!";
+    public const string ManagerPassword = "123";
     public const string TechnicianEmail = "technician@pianobeauty.local";
-    public const string TechnicianPassword = "PianoTechnician123!";
+    public const string TechnicianPassword = "123";
     public const string SaleEmail = "sale@pianobeauty.local";
-    public const string SalePassword = "PianoSale123!";
+    public const string SalePassword = "123";
 
     private static readonly SeedRole[] Roles =
     [

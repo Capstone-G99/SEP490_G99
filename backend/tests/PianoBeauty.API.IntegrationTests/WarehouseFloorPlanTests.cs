@@ -24,6 +24,154 @@ public sealed class WarehouseFloorPlanTests : IDisposable
         Assert.Empty(result.Areas); Assert.Empty(db.WarehouseLocations); Assert.Empty(db.WarehouseFloorPlans);
     }
 
+    [Fact]
+    public async Task Save_AccessoryAreaWithoutRows_CreatesOneLocationAndKeepsItOnRename()
+    {
+        var plan = Plan("ACCESSORY");
+        plan.Rows.Clear();
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(plan, default)).Value);
+        var location = await db.WarehouseLocations.SingleAsync();
+        Assert.Equal("ACCESSORY", location.LocationType);
+        Assert.Equal("Khu A", location.Zone);
+        Assert.Contains("[cat:ACCESSORY]", location.Description);
+        var id = location.LocationId;
+
+        saved.Areas.Single().Name = "Khu B";
+        Assert.IsType<OkObjectResult>(await Controller.Save(saved, default));
+        location = await db.WarehouseLocations.SingleAsync();
+        Assert.Equal(id, location.LocationId);
+        Assert.Equal("Khu B", location.Zone);
+    }
+
+    [Fact]
+    public async Task Save_LiquidationAreaWithoutRows_CreatesSelectableLocation()
+    {
+        var plan = Plan("LIQUIDATION");
+        plan.Rows.Clear();
+        Assert.IsType<OkObjectResult>(await Controller.Save(plan, default));
+        var location = await db.WarehouseLocations.SingleAsync();
+        Assert.Equal("INSTRUMENT", location.LocationType);
+        Assert.Equal("Khu A", location.Zone);
+        Assert.Contains("[cat:LIQUIDATION]", location.Description);
+    }
+
+    [Fact]
+    public async Task Save_AccessoryAreas_CreateSeparateLocationsAndDeactivateRemovedEmptyArea()
+    {
+        var plan = Plan("ACCESSORY");
+        plan.Rows.Clear();
+        plan.Areas.Add(new() { Id = "area2", Name = "Khu B", Category = "ACCESSORY", X = 850, Y = 20, Width = 200, Height = 200 });
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(plan, default)).Value);
+        Assert.Equal(2, await db.WarehouseLocations.CountAsync(l => l.IsActive));
+        saved.Areas.RemoveAt(0);
+        Assert.IsType<OkObjectResult>(await Controller.Save(saved, default));
+        Assert.Equal("Khu B", (await db.WarehouseLocations.SingleAsync(l => l.IsActive)).Zone);
+    }
+
+    [Fact]
+    public async Task Save_RejectsRemovingAccessoryAreaWithStock()
+    {
+        var plan = Plan("ACCESSORY");
+        plan.Rows.Clear();
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(plan, default)).Value);
+        var location = await db.WarehouseLocations.SingleAsync();
+        db.Accessories.Add(new() { AccessoryCode = "A1", AccessoryName = "Ghế", LocationId = location.LocationId, StockQuantity = 1 });
+        await db.SaveChangesAsync();
+        saved.Areas.Clear();
+        Assert.IsType<ConflictObjectResult>(await Controller.Save(saved, default));
+        Assert.True(location.IsActive);
+    }
+
+    [Theory]
+    [InlineData("ACOUSTIC")]
+    [InlineData("ELECTRIC")]
+    [InlineData("LIQUIDATION")]
+    public async Task Save_RejectsRemovingAnAreaContainingAnInstrument(string category)
+    {
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan(category), default)).Value);
+        var location = await db.WarehouseLocations.FirstAsync();
+        db.Instruments.Add(new() { LocationId = location.LocationId, InventoryNumber = "I1", Condition = "Used", Status = "Available" });
+        await db.SaveChangesAsync();
+        saved.Areas.Clear();
+        foreach (var row in saved.Rows) row.AreaId = null;
+        Assert.IsType<ConflictObjectResult>(await Controller.Save(saved, default));
+    }
+
+    [Fact]
+    public async Task Save_RejectsRemovingAnAreaContainingSpareParts()
+    {
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan("SPARE_PART"), default)).Value);
+        var location = await db.WarehouseLocations.FirstAsync();
+        db.SparePartLots.Add(new() { SparePartId = 1, LocationId = location.LocationId, RemainingQuantity = 1 });
+        await db.SaveChangesAsync();
+        saved.Areas.Clear();
+        foreach (var row in saved.Rows) row.AreaId = null;
+        Assert.IsType<ConflictObjectResult>(await Controller.Save(saved, default));
+    }
+
+    [Fact]
+    public async Task Save_RejectsUnplacingRowWithStock()
+    {
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan("SPARE_PART"), default)).Value);
+        db.SparePartLots.Add(new() { SparePartId = 1, LocationId = saved.Rows.Single().LocationIds.First(), RemainingQuantity = 1 });
+        await db.SaveChangesAsync();
+        saved.Rows.Single().AreaId = null;
+        Assert.IsType<ConflictObjectResult>(await Controller.Save(saved, default));
+    }
+
+    [Fact]
+    public async Task DeactivateLocations_RejectsEntireGroupWhenOneHasStock()
+    {
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan("SPARE_PART"), default)).Value);
+        var ids = saved.Rows.Single().LocationIds;
+        db.SparePartLots.Add(new() { SparePartId = 1, LocationId = ids[0], RemainingQuantity = 1 });
+        await db.SaveChangesAsync();
+        var controller = new WarehouseLocationsController(null!, db);
+        Assert.IsType<ConflictObjectResult>(await controller.Deactivate(new(ids), default));
+        Assert.Equal(ids.Count, await db.WarehouseLocations.CountAsync(l => l.IsActive));
+    }
+
+    [Fact]
+    public async Task DeactivateLocations_RemovesDeletedRowFromFloorPlan()
+    {
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan("SPARE_PART"), default)).Value);
+        var controller = new WarehouseLocationsController(null!, db);
+        Assert.IsType<NoContentResult>(await controller.Deactivate(new(saved.Rows.Single().LocationIds), default));
+        var reloaded = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Get(default)).Value);
+        Assert.Empty(reloaded.Rows);
+        Assert.Single(reloaded.Areas);
+    }
+
+    [Fact]
+    public async Task DeactivateLocations_RemovesAreaAndRowsTogether()
+    {
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan("SPARE_PART"), default)).Value);
+        var controller = new WarehouseLocationsController(null!, db);
+        Assert.IsType<NoContentResult>(await controller.Deactivate(new(saved.Rows.Single().LocationIds, "Khu A"), default));
+        var reloaded = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Get(default)).Value);
+        Assert.Empty(reloaded.Rows);
+        Assert.Empty(reloaded.Areas);
+    }
+
+    [Fact]
+    public async Task Save_DeletingRowAlsoDeactivatesItsLocations()
+    {
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan("SPARE_PART"), default)).Value);
+        saved.Rows.Clear();
+        Assert.IsType<OkObjectResult>(await Controller.Save(saved, default));
+        Assert.Equal(0, await db.WarehouseLocations.CountAsync(l => l.IsActive));
+    }
+
+    [Fact]
+    public async Task Save_DeletingAreaAlsoDeactivatesItsLocations()
+    {
+        var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan(), default)).Value);
+        saved.Areas.Clear();
+        saved.Rows.Clear();
+        Assert.IsType<OkObjectResult>(await Controller.Save(saved, default));
+        Assert.Equal(0, await db.WarehouseLocations.CountAsync(l => l.IsActive));
+    }
+
     [Theory]
     [InlineData("ACOUSTIC",4,"INSTRUMENT")]
     [InlineData("ELECTRIC",4,"INSTRUMENT")]
@@ -138,7 +286,7 @@ public sealed class WarehouseFloorPlanTests : IDisposable
     public async Task UnplaceExistingRow_DoesNotDeleteLocations()
     {
         var saved=Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan(),default)).Value);
-        saved.Rows[0].AreaId=null;saved.Areas.Clear();
+        saved.Rows[0].AreaId=null;
         Assert.IsType<OkObjectResult>(await Controller.Save(saved,default));
         db.WarehouseLocations.Should().HaveCount(4).And.OnlyContain(l=>l.IsActive);
     }

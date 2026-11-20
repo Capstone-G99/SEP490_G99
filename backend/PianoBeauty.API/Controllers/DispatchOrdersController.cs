@@ -336,13 +336,15 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
         .Include(d => d.ReturnReceivingRecord)
         .Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).ThenInclude(i => i.Model).ThenInclude(m => m.Brand);
 
-    private async Task<OrderHandover> OutboundProjectionAsync(OutboundOrder order, CancellationToken ct)
+    private async Task<OrderHandover> OutboundProjectionAsync(OutboundOrder order, CancellationToken ct,
+        Dictionary<long, Accessory>? accessoryLookup = null, Dictionary<long, User>? userLookup = null)
     {
         var delivery = OrderHandoverDeliveryInfo.Read(order.WorkflowData);
-        var saleStaff = await db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.UserId == order.CreatedBy, ct);
+        var saleStaff = userLookup != null ? userLookup.GetValueOrDefault(order.CreatedBy)
+            : await db.Users.AsNoTracking().FirstOrDefaultAsync(user => user.UserId == order.CreatedBy, ct);
         var accessoryPlan = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData);
         var accessoryIds = accessoryPlan.Select(item => item.AccessoryId).Distinct().ToList();
-        var accessories = await db.Accessories.AsNoTracking()
+        var accessories = accessoryLookup ?? await db.Accessories.AsNoTracking()
             .Where(item => accessoryIds.Contains(item.AccessoryId)).ToDictionaryAsync(item => item.AccessoryId, ct);
         return new OrderHandover
         {
@@ -509,7 +511,20 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
         // OrderHandovers/OrderHandoverItems are no longer physical tables.
         // Dispatch and after-sales data are read from OutboundOrders,
         // OutboundOrderItems and the workflow sections stored on OutboundOrders.
-        return Ok(dispatches.Select(d => View(d, repairCosts: repairCostMap)));
+        var accessoryIds = dispatches.SelectMany(d => GetOutboundOrderByIdQueryHandler.ReadAccessories(d.OutboundOrder.WorkflowData))
+            .Select(item => item.AccessoryId).Distinct().ToList();
+        var accessories = await db.Accessories.AsNoTracking().Where(item => accessoryIds.Contains(item.AccessoryId))
+            .ToDictionaryAsync(item => item.AccessoryId, ct);
+        var userIds = dispatches.Select(d => d.OutboundOrder.CreatedBy).Distinct().ToList();
+        var users = await db.Users.AsNoTracking().Where(user => userIds.Contains(user.UserId))
+            .ToDictionaryAsync(user => user.UserId, ct);
+        var result = new List<object>(dispatches.Count);
+        foreach (var dispatch in dispatches)
+        {
+            var handover = await OutboundProjectionAsync(dispatch.OutboundOrder, ct, accessories, users);
+            result.Add(View(dispatch, handover, repairCostMap));
+        }
+        return Ok(result);
     }
 
     [HttpPut("{id:long}")]

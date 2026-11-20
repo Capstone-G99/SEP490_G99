@@ -6,7 +6,18 @@ import {
   buildHandoverCancelledNotification,
   buildHandoverSubmittedForOwnerNotification,
   buildHandoverUpdatedForOwnerNotification,
+  buildOutboundReadyForDispatchNotification,
 } from './handoverNotificationRules.js';
+
+test('owner receives a stable notification after an order is ready for dispatch', () => {
+  const order = { outboundOrderId: 21, orderCode: 'OUT-21', status: 'PendingDispatch', updatedAt: '2026-01-01T00:00:00Z' };
+  const notification = buildOutboundReadyForDispatchNotification(order);
+  assert.equal(notification.role, 'OWNER');
+  assert.equal(notification.type, 'OUTBOUND_ORDER_READY_FOR_DISPATCH');
+  assert.match(notification.desc, /OUT-21.*chờ giao/);
+  assert.equal(notification.dedupKey, buildOutboundReadyForDispatchNotification({ ...order, status: 'Dispatched' }).dedupKey);
+  assert.equal(buildOutboundReadyForDispatchNotification({ ...order, status: 'Inspected' }), null);
+});
 
 test('cancelled handover notifies its sale staff with reason and detail link', () => {
   const handover = { orderHandoverId: 7, saleStaffId: 12, status: 'CANCELLED', handoverCode: 'BG-7',

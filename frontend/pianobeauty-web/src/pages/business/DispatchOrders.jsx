@@ -34,6 +34,9 @@ import userService from '../../api/userService';
 import sparePartService from '../../api/sparePartService';
 import repairOutboundService from '../../api/repairOutboundService';
 import orderHandoverService from '../../api/orderHandoverService';
+import outboundOrderService from '../../api/outboundOrderService';
+import { downloadDispatchInvoice } from '../../api/dispatchInvoiceService';
+import { buildDispatchReceiptWorkbook, serializeDispatchReceipt } from '../../services/dispatchReceiptExcel';
 import { notificationService } from '../../services/notificationService';
 import { getCurrentUser } from '../../api/authStorage';
 import modal from '../../services/modalService';
@@ -2345,6 +2348,8 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   const effectiveTechnicians = technicianUsers || warehouseStaffUsers || [];
   // Modals state
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
+  const [exportingReceipt, setExportingReceipt] = useState(false);
+  const [exportingInvoice, setExportingInvoice] = useState(false);
   const [showCustomerReceivedModal, setShowCustomerReceivedModal] = useState(false);
   const [showAssignRepairModal, setShowAssignRepairModal] = useState(false);
   const [showDirectReturnModal, setShowDirectReturnModal] = useState(false);
@@ -2359,6 +2364,11 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   const partiallyReturned = order.items.some(item => item.returnedToWarehouse) && order.items.some(item => !item.returnedToWarehouse);
   const accessories = Array.isArray(order.accessories) ? order.accessories : [];
   const accessoryQuantity = accessories.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  const returnedAccessoryQuantity = accessories.reduce((sum, item) => {
+    const quantity = Math.max(0, Number(item.quantity) || 0);
+    const returned = item.returnedToStock ? quantity : Math.max(0, Number(item.returnedQuantity) || 0);
+    return sum + Math.min(quantity, returned);
+  }, 0);
 
   // Parse Saved Delivery Info
   const savedDeliveryInfo = useMemo(() => {
@@ -2492,6 +2502,42 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   const canReviewRepair = ['BUSINESS_OWNER', 'OWNER', 'ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(userRole);
 
   // Handlers
+  const handleExportInvoice = async () => {
+    if (exportingInvoice) return;
+    setExportingInvoice(true);
+    try {
+      await downloadDispatchInvoice(order.dispatchOrderId, order.orderCode, true);
+    } catch (cause) {
+      await modal.alert(cause.message, 'Không thể xuất Excel hóa đơn', { variant: 'danger' });
+    } finally {
+      setExportingInvoice(false);
+    }
+  };
+
+  const handleExportReceipt = async () => {
+    if (exportingReceipt) return;
+    setExportingReceipt(true);
+    try {
+      const [orders, outbound] = await Promise.all([
+        businessGet('dispatch-orders'), outboundOrderService.getById(order.outboundOrderId),
+      ]);
+      const latest = (Array.isArray(orders) ? orders : []).find(item => Number(item.dispatchOrderId) === Number(order.dispatchOrderId));
+      if (!latest || latest.status !== 'PendingDispatch') throw new Error('Đơn không còn ở trạng thái chờ giao. Vui lòng tải lại trang.');
+      let latestDelivery = {};
+      try { latestDelivery = typeof latest.deliveryInfo === 'string' ? JSON.parse(latest.deliveryInfo) : latest.deliveryInfo || {}; } catch { /* Use the order's recipient details. */ }
+      const bytes = serializeDispatchReceipt(buildDispatchReceiptWorkbook(latest, outbound, [], latestDelivery));
+      const blob = new Blob([new Uint8Array(bytes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Phieu_xuat_kho_${String(latest.orderCode || latest.dispatchCode).replace(/[^\w.-]/g, '_')}.xlsx`;
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      await modal.alert(businessError(cause) || cause.message || 'Không thể tạo phiếu xuất kho.', 'Không thể xuất Excel', { variant: 'danger' });
+    } finally { setExportingReceipt(false); }
+  };
+
   const handleDeliverySubmit = async (confirmedDeliveryInfo) => {
     const saved = await onUpdate(order, {
       status: 'Delivering',
@@ -2700,9 +2746,9 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         </div>
         <div className="dispatch-overview-inventory">
           <div className="dispatch-overview-counts">
-            <div><span>Đơn ban đầu</span><strong>{order.items.length} đàn</strong><small>{accessoryQuantity} phụ kiện</small></div>
-            <div className="received"><span>Đã nhận hoàn</span><strong>{order.items.filter(item => item.returnedToWarehouse).length} đàn</strong><small>Đã nhập lại kho</small></div>
-            <div><span>{customerHasReceived && !isReturnInProgress ? 'Khách đang giữ' : 'Chưa nhập hoàn'}</span><strong>{order.items.filter(item => !item.returnedToWarehouse).length} đàn</strong><small>{customerHasReceived ? 'Ngoài kho' : deliveryLabels[order.status] || order.status}</small></div>
+            <div><span>Đơn ban đầu</span><strong>{order.items.length} đàn</strong><strong>{accessoryQuantity} phụ kiện</strong></div>
+            <div className="received"><span>Đã nhận hoàn</span><strong>{order.items.filter(item => item.returnedToWarehouse).length} đàn</strong><strong>{returnedAccessoryQuantity} phụ kiện</strong><small>Đã nhập lại kho</small></div>
+            <div><span>{customerHasReceived && !isReturnInProgress ? 'Khách đang giữ' : 'Chưa nhập hoàn'}</span><strong>{order.items.filter(item => !item.returnedToWarehouse).length} đàn</strong><strong>{accessoryQuantity - returnedAccessoryQuantity} phụ kiện</strong><small>{customerHasReceived ? 'Ngoài kho' : deliveryLabels[order.status] || order.status}</small></div>
           </div>
         </div>
         {order.items.some(item => item.returnedToWarehouse) && <div className="dispatch-overview-returned">
@@ -3097,6 +3143,16 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         />
       )}
       <div className="dispatch-order-actions">
+        {isSale && ['Delivering', 'Delivered', 'Returning', 'Returned'].includes(order.status) && order.dispatchedAt && (
+          <button type="button" className="dispatch-btn secondary" onClick={handleExportInvoice} disabled={exportingInvoice}>
+            <FileText size={16} /> {exportingInvoice ? 'Đang tạo file Excel…' : 'Xuất file Invoice'}
+          </button>
+        )}
+        {pendingDispatch && isSale && (
+          <button type="button" className="dispatch-btn secondary" onClick={handleExportReceipt} disabled={exportingReceipt}>
+            <FileText size={16} /> {exportingReceipt ? 'Đang tạo Excel…' : 'Xuất phiếu xuất kho'}
+          </button>
+        )}
         {order.status === 'PendingDispatch' && (
           <button
             className="dispatch-btn primary"

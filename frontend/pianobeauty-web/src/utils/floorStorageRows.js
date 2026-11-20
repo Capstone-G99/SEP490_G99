@@ -1,5 +1,15 @@
 import { getFloorPianoFrame } from './floorPianoCells.js';
 
+export function floorObjectHasStock(selection, item, document, locations, occupancy = {}) {
+  if (!item || !['areas', 'rows'].includes(selection)) return false;
+  const rows = selection === 'rows' ? [item] : document.rows.filter(row => row.areaId === item.id);
+  const ids = new Set(rows.flatMap(row => row.locationIds).map(String));
+  return locations.some(location => location.isActive !== false &&
+    (ids.has(String(location.locationId)) || (selection === 'areas' &&
+      String(location.zone || '').trim().localeCompare(item.name.trim(), 'vi', { sensitivity: 'base' }) === 0)) &&
+    (Number(occupancy[location.locationId] || 0) > 0 || Boolean(location.instrumentHold)));
+}
+
 export function getFloorRowQuantity(row, locations, quantities = {}) {
   const ids = new Set(row.locationIds.map(String));
   return locations.filter(loc => loc.isActive !== false && ids.has(String(loc.locationId)))

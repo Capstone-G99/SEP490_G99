@@ -23,8 +23,8 @@ export async function downloadDispatchInvoice(dispatchOrderId, orderCode, includ
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  const fileSuffix = includeSellerDetails ? 'Day-du' : 'EasyInvoice';
-  link.download = `Hoa-don-${fileCode}-${fileSuffix}.xlsx`;
+  const fileSuffix = includeSellerDetails ? '' : '-EasyInvoice';
+  link.download = `Hoa-don-${fileCode}${fileSuffix}.xlsx`;
   document.body.appendChild(link);
   link.click();
   link.remove();

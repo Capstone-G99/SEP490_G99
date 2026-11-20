@@ -10,7 +10,7 @@ import { areaPoints, pointInPolygon, segmentEntersPolygon, wallAreaConflict, pol
 import { floorObstacleError } from '../../utils/floorPlanValidation';
 import { floorRowError, positiveInteger } from '../../utils/floorRowValidation';
 import { getFloorPianoCells, getFloorPianoFrame, layoutFloorPianoCells } from '../../utils/floorPianoCells';
-import { getFloorRowQuantity, layoutFloorRacks } from '../../utils/floorStorageRows';
+import { floorObjectHasStock, getFloorRowQuantity, layoutFloorRacks } from '../../utils/floorStorageRows';
 import './WarehouseFloorPlan.css';
 
 const clone = value => structuredClone(value);
@@ -128,6 +128,7 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
   const toolsRef=useRef(null), canvasPanelRef=useRef(null), inspectorRef=useRef(null);
   const dirty=initial.current!==JSON.stringify(draft) || polygonPoints.length>0;
   const item=selected ? draft[selected.collection].find(x=>x.id===selected.id) : null;
+  const removalBlocked = selected && floorObjectHasStock(selected.collection, item, draft, locations, occupancy);
   const area=item && selected.collection==='rows' ? draft.areas.find(a=>a.id===item.areaId) : null;
   const isRackRow = (area?.category ?? item?.sourceType) === 'SPARE_PART';
   const rowCategory=draft.areas.find(a=>a.id===rowArea)?.category;
@@ -267,9 +268,9 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
   };
   const remove = () => {
     if(!selected)return;
+    if(removalBlocked) { setError('Không thể xóa khu vực hoặc dãy đang có hàng hoặc giữ chỗ.'); return; }
     let next={...draft,[selected.collection]:draft[selected.collection].filter(x=>x.id!==selected.id)};
-    if(selected.collection==='areas')next.rows=next.rows.map(r=>r.areaId===selected.id ? {...r,areaId:null} : r);
-    if(selected.collection==='rows' && item.locationIds.length)next.rows=[...next.rows,{...item,areaId:null}];
+    if(selected.collection==='areas')next.rows=next.rows.filter(r=>r.areaId!==selected.id);
     commit(next);setSelected(null);
   };
   const place = (row,areaId) => {
@@ -393,8 +394,9 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
             </>}
             <div className="wfp-coordinates">{(selected.collection==='walls'?['x1','y1','x2','y2']:selected.collection==='tags'?['x','y']:['x','y','width','height']).map(key=><label key={key}>{{width:'Rộng',height:'Cao'}[key]||key.toUpperCase()}<input type="number" step="10" value={item[key]} onChange={e=>patch({[key]:Number(e.target.value)})}/></label>)}</div>
             {selected.collection==='rows' && <button type="button" className="wfp-text-button" onClick={()=>patch({width:item.height,height:item.width})}><RotateCw size={16}/>Xoay dãy 90°</button>}
-            <button type="button" className="wfp-remove" onClick={remove}><Trash2 size={16}/>{selected.collection==='rows' && item.locationIds.length?'Bỏ khỏi sơ đồ':'Xóa đối tượng'}</button>
-            <p className="wfp-help">Bỏ dãy khỏi sơ đồ không xóa vị trí kho. Xóa khu vực đưa các dãy về danh sách chưa bố trí.</p>
+            <button type="button" className="wfp-remove" onClick={remove} disabled={removalBlocked} title={removalBlocked ? 'Không thể xóa khi còn hàng hoặc vị trí giữ chỗ.' : undefined}><Trash2 size={16}/>Xóa đối tượng</button>
+            {removalBlocked && <p className="wfp-help" role="status">Không thể xóa vì khu vực hoặc dãy còn hàng hoặc vị trí giữ chỗ.</p>}
+            <p className="wfp-help">Xóa khu vực hoặc dãy cũng ngừng sử dụng các vị trí kho tương ứng khi lưu cấu hình.</p>
           </>}
         </aside>
       </fieldset>

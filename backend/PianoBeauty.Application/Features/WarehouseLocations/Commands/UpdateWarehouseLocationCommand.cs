@@ -36,6 +36,10 @@ public class UpdateWarehouseLocationCommandHandler : IRequestHandler<UpdateWareh
                 return Result<WarehouseLocationDto>.Failure("Không thể ngừng sử dụng ô đang giữ chỗ cho đàn.", 409);
         }
 
+        if (!request.Dto.IsActive && location.IsActive &&
+            await _locationRepository.HasStockOrPendingMovementAsync([location.LocationId], cancellationToken))
+            return Result<WarehouseLocationDto>.Failure("Không thể xóa vị trí đang chứa hàng hoặc có giao dịch chưa hoàn tất.", 409);
+
         location.LocationName = request.Dto.LocationName?.Trim();
         location.Description = request.Dto.Description?.Trim();
         location.LocationType = locationType;

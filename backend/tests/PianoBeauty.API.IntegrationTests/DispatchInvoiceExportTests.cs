@@ -44,7 +44,7 @@ public partial class BusinessOperationsTests
             TaxRate = decimal.Parse(taxRate, CultureInfo.InvariantCulture), DiscountRate = 5,
         });
         await Save(db);
-        var controller = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
+        var controller = As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF");
         (await controller.ExportInvoice(id, default)).Should().BeOfType<ConflictObjectResult>();
 
         dispatch.Status = "Delivering";
@@ -52,7 +52,7 @@ public partial class BusinessOperationsTests
         await Save(db);
         var result = (await controller.ExportInvoice(id, default, includeSellerDetails: true))
             .Should().BeOfType<FileContentResult>().Subject;
-        result.FileDownloadName.Should().Be("Hoa-don-DISPATCH-FLOW-Day-du.xlsx");
+        result.FileDownloadName.Should().Be("Hoa-don-DISPATCH-FLOW.xlsx");
         result.ContentType.Should().Be("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
         using var archive = new ZipArchive(new MemoryStream(result.FileContents));
@@ -62,9 +62,8 @@ public partial class BusinessOperationsTests
         XNamespace sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         book.Descendants(sheet + "sheet").Select(element => (string?)element.Attribute("name"))
             .Should().Equal("Hóa đơn", "Nghiệp vụ", "Mã quốc gia");
-        invoice.Descendants(sheet + "row").Should().HaveCount(3);
+        invoice.Descendants(sheet + "row").Should().HaveCount(2);
         InvoiceCell(invoice, "A2").Should().Be("DISPATCH-FLOW");
-        InvoiceCell(invoice, "A3").Should().Be("DISPATCH-FLOW");
         InvoiceCell(invoice, "B2").Should().Be("20/11/2026");
         InvoiceCell(invoice, "F2").Should().Be(buyerIdentifier.Length == 10 ? buyerIdentifier : null);
         InvoiceCell(invoice, "AI2").Should().Be(buyerIdentifier.Length == 12 ? buyerIdentifier : null);
@@ -74,8 +73,7 @@ public partial class BusinessOperationsTests
         InvoiceCell(invoice, "N2").Should().Be(expectedTaxCode);
         InvoiceCell(invoice, "O2").Should().Be(expectedOtherTax);
         InvoiceCell(invoice, "P2").Should().Be("FLOW-1");
-        InvoiceCell(invoice, "P3").Should().Be("ACC-71");
-        InvoiceCell(invoice, "S3").Should().Be("2");
+        InvoiceCell(invoice, "P3").Should().BeNull();
         InvoiceCell(invoice, "U2").Should().Be("475");
         InvoiceCell(invoice, "AE2").Should().Be("5");
         InvoiceCell(invoice, "AF2").Should().Be("25");
@@ -89,9 +87,7 @@ public partial class BusinessOperationsTests
         InvoiceCell(invoice, "BL1").Should().Be("Email bên bán");
         InvoiceCell(invoice, "BM1").Should().Be("Tài khoản bên bán (A/C number)");
         InvoiceCell(invoice, "BL2").Should().Be("sunrise.ieco@gmail.com");
-        InvoiceCell(invoice, "BL3").Should().Be("sunrise.ieco@gmail.com");
         InvoiceCell(invoice, "BM2").Should().Be("20235566888");
-        InvoiceCell(invoice, "BM3").Should().Be("20235566888");
         var sellerAccountCell = invoice.Descendants(sheet + "c").Single(cell => (string?)cell.Attribute("r") == "BM2");
         ((string?)sellerAccountCell.Attribute("t")).Should().Be("inlineStr");
         InvoiceCell(guide, "G5").Should().Be("sunrise.ieco@gmail.com");
@@ -105,7 +101,7 @@ public partial class BusinessOperationsTests
         uploadSheet.Descendants(sheet + "row").First().Elements(sheet + "c").Should().HaveCount(63);
         InvoiceCell(uploadSheet, "BL1").Should().BeNull();
         InvoiceCell(uploadSheet, "BM1").Should().BeNull();
-        foreach (var rowNumber in new[] { 2, 3 })
+        foreach (var rowNumber in new[] { 2 })
         {
             foreach (var exportedSheet in new[] { invoice, uploadSheet })
             {

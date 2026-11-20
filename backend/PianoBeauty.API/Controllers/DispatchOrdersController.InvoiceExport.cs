@@ -53,23 +53,13 @@ public partial class DispatchOrdersController
             lines.Add(new(instrument.InventoryNumber, name, "cây", 1, item.SalePrice.Value));
         }
 
-        var handover = await OutboundProjectionAsync(order, ct);
-        foreach (var item in handover.Items.Where(item => item.AccessoryId.HasValue
-            && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
-        {
-            var quantity = DispatchAccessoryQuantity(item);
-            if (quantity <= 0) continue;
-            var name = item.Accessory?.AccessoryName ?? $"Phụ kiện #{item.AccessoryId}";
-            if (item.SalePrice is null or < 0) return MissingInvoicePrice(name);
-            lines.Add(new(item.Accessory?.AccessoryCode, name, item.Accessory?.Unit ?? "cái", quantity, item.SalePrice.Value));
-        }
         if (lines.Count == 0) return UnprocessableEntity(new { message = "Đơn không có sản phẩm đã xuất để lập file hóa đơn." });
 
         var filenameCode = Regex.Replace(order.OrderCode, "[^A-Za-z0-9_-]", "-");
         var workbook = DispatchInvoiceWorkbook.Create(order.OrderCode, dispatch.DispatchedAt.Value, buyer,
             buyerTaxCode, buyerIdentityNumber, payment, lines, includeSellerDetails);
-        var fileSuffix = includeSellerDetails ? "Day-du" : "EasyInvoice";
-        return File(workbook, DispatchInvoiceWorkbook.ContentType, $"Hoa-don-{filenameCode}-{fileSuffix}.xlsx");
+        var fileSuffix = includeSellerDetails ? "" : "-EasyInvoice";
+        return File(workbook, DispatchInvoiceWorkbook.ContentType, $"Hoa-don-{filenameCode}{fileSuffix}.xlsx");
     }
 
     private IActionResult MissingInvoicePrice(string itemName) =>

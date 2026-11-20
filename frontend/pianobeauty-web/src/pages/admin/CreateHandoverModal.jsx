@@ -32,6 +32,7 @@ import { brandService, instrumentModelService, warehouseLocationService } from '
 import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
 import accessoryService from '../../api/accessoryService';
+import { accessoriesForInstrumentCount } from '../../utils/handoverAccessories';
 import { apiErrorMessage } from '../../api/apiError';
 import { getCurrentUser } from '../../api/authService';
 import { notificationService } from '../../services/notificationService';
@@ -329,11 +330,11 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               notes: item.notes || '',
             });
           });
-          setAccessories(editableAccessories.filter(item => Number(item.stockQuantity) > 0));
+          setAccessories(editableAccessories);
           setSelectedAccessories(accessorySelections);
         } else {
           setStockInstruments(deduped);
-          setAccessories(allAccessories.filter(item => Number(item.stockQuantity) > 0));
+          setAccessories(allAccessories);
         }
       })
       .catch((err) => {
@@ -496,6 +497,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
         }
       }
     }
+    const instrumentCount = selectedItems.size + (removing ? -1 : 1);
+    setSelectedAccessories(previous => accessoriesForInstrumentCount(accessories, previous, instrumentCount));
     setSelectedItems((prev) => {
       const next = new Map(prev);
       if (next.has(instrument.instrumentId)) {

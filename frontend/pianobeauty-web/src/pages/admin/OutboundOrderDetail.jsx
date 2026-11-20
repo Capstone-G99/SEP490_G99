@@ -31,6 +31,7 @@ import { getHandoverCancellationReason } from '../../utils/handoverCancellation'
 import userService from '../../api/userService';
 import modal from '../../services/modalService';
 import { notificationService } from '../../services/notificationService';
+import { buildSalePickingCompletedNotification } from '../../services/outboundPickingNotification';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatCalendarDate, formatDateTime } from '../../utils/dateUtils';
 import Sidebar from '../../components/sidebar/Sidebar';
@@ -927,19 +928,11 @@ export default function OutboundOrderDetail() {
             });
           }
         } else if (newStatus === 'Inspected' && effectiveNewStatus === 'Inspected') {
-          // Báo cho Sale Staff
-          if (saleInfo.saleStaffId) {
-            notificationService.add({
-              type: 'OUTBOUND_ORDER_INSPECTED',
-              role: 'SALE_STAFF',
-              targetUserId: saleInfo.saleStaffId,
-              targetUsername: saleInfo.saleStaffUsername,
-              title: 'Đã hoàn tất soạn hàng xuất kho',
-              desc: `Đơn xuất kho #${detail.orderCode} đã hoàn tất soạn hàng & kiểm định, đang chờ Owner phê duyệt xuất kho.`,
-              time: 'Vừa xong',
-              data: { outboundOrderId: detail.outboundOrderId, orderCode: detail.orderCode },
-            });
-          }
+          const saleNotification = buildSalePickingCompletedNotification({
+            ...detail, ...updatedOrder, status: effectiveNewStatus,
+            createdBy: detail.createdBy || saleInfo.saleStaffId,
+          });
+          if (saleNotification) notificationService.add(saleNotification);
         } else if (newStatus === 'Completed') {
           // 1. Owner duyệt xuất kho hoàn tất -> Báo cho Sale Staff
           if (saleInfo.saleStaffId) {
@@ -1559,6 +1552,8 @@ export default function OutboundOrderDetail() {
                           const wasInspectionSubmitted = isSubmittedInspectionStatus(item.status) || item.removedFromHandover;
                           const repairInProgress = item.repairStatus && item.repairStatus !== 'COMPLETED'
                             && inspection.status !== 'pass' && inspection.status !== 'unrepairable';
+                          const warehouseWaitingForRepair = isWarehouseAccount && Boolean(item.repairOrderId || item.repairStatus)
+                            && String(item.repairStatus || '').toUpperCase() !== 'COMPLETED';
                           const usesConclusionOptions = item.repairStatus === 'COMPLETED'
                             || inspection.status === 'pass' || inspection.status === 'unrepairable';
                           const usesRepairOptions = repairInProgress || usesConclusionOptions;
@@ -1637,8 +1632,11 @@ export default function OutboundOrderDetail() {
                                           : getInstrumentInspectionOptions(item, repairInProgress, usesConclusionOptions)}
                                         placeholder={isWarehouseAccount ? warehousePlaceholder : undefined}
                                         onChange={value => handleInspectionStatusChange(item.outboundOrderItemId, value)}
-                                        disabled={detail.status !== 'Picking' || updating || !canEditInspection || wasInspectionSubmitted}
+                                        disabled={detail.status !== 'Picking' || updating || !canEditInspection || wasInspectionSubmitted || warehouseWaitingForRepair}
                                       />
+                                      {warehouseWaitingForRepair && <small style={{ display: 'block', color: '#b42318', marginTop: 4 }}>
+                                        Chờ KTV hoàn tất sửa chữa trước khi nhặt đàn.
+                                      </small>}
                                       {repairInProgress && item.repairReportHasParts && !isWarehouseAccount && (
                                         <small style={{ display: 'block', color: '#b42318', marginTop: 4 }}>
                                           Đã có báo cáo kèm linh kiện — không thể đổi trạng thái

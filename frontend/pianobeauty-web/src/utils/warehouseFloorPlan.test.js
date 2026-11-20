@@ -16,6 +16,20 @@ test('all existing locations are grouped into complete rows and stale map IDs ar
   const merged=mergeFloorRows(plan,locations);
   assert.deepEqual(merged.rows[0].locationIds,[1,2]);assert.equal(merged.rows[0].id,'r');assert.equal(merged.rows.length,2);
 });
+test('separate open storage areas do not create duplicate unplaced Dãy chung rows', () => {
+  const locations = [
+    { locationId: 1, locationType: 'ACCESSORY', zone: 'Phụ kiện 1' },
+    { locationId: 2, locationType: 'ACCESSORY', zone: 'Phụ kiện 2' },
+    { locationId: 3, locationType: 'INSTRUMENT', zone: 'Thanh lý', description: '[cat:LIQUIDATION]' },
+  ];
+  const plan = mergeFloorRows({ ...blankFloorPlan(), areas: [
+    { id: 'a', name: 'Phụ kiện 1', category: 'ACCESSORY', x: 20, y: 20, width: 100, height: 100 },
+    { id: 'b', name: 'Phụ kiện 2', category: 'ACCESSORY', x: 160, y: 20, width: 100, height: 100 },
+    { id: 'c', name: 'Thanh lý', category: 'LIQUIDATION', x: 300, y: 20, width: 100, height: 100 },
+  ] }, locations);
+  assert.deepEqual(plan.rows, []);
+  assert.equal(validateFloorPlan(plan), '');
+});
 test('location pins follow saved cell coordinates when two aisles have the same cell number', () => {
   const locations = [
     { locationId: 1, locationCode: 'WL-A-003', zone: 'Acoustic', aisle: 'A', rack: '3' },

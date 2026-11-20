@@ -12,7 +12,7 @@ import modal from "../../services/modalService";
 import accessoryService from "../../api/accessoryService";
 import { parsePickingSlip, getPartStockContainers, extractBoxCode } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
-import { instrumentHoldLabel } from "../../utils/storageLocations";
+import { archivedCellsInActiveRows, instrumentHoldLabel } from "../../utils/storageLocations";
 import { 
   Music, Boxes, Package, Plus, Trash2, Edit3,
   Layers, Search, CheckCircle2,
@@ -70,6 +70,8 @@ const updateSuggestedRackName = (previous, updated) => {
 
 const INSTRUMENT_ROW_PLACEHOLDER = '__INSTRUMENT_ROW_PLACEHOLDER__';
 const isInstrumentRowPlaceholder = (loc) => loc?.description === INSTRUMENT_ROW_PLACEHOLDER;
+const isInstrumentOrAccessoryLocation = (loc) =>
+  ['INSTRUMENT', 'ACCESSORY'].includes(String(loc.locationType || 'INSTRUMENT').toUpperCase());
 const getAisleKey = (type, zone, aisle) => JSON.stringify([type, zone, aisle]);
 const normalizeSearchText = (value) => String(value || '')
   .normalize('NFD')
@@ -125,6 +127,7 @@ export const generateNoCellCode = (aisleName, categoryKey) => {
 export const displayDescription = (desc) => {
   return String(desc || '')
     .replace(/\s*\[cat:[A-Z_]+\]/gi, '')
+    .replace(/\s*\[floor-area:[A-F0-9]+\]/gi, '')
     .replace(/\s*\[grid:\d+,[01]\]/g, '')
     .trim();
 };
@@ -420,7 +423,7 @@ export default function WarehouseLocation() {
       ]);
       setLocations(Array.isArray(locResult) ? locResult : []);
       setArchivedInstrumentLocations((Array.isArray(archivedLocResult) ? archivedLocResult : [])
-        .filter(l => (l.locationType || 'INSTRUMENT').toUpperCase() === 'INSTRUMENT'));
+        .filter(isInstrumentOrAccessoryLocation));
       setInstruments((Array.isArray(instResult) ? instResult : [])
         .filter(item => String(item.status || '').toLowerCase() !== 'scrapped'));
       setSpareParts(Array.isArray(spResult) ? spResult : []);
@@ -799,7 +802,7 @@ export default function WarehouseLocation() {
   const instrumentLocations = useMemo(() => {
     return locations
       .filter(l => l.isActive !== false)
-      .filter(l => (l.locationType || 'INSTRUMENT').toUpperCase() === 'INSTRUMENT');
+      .filter(isInstrumentOrAccessoryLocation);
   }, [locations]);
 
   const sparePartLocations = useMemo(() => {
@@ -812,9 +815,8 @@ export default function WarehouseLocation() {
     const activeIds = new Set(instrumentLocations.map(loc => loc.locationId));
     return [
       ...instrumentLocations,
-      ...archivedInstrumentLocations.filter(loc =>
-        !activeIds.has(loc.locationId) && (loc.aisle || loc.zone)
-      ),
+      ...archivedCellsInActiveRows(instrumentLocations, archivedInstrumentLocations, getInstrumentZoneName)
+        .filter(loc => !activeIds.has(loc.locationId)),
     ];
   }, [instrumentLocations, archivedInstrumentLocations]);
 
@@ -1801,8 +1803,8 @@ export default function WarehouseLocation() {
   // Handle Delete Location
   const handleDeleteLocation = async (loc) => {
     if (!loc) return;
-    const isInst = (loc.locationType || 'INSTRUMENT') === 'INSTRUMENT';
     const isAccessory = loc.locationType === 'ACCESSORY' || getCategoryKey(loc) === 'ACCESSORY';
+    const isInst = !isAccessory && (loc.locationType || 'INSTRUMENT') === 'INSTRUMENT';
     const isSparePart = loc.locationType === 'SPARE_PART';
 
     const hasItems = isInst 
@@ -1831,7 +1833,7 @@ export default function WarehouseLocation() {
 
     setError("");
     try {
-      await warehouseLocationService.remove(loc.locationId);
+      await warehouseLocationService.deactivateMany([loc.locationId]);
       setLocations(prev => prev.filter(l => l.locationId !== loc.locationId));
       if (isInst) {
         setArchivedInstrumentLocations(prev => [
@@ -1850,7 +1852,7 @@ export default function WarehouseLocation() {
     }
   };
 
-  const handleDeleteSparePartGroup = async (label, groupLocations) => {
+  const handleDeleteSparePartGroup = async (label, groupLocations, areaName = null) => {
     const uniqueLocations = [...new Map(groupLocations.map(loc => [loc.locationId, loc])).values()];
     const occupied = uniqueLocations.filter(loc => {
       const parts = getSparePartsAtLocation(loc.locationId);
@@ -1867,16 +1869,7 @@ export default function WarehouseLocation() {
     setLoading(true);
     setError("");
     try {
-      await Promise.all(uniqueLocations.map(loc => warehouseLocationService.update(loc.locationId, {
-        locationName: loc.locationName || null,
-        description: loc.description || null,
-        locationType: 'SPARE_PART',
-        zone: loc.zone || null,
-        aisle: loc.aisle || null,
-        rack: loc.rack || null,
-        quantityBox: loc.quantityBox ?? null,
-        isActive: false,
-      })));
+      await warehouseLocationService.deactivateMany(uniqueLocations.map(loc => loc.locationId), areaName);
       const deletedIds = new Set(uniqueLocations.map(loc => loc.locationId));
       setLocations(previous => previous.filter(loc => !deletedIds.has(loc.locationId)));
       if (deletedIds.has(selectedLocationId)) {
@@ -1923,16 +1916,7 @@ export default function WarehouseLocation() {
     setLoading(true);
     setError("");
     try {
-      await Promise.all(fullLocs.map(loc => warehouseLocationService.update(loc.locationId, {
-        locationName: loc.locationName || null,
-        description: loc.description || null,
-        locationType: 'INSTRUMENT',
-        zone: null,
-        aisle: null,
-        rack: null,
-        quantityBox: null,
-        isActive: false,
-      })));
+      await warehouseLocationService.deactivateMany(fullLocs.map(loc => loc.locationId));
 
       const deletedIds = new Set(fullLocs.map(loc => loc.locationId));
       setLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
@@ -1975,16 +1959,7 @@ export default function WarehouseLocation() {
     setLoading(true);
     setError("");
     try {
-      await Promise.all(allZoneLocs.map(loc => warehouseLocationService.update(loc.locationId, {
-        locationName: loc.locationName || null,
-        description: loc.description || null,
-        locationType: 'INSTRUMENT',
-        zone: null,
-        aisle: null,
-        rack: null,
-        quantityBox: null,
-        isActive: false,
-      })));
+      await warehouseLocationService.deactivateMany(allZoneLocs.map(loc => loc.locationId), zoneName);
 
       const deletedIds = new Set(allZoneLocs.map(loc => loc.locationId));
       setLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
@@ -2055,22 +2030,16 @@ export default function WarehouseLocation() {
 
     setLoading(true);
     setError("");
-    let deletedCount = 0;
     try {
-      for (const loc of selectedLocations) {
-        await warehouseLocationService.remove(loc.locationId);
-        deletedCount += 1;
-      }
+      await warehouseLocationService.deactivateMany(selectedLocations.map(loc => loc.locationId));
       cancelBulkCellSelection();
       await loadData();
-      setSuccessMessage(`Đã xóa ${deletedCount} ô trong Dãy "${aisleName}".`);
+      setSuccessMessage(`Đã xóa ${selectedLocations.length} ô trong Dãy "${aisleName}".`);
     } catch (cause) {
       await loadData();
       cancelBulkCellSelection();
       const detail = apiErrorMessage(cause, "Không thể hoàn tất thao tác xóa hàng loạt.");
-      showToast(deletedCount > 0
-        ? `Đã xóa ${deletedCount}/${selectedLocations.length} ô. ${detail}`
-        : detail);
+      showToast(detail);
     } finally {
       setLoading(false);
     }
@@ -2884,7 +2853,7 @@ export default function WarehouseLocation() {
                               {expandedZones.has(`SPARE_PART:${zoneName}`) ? 'Thu gọn' : 'Mở rộng'}
                             </button>
                             <span className="wl-sp-zone-subtitle">Khu vực lưu trữ phụ tùng & linh kiện</span>
-                            <button type="button" className="wl-sp-add-btn danger" onClick={() => handleDeleteSparePartGroup(`Zone "${zoneName}"`, Object.values(aisles).flat())}>
+                            <button type="button" className="wl-sp-add-btn danger" onClick={() => handleDeleteSparePartGroup(`Zone "${zoneName}"`, Object.values(aisles).flat(), zoneName)}>
                               <Trash2 size={14} /> Xóa Zone
                             </button>
                           </div>

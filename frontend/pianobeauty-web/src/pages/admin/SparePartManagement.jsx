@@ -15,6 +15,7 @@ import {
   Tag,
   Filter,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Layers,
   Boxes,
@@ -406,6 +407,12 @@ export default function SparePartManagement() {
     return filteredItems.slice(start, start + PAGE_SIZE);
   }, [filteredItems, page]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const visiblePages = [...new Set(totalPages <= 7
+    ? Array.from({ length: totalPages }, (_, index) => index + 1)
+    : [1, page - 2, page - 1, page, page + 1, page + 2, totalPages])]
+    .filter(value => value >= 1 && value <= totalPages)
+    .sort((a, b) => a - b);
+  useEffect(() => { setPage(current => Math.min(current, totalPages)); }, [totalPages]);
   const allExpanded = pagedItems.length > 0 && pagedItems.every(group => isRowExpanded(group.groupId));
 
   useEffect(() => {
@@ -927,29 +934,34 @@ export default function SparePartManagement() {
               {total > 0 && (
                 <div className="spm-pagination-bar">
                   <div className="spm-pagination-info">
-                    Hiển thị{" "}
-                    <strong>
-                      {(page - 1) * PAGE_SIZE + 1} - {Math.min(page * PAGE_SIZE, total)}
-                    </strong>{" "}
-                    trên tổng số <strong>{total}</strong> linh kiện
+                    Hiển thị <strong>{(page - 1) * PAGE_SIZE + 1} - {Math.min(page * PAGE_SIZE, total)}</strong> trong <strong>{total}</strong> linh kiện
                   </div>
                   <nav className="spm-pagination-controls" aria-label="Phân trang danh sách linh kiện">
                     <button
                       className="spm-page-btn"
+                      type="button"
                       aria-label="Trang trước"
                       disabled={page <= 1}
-                      onClick={() => setPage(page - 1)}
+                      onClick={() => setPage(current => Math.max(1, current - 1))}
                     >
-                      ‹
+                      <ChevronLeft size={16} />
                     </button>
-                    <span className="spm-page-btn active" aria-current="page">{page}</span>
+                    {visiblePages.map((number, index) => (
+                      <Fragment key={number}>
+                        {index > 0 && number - visiblePages[index - 1] > 1 && <span className="spm-page-ellipsis" aria-hidden="true">…</span>}
+                        <button type="button" className={`spm-page-btn spm-page-number${number === page ? ' active' : ''}`}
+                          aria-label={`Trang ${number}`} aria-current={number === page ? 'page' : undefined}
+                          onClick={() => setPage(number)}>{number}</button>
+                      </Fragment>
+                    ))}
                     <button
                       className="spm-page-btn"
+                      type="button"
                       aria-label="Trang sau"
                       disabled={page >= totalPages}
-                      onClick={() => setPage(page + 1)}
+                      onClick={() => setPage(current => Math.min(totalPages, current + 1))}
                     >
-                      ›
+                      <ChevronRight size={16} />
                     </button>
                   </nav>
                 </div>

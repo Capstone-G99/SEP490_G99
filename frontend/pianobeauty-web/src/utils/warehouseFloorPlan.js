@@ -53,7 +53,9 @@ export function mergeFloorRows(document, locations) {
     const actual = existing.find(row => row.locationIds.some(id => saved.locationIds.includes(id)));
     if (actual) { rows.push({ ...actual, ...saved, name: actual.name, locationIds: actual.locationIds, count: actual.count, sourceType: actual.sourceType }); existing.splice(existing.indexOf(actual), 1); }
   }
-  return { ...blankFloorPlan(), ...document, rows: [...rows, ...existing] };
+  // Open storage is represented by the area itself, not a synthetic row named
+  // "Dãy chung" for each zone. Keep explicitly placed legacy rows above.
+  return { ...blankFloorPlan(), ...document, rows: [...rows, ...existing.filter(row => !isOpenFloorStorage(row.category))] };
 }
 
 export function findFloorLocationBounds(document, locations, target) {

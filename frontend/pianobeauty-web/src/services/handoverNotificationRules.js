@@ -104,3 +104,20 @@ export function buildHandoverApprovedNotification(handover) {
     },
   };
 }
+
+export function buildOutboundReadyForDispatchNotification(order) {
+  const id = Number(order?.outboundOrderId);
+  const status = String(order?.status || '').trim().toLowerCase();
+  if (!Number.isInteger(id) || id <= 0 ||
+    !['pendingdispatch', 'dispatched', 'completed', 'returning', 'returned'].includes(status)) return null;
+  const isWaiting = status === 'pendingdispatch';
+  return {
+    dedupKey: `outbound_ready_for_dispatch_owner_${id}`,
+    type: 'OUTBOUND_ORDER_READY_FOR_DISPATCH',
+    role: 'OWNER',
+    title: 'Đơn hàng đã xuất kho',
+    desc: `Đơn ${order.orderCode || `#${id}`} đã hoàn tất xuất kho${isWaiting ? ' và đang chờ giao hàng' : ''}.`,
+    createdAt: order.updatedAt || order.createdAt || new Date().toISOString(),
+    data: { outboundOrderId: id, orderCode: order.orderCode },
+  };
+}
