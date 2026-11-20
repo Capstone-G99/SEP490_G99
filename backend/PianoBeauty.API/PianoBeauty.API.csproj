@@ -55,6 +55,7 @@
   -->
   <ItemGroup>
     <Using Include="Microsoft.AspNetCore.Http" />
+    <EmbeddedResource Include="Templates/DispatchInvoiceUpload.xlsx" LogicalName="PianoBeauty.API.Templates.DispatchInvoiceUpload.xlsx" />
   </ItemGroup>
 
 </Project>

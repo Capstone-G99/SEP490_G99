@@ -14,6 +14,7 @@ import modal from "../../services/modalService";
 import { getCurrentUser } from "../../api/authService";
 import { brandService, instrumentTypeService, instrumentModelService, warehouseService, warehouseLocationService } from "../../api/masterDataService";
 import { Header } from "../../components/header/Header";
+import MobileDatePicker from "../../components/common/MobileDatePicker";
 import MobileSelect from "../../components/common/MobileSelect";
 import SalesContractManagement from "../../components/admin/SalesContractManagement";
 import { salesContractService } from "../../services/salesContractService";
@@ -1389,6 +1390,10 @@ export default function SupplierBatchManagement() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [receivingDateFilter, setReceivingDateFilter] = useState("");
+  const changeReceivingDateFilter = (date) => {
+    setReceivingDateFilter(date);
+    setCurrentPage(1);
+  };
   const [currentPage, setCurrentPage] = useState(1);
 
   const getItemCreatedDate = (item, type) => {
@@ -3654,15 +3659,24 @@ export default function SupplierBatchManagement() {
 
               {activeTab === "receiving" ? <div className="sbm-filter-item">
                 <label htmlFor="sbm-receiving-date-filter">Ngày nhập</label>
-                <div className="sbm-input-wrapper">
-                  <input
+                {isMobileReceivingList ? (
+                  <MobileDatePicker
                     id="sbm-receiving-date-filter"
-                    type="date"
+                    label="Ngày nhập"
                     value={receivingDateFilter}
-                    onChange={(event) => { setReceivingDateFilter(event.target.value); setCurrentPage(1); }}
-                    style={{ paddingLeft: "12px" }}
+                    onChange={changeReceivingDateFilter}
                   />
-                </div>
+                ) : (
+                  <div className="sbm-input-wrapper">
+                    <input
+                      id="sbm-receiving-date-filter"
+                      type="date"
+                      value={receivingDateFilter}
+                      onChange={(event) => changeReceivingDateFilter(event.target.value)}
+                      style={{ paddingLeft: "12px" }}
+                    />
+                  </div>
+                )}
               </div> : <>
               <div className="sbm-filter-item">
                 <label>Từ Ngày Tạo</label>

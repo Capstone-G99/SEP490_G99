@@ -1284,12 +1284,21 @@
   .spm-page .spm-header { flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
   .spm-page .spm-title { font-size: clamp(19px, 5vw, 23px); }
 
-  .spm-page .spm-filter-bar { display: grid; gap: 10px; padding: 12px; }
+  .spm-page .spm-filter-bar {
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 480px);
+    margin-inline: auto;
+    gap: 10px;
+    padding: 12px;
+  }
   .spm-page .spm-search-box, .spm-page .spm-category-filter { min-width: 0; }
   .spm-page .spm-search-input { box-sizing: border-box; padding-right: 48px; }
   .spm-page .spm-search-clear { right: 0; width: 44px; }
   .spm-page .spm-filter-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .spm-page .spm-category-filter { grid-column: 1 / -1; }
+  .spm-page .spm-filter-controls > .spm-btn { justify-content: center; }
   .spm-page .spm-filter-controls > .spm-btn:only-of-type { grid-column: 1 / -1; }
 
   .spm-page .sc-mobile-status-menu {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using FluentValidation;
 
 namespace PianoBeauty.Application.Features.Inventory.DTOs;
 
@@ -14,6 +15,7 @@ public class OrderHandoverSummaryDto
     public string? CustomerPhone { get; set; }
     public string? DeliveryAddress { get; set; }
     public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
+    public OutboundOrderPaymentDetailsDto? PaymentDetails { get; set; }
     public string SalesChannel { get; set; } = "Retail";
     public DateTime? ExpectedDeliveryDate { get; set; }
     public string Status { get; set; } = "PENDING";
@@ -64,6 +66,7 @@ public class CreateOrderHandoverDto
     public string? CustomerPhone { get; set; }
     public string? DeliveryAddress { get; set; }
     public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
+    public OutboundOrderPaymentDetailsDto? PaymentDetails { get; set; }
     public string SalesChannel { get; set; } = "Retail";
     public DateTime? ExpectedDeliveryDate { get; set; }
     public string? Notes { get; set; }
@@ -84,6 +87,23 @@ public class OrderHandoverDeliveryInfoDto
     public string? CompanyName { get; set; }
     public string? RecipientEmail { get; set; }
     public string? DeliveryNotes { get; set; }
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
+    public string? GeocodedAddress { get; set; }
+    public string? AddressDetails { get; set; }
+}
+
+public sealed class DeliveryCoordinatesValidator : FluentValidation.AbstractValidator<OrderHandoverDeliveryInfoDto>
+{
+    public DeliveryCoordinatesValidator()
+    {
+        RuleFor(x => x.Latitude).InclusiveBetween(-90m, 90m);
+        RuleFor(x => x.Longitude).InclusiveBetween(-180m, 180m);
+        RuleFor(x => x).Must(x => x.Latitude.HasValue == x.Longitude.HasValue)
+            .WithMessage("Cần cung cấp đầy đủ vĩ độ và kinh độ.");
+        RuleFor(x => x.GeocodedAddress).MaximumLength(1000);
+        RuleFor(x => x.AddressDetails).MaximumLength(1000);
+    }
 }
 
 public static class OrderHandoverDeliveryInfo
@@ -116,6 +136,7 @@ public static class OrderHandoverDeliveryInfo
     public static string Apply(string? remarks, CreateOrderHandoverDto dto)
     {
         var info = dto.DeliveryInfo ?? Read(remarks) ?? new();
+        if (dto.DeliveryInfo is null && info.RecipientAddress?.Trim() != dto.DeliveryAddress?.Trim()) ClearLocation(info);
         info.RecipientName = dto.CustomerName.Trim();
         info.RecipientPhone = dto.CustomerPhone?.Trim();
         info.RecipientAddress = dto.DeliveryAddress?.Trim();
@@ -125,6 +146,14 @@ public static class OrderHandoverDeliveryInfo
         info.RecipientEmail = info.RecipientEmail?.Trim();
         info.DeliveryNotes = info.DeliveryNotes?.Trim();
         return Write(remarks, info);
+    }
+
+    public static void ClearLocation(OrderHandoverDeliveryInfoDto info)
+    {
+        info.Latitude = null;
+        info.Longitude = null;
+        info.GeocodedAddress = null;
+        info.AddressDetails = null;
     }
 }
 

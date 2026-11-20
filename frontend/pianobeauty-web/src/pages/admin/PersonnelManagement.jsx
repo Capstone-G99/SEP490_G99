@@ -23,6 +23,7 @@ import {
 
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
+import MobileSelect from "../../components/common/MobileSelect";
 
 import "./PersonnelManagement.css";
 
@@ -32,8 +33,20 @@ const roleLabels = {
   ACCOUNTANT: "Kế toán",
   WAREHOUSE_STAFF: "Nhân viên kho",
   REPAIR_TECHNICIAN: "Kỹ thuật viên",
+  SALE_STAFF: "Nhân viên bán hàng",
   STAFF: "Nhân viên",
 };
+
+const NEW_USER_ROLES = [
+  { code: "WAREHOUSE_STAFF", label: "Nhân viên kho" },
+  { code: "BUSINESS_OWNER", label: "Chủ doanh nghiệp" },
+  { code: "REPAIR_TECHNICIAN", label: "Kỹ thuật viên" },
+  { code: "SALE_STAFF", label: "Nhân viên bán hàng" },
+  { code: "ADMIN", label: "Quản trị viên" },
+];
+
+const MOBILE_PERSONNEL_VIEWPORT = "(max-width: 700px)";
+const STATUS_OPTIONS = ["Đang hoạt động", "Ngừng hoạt động"].map(value => ({ value, label: value }));
 
 const formatUserDate = (value) => {
   if (!value) return "-";
@@ -121,8 +134,21 @@ export default function PersonnelPage() {
   const [formData, setFormData] = useState({});
   const [formError, setFormError] = useState("");
   const [roles, setRoles] = useState([]);
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_PERSONNEL_VIEWPORT).matches);
   const [statusActionUser, setStatusActionUser] = useState(null);
   const [changingStatus, setChangingStatus] = useState(false);
+  const newUserRoles = NEW_USER_ROLES.flatMap(({ code, label }) => {
+    const item = roles.find(role => role.roleCode === code);
+    return item ? [{ ...item, optionLabel: label }] : [];
+  });
+  const formRoles = modalMode === "add" ? newUserRoles : roles;
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_PERSONNEL_VIEWPORT);
+    const update = () => setIsMobile(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   const loadStaff = async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -257,8 +283,8 @@ export default function PersonnelPage() {
     setFormData({
       id: "",
       name: "",
-      role: roles[0]?.displayName || "",
-      roleId: roles[0]?.roleId || 0,
+      role: newUserRoles[0]?.displayName || "",
+      roleId: newUserRoles[0]?.roleId || 0,
       skill: "",
       status: "Đang hoạt động",
       jobs: 0,
@@ -310,6 +336,11 @@ export default function PersonnelPage() {
 
     if (modalMode === "add" && !formData.password?.trim()) {
       setFormError("Vui lòng nhập mật khẩu cho tài khoản mới.");
+      return;
+    }
+
+    if (modalMode === "add" && !newUserRoles.some(item => item.roleId === formData.roleId)) {
+      setFormError("Vui lòng chọn vai trò hợp lệ cho người dùng mới.");
       return;
     }
 
@@ -458,25 +489,38 @@ export default function PersonnelPage() {
                 </div>
               </label>
 
-              <label className="personnel-field">
-                <span>Vai trò / Chức vụ</span>
+              <div className="personnel-field personnel-filter-select-field">
+                <label htmlFor="personnel-filter-role">Vai trò / Chức vụ</label>
 
-                <select value={role} onChange={(e) => setRole(e.target.value)}>
+                {isMobile ? <MobileSelect
+                  id="personnel-filter-role"
+                  label="Vai trò / Chức vụ"
+                  value={role}
+                  onChange={setRole}
+                  options={[{ value: "all", label: "Tất cả vai trò" }, ...roles.map(item => ({ value: item.displayName, label: item.displayName }))]}
+                /> : <select id="personnel-filter-role" value={role} onChange={(e) => setRole(e.target.value)}>
                   <option value="all">Tất cả vai trò</option>
                   {roles.map((item) => (
                     <option key={item.roleId} value={item.displayName}>
                       {item.displayName}
                     </option>
                   ))}
-                </select>
-              </label>
+                </select>}
+              </div>
             </div>
 
             <div className="personnel-filter-row personnel-filter-bottom">
-              <label className="personnel-field">
-                <span>Trạng thái tài khoản</span>
+              <div className="personnel-field personnel-filter-select-field">
+                <label htmlFor="personnel-filter-status">Trạng thái tài khoản</label>
 
-                <select
+                {isMobile ? <MobileSelect
+                  id="personnel-filter-status"
+                  label="Trạng thái tài khoản"
+                  value={status}
+                  onChange={setStatus}
+                  options={[{ value: "all", label: "Tất cả trạng thái" }, ...STATUS_OPTIONS]}
+                /> : <select
+                  id="personnel-filter-status"
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
                 >
@@ -485,8 +529,8 @@ export default function PersonnelPage() {
                   <option value="Đang hoạt động">Đang hoạt động</option>
 
                   <option value="Ngừng hoạt động">Ngừng hoạt động</option>
-                </select>
-              </label>
+                </select>}
+              </div>
               <button
                 type="button"
                 className="personnel-clear-filters"
@@ -801,29 +845,47 @@ export default function PersonnelPage() {
                         />
                       </label>
                     )}
-                    <label className="personnel-modal-field">
-                      <span>Vai trò / Chức vụ</span>
-                      <select
+                    <div className="personnel-modal-field personnel-modal-select-field"
+                      title={modalMode === "edit" && formData.roleCode === "ADMIN" ? "Không thể thay đổi vai trò Quản trị viên" : undefined}>
+                      <label htmlFor="personnel-form-role">Vai trò / Chức vụ</label>
+                      {isMobile ? <MobileSelect
+                        id="personnel-form-role"
+                        label="Vai trò / Chức vụ"
+                        value={formData.role || ""}
+                        options={formRoles.map(item => ({ value: item.displayName, label: item.optionLabel || item.displayName }))}
+                        onChange={value => handleFormChange({ target: { name: "role", value } })}
+                        disabled={!formRoles.length || (modalMode === "edit" && formData.roleCode === "ADMIN")}
+                      /> : <select
+                        id="personnel-form-role"
                         name="role"
                         value={formData.role || ""}
                         onChange={handleFormChange}
-                        disabled={modalMode === "edit" && formData.roleCode === "ADMIN"}
-                        title={modalMode === "edit" && formData.roleCode === "ADMIN" ? "Không thể thay đổi vai trò Quản trị viên" : undefined}
+                        disabled={!formRoles.length || (modalMode === "edit" && formData.roleCode === "ADMIN")}
                       >
-                        {roles.map((item) => <option key={item.roleId} value={item.displayName}>{item.displayName}</option>)}
-                      </select>
-                    </label>
-                    <label className="personnel-modal-field">
-                      <span>Trạng thái</span>
-                      <select
+                        {formRoles.map((item) => <option key={item.roleId} value={item.displayName}>{item.optionLabel || item.displayName}</option>)}
+                      </select>}
+                    </div>
+                    <div className="personnel-modal-field personnel-modal-select-field">
+                      <label htmlFor="personnel-form-status">Trạng thái</label>
+                      {modalMode === "add" ? <input
+                        id="personnel-form-status"
+                        value="Đang hoạt động"
+                        readOnly
+                      /> : isMobile ? <MobileSelect
+                        id="personnel-form-status"
+                        label="Trạng thái"
+                        value={formData.status || "Đang hoạt động"}
+                        options={STATUS_OPTIONS}
+                        onChange={value => handleFormChange({ target: { name: "status", value } })}
+                      /> : <select
+                        id="personnel-form-status"
                         name="status"
                         value={formData.status || "Đang hoạt động"}
                         onChange={handleFormChange}
                       >
-                        <option>Đang hoạt động</option>
-                        <option>Ngừng hoạt động</option>
-                      </select>
-                    </label>
+                        {STATUS_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </select>}
+                    </div>
                     <label className="personnel-modal-field">
                       <span>
                         Email <b>*</b>

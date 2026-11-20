@@ -76,6 +76,73 @@ public sealed class WarehouseTransferTaskTests : IDisposable
         Tasks(await Controller(7, "WAREHOUSE_STAFF").GetAll()).Single().Status.Should().Be("Pending");
     }
 
+    private async Task SeedArrangement()
+    {
+        await Seed();
+        var first = (await db.WarehouseLocations.FindAsync(11L))!;
+        first.Zone = "Room A"; first.Aisle = "Row 1"; first.Rack = "1";
+        db.WarehouseLocations.AddRange(
+            new WarehouseLocation { LocationId = 12, LocationCode = "A-2", Zone = "Room A", Aisle = "Row 1", Rack = "2", IsActive = true },
+            new WarehouseLocation { LocationId = 13, LocationCode = "A-3", Zone = "Room A", Aisle = "Row 1", Rack = "3", IsActive = true },
+            new WarehouseLocation { LocationId = 14, LocationCode = "B-1", Zone = "Room A", Aisle = "Row 2", Rack = "1", IsActive = true },
+            new WarehouseLocation { LocationId = 15, LocationCode = "A-4", Zone = "Room A", Aisle = "Row 1", Rack = "4", IsActive = true });
+        db.Instruments.Add(new Instrument { InstrumentId = 30, InventoryNumber = "INS-30", ModelId = 1,
+            Condition = "Used", Status = "Available", LocationId = 12 });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task ManagerAssignsSwap_OnlyAssigneeCanComplete_BothMovesCommitOnce()
+    {
+        await SeedArrangement();
+        var manager = Controller(1, "MANAGER");
+        var input = new WarehouseTransferTasksController.ArrangementAssignment(Guid.NewGuid(), "MANUAL", 7,
+            DateTimeOffset.UtcNow.AddHours(2), [new(20, 11, 12), new(30, 12, 11)]);
+        var task = Assert.IsType<WarehouseTransferTask>(Assert.IsType<OkObjectResult>(await manager.AssignArrangement(input, default)).Value);
+        var retry = Assert.IsType<WarehouseTransferTask>(Assert.IsType<OkObjectResult>(await manager.AssignArrangement(input, default)).Value);
+        retry.TaskId.Should().Be(task.TaskId);
+        task.Deadline.Should().Be(input.Deadline);
+        task.Moves.Should().HaveCount(2);
+        (await db.Instruments.FindAsync(20L))!.LocationId.Should().Be(11);
+        (await db.Instruments.FindAsync(30L))!.LocationId.Should().Be(12);
+        Tasks(await Controller(7, "WAREHOUSE_STAFF").GetAll()).Should().ContainSingle(item => item.TaskId == task.TaskId);
+        Tasks(await Controller(8, "WAREHOUSE_STAFF").GetAll()).Should().BeEmpty();
+        Assert.IsType<ForbidResult>(await Controller(8, "WAREHOUSE_STAFF").Complete(task.TaskId, new(null), default));
+        var staff = Controller(7, "WAREHOUSE_STAFF");
+        Assert.IsType<OkObjectResult>(await staff.Complete(task.TaskId, new("Done"), default));
+        Assert.IsType<OkObjectResult>(await staff.Complete(task.TaskId, new(null), default));
+        (await db.Instruments.FindAsync(20L))!.LocationId.Should().Be(12);
+        (await db.Instruments.FindAsync(30L))!.LocationId.Should().Be(11);
+        (await db.InventoryTransactions.CountAsync()).Should().Be(4);
+        (await db.Instruments.FindAsync(20L))!.Status.Should().Be("Out-for-repair");
+    }
+
+    [Fact]
+    public async Task OutdatedArrangement_RejectsCompletionWithoutPartialMoves_AndCanBeCancelled()
+    {
+        await SeedArrangement();
+        var manager = Controller(1, "WAREHOUSE_MANAGER");
+        var plan = new WarehouseTransferTasksController.ArrangementAssignment(Guid.NewGuid(), "SMART", 7,
+            DateTimeOffset.UtcNow.AddHours(2), [new(20, 11, 13), new(30, 12, 15)]);
+        Assert.IsType<ForbidResult>(await Controller(7, "WAREHOUSE_STAFF").AssignArrangement(plan, default));
+        Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with { Deadline = DateTimeOffset.UtcNow.AddMinutes(-1) }, default)).StatusCode.Should().Be(400);
+        Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with { Moves = [new(20, 11, 14)] }, default)).StatusCode.Should().Be(409);
+        var task = Assert.IsType<WarehouseTransferTask>(Assert.IsType<OkObjectResult>(await manager.AssignArrangement(plan, default)).Value);
+        Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with { RequestId = Guid.NewGuid(), Moves = [new(30, 12, 13)] }, default)).StatusCode.Should().Be(409);
+
+        db.Instruments.Add(new Instrument { InstrumentId = 40, InventoryNumber = "INS-40", ModelId = 1,
+            Condition = "New", Status = "Available", LocationId = 15 });
+        await db.SaveChangesAsync();
+        var conflicting = await Controller(7, "WAREHOUSE_STAFF").Complete(task.TaskId, new(null), default);
+        Assert.IsType<ObjectResult>(conflicting).StatusCode.Should().Be(409);
+        (await db.Instruments.FindAsync(20L))!.LocationId.Should().Be(11);
+        (await db.Instruments.FindAsync(30L))!.LocationId.Should().Be(12);
+        (await db.Instruments.FindAsync(40L))!.LocationId.Should().Be(15);
+        (await db.InventoryTransactions.CountAsync()).Should().Be(0);
+        Assert.IsType<OkObjectResult>(await manager.Cancel(task.TaskId, default));
+        Tasks(await manager.GetAll()).Single().Status.Should().Be("Cancelled");
+    }
+
     public void Dispose() { db.Dispose(); if (Directory.Exists(root)) Directory.Delete(root, true); }
     private sealed class Actor(long id) : ICurrentUserService { public long? UserId => id; public bool IsAuthenticated => true; }
     private sealed class TestEnvironment : IWebHostEnvironment

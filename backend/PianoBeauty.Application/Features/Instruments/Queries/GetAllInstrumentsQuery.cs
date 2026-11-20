@@ -207,6 +207,8 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             PurchasePrice = i.PurchasePrice,
             CurrentCostPrice = i.CurrentCostPrice,
             SellingPrice = i.SellingPrice,
+            GroupSellingPrice = i.GroupSellingPrice,
+            SellingPriceOverride = i.SellingPriceOverride,
             Status = i.Status,
             LocationId = i.LocationId,
             LocationCode = i.Location?.LocationCode,

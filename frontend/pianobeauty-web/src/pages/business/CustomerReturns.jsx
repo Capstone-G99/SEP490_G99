@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PackageCheck, Info, Search } from 'lucide-react';
+import MobileSelect from '../../components/common/MobileSelect';
 import BusinessLayout from './BusinessLayout';
 import { currentRole, useBusinessLoad } from './businessHooks';
 import { businessGet, businessDate } from '../../api/businessService';
@@ -10,6 +11,12 @@ import './AfterSales.css';
 const list = value => Array.isArray(value) ? value : value?.items || [];
 const parse = value => { try { return typeof value === 'string' ? JSON.parse(value) : value; } catch { return null; } };
 const statuses = { Requested: 'Chờ nhận về kho', Received: 'Đã nhận · Chờ xử lý', Inspected: 'Đã kiểm tra' };
+const statusOptions = [
+  { value: '', label: 'Tất cả trạng thái' },
+  ...Object.entries(statuses).map(([value, label]) => ({ value, label })),
+];
+const mobileViewport = '(max-width: 768px)';
+const statusFilterId = 'return-receiving-status-filter';
 const columns = {
   order: 'Đơn xuất / Sản phẩm',
   date: 'Ngày nhận hoàn',
@@ -30,6 +37,13 @@ export default function CustomerReturns() {
   const allowed = ['BUSINESS_OWNER', 'OWNER', 'ADMIN', 'ACCOUNTANT', 'WAREHOUSE_STAFF', 'STAFF'].includes(role);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(mobileViewport).matches);
+  useEffect(() => {
+    const media = window.matchMedia(mobileViewport);
+    const update = () => setIsMobile(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const state = useBusinessLoad(async () => {
     if (!allowed) return { rows: [], locations: [], orders: [] };
     const [rows, locations, orders] = await Promise.all([
@@ -51,7 +65,7 @@ export default function CustomerReturns() {
       location: data.locations.find(location => Number(location.locationId) === Number(row.locationId)) };
   }).filter(row => (!status || row.status === status) && (!query || [row.orderCode, row.inventoryNumber, row.serialNumber, row.reason]
     .some(value => String(value || '').toLocaleLowerCase('vi').includes(query))));
-  return <BusinessLayout title="Nhập lại hàng hoàn" state={state} className="after-sales-layout return-receiving-layout">
+  return <BusinessLayout title="Nhập lại hàng hoàn" state={state} className="after-sales-layout return-receiving-layout" hideRefresh>
     <div className="return-receiving-guide"><PackageCheck size={24} /><div><strong>Sổ theo dõi hàng hoàn nhận vào kho</strong>
       <p>Tra cứu đàn đã nhận hoàn, ngày nhận, vị trí và phiếu nhập kho tại đây.</p>
       <p><Info size={14} /> Phân công KTV, Staff và xác nhận cất hàng thực hiện tại <Link to="/after-sales">Xử lý sau bán hàng</Link>.</p>
@@ -60,7 +74,16 @@ export default function CustomerReturns() {
       <div className="after-sales-filters" role="search" aria-label="Lọc hàng nhập hoàn">
         <div className="after-sales-filter-grid return-receiving-filters">
           <label className="after-sales-search"><span>Tìm kiếm hàng hoàn</span><div><Search size={17} /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Mã đơn, mã đàn, serial..." /></div></label>
-          <label><span>Trạng thái nhập kho</span><select value={status} onChange={event => setStatus(event.target.value)}><option value="">Tất cả trạng thái</option>{Object.entries(statuses).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
+          <div className="return-receiving-status-filter">
+            <label htmlFor={statusFilterId}>Trạng thái nhập kho</label>
+            {isMobile ? (
+              <MobileSelect id={statusFilterId} label="Trạng thái nhập kho" value={status} onChange={setStatus} options={statusOptions} />
+            ) : (
+              <select id={statusFilterId} value={status} onChange={event => setStatus(event.target.value)}>
+                {statusOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            )}
+          </div>
         </div>
         <div className="after-sales-results">Hiển thị {rows.length} / {data.rows.length} đàn hoàn</div>
       </div>

@@ -16,6 +16,10 @@ namespace PianoBeauty.Domain.Entities
         public decimal CurrentCostPrice { get; set; }
         [System.ComponentModel.DataAnnotations.Schema.NotMapped]
         public decimal? SellingPrice { get; set; }
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public decimal? GroupSellingPrice { get; set; }
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public decimal? SellingPriceOverride { get; set; }
         public decimal CostBasisAdjustment { get; set; }
         public long? InstrumentPriceVersionId { get; set; }
         public InstrumentPriceVersion? PriceVersion { get; set; }

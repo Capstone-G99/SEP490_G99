@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Download,
   Eye,
   FilterX,
   PackageCheck,
@@ -25,6 +26,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import outboundOrderService from '../../api/outboundOrderService';
+import { downloadDispatchInvoice } from '../../api/dispatchInvoiceService';
 import repairOutboundService from '../../api/repairOutboundService';
 import repairService from '../../api/repairService';
 import orderHandoverService from '../../api/orderHandoverService';
@@ -38,12 +40,18 @@ import { apiErrorMessage } from '../../api/apiError';
 import { formatDateTime } from '../../utils/dateUtils';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
+import MobileDatePicker from '../../components/common/MobileDatePicker';
+import MobileSelect from '../../components/common/MobileSelect';
 import CreateHandoverModal from './CreateHandoverModal';
 import HandoverDetailModal from './HandoverDetailModal';
 import DispatchOrders from '../business/DispatchOrders';
 import './OutboundOrderManagement.css';
 
 const PAGE_SIZE = 15;
+const MOBILE_VIEWPORT = '(max-width: 768px)';
+const STATUS_FILTER_ID = 'outbound-status-filter';
+const FROM_DATE_FILTER_ID = 'outbound-date-from';
+const TO_DATE_FILTER_ID = 'outbound-date-to';
 
 const isFinalInspectionStatus = (status) => {
   const value = String(status || '').trim().toLowerCase();
@@ -68,6 +76,11 @@ const STATUS_MAP = {
   Failed: { label: 'Thất bại', class: 'cancelled' },
   Cancelled: { label: 'Đã hủy', class: 'cancelled' },
 };
+
+const ORDER_STATUS_LIST = [
+  'Draft', 'PendingReview', 'Assigned', 'Picking', 'Inspected', 'PendingDispatch', 'Dispatched',
+  'Completed', 'Returning', 'PartiallyReturned', 'Returned', 'Failed', 'Cancelled',
+].map((value) => ({ value, label: STATUS_MAP[value].label }));
 
 const PART_STATUS_LIST = [
   { value: 'WAITING_TECHNICIAN_PICKUP', label: 'Chờ repair technician nhận hàng' },
@@ -147,6 +160,7 @@ export default function OutboundOrderManagement() {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_VIEWPORT).matches);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
@@ -158,6 +172,14 @@ export default function OutboundOrderManagement() {
   const [allRepairMaterials, setAllRepairMaterials] = useState([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
+  const [exportingInvoices, setExportingInvoices] = useState(() => new Map());
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_VIEWPORT);
+    const update = () => setIsMobile(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     if (!partDetail?.repairOrderId) {
@@ -314,7 +336,7 @@ export default function OutboundOrderManagement() {
         saleStaffId: order.createdBy,
         saleStaffName: order.createdByName || 'Sale Staff',
         salesChannel: order.salesChannel || 'Retail',
-        expectedDeliveryDate: order.outboundDate,
+        expectedDeliveryDate: order.expectedDeliveryDate,
         status: statusMap[order.status] || order.status,
         instrumentCount: Number(order.itemCount || 0),
         accessoryCount: 0,
@@ -455,6 +477,22 @@ export default function OutboundOrderManagement() {
       setError(apiErrorMessage(cause, 'Không thể lấy thông tin chi tiết phiếu xuất kho.'));
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const handleInvoiceExport = async (order, includeSellerDetails) => {
+    const { dispatchOrderId, orderCode } = order;
+    setExportingInvoices((current) => new Map(current).set(dispatchOrderId, includeSellerDetails));
+    try {
+      await downloadDispatchInvoice(dispatchOrderId, orderCode, includeSellerDetails);
+    } catch (cause) {
+      modal.alert(cause.message, 'Không thể xuất Excel hóa đơn', { variant: 'danger' });
+    } finally {
+      setExportingInvoices((current) => {
+        const next = new Map(current);
+        next.delete(dispatchOrderId);
+        return next;
+      });
     }
   };
 
@@ -623,7 +661,11 @@ export default function OutboundOrderManagement() {
   useEffect(() => { setPage(1); }, [search, statusFilter, dateFrom, dateTo, activeTab]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
-  const statuses = ['Draft', 'PendingReview', 'Assigned', 'Picking', 'Inspected', 'PendingDispatch', 'Dispatched', 'Completed', 'Returning', 'PartiallyReturned', 'Returned', 'Failed', 'Cancelled'];
+  const tabStatuses = activeTab === 'parts' ? PART_STATUS_LIST
+    : activeTab === 'handovers' ? HANDOVER_STATUS_LIST : ORDER_STATUS_LIST;
+  const statusOptions = [{ value: '', label: 'Tất cả' }, ...tabStatuses];
+  const fromDateLabel = activeTab === 'handovers' ? 'Từ ngày gửi' : 'Từ ngày xuất';
+  const toDateLabel = activeTab === 'handovers' ? 'Đến ngày gửi' : 'Đến ngày xuất';
   const hasFilters = Boolean(search || statusFilter || dateFrom || dateTo);
   const clearFilters = () => {
     setSearch('');
@@ -904,39 +946,32 @@ export default function OutboundOrderManagement() {
                     }
                   />
                 </label>
-                <label className="outbound-filter-field">
-                  <span>Trạng thái</span>
-                  <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-                    <option value="">Tất cả</option>
-                    {activeTab === 'parts' ? (
-                      PART_STATUS_LIST.map((st) => (
-                        <option key={st.value} value={st.value}>
-                          {st.label}
-                        </option>
-                      ))
-                    ) : activeTab === 'handovers' ? (
-                      HANDOVER_STATUS_LIST.map((st) => (
-                        <option key={st.value} value={st.value}>
-                          {st.label}
-                        </option>
-                      ))
-                    ) : (
-                      statuses.map((status) => (
-                        <option key={status} value={status}>
-                          {STATUS_MAP[status]?.label || status}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </label>
-                <label className="outbound-filter-field">
-                  <span>{activeTab === 'handovers' ? 'Từ ngày gửi' : 'Từ ngày xuất'}</span>
-                  <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} />
-                </label>
-                <label className="outbound-filter-field">
-                  <span>{activeTab === 'handovers' ? 'Đến ngày gửi' : 'Đến ngày xuất'}</span>
-                  <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} />
-                </label>
+                <div className="outbound-filter-field outbound-status-filter">
+                  <label htmlFor={STATUS_FILTER_ID}>Trạng thái</label>
+                  {isMobile ? (
+                    <MobileSelect id={STATUS_FILTER_ID} label="Trạng thái" value={statusFilter} onChange={setStatusFilter} options={statusOptions} />
+                  ) : (
+                    <select id={STATUS_FILTER_ID} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                      {statusOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  )}
+                </div>
+                <div className="outbound-filter-field">
+                  <label htmlFor={FROM_DATE_FILTER_ID}>{fromDateLabel}</label>
+                  {isMobile ? (
+                    <MobileDatePicker id={FROM_DATE_FILTER_ID} label={fromDateLabel} value={dateFrom} max={dateTo || undefined} onChange={setDateFrom} />
+                  ) : (
+                    <input id={FROM_DATE_FILTER_ID} type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} />
+                  )}
+                </div>
+                <div className="outbound-filter-field">
+                  <label htmlFor={TO_DATE_FILTER_ID}>{toDateLabel}</label>
+                  {isMobile ? (
+                    <MobileDatePicker id={TO_DATE_FILTER_ID} label={toDateLabel} value={dateTo} min={dateFrom || undefined} onChange={setDateTo} />
+                  ) : (
+                    <input id={TO_DATE_FILTER_ID} type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} />
+                  )}
+                </div>
                 <button type="button" className="outbound-clear-filter" onClick={clearFilters} disabled={!hasFilters}>
                   <FilterX size={17} /> Xóa lọc
                 </button>
@@ -1324,6 +1359,21 @@ export default function OutboundOrderManagement() {
                               >
                                 <Eye size={16} />
                               </button>
+                              {isOwner && item.status === 'Dispatched' && item.dispatchOrderId != null && [
+                                { includeSellerDetails: false, label: 'Xuất file EasyInvoice' },
+                                { includeSellerDetails: true, label: 'Excel kèm thông tin bên bán' },
+                              ].map(({ includeSellerDetails, label }) => (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  className="action-btn"
+                                  onClick={() => handleInvoiceExport(item, includeSellerDetails)}
+                                  disabled={exportingInvoices.has(item.dispatchOrderId)}
+                                >
+                                  <Download size={16} aria-hidden="true" />
+                                  {exportingInvoices.get(item.dispatchOrderId) === includeSellerDetails ? 'Đang tạo file Excel…' : label}
+                                </button>
+                              ))}
                               {!isStaff
                                 && !handovers.some((h) => String(h.outboundOrderId) === String(item.outboundOrderId))
                                 && ['Draft', 'PendingReview', 'Assigned', 'Picking', 'Inspected'].includes(item.status) && (

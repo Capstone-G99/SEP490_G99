@@ -29,9 +29,12 @@ import { formatDateTime } from "../../utils/dateUtils";
 import { notificationService } from "../../services/notificationService";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
+import MobileSelect from "../../components/common/MobileSelect";
+import MobileDateTimePicker from "../../components/common/MobileDateTimePicker";
 import "./RepairManagement.css";
 
 const formatCurrency = (value) => `${new Intl.NumberFormat("vi-VN").format(Number(value) || 0)} đ`;
+const MOBILE_QUERY = '(max-width: 768px)';
 
 export const formatDetailedLocation = (location, code) => {
   if (!location) {
@@ -95,6 +98,15 @@ export default function RepairOrderCreate() {
   const [technicians, setTechnicians] = useState([]);
   const [loadingData, setLoadingData] = useState(true);
   const [instrumentSearch, setInstrumentSearch] = useState("");
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_QUERY);
+    const update = () => setIsMobile(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   const [formData, setFormData] = useState({
     instrumentIds: [],
@@ -261,7 +273,7 @@ export default function RepairOrderCreate() {
   };
 
   return (
-    <div className="personnel-layout">
+    <div className="personnel-layout repair-create-page">
       <Sidebar />
       <main className="personnel-main">
         <Header />
@@ -354,7 +366,7 @@ export default function RepairOrderCreate() {
                         type="text"
                         className="repair-search-input"
                         aria-label="Tìm nhạc cụ"
-                        placeholder="Tìm nhanh theo số Serial, tên Model, Thương hiệu hoặc Vị trí cụ thể..."
+                        placeholder={isMobile ? 'Tìm serial, model, vị trí...' : 'Tìm nhanh theo số Serial, tên Model, Thương hiệu hoặc Vị trí cụ thể...'}
                         value={instrumentSearch}
                         onChange={(e) => setInstrumentSearch(e.target.value)}
                       />
@@ -432,10 +444,16 @@ export default function RepairOrderCreate() {
                   <div className="repair-card-body">
                     {/* Chọn Kỹ thuật viên */}
                     <div className="repair-form-group">
-                      <label className="repair-form-label">
+                      <label className="repair-form-label" htmlFor="repair-create-technician">
                         Kỹ thuật viên phụ trách <span className="required">*</span>
                       </label>
-                      <select
+                      {isMobile ? <MobileSelect id="repair-create-technician" label="Kỹ thuật viên phụ trách"
+                        value={String(formData.technicianId)}
+                        onChange={technicianId => setFormData(current => ({ ...current, technicianId }))}
+                        options={[{ value: '', label: '-- Chọn kỹ thuật viên --' }, ...technicians.map(tech => ({
+                          value: String(tech.userId), label: tech.fullName ? `${tech.fullName} (${tech.username})` : tech.username,
+                        }))]} /> : <select
+                        id="repair-create-technician"
                         className="repair-form-select"
                         value={formData.technicianId}
                         onChange={(e) => setFormData({ ...formData, technicianId: e.target.value })}
@@ -447,16 +465,18 @@ export default function RepairOrderCreate() {
                             {tech.fullName ? `${tech.fullName} (${tech.username})` : tech.username}
                           </option>
                         ))}
-                      </select>
+                      </select>}
                     </div>
 
                     <div className="repair-form-group">
                       <label className="repair-form-label" htmlFor="repair-create-deadline">
                         Hạn hoàn thành (giờ Việt Nam) <span className="required">*</span>
                       </label>
-                      <input id="repair-create-deadline" type="datetime-local" className="repair-form-select"
+                      {isMobile ? <MobileDateTimePicker id="repair-create-deadline" label="Hạn hoàn thành"
+                        value={formData.deadline} min={getAuditDateTimeInputValue()}
+                        onChange={deadline => setFormData(current => ({ ...current, deadline }))} /> : <input id="repair-create-deadline" type="datetime-local" className="repair-form-select"
                         required min={getAuditDateTimeInputValue()} value={formData.deadline}
-                        onChange={(e) => setFormData({ ...formData, deadline: e.target.value })} />
+                        onChange={(e) => setFormData({ ...formData, deadline: e.target.value })} />}
                     </div>
 
                     {/* Ghi chú / Yêu cầu kiểm định */}

@@ -470,3 +470,8 @@
   .wtt-route-col { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .wtt-route-arrow { width: fit-content; transform: rotate(90deg); }
 }
+.wtt-arrangement-moves { display: grid; gap: 8px; margin: 0 0 10px; padding-left: 20px; }
+.wtt-arrangement-moves li { overflow-wrap: anywhere; }
+.wtt-arrangement-moves li span { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: #475569; }
+.wtt-task-deadline { margin-top: 4px; font-size: 12px; color: #475569; }
+.wtt-task-deadline strong { color: #b91c1c; }

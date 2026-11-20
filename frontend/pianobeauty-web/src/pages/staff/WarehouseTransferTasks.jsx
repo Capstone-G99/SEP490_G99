@@ -18,9 +18,20 @@ import {
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import { getCurrentUser } from "../../api/authStorage.js";
-import warehouseTransferService, { isTaskAssignedToUser } from "../../services/warehouseTransferService";
+import warehouseTransferService, { canManageArrangement, isArrangementTask, isTaskAssignedToUser } from "../../services/warehouseTransferService";
+import modal from "../../services/modalService";
+import { apiErrorMessage } from "../../api/apiError";
 import { formatDateTime } from "../../utils/dateUtils";
 import "./WarehouseTransferTasks.css";
+
+function ArrangementMoves({ task }) {
+  return <ol className="wtt-arrangement-moves">
+    {task.moves.map(move => <li key={move.instrumentId}>
+      <strong>{move.instrumentName} · {move.serialNumber}</strong>
+      <span>{move.fromLocationCode} <ArrowRight size={13} aria-label="sang" /> {move.toLocationCode}</span>
+    </li>)}
+  </ol>;
+}
 
 export default function WarehouseTransferTasks() {
   const navigate = useNavigate();
@@ -29,11 +40,13 @@ export default function WarehouseTransferTasks() {
   const role = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
   const isWarehouseStaff = ["WAREHOUSE_STAFF", "STAFF"].includes(role);
   const isOwner = ["BUSINESS_OWNER", "OWNER", "ADMIN"].includes(role);
+  const canArrange = canManageArrangement(role);
 
   const [tasks, setTasks] = useState(() => warehouseTransferService.getAll());
   const [activeTab, setActiveTab] = useState("ALL"); // ALL | PENDING | COMPLETED
   const [searchTerm, setSearchTerm] = useState("");
   const [completingTask, setCompletingTask] = useState(null);
+  const [cancellingTaskId, setCancellingTaskId] = useState(null);
   const [completionNotes, setCompletionNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
@@ -97,13 +110,29 @@ export default function WarehouseTransferTasks() {
         currentUser,
         completionNotes
       );
-      showToast(`Đã hoàn tất điều chuyển đàn [Serial: ${completingTask.serialNumber}] sang vị trí thanh lý thành công!`);
+      showToast(isArrangementTask(completingTask) ? 'Đã hoàn thành sắp xếp kho và cập nhật vị trí đàn.'
+        : `Đã hoàn tất điều chuyển đàn [Serial: ${completingTask.serialNumber}] sang vị trí thanh lý thành công!`);
       setCompletingTask(null);
       setCompletionNotes("");
     } catch (err) {
-      alert("Đã xảy ra lỗi khi hoàn thành nhiệm vụ: " + err.message);
+      alert(apiErrorMessage(err, "Đã xảy ra lỗi khi hoàn thành nhiệm vụ."));
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const cancelArrangement = async (task) => {
+    const confirmed = await modal.confirm({ title: 'Hủy nhiệm vụ sắp xếp kho',
+      message: 'Nhân viên sẽ không còn có thể xác nhận nhiệm vụ này.', variant: 'danger', confirmText: 'Hủy nhiệm vụ' });
+    if (!confirmed) return;
+    setCancellingTaskId(task.taskId);
+    try {
+      await warehouseTransferService.cancelTask(task.taskId);
+      showToast('Đã hủy nhiệm vụ sắp xếp kho.');
+    } catch (cause) {
+      alert(apiErrorMessage(cause, 'Không thể hủy nhiệm vụ.'));
+    } finally {
+      setCancellingTaskId(null);
     }
   };
 
@@ -121,7 +150,9 @@ export default function WarehouseTransferTasks() {
         const matchesId = (t.taskId || "").toLowerCase().includes(q);
         const matchesFrom = (t.fromLocationLabel || "").toLowerCase().includes(q);
         const matchesTo = (t.toLocationLabel || "").toLowerCase().includes(q);
-        return matchesSerial || matchesName || matchesId || matchesFrom || matchesTo;
+        const matchesMove = t.moves?.some(move => [move.instrumentName, move.serialNumber, move.fromLocationCode, move.toLocationCode]
+          .some(value => String(value || '').toLowerCase().includes(q)));
+        return matchesSerial || matchesName || matchesId || matchesFrom || matchesTo || matchesMove;
       }
       return true;
     });
@@ -289,12 +320,12 @@ export default function WarehouseTransferTasks() {
                           <div className="wtt-instrument-title">
                             {task.instrumentName}
                           </div>
-                          <span className="wtt-serial-badge">
+                          {!isArrangementTask(task) && <span className="wtt-serial-badge">
                             Serial: {task.serialNumber || "—"}
-                          </span>
+                          </span>}
                         </td>
                         <td role="cell" className="wtt-task-route">
-                          <div className="wtt-route-col">
+                          {isArrangementTask(task) ? <ArrangementMoves task={task} /> : <div className="wtt-route-col">
                             <div className="wtt-route-item">
                               <span className="wtt-route-tag">Từ vị trí</span>
                               <span className="wtt-route-value">{task.fromLocationLabel}</span>
@@ -306,7 +337,7 @@ export default function WarehouseTransferTasks() {
                               <span className="wtt-route-tag">Đến vị trí thanh lý</span>
                               <span className="wtt-route-value destination">{task.toLocationLabel}</span>
                             </div>
-                          </div>
+                          </div>}
                           {task.notes && (
                             <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px", fontStyle: "italic" }}>
                               Ghi chú: {task.notes}
@@ -321,6 +352,10 @@ export default function WarehouseTransferTasks() {
                         </td>
                         <td role="cell" data-label="Nhân viên thực hiện">
                           <strong>{task.assignedStaffName || "Chưa phân công"}</strong>
+                          {task.deadline && <div className="wtt-task-deadline">
+                            Hạn: {formatDateTime(task.deadline)}
+                            {task.status === 'Pending' && Date.parse(task.deadline) < Date.now() && <strong> · Quá hạn</strong>}
+                          </div>}
                         </td>
                         <td role="cell" className="wtt-task-status">
                           {task.status === "Pending" ? (
@@ -344,10 +379,14 @@ export default function WarehouseTransferTasks() {
                               className="wtt-btn-confirm"
                               onClick={() => {
                                 setCompletingTask(task);
-                                setCompletionNotes("Đã chuyển đàn vào vị trí lưu trữ thanh lý an toàn.");
+                                setCompletionNotes(isArrangementTask(task) ? "" : "Đã chuyển đàn vào vị trí lưu trữ thanh lý an toàn.");
                               }}
                             >
                               <Check size={14} /> Xác nhận hoàn thành
+                            </button>
+                          ) : task.status === 'Pending' && isArrangementTask(task) && canArrange ? (
+                            <button type="button" className="wtt-btn-confirm" disabled={cancellingTaskId === task.taskId} onClick={() => cancelArrangement(task)}>
+                              <X size={14} /> Hủy nhiệm vụ
                             </button>
                           ) : task.status === "Pending" ? (
                             <span>Chờ nhân viên được giao xác nhận</span>
@@ -400,10 +439,11 @@ export default function WarehouseTransferTasks() {
 
             <div className="im-modal-body">
               <p style={{ margin: "0 0 14px 0", color: "#334155" }}>
-                Vui lòng xác nhận bạn đã hoàn thành vận chuyển cây đàn vào đúng vị trí thanh lý theo chỉ định:
+                {isArrangementTask(completingTask) ? 'Xác nhận sau khi tất cả đàn đã ở đúng vị trí trong phương án:'
+                  : 'Vui lòng xác nhận bạn đã hoàn thành vận chuyển cây đàn vào đúng vị trí thanh lý theo chỉ định:'}
               </p>
 
-              <div className="wtt-confirm-summary">
+              {isArrangementTask(completingTask) ? <ArrangementMoves task={completingTask} /> : <div className="wtt-confirm-summary">
                 <div className="wtt-confirm-row">
                   <span>Cây đàn:</span>
                   <strong>{completingTask.instrumentName}</strong>
@@ -420,7 +460,7 @@ export default function WarehouseTransferTasks() {
                   <span>Đến vị trí thanh lý:</span>
                   <strong style={{ color: "#059669" }}>{completingTask.toLocationLabel}</strong>
                 </div>
-              </div>
+              </div>}
 
               <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                 <label htmlFor="wtt-completion-notes" style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>

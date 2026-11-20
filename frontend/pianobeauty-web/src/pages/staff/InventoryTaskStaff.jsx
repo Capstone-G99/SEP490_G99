@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
+import MobileSelect from "../../components/common/MobileSelect";
 import inventoryAuditService, { isAuditTaskAssignedToUser } from "../../api/inventoryAuditService.js";
 import { getCurrentUser } from "../../api/authStorage.js";
 import { notificationService } from "../../services/notificationService";
@@ -46,6 +47,20 @@ import { changeInspectionStatus, changeInspectionQuantity, getExpectedQuantity, 
 import "./InventoryTaskStaff.css";
 import "../inventory/InventoryAuditResponsive.css";
 import "./InventoryTaskWorkbench.css";
+
+const MOBILE_LOCATION_VIEWPORT = "(max-width: 768px)";
+
+function InspectionLocationSelect({ id, label, value, options, onChange, isMobile, emptyLabel }) {
+  const disabled = options.length === 0;
+  const choices = disabled ? [{ value: "", label: emptyLabel }] : options;
+  return <div className="staff-location-field">
+    <label htmlFor={id}>{label}</label>
+    {isMobile ? <MobileSelect id={id} label={label} value={value} options={choices} onChange={onChange} disabled={disabled} />
+      : <select id={id} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
+        {choices.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>}
+  </div>;
+}
 
 function InspectionStatusSelect({ value, onChange, disabled, label, expectedQuantity, accessory = false }) {
   const legacyAccessoryStatus = accessory && ['damaged', 'damaged_box', 'lost'].includes(value);
@@ -136,6 +151,13 @@ export default function InventoryTaskStaff() {
   const [syncError, setSyncError] = useState("");
   const [activeLocationId, setActiveLocationId] = useState("");
   const [showTaskList, setShowTaskList] = useState(false);
+  const [isMobileLocation, setIsMobileLocation] = useState(() => window.matchMedia(MOBILE_LOCATION_VIEWPORT).matches);
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_LOCATION_VIEWPORT);
+    const update = () => setIsMobileLocation(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const inspectionAreaRef = useRef(null);
   const openInspectionLocation = (locationId) => {
     setActiveLocationId(String(locationId));
@@ -1132,45 +1154,30 @@ export default function InventoryTaskStaff() {
                       </button>}
                     </div>
                     <div className="staff-location-selectors">
-                      <label className="staff-location-field">
-                        <span>1. Chọn khu vực</span>
-                        <select value={activeZone?.zone || ""} disabled={!locationGroups.length}
-                          onChange={event => {
-                            const zone = locationGroups.find(group => group.zone === event.target.value);
-                            setActiveLocationId(String(zone.aisles[0].locations[0].locationId));
-                          }}>
-                          {!locationGroups.length && <option value="">Chưa có khu vực</option>}
-                          {locationGroups.map(group => <option key={group.zone} value={group.zone}>{group.zone}</option>)}
-                        </select>
-                      </label>
+                      <InspectionLocationSelect id="staff-inspection-zone" label="1. Chọn khu vực" emptyLabel="Chưa có khu vực"
+                        isMobile={isMobileLocation} value={activeZone?.zone || ""}
+                        options={locationGroups.map(group => ({ value: group.zone, label: group.zone }))}
+                        onChange={value => {
+                          const first = locationGroups.find(group => group.zone === value)?.aisles[0]?.locations[0];
+                          if (first) setActiveLocationId(String(first.locationId));
+                        }} />
                       <ChevronRight className="staff-location-select-arrow" size={18} aria-hidden="true" />
-                      <label className="staff-location-field">
-                        <span>2. Chọn dãy</span>
-                        <select value={activeAisle?.aisle || ""} disabled={!activeZone}
-                          onChange={event => {
-                            const aisle = activeZone.aisles.find(entry => entry.aisle === event.target.value);
-                            setActiveLocationId(String(aisle.locations[0].locationId));
-                          }}>
-                          {!activeZone && <option value="">Chưa có dãy</option>}
-                          {activeZone?.aisles.map(aisle => <option key={aisle.aisle} value={aisle.aisle}>
-                            {/^dãy/i.test(aisle.aisle) ? aisle.aisle : `Dãy ${aisle.aisle}`}
-                          </option>)}
-                        </select>
-                      </label>
+                      <InspectionLocationSelect id="staff-inspection-aisle" label="2. Chọn dãy" emptyLabel="Chưa có dãy"
+                        isMobile={isMobileLocation} value={activeAisle?.aisle || ""}
+                        options={(activeZone?.aisles || []).map(aisle => ({ value: aisle.aisle,
+                          label: /^dãy/i.test(aisle.aisle) ? aisle.aisle : `Dãy ${aisle.aisle}` }))}
+                        onChange={value => {
+                          const first = activeZone?.aisles.find(aisle => aisle.aisle === value)?.locations[0];
+                          if (first) setActiveLocationId(String(first.locationId));
+                        }} />
                       <ChevronRight className="staff-location-select-arrow" size={18} aria-hidden="true" />
-                      <label className="staff-location-field">
-                        <span>3. Chọn ô hoặc kệ</span>
-                        <select value={activeLocation ? String(activeLocation.locationId) : ""} disabled={!activeAisle}
-                          onChange={event => setActiveLocationId(event.target.value)}>
-                          {!activeAisle && <option value="">Chưa có ô hoặc kệ</option>}
-                          {activeAisle?.locations.map(loc => {
-                            const itemProgress = progress.byLocation[String(loc.locationId)];
-                            return <option key={loc.locationId} value={String(loc.locationId)}>
-                              {loc.positionLabel} · {itemProgress.isComplete ? "Hoàn tất" : `${itemProgress.completed}/${itemProgress.total} mục`}
-                            </option>;
-                          })}
-                        </select>
-                      </label>
+                      <InspectionLocationSelect id="staff-inspection-position" label="3. Chọn ô hoặc kệ" emptyLabel="Chưa có ô hoặc kệ"
+                        isMobile={isMobileLocation} value={activeLocation ? String(activeLocation.locationId) : ""}
+                        onChange={setActiveLocationId} options={(activeAisle?.locations || []).map(loc => {
+                          const itemProgress = progress.byLocation[String(loc.locationId)];
+                          return { value: String(loc.locationId),
+                            label: `${loc.positionLabel} · ${itemProgress.isComplete ? "Hoàn tất" : `${itemProgress.completed}/${itemProgress.total} mục`}` };
+                        })} />
                     </div>
                   </section>
 
@@ -1189,7 +1196,7 @@ export default function InventoryTaskStaff() {
                                 {isInstLoc ? <Music size={14} aria-hidden="true" /> : <Boxes size={14} aria-hidden="true" />}
                                 {isInstLoc ? "VỊ TRÍ ĐÀN" : isAccLoc ? "VỊ TRÍ PHỤ KIỆN" : "KỆ LINH KIỆN"}
                               </span>
-                              <h3>{loc.locationCode}<small>{loc.locationName || "Vị trí kho"}</small></h3>
+                              <h3>{loc.positionLabel}</h3>
                               <span className="zone-pill">Khu: {loc.zone || "—"}</span>
                               <span className={`staff-location-completion ${progress.byLocation[String(loc.locationId)]?.isComplete ? "is-complete" : ""}`}>
                                 {progress.byLocation[String(loc.locationId)]?.isComplete ? <CheckCircle2 size={16} /> : <ClipboardCheck size={16} />}
@@ -1213,7 +1220,7 @@ export default function InventoryTaskStaff() {
                                     min="0"
                                     readOnly
                                     placeholder="Tự động"
-                                    aria-label={`Số thùng thực tế tại ${loc.locationCode}`}
+                                    aria-label={`Số thùng thực tế tại ${loc.positionLabel}`}
                                     aria-readonly="true"
                                     title="Tự động tính theo tình trạng của từng thùng bên dưới"
                                     value={locationSummaries[loc.locationId]?.actualContainerCount ?? ""}

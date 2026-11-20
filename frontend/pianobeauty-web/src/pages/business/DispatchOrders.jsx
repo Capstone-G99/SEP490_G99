@@ -2,10 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Truck,
-  User,
   Phone,
   MapPin,
-  Mail,
   FileText,
   Wrench,
   CheckCircle2,
@@ -13,7 +11,6 @@ import {
   X,
   Plus,
   Trash2,
-  Building,
   Clock,
   ShieldAlert,
   RotateCcw,
@@ -24,6 +21,7 @@ import {
   Package,
   CreditCard,
   Edit3,
+  ExternalLink,
   Check,
   Sparkles
 } from 'lucide-react';
@@ -39,6 +37,8 @@ import orderHandoverService from '../../api/orderHandoverService';
 import { notificationService } from '../../services/notificationService';
 import { getCurrentUser } from '../../api/authStorage';
 import modal from '../../services/modalService';
+import MobileSelect from '../../components/common/MobileSelect';
+import { getDeliveryMapUrl } from '../../utils/deliveryAddress';
 import './Business.css';
 import './DispatchOrders.css';
 
@@ -49,6 +49,9 @@ const deliveryLabels = {
   Delivered: 'Đã giao',
   Returned: 'Hoàn hàng'
 };
+const MOBILE_FILTER_VIEWPORT = '(max-width: 760px)';
+const deliveryFilterOptions = [{ value: '', label: 'Tất cả' },
+  ...Object.entries(deliveryLabels).map(([value, label]) => ({ value, label }))];
 const outboundLabels = {
   PendingDispatch: 'Chờ xuất',
   Dispatched: 'Đã xuất',
@@ -136,18 +139,20 @@ function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCod
       taxOrCccd: taxOrCccd.trim(),
       companyName: companyName.trim(),
       recipientEmail: recipientEmail.trim(),
-      deliveryNotes: deliveryNotes.trim()
+      deliveryNotes: deliveryNotes.trim(),
+      ...(recipientAddress.trim() !== (initialData?.recipientAddress || '').trim()
+        ? { latitude: null, longitude: null, geocodedAddress: null, addressDetails: null } : {}),
     });
   };
 
   return (
     <div className="dispatch-modal-backdrop" onClick={onClose}>
-      <div className="dispatch-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="dispatch-modal dispatch-delivery-modal" onClick={(e) => e.stopPropagation()}>
         <div className="dispatch-modal-header">
           <h3>
             <Truck size={20} /> Tạo đơn xuất hàng
           </h3>
-          <button type="button" className="dispatch-modal-close" onClick={onClose}><X size={18} /></button>
+          <button type="button" className="dispatch-modal-close" aria-label="Đóng thông tin giao hàng" onClick={onClose}><X size={18} /></button>
         </div>
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
@@ -2336,6 +2341,7 @@ function OwnerReviewRepairModal({ isOpen, onClose, onApproveRepaired, onApproveU
 // 5. Card Đơn đang xuất
 function DispatchOrderCard({ order, handover, locations, technicianUsers, warehouseStaffUsers, spareParts, userRole, currentUser, onUpdate }) {
   const isSale = ['SALE_STAFF', 'SALE'].includes(userRole);
+  const pendingDispatch = order.status === 'PendingDispatch';
   const effectiveTechnicians = technicianUsers || warehouseStaffUsers || [];
   // Modals state
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
@@ -2389,6 +2395,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
     }
     return savedDeliveryInfo;
   }, [savedDeliveryInfo, handover, order.handoverInfo]);
+  const deliveryMapUrl = getDeliveryMapUrl(deliveryInfo);
   const customerReceivedAt = order.customerReceivedAt || deliveryInfo?.customerReceivedAt;
   const customerHasReceived = Boolean(customerReceivedAt);
   const autoCompleteAt = order.autoCompleteAt || (customerReceivedAt && Number.isFinite(new Date(customerReceivedAt).getTime())
@@ -2656,6 +2663,40 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
           <strong>{deliveryInfo?.recipientName || order.customerName || 'Chưa cập nhật'}</strong>
           <span><Phone size={14} /> {deliveryInfo?.recipientPhone || order.customerPhone || 'Chưa cập nhật số điện thoại'}</span>
           <span><MapPin size={14} /> {deliveryInfo?.recipientAddress || 'Chưa cập nhật địa chỉ'}</span>
+          {deliveryMapUrl && <a className="dispatch-delivery-map-link" href={deliveryMapUrl} target="_blank" rel="noopener noreferrer">
+            <ExternalLink size={14} />Mở vị trí giao hàng trên bản đồ
+          </a>}
+          {deliveryInfo && (
+            <details className="dispatch-overview-delivery">
+              <summary>
+                <span><Truck size={16} aria-hidden="true" /> Giao hàng và hóa đơn</span>
+                <ChevronDown size={16} aria-hidden="true" />
+              </summary>
+              <dl className="dispatch-delivery-fields">
+                <div><dt>Người / Đơn vị giao hàng</dt><dd>{deliveryInfo.carrierName || 'Nhân viên giao nhận'}</dd></div>
+                {deliveryInfo.taxOrCccd && <div><dt>MST / CCCD</dt><dd>{deliveryInfo.taxOrCccd}</dd></div>}
+                {deliveryInfo.companyName && <div><dt>Đơn vị xuất hóa đơn</dt><dd>{deliveryInfo.companyName}</dd></div>}
+                {deliveryInfo.recipientEmail && <div><dt>Email</dt><dd>{deliveryInfo.recipientEmail}</dd></div>}
+                {deliveryInfo.deliveryNotes && <div><dt>Ghi chú giao hàng</dt><dd>{deliveryInfo.deliveryNotes}</dd></div>}
+              </dl>
+              <div className="dispatch-delivery-actions">
+                {deliveryInfo.isAutoFilledFromHandover && (
+                  <span className="delivery-autofill-pill" title="Thông tin người nhận được tự động điền từ Biên bản bàn giao">
+                    <Sparkles size={12} /> Bàn giao #{deliveryInfo.handoverCode}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="delivery-edit-btn"
+                  disabled={!pendingDispatch}
+                  title={pendingDispatch ? 'Sửa thông tin giao hàng' : 'Thông tin giao hàng đã được chốt khi tạo đơn xuất'}
+                  onClick={() => setShowDeliveryModal(true)}
+                >
+                  <Edit3 size={14} /> Sửa thông tin giao hàng
+                </button>
+              </div>
+            </details>
+          )}
         </div>
         <div className="dispatch-overview-inventory">
           <div className="dispatch-overview-counts">
@@ -2678,87 +2719,6 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
             <span key={item.instrumentId}>{[item.brandName, item.modelName].filter(Boolean).join(' ')} <b>SN {item.serialNumber || item.instrumentId}</b></span>)}</div>
         </div>}
       </section>
-
-      {/* Thông tin người giao hàng & người nhận */}
-      {deliveryInfo && (
-        <details className="dispatch-delivery-card dispatch-info-details">
-          <summary><span><Truck size={16} /> Giao hàng & thông tin xuất hoá đơn</span><span className="dispatch-details-caption">{deliveryInfo.carrierName || 'Nhân viên giao nhận'} <ChevronDown size={16} /></span></summary>
-          <div className="delivery-card-header">
-            <div className="delivery-carrier-info">
-              <div className="carrier-icon-wrap">
-                <Truck size={16} />
-              </div>
-              <div>
-                <span className="carrier-label">Người / Đơn vị giao hàng</span>
-                <strong className="carrier-name">{deliveryInfo.carrierName || 'Nhân viên giao nhận'}</strong>
-              </div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              {deliveryInfo.isAutoFilledFromHandover && (
-                <span className="delivery-autofill-pill" title="Thông tin người nhận được tự động điền từ Biên bản bàn giao">
-                  <Sparkles size={12} /> Bàn giao #{deliveryInfo.handoverCode}
-                </span>
-              )}
-              <button
-                type="button"
-                className="delivery-edit-btn"
-                disabled={order.status !== 'PendingDispatch'}
-                title={order.status !== 'PendingDispatch' ? 'Thông tin giao hàng đã được chốt khi tạo đơn xuất' : 'Sửa thông tin giao hàng'}
-                onClick={() => setShowDeliveryModal(true)}
-              >
-                <Edit3 size={14} /> Sửa thông tin giao hàng
-              </button>
-            </div>
-          </div>
-          <div className="delivery-recipient-grid">
-            <div className="recipient-info-item">
-              <div className="item-icon-col"><User size={15} /></div>
-              <div className="item-text-col">
-                <small>Họ tên người mua</small>
-                <strong>{deliveryInfo.recipientName || 'Chưa cập nhật'}</strong>
-              </div>
-            </div>
-            <div className="recipient-info-item">
-              <div className="item-icon-col"><Phone size={15} /></div>
-              <div className="item-text-col">
-                <small>Số điện thoại</small>
-                <strong>{deliveryInfo.recipientPhone || 'Chưa cập nhật'}</strong>
-              </div>
-            </div>
-            <div className="recipient-info-item full-width">
-              <div className="item-icon-col"><MapPin size={15} /></div>
-              <div className="item-text-col">
-                <small>Địa chỉ giao hàng</small>
-                <span>{deliveryInfo.recipientAddress || 'Chưa cập nhật'}</span>
-              </div>
-            </div>
-            {(deliveryInfo.taxOrCccd || deliveryInfo.companyName || deliveryInfo.recipientEmail || deliveryInfo.deliveryNotes) && (
-              <div className="delivery-extra-strip">
-                {deliveryInfo.taxOrCccd && (
-                  <span className="extra-item">
-                    <Building size={13} /> MST/CCCD: <b>{deliveryInfo.taxOrCccd}</b>
-                  </span>
-                )}
-                {deliveryInfo.companyName && (
-                  <span className="extra-item">
-                    <Building size={13} /> Đơn vị: <b>{deliveryInfo.companyName}</b>
-                  </span>
-                )}
-                {deliveryInfo.recipientEmail && (
-                  <span className="extra-item">
-                    <Mail size={13} /> Email: <b>{deliveryInfo.recipientEmail}</b>
-                  </span>
-                )}
-                {deliveryInfo.deliveryNotes && (
-                  <span className="extra-item notes">
-                    <FileText size={13} /> Ghi chú: <em>{deliveryInfo.deliveryNotes}</em>
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        </details>
-      )}
 
       {/* Danh sách sản phẩm trong đơn */}
       <details className="dispatch-items-details">
@@ -2788,7 +2748,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                   <td><span className="serial-badge">{i.serialNumber || 'Chưa có serial'}</span></td>
                   <td><span className="brand-model-text"><strong>{i.brandName}</strong> · {i.modelName}</span></td>
                   <td><span className="table-condition-pill">{conditionLabel(i.condition)}</span></td>
-                  <td><span className="table-status-pill">{inventoryStatusLabel(i.instrumentStatus)}</span></td>
+                  <td><span className="table-status-pill">{pendingDispatch ? deliveryLabels.PendingDispatch : inventoryStatusLabel(i.instrumentStatus)}</span></td>
                   <td>
                     {i.returnedToWarehouse ? <span className="return-eligible-tag true">Đã nhận lại vào kho</span> : i.canReturn && isReturnWindowOpen ? (
                       <span className="return-eligible-tag true">Được nhận hoàn</span>
@@ -2805,7 +2765,8 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                   <td><span className="serial-badge">{item.accessoryCode || `PK-${item.accessoryId}`}</span></td>
                   <td><span className="brand-model-text"><strong>{item.accessoryName || 'Phụ kiện'}</strong> · SL: {item.quantity} {item.unit || 'Cái'}</span></td>
                   <td><span className="table-condition-pill">Phụ kiện</span></td>
-                  <td><span className="table-status-pill">{Number(item.returnedQuantity) > 0 ? `Đã nhập lại ${item.returnedQuantity}/${item.quantity}` : 'Đã xuất'}</span></td>
+                  <td><span className="table-status-pill">{pendingDispatch ? deliveryLabels.PendingDispatch
+                    : Number(item.returnedQuantity) > 0 ? `Đã nhập lại ${item.returnedQuantity}/${item.quantity}` : 'Đã xuất'}</span></td>
                   <td><span className="return-eligible-tag false">Theo số đàn nhận hoàn</span></td>
                 </tr>
               ))}
@@ -3347,6 +3308,14 @@ export default function DispatchOrders({ embedded = false }) {
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [isMobileFilter, setIsMobileFilter] = useState(() => window.matchMedia(MOBILE_FILTER_VIEWPORT).matches);
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_FILTER_VIEWPORT);
+    const update = () => setIsMobileFilter(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   const currentUser = getCurrentUser();
   const userRole = currentRole();
@@ -3481,6 +3450,7 @@ export default function DispatchOrders({ embedded = false }) {
           <div className="dispatch-search-box">
             <Search size={17} />
             <input
+              aria-label="Tìm kiếm đơn giao hàng"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm mã đơn, phiếu xuất, serial, model..."
@@ -3491,6 +3461,7 @@ export default function DispatchOrders({ embedded = false }) {
                 className="dispatch-search-clear"
                 onClick={() => setSearch('')}
                 title="Xóa tìm kiếm"
+                aria-label="Xóa tìm kiếm"
               >
                 <X size={14} />
               </button>
@@ -3498,13 +3469,15 @@ export default function DispatchOrders({ embedded = false }) {
           </div>
 
           <div className="dispatch-select-wrap">
-            <label>Giao hàng:</label>
-            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <label htmlFor="dispatch-delivery-status">Giao hàng:</label>
+            {isMobileFilter ? <MobileSelect id="dispatch-delivery-status" label="Trạng thái giao hàng"
+              value={status} onChange={setStatus} options={deliveryFilterOptions} />
+              : <select id="dispatch-delivery-status" value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">Tất cả</option>
               {Object.entries(deliveryLabels).map(([key, label]) => (
                 <option key={key} value={key}>{label}</option>
               ))}
-            </select>
+            </select>}
           </div>
 
           {(search || status || params.get('orderId')) && (

@@ -23,6 +23,7 @@ public class OutboundOrder
     public User Creator { get; set; } = null!;
     public User? AssignedStaff { get; set; }
     public DispatchOrder? DispatchOrder { get; set; }
+    public OutboundOrderPaymentDetails? PaymentDetails { get; set; }
     public ICollection<OutboundOrderItem> Items { get; set; } = new List<OutboundOrderItem>();
 }
 

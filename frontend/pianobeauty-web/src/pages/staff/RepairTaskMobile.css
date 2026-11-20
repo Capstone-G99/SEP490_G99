@@ -26,6 +26,21 @@
 }
 
 @media (max-width: 768px) {
+  .technician-repair-page .repair-task-mobile-filters {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+    margin-bottom: 16px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff;
+  }
+  .technician-repair-page .repair-task-mobile-filter-field { display: grid; gap: 6px; min-width: 0; }
+  .technician-repair-page .repair-task-mobile-filter-field > label { color: #475569; font-size: 12px; font-weight: 600; }
+  .technician-repair-page .repair-task-mobile-filters .sc-mobile-status-filter { flex: none; max-width: 100%; }
+  .technician-repair-page .repair-task-mobile-filters .sc-mobile-status-trigger {
+    min-height: 44px; padding: 10px 12px; border-color: #cbd5e1; border-radius: 8px;
+    color: #334155; font: inherit; font-size: 13px; line-height: 1.5; white-space: normal;
+  }
+  .technician-repair-page .repair-task-mobile-filters .sc-mobile-status-trigger[aria-expanded="true"] { border-color: #7c3aed; }
+  .technician-repair-page .repair-task-mobile-filters .sc-mobile-status-menu { max-width: 100%; max-height: min(280px, 40dvh); }
+  .technician-repair-page .repair-task-mobile-filters .sc-mobile-status-option { min-height: 44px; font-size: 13px; line-height: 1.5; white-space: normal; }
+  .technician-repair-page .repair-task-mobile-filters .sc-mobile-status-option > span { min-width: 0; overflow-wrap: anywhere; }
   .personnel-layout.technician-repair-page > .personnel-main { width: 100%; margin-left: 0; scrollbar-gutter: auto; }
   .technician-repair-page .repair-task-container { padding: 16px 12px max(20px, env(safe-area-inset-bottom)); gap: 0; }
   .technician-repair-page .repair-task-header { flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }

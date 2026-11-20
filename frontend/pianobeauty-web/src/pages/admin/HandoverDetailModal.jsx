@@ -3,7 +3,7 @@ import { CalendarDays, Hash, MapPin, PackageOpen, Phone, ShoppingBag, Truck, Use
 import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
 import { apiErrorMessage } from '../../api/apiError';
-import { formatDateTime as formatDate } from '../../utils/dateUtils';
+import { formatCalendarDate, formatDateTime as formatDate } from '../../utils/dateUtils';
 import modal from '../../services/modalService';
 import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
 import { getHandoverCancellationReason, getHandoverSaleNotes } from '../../utils/handoverCancellation';
@@ -77,7 +77,7 @@ export default function HandoverDetailModal({
           saleStaffId: outbound.createdBy,
           saleStaffName: outbound.createdByName || handoverSummary.saleStaffName,
           salesChannel: outbound.salesChannel || 'Retail',
-          expectedDeliveryDate: outbound.outboundDate,
+          expectedDeliveryDate: outbound.expectedDeliveryDate,
           createdAt: outbound.createdAt,
           updatedAt: outbound.updatedAt,
           status: statusByOutboundStatus[outbound.status] || outbound.status,
@@ -255,7 +255,7 @@ export default function HandoverDetailModal({
           </div>
           <div className="handover-detail-field">
             <CalendarDays size={17} /><span>Ngày giao dự kiến</span>
-            <strong>{formatDate(detail?.expectedDeliveryDate)}</strong>
+            <strong>{formatCalendarDate(detail?.expectedDeliveryDate, 'Chưa xác định')}</strong>
           </div>
           <div className="handover-detail-field">
             <User size={17} /><span>Sale phụ trách</span>
@@ -298,8 +298,7 @@ export default function HandoverDetailModal({
               <thead>
                 <tr>
                   <th style={{ width: '40px' }}>STT</th>
-                  <th>Mã sản phẩm</th>
-                  <th>Tên sản phẩm</th>
+                  <th>Model</th>
                   <th>Serial</th>
                   <th>Tình trạng</th>
                   <th>Tình trạng kiểm hàng</th>
@@ -308,11 +307,11 @@ export default function HandoverDetailModal({
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="6" className="outbound-empty">Đang tải danh sách đàn...</td>
+                    <td colSpan="5" className="outbound-empty">Đang tải danh sách đàn...</td>
                   </tr>
                 ) : activeItems.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="outbound-empty">Chưa có sản phẩm xuất hàng.</td>
+                    <td colSpan="5" className="outbound-empty">Chưa có sản phẩm xuất hàng.</td>
                   </tr>
                 ) : (
                   activeItems.map((item, idx) => {
@@ -321,9 +320,8 @@ export default function HandoverDetailModal({
                     return (
                       <tr key={item.orderHandoverItemId || idx}>
                         <td><strong>{idx + 1}</strong></td>
-                        <td><span className="outbound-inventory">{isAccessory ? item.accessoryCode : item.inventoryNumber}</span></td>
                         <td>
-                          <strong>{isAccessory ? item.accessoryName : (item.modelName || item.brandName || `Model #${item.instrumentId}`)}</strong>
+                          <strong>{(isAccessory ? item.accessoryName : item.modelName || item.brandName) || '—'}</strong>
                           {isAccessory && <div style={{ fontSize: 12, color: '#64748b' }}>SL: {item.quantity} {item.unit}</div>}
                         </td>
                         <td>{isAccessory ? '—' : (item.serialNumber || '—')}</td>

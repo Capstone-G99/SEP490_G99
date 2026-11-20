@@ -19,7 +19,7 @@
 .after-sales-filter-heading > span { display: inline-flex; align-items: center; gap: 8px; color: #344054; font-size: 13px; font-weight: 700; }
 .after-sales-filter-heading button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 4px 0; border: 0; background: transparent; color: #7c3aed; font-size: 12px; cursor: pointer; }
 .after-sales-filter-grid { display: grid; grid-template-columns: minmax(230px, 1.6fr) repeat(3, minmax(130px, 1fr)); gap: 14px; }
-.after-sales-filter-grid > label, .after-sales-form label { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; color: #475467; font-size: 12px; font-weight: 600; }
+.after-sales-filter-grid > label, .after-sales-filter-select, .after-sales-form label, .return-receiving-status-filter { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; color: #475467; font-size: 12px; font-weight: 600; }
 .after-sales-filter-grid select, .after-sales-filter-grid input, .after-sales-form select { width: 100%; min-width: 0; min-height: 42px; padding: 10px 12px; border: 1px solid #dfe3ec; border-radius: 8px; background: #fff; color: #344054; font: inherit; font-size: 13px; font-weight: 400; }
 .after-sales-search > div { display: flex; align-items: center; position: relative; }
 .after-sales-search svg { position: absolute; left: 12px; color: #98a2b3; pointer-events: none; }
@@ -124,9 +124,21 @@
 }
 
 @media (max-width: 768px) {
-  .return-receiving-layout .business-heading > button,
+  .after-sales-filter-select .sc-mobile-status-trigger { justify-content: space-between; min-width: 0; min-height: 44px; border-color: #dfe3ec; color: #344054; font-size: 16px; font-weight: 400; }
+  .after-sales-filter-select .sc-mobile-status-trigger[aria-expanded="true"] { border-color: #8b5cf6; }
+  .after-sales-filter-select .sc-mobile-status-menu { position: static; width: 100%; margin-top: 6px; }
+  .after-sales-filter-select .sc-mobile-status-option > span { min-width: 0; }
+  .after-sales-filter-select .sc-mobile-status-option[aria-selected="true"] { color: #6d28d9; background: #f5f3ff; }
+  .after-sales-filter-select :is(.sc-mobile-status-trigger, .sc-mobile-status-menu):focus-visible { outline: 2px solid #8b5cf6; outline-offset: 2px; }
   .return-receiving-layout .return-receiving-filters :is(input, select) { min-height: 44px; }
   .return-receiving-layout .return-receiving-filters :is(input, select) { font-size: 16px; }
+  .return-receiving-status-filter .sc-mobile-status-trigger {
+    justify-content: space-between;
+    min-height: 44px;
+    color: #344054;
+    font-size: 16px;
+    font-weight: 400;
+  }
 
   .return-receiving-layout .return-receiving-table {
     margin: 0;

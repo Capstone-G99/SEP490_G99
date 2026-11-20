@@ -293,10 +293,11 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
                 BrandId = g.First().Model.BrandId, BrandName = g.First().Model.Brand.BrandName, ModelName = g.First().Model.ModelName,
                 PriceGroupCondition = InstrumentPricing.ConditionKey(g.Key.Condition),
                 Version = (int?)null, PurchasePrice = g.Key.PurchasePrice,
-                SellingPrice = g.First().SellingPrice, g.Key.IsSurplus, Quantity = g.Count(),
+                SellingPrice = g.First().GroupSellingPrice, g.Key.IsSurplus, Quantity = g.Count(),
                 Legacy = g.Key.InstrumentPriceVersionId == null,
                 Instruments = g.OrderBy(i => i.ReceivedAt ?? i.CreatedAt).ThenBy(i => i.InstrumentId).Select(i => new {
-                    i.InstrumentId, i.InventoryNumber, i.SerialNumber, i.Status, i.LocationId, ReceivedAt = i.ReceivedAt ?? i.CreatedAt, i.CurrentCostPrice }) }));
+                    i.InstrumentId, i.InventoryNumber, i.SerialNumber, i.Status, i.LocationId, ReceivedAt = i.ReceivedAt ?? i.CreatedAt, i.CurrentCostPrice,
+                    i.SellingPrice, i.GroupSellingPrice, i.SellingPriceOverride }) }));
     }
 
     [HttpPut("instrument-groups/{id:long}/selling-price")]

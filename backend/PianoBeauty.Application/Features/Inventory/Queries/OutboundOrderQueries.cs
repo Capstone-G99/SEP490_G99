@@ -46,6 +46,7 @@ public sealed class GetOutboundOrdersQueryHandler
         DispatchOrderId = order.DispatchOrder?.DispatchOrderId,
         OrderCode = order.OrderCode,
         OutboundDate = order.OutboundDate,
+        ExpectedDeliveryDate = OutboundDeliverySchedule.Read(order),
         IssuedAt = order.Items
             .Where(item => item.WasIssued && item.InventoryTransaction != null)
             .Select(item => (DateTime?)item.InventoryTransaction!.TransactionDate)
@@ -61,6 +62,7 @@ public sealed class GetOutboundOrdersQueryHandler
         CustomerName = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientName,
         CustomerPhone = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientPhone,
         DeliveryAddress = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientAddress,
+        PaymentDetails = OutboundOrderPaymentDetailsMapping.Read(order),
         InstrumentIds = order.Items.Where(IsActiveItem).Select(i => i.InstrumentId).ToList(),
         CreatedAt = order.CreatedAt,
         UpdatedAt = order.UpdatedAt,
@@ -242,6 +244,7 @@ public sealed class GetOutboundOrderByIdQueryHandler
             DispatchOrderId = order.DispatchOrder?.DispatchOrderId,
             OrderCode = order.OrderCode,
             OutboundDate = order.OutboundDate,
+            ExpectedDeliveryDate = OutboundDeliverySchedule.Read(order),
             IssuedAt = order.Items
                 .Where(item => item.WasIssued && item.InventoryTransaction != null)
                 .Select(item => (DateTime?)item.InventoryTransaction!.TransactionDate)
@@ -257,6 +260,7 @@ public sealed class GetOutboundOrderByIdQueryHandler
             CustomerName = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientName,
             CustomerPhone = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientPhone,
             DeliveryAddress = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientAddress,
+            PaymentDetails = OutboundOrderPaymentDetailsMapping.Read(order),
             DeliveryInfo = OrderHandoverDeliveryInfo.Read(order.WorkflowData),
             Notes = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.DeliveryNotes,
             Accessories = ReadAccessories(order.WorkflowData),

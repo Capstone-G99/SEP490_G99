@@ -955,6 +955,72 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.ToTable("InstrumentModels");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.InstrumentSellingPriceGroup", b =>
+                {
+                    b.Property<long>("InstrumentSellingPriceGroupId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("InstrumentSellingPriceGroupId"));
+
+                    b.Property<string>("Condition")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<long>("ConfiguredBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ModelId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("SellingPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("InstrumentSellingPriceGroupId");
+
+                    b.HasIndex("ConfiguredBy");
+
+                    b.HasIndex("ModelId", "Condition")
+                        .IsUnique();
+
+                    b.ToTable("InstrumentSellingPriceGroups", (string)null);
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.InstrumentSellingPriceOverride", b =>
+                {
+                    b.Property<long>("InstrumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ConfiguredBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("SellingPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("InstrumentId");
+
+                    b.HasIndex("ConfiguredBy");
+
+                    b.ToTable("InstrumentSellingPriceOverrides", (string)null);
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.InstrumentType", b =>
                 {
                     b.Property<long>("InstrumentTypeId")
@@ -1432,6 +1498,44 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("OutboundOrderItems");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.OutboundOrderPaymentDetails", b =>
+                {
+                    b.Property<long>("OutboundOrderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("CustomerBankAccountNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("CustomerBankName")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<decimal?>("DiscountRate")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<decimal>("TaxRate")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.HasKey("OutboundOrderId");
+
+                    b.ToTable("OutboundOrderPaymentDetails", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OutboundPayment_DiscountRate", "`DiscountRate` IS NULL OR (`DiscountRate` >= 0 AND `DiscountRate` <= 100)");
+
+                            t.HasCheckConstraint("CK_OutboundPayment_Method", "`PaymentMethod` IN ('Cash', 'BankTransfer')");
+
+                            t.HasCheckConstraint("CK_OutboundPayment_TaxRate", "`TaxRate` >= 0 AND `TaxRate` <= 100");
+                        });
                 });
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.PasswordResetRequest", b =>
@@ -3516,6 +3620,40 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("InstrumentType");
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.InstrumentSellingPriceGroup", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ConfiguredBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PianoBeauty.Domain.Entities.InstrumentModel", "Model")
+                        .WithMany()
+                        .HasForeignKey("ModelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Model");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.InstrumentSellingPriceOverride", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ConfiguredBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PianoBeauty.Domain.Entities.Instrument", "Instrument")
+                        .WithOne()
+                        .HasForeignKey("PianoBeauty.Domain.Entities.InstrumentSellingPriceOverride", "InstrumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Instrument");
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.InventoryAuditTask", b =>
                 {
                     b.HasOne("PianoBeauty.Domain.Entities.User", null)
@@ -3663,6 +3801,17 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("RepairOrder");
 
                     b.Navigation("ReplacedByItem");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.OutboundOrderPaymentDetails", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.OutboundOrder", "OutboundOrder")
+                        .WithOne("PaymentDetails")
+                        .HasForeignKey("PianoBeauty.Domain.Entities.OutboundOrderPaymentDetails", "OutboundOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("OutboundOrder");
                 });
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.PasswordResetRequest", b =>
@@ -4248,6 +4397,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("DispatchOrder");
 
                     b.Navigation("Items");
+
+                    b.Navigation("PaymentDetails");
                 });
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.Permission", b =>

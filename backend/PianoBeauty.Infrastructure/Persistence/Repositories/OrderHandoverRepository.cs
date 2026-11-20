@@ -29,7 +29,7 @@ public sealed class OrderHandoverRepository(PianoBeautyDbContext context) : IOrd
             SaleStaffId = order.CreatedBy, SaleStaff = order.Creator,
             CustomerName = delivery?.RecipientName ?? string.Empty, CustomerPhone = delivery?.RecipientPhone,
             DeliveryAddress = delivery?.RecipientAddress, SalesChannel = order.SalesChannel,
-            ExpectedDeliveryDate = order.OutboundDate, Status = MapStatus(order), Notes = delivery?.DeliveryNotes,
+            ExpectedDeliveryDate = OutboundDeliverySchedule.Read(order), Status = MapStatus(order), Notes = delivery?.DeliveryNotes,
             OutboundOrderId = order.OutboundOrderId, OutboundOrder = order,
             CreatedAt = order.CreatedAt, UpdatedAt = order.UpdatedAt
         };

@@ -104,6 +104,8 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
         };
 
         outboundOrder.WorkflowData = OrderHandoverDeliveryInfo.Apply(outboundOrder.WorkflowData, request.Dto);
+        OutboundDeliverySchedule.Write(outboundOrder, request.Dto.ExpectedDeliveryDate);
+        OutboundOrderPaymentDetailsMapping.Apply(outboundOrder, request.Dto.PaymentDetails);
         if (accessoryRequests.Count > 0)
         {
             var accessoryData = request.Dto.Items.Where(item => item.AccessoryId.HasValue).Select(item => new
@@ -195,6 +197,7 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
             CustomerPhone = handover.CustomerPhone,
             DeliveryAddress = handover.DeliveryAddress,
             DeliveryInfo = OrderHandoverDeliveryInfo.Read(outboundOrder.WorkflowData),
+            PaymentDetails = OutboundOrderPaymentDetailsMapping.Read(outboundOrder),
             SalesChannel = handover.SalesChannel,
             ExpectedDeliveryDate = handover.ExpectedDeliveryDate,
             Status = handover.Status,
@@ -748,7 +751,8 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
             handover.Notes = request.Dto.Notes?.Trim();
             handover.UpdatedAt = now;
             outbound.WorkflowData = OrderHandoverDeliveryInfo.Apply(outbound.WorkflowData, request.Dto);
-            outbound.OutboundDate = request.Dto.ExpectedDeliveryDate ?? outbound.OutboundDate;
+            OutboundOrderPaymentDetailsMapping.Apply(outbound, request.Dto.PaymentDetails);
+            OutboundDeliverySchedule.Write(outbound, request.Dto.ExpectedDeliveryDate);
             if (hasAddedInstruments || hasAddedAccessories)
             {
                 outbound.Status = "PendingReview";
@@ -767,6 +771,7 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
             SaleStaffId = handover.SaleStaffId, CustomerName = handover.CustomerName,
             CustomerPhone = handover.CustomerPhone, DeliveryAddress = handover.DeliveryAddress,
             DeliveryInfo = OrderHandoverDeliveryInfo.Read(outbound.WorkflowData),
+            PaymentDetails = OutboundOrderPaymentDetailsMapping.Read(outbound),
             SalesChannel = handover.SalesChannel, ExpectedDeliveryDate = handover.ExpectedDeliveryDate,
             Status = handover.Status, Notes = handover.Notes, OutboundOrderId = handover.OutboundOrderId,
             OutboundOrderCode = outbound.OrderCode, ItemCount = handover.Items.Sum(item => item.Quantity),
@@ -915,8 +920,12 @@ public sealed class OrderHandoverInputValidator : AbstractValidator<CreateOrderH
         RuleFor(x => x.CustomerName).NotEmpty().WithMessage("Tên khách hàng không được để trống");
         RuleFor(x => x.DeliveryAddress).NotEmpty().WithMessage("Địa chỉ giao hàng không được để trống");
         RuleFor(x => x.Items).NotEmpty().WithMessage("Cần chọn ít nhất 1 sản phẩm");
+        RuleFor(x => x.PaymentDetails).NotNull().WithMessage("Vui lòng nhập thông tin thanh toán và thuế suất.");
+        RuleFor(x => x.PaymentDetails!).SetValidator(new OutboundOrderPaymentDetailsValidator())
+            .When(x => x.PaymentDetails != null);
         When(x => x.DeliveryInfo != null, () =>
         {
+            RuleFor(x => x.DeliveryInfo!).SetValidator(new DeliveryCoordinatesValidator());
             RuleFor(x => x.DeliveryInfo!.RecipientEmail).MaximumLength(254).EmailAddress()
                 .When(x => !string.IsNullOrWhiteSpace(x.DeliveryInfo?.RecipientEmail)).WithMessage("Email khách hàng không hợp lệ");
             RuleFor(x => x.DeliveryInfo!.TaxOrCccd).MaximumLength(100);

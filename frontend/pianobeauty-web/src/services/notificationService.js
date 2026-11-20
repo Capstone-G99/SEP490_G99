@@ -64,7 +64,9 @@ export const notificationService = {
                     targetUserId: t.assignedStaffId,
                     targetUsername: t.assignedStaffUsername,
                     title: "Nhiệm vụ điều chuyển mới",
-                    desc: `Bạn nhận được nhiệm vụ điều chuyển đàn [${t.instrumentName || "Piano"} - Serial: ${t.serialNumber || "—"}] từ [${t.fromLocationLabel || "Chưa xác định"}] sang vị trí thanh lý [${t.toLocationLabel || "TL-3"}].`,
+                    desc: t.type === 'WAREHOUSE_ARRANGEMENT'
+                      ? `Bạn được giao sắp xếp ${t.moves?.length || 0} đàn. Mở nhiệm vụ để xem ô đi, ô đến và hạn hoàn thành.`
+                      : `Bạn nhận được nhiệm vụ điều chuyển đàn [${t.instrumentName || "Piano"} - Serial: ${t.serialNumber || "—"}] từ [${t.fromLocationLabel || "Chưa xác định"}] sang vị trí thanh lý [${t.toLocationLabel || "TL-3"}].`,
                     time: "Vừa xong",
                     isRead: false,
                     createdAt: t.assignedAt || new Date().toISOString(),
@@ -89,7 +91,8 @@ export const notificationService = {
                     targetUserId: t.assignedStaffId,
                     targetUsername: t.assignedStaffUsername,
                     title: "Nhiệm vụ điều chuyển đã bị hủy",
-                    desc: `Nhiệm vụ điều chuyển đàn [${t.instrumentName || "Piano"} - Serial: ${t.serialNumber || "—"}] đến [${t.toLocationLabel || "Khu vực Thanh Lý"}] đã được hủy. Bạn không cần thực hiện nhiệm vụ này.`,
+                    desc: t.type === 'WAREHOUSE_ARRANGEMENT' ? 'Nhiệm vụ sắp xếp kho đã được hủy.'
+                      : `Nhiệm vụ điều chuyển đàn [${t.instrumentName || "Piano"} - Serial: ${t.serialNumber || "—"}] đến [${t.toLocationLabel || "Khu vực Thanh Lý"}] đã được hủy. Bạn không cần thực hiện nhiệm vụ này.`,
                     time: "Vừa xong",
                     isRead: false,
                     createdAt: t.cancelledAt || new Date().toISOString(),

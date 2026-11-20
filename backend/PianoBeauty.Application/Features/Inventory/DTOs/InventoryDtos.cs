@@ -57,12 +57,14 @@ public class OutboundTransactionItemResultDto
 
 public class OutboundOrderSummaryDto
 {
+    public OutboundOrderPaymentDetailsDto? PaymentDetails { get; set; }
     public long? DispatchOrderId { get; set; }
     public string SalesChannel { get; set; } = "Unclassified";
     public bool IsLiquidation { get; set; }
     public long OutboundOrderId { get; set; }
     public string OrderCode { get; set; } = null!;
     public DateTime OutboundDate { get; set; }
+    public DateTime? ExpectedDeliveryDate { get; set; }
     public DateTime? IssuedAt { get; set; }
     public string Status { get; set; } = null!;
     public string? ReturnStatus { get; set; }
@@ -94,8 +96,20 @@ public class CreateOutboundOrderDto
 
 public class UpdateOutboundOrderDto
 {
+    private DateTime? expectedDeliveryDate;
+
     public string OrderCode { get; set; } = null!;
-    public DateTime OutboundDate { get; set; }
+    public DateTime? OutboundDate { get; set; }
+    public DateTime? ExpectedDeliveryDate
+    {
+        get => expectedDeliveryDate;
+        set
+        {
+            expectedDeliveryDate = value;
+            HasExpectedDeliveryDate = true;
+        }
+    }
+    internal bool HasExpectedDeliveryDate { get; private set; }
     public string Status { get; set; } = null!;
     public long? AssignedTo { get; set; }
     public long? TechnicianId { get; set; }
@@ -106,6 +120,7 @@ public class UpdateOutboundOrderDto
     public string? CustomerPhone { get; set; }
     public string? DeliveryAddress { get; set; }
     public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
+    public OutboundOrderPaymentDetailsDto? PaymentDetails { get; set; }
     public string? Notes { get; set; }
     public List<OutboundAccessoryItemDto>? Accessories { get; set; }
 }

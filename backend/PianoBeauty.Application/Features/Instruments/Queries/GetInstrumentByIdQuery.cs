@@ -36,6 +36,8 @@ public class GetInstrumentByIdQueryHandler : IRequestHandler<GetInstrumentByIdQu
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,
             SellingPrice = instrument.SellingPrice,
+            GroupSellingPrice = instrument.GroupSellingPrice,
+            SellingPriceOverride = instrument.SellingPriceOverride,
             Status = instrument.Status,
             LocationId = instrument.LocationId,
             LocationCode = instrument.Location?.LocationCode,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
 import {
@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
+import MobileSelect from "../../components/common/MobileSelect";
+import MobileDatePicker from "../../components/common/MobileDatePicker";
 import reportService from "../../api/reportService";
 import "./ReportManagement.css";
 
@@ -47,6 +49,7 @@ const periods = {
 };
 
 const stockColors = ["#7c3aed", "#a78bfa", "#38bdf8", "#22c55e", "#f59e0b", "#ef4444", "#cbd5e1"];
+const MOBILE_QUERY = '(max-width: 768px)';
 
 const fileSafeDate = (value) => value.replaceAll("/", "-");
 const toIsoDate = (value) => {
@@ -151,6 +154,14 @@ export default function ReportManagement() {
   }, [role, isOwner, navigate]);
 
   const [period, setPeriod] = useState("month");
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_QUERY);
+    const update = () => setIsMobile(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const initialToday = new Date();
   const [dateFrom, setDateFrom] = useState(fromIsoDate(isoLocalDate(new Date(initialToday.getFullYear(), initialToday.getMonth(), 1))));
   const [dateTo, setDateTo] = useState(fromIsoDate(isoLocalDate(initialToday)));
@@ -163,6 +174,8 @@ export default function ReportManagement() {
   const periodRef = useRef(null);
   const dateFromRef = useRef(null);
   const dateToRef = useRef(null);
+  const flowScrollRef = useRef(null);
+  const activityHeadingRef = useRef(null);
   const data = useMemo(() => period === "range"
     ? makeCustomReport(period, "", dateFrom, dateTo)
     : periods[period], [period, dateFrom, dateTo]);
@@ -176,6 +189,12 @@ export default function ReportManagement() {
   }, [period, dateFrom, dateTo]);
   const reportFlow = inventorySummary?.flow ?? [];
   const maxFlow = useMemo(() => Math.max(1, ...reportFlow.flatMap((item) => [item.inbound, item.outbound])), [reportFlow]);
+  const flowTickStep = Math.max(1, Math.ceil(maxFlow / 4));
+  const flowAxisMax = flowTickStep * 4;
+  const flowTicks = Array.from({ length: 5 }, (_, index) => ({
+    value: flowAxisMax - index * flowTickStep,
+    position: index * 25,
+  }));
   const stockGroups = useMemo(() => {
     const total = inventorySummary?.stockTotal ?? 0;
     return (inventorySummary?.stockComposition ?? []).map((item, index) => ({
@@ -203,9 +222,19 @@ export default function ReportManagement() {
       ...activityStatus(item.status),
     }));
   }, [inventorySummary]);
-  const activityPageSize = 10;
+  const activityPageSize = isMobile ? 3 : 10;
   const activityPageCount = Math.max(1, Math.ceil(filteredActivityRows.length / activityPageSize));
-  const activityRows = filteredActivityRows.slice((activityPage - 1) * activityPageSize, activityPage * activityPageSize);
+  const currentActivityPage = Math.min(activityPage, activityPageCount);
+  const activityStart = (currentActivityPage - 1) * activityPageSize;
+  const activityEnd = Math.min(activityStart + activityPageSize, filteredActivityRows.length);
+  const activityRows = filteredActivityRows.slice(activityStart, activityEnd);
+  const activityPages = Array.from({ length: activityPageCount }, (_, index) => index + 1)
+    .filter(page => page === 1 || page === activityPageCount || Math.abs(page - currentActivityPage) <= 1);
+  const changeActivityPage = (nextPage) => {
+    setActivityPage(nextPage);
+    activityHeadingRef.current?.scrollIntoView({ block: 'start' });
+    activityHeadingRef.current?.focus({ preventScroll: true });
+  };
   const selectedDateRange = useMemo(() => {
     if (period === "range") return { from: toIsoDate(dateFrom), to: toIsoDate(dateTo) };
     const today = new Date();
@@ -225,7 +254,10 @@ export default function ReportManagement() {
     return () => document.removeEventListener("mousedown", closeDropdown);
   }, []);
 
-  useEffect(() => { setActivityPage(1); }, [period, dateFrom, dateTo]);
+  useEffect(() => { setActivityPage(1); }, [period, dateFrom, dateTo, isMobile]);
+  useEffect(() => {
+    if (flowScrollRef.current) flowScrollRef.current.scrollLeft = 0;
+  }, [period, dateFrom, dateTo, inventorySummary]);
 
   useEffect(() => {
     if (role && !isOwner) return undefined;
@@ -285,7 +317,7 @@ export default function ReportManagement() {
     return null;
   }
 
-  return <div className="personnel-layout">
+  return <div className="personnel-layout report-page">
     <Sidebar />
     <main className="personnel-main">
       <Header />
@@ -298,19 +330,23 @@ export default function ReportManagement() {
           </div>
           <div className="report-header-actions">
             <div className="report-filter-field" ref={periodRef}>
-              <span>Kỳ báo cáo</span>
-              <button type="button" className={`report-period ${periodOpen ? "open" : ""}`} aria-haspopup="listbox" aria-expanded={periodOpen} onClick={() => setPeriodOpen((current) => !current)}>
+              <label htmlFor="report-period">Kỳ báo cáo</label>
+              {isMobile ? <MobileSelect id="report-period" label="Kỳ báo cáo" value={period} onChange={setPeriod} options={periodOptions} /> : <>
+              <button id="report-period" type="button" className={`report-period ${periodOpen ? "open" : ""}`} aria-haspopup="listbox" aria-expanded={periodOpen} onClick={() => setPeriodOpen((current) => !current)}>
                 <ChartNoAxesColumn size={16} /><span>{periodOptions.find((item) => item.value === period)?.label}</span><ChevronDown size={15} />
               </button>
               {periodOpen && <div className="report-period-menu" role="listbox">
                 {periodOptions.map((option) => <button type="button" role="option" aria-selected={period === option.value} className={period === option.value ? "active" : ""} key={option.value}
                   onClick={() => { setPeriod(option.value); setPeriodOpen(false); }}>{option.label}{period === option.value && <CheckCircle2 size={15} />}</button>)}
               </div>}
+              </>}
             </div>
             {period === "range" && <div className="report-date-range">
-              <div className="report-date-field"><span>Từ ngày</span><div className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateFromRef)} onKeyDown={(event) => handleDatePickerKey(event, dateFromRef)}><CalendarDays size={16} /><strong>{dateFrom || "dd/MM/yyyy"}</strong><input ref={dateFromRef} className="report-native-date" aria-label="Chọn từ ngày" type="date" value={toIsoDate(dateFrom)} max={toIsoDate(dateTo) || isoLocalDate(new Date())} onChange={(event) => setDateFrom(fromIsoDate(event.target.value))} /></div></div>
+              <div className="report-date-field"><label htmlFor="report-date-from">Từ ngày</label>{isMobile ? <MobileDatePicker id="report-date-from" label="Từ ngày" value={toIsoDate(dateFrom)} max={toIsoDate(dateTo) || isoLocalDate(new Date())}
+                onChange={value => setDateFrom(fromIsoDate(value))} /> : <div id="report-date-from" className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateFromRef)} onKeyDown={(event) => handleDatePickerKey(event, dateFromRef)}><CalendarDays size={16} /><strong>{dateFrom || "dd/MM/yyyy"}</strong><input ref={dateFromRef} className="report-native-date" aria-label="Chọn từ ngày" type="date" value={toIsoDate(dateFrom)} max={toIsoDate(dateTo) || isoLocalDate(new Date())} onChange={(event) => setDateFrom(fromIsoDate(event.target.value))} /></div>}</div>
               <span className="report-date-separator">–</span>
-              <div className="report-date-field"><span>Đến ngày</span><div className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateToRef)} onKeyDown={(event) => handleDatePickerKey(event, dateToRef)}><CalendarDays size={16} /><strong>{dateTo || "dd/MM/yyyy"}</strong><input ref={dateToRef} className="report-native-date" aria-label="Chọn đến ngày" type="date" value={toIsoDate(dateTo)} min={toIsoDate(dateFrom)} max={isoLocalDate(new Date())} onChange={(event) => setDateTo(fromIsoDate(event.target.value))} /></div></div>
+              <div className="report-date-field"><label htmlFor="report-date-to">Đến ngày</label>{isMobile ? <MobileDatePicker id="report-date-to" label="Đến ngày" value={toIsoDate(dateTo)} min={toIsoDate(dateFrom) || undefined} max={isoLocalDate(new Date())}
+                onChange={value => setDateTo(fromIsoDate(value))} /> : <div id="report-date-to" className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateToRef)} onKeyDown={(event) => handleDatePickerKey(event, dateToRef)}><CalendarDays size={16} /><strong>{dateTo || "dd/MM/yyyy"}</strong><input ref={dateToRef} className="report-native-date" aria-label="Chọn đến ngày" type="date" value={toIsoDate(dateTo)} min={toIsoDate(dateFrom)} max={isoLocalDate(new Date())} onChange={(event) => setDateTo(fromIsoDate(event.target.value))} /></div>}</div>
             </div>}
             <button className="report-export" onClick={exportReport}><Download size={17} />Xuất báo cáo</button>
           </div>
@@ -328,12 +364,18 @@ export default function ReportManagement() {
         <section className="report-main-grid">
           <article className="report-panel report-flow-panel">
             <div className="report-panel-head"><div><h2>Biến động nhập – xuất kho</h2><p>{period === "range" ? `Khoảng đã chọn được tổng hợp theo ${getRangeGrouping(dateFrom, dateTo)}` : `${reportLabel} · Dữ liệu nhập xuất thực tế`}</p></div><div className="report-chart-meta"><span className="report-chart-unit">Đơn vị: sản phẩm</span><div className="report-legend"><span><i className="inbound" />Số lượng nhập</span><span><i className="outbound" />Số lượng xuất</span></div></div></div>
-            <div className="report-chart">
-              <div className="report-y-axis"><span>{maxFlow}</span><span>{Math.round(maxFlow * .75)}</span><span>{Math.round(maxFlow * .5)}</span><span>{Math.round(maxFlow * .25)}</span><span>0</span></div>
-              <div className="report-bars">{reportFlow.map((item) => <div className="report-bar-group" key={item.label} title={`${item.label}: Nhập ${item.inbound}, Xuất ${item.outbound}`}>
-                <div className="report-bar-stack"><i className="report-bar inbound" style={{ height: `${item.inbound / maxFlow * 100}%` }} /><i className="report-bar outbound" style={{ height: `${item.outbound / maxFlow * 100}%` }} /></div><span>{item.label}</span>
+            {summaryLoading ? <div className="report-flow-state" role="status">Đang tải biểu đồ nhập – xuất kho…</div>
+              : !reportFlow.length ? <div className="report-flow-state" role="status">Chưa có dữ liệu nhập – xuất trong kỳ báo cáo.</div> : <>
+            <div className="report-chart" style={{ '--report-flow-count': reportFlow.length, '--report-grid-step': '25%' }}>
+              <div className="report-y-axis" aria-hidden="true">{flowTicks.map(tick => <span key={tick.value} style={{ top: `${tick.position}%` }}>{tick.value.toLocaleString('vi-VN')}</span>)}</div>
+              <div className="report-chart-scroll" ref={flowScrollRef} role="region" aria-label="Biểu đồ số lượng nhập và xuất kho, có thể cuộn ngang" tabIndex={0}>
+              <div className="report-bars">{reportFlow.map((item) => <div className="report-bar-group" key={item.label} role="img" aria-label={`${item.label}: Nhập ${item.inbound}, Xuất ${item.outbound}`} title={`${item.label}: Nhập ${item.inbound}, Xuất ${item.outbound}`}>
+                <div className="report-bar-stack"><i className="report-bar inbound" style={{ height: `${item.inbound / flowAxisMax * 100}%` }} /><i className="report-bar outbound" style={{ height: `${item.outbound / flowAxisMax * 100}%` }} /></div><span>{item.label}</span>
               </div>)}</div>
+              </div>
             </div>
+            {isMobile && reportFlow.length > 4 && <p className="report-chart-scroll-hint">Vuốt ngang biểu đồ để xem đầy đủ các mốc thời gian.</p>}
+            </>}
             <p className="report-chart-note"><strong>Cách tính:</strong> Nhập kho tính theo sản phẩm đã được tạo thực tế trong kho; xuất kho tính theo sản phẩm thuộc phiếu xuất đã hoàn tất trong kỳ.</p>
           </article>
 
@@ -347,16 +389,19 @@ export default function ReportManagement() {
 
         <section className="report-bottom-grid">
           <article className="report-panel report-activity">
-            <div className="report-panel-head"><div><h2>Hoạt động gần đây</h2><p>Cập nhật mới nhất trong hệ thống</p></div><button className="report-text-button">Xem tất cả</button></div>
-            <div className="report-table-wrap"><table><thead><tr><th>Mã phiếu</th><th>Loại nghiệp vụ</th><th>Nội dung</th><th>Thời gian</th><th>Trạng thái</th></tr></thead>
-              <tbody>{activityRows.length > 0 ? activityRows.map((row, index) => <tr key={`${row.type}-${row.code}-${index}`}><td><strong>{row.code}</strong></td><td>{row.type}</td><td>{row.object}</td><td>{row.time}</td><td><span className={`report-status ${row.tone}`}>{row.label}</span></td></tr>) : <tr><td className="report-table-empty" colSpan="5">Không có hoạt động trong kỳ báo cáo đã chọn.</td></tr>}</tbody>
+            <div className="report-panel-head"><div><h2 ref={activityHeadingRef} tabIndex={-1}>Hoạt động gần đây</h2><p>Cập nhật mới nhất trong hệ thống</p></div><button className="report-text-button">Xem tất cả</button></div>
+            <div className="report-table-wrap" id="report-recent-activities"><table role="table" aria-label="Hoạt động gần đây"><thead role="rowgroup"><tr role="row"><th scope="col">Mã phiếu</th><th scope="col">Loại nghiệp vụ</th><th scope="col">Nội dung</th><th scope="col">Thời gian</th><th scope="col">Trạng thái</th></tr></thead>
+              <tbody role="rowgroup">{activityRows.length > 0 ? activityRows.map((row, index) => <tr role="row" className="report-activity-row" key={`${row.type}-${row.code}-${index}`}><td role="cell" data-label="Mã phiếu"><strong>{row.code}</strong></td><td role="cell" data-label="Loại nghiệp vụ">{row.type}</td><td role="cell" data-label="Nội dung">{row.object}</td><td role="cell" data-label="Thời gian">{row.time}</td><td role="cell" data-label="Trạng thái"><span className={`report-status ${row.tone}`}>{row.label}</span></td></tr>) : <tr role="row"><td role="cell" className="report-table-empty" colSpan="5">Không có hoạt động trong kỳ báo cáo đã chọn.</td></tr>}</tbody>
             </table></div>
-            <div className="report-pagination">
-              <span>{filteredActivityRows.length > 0 ? `Hiển thị ${(activityPage - 1) * activityPageSize + 1}–${Math.min(activityPage * activityPageSize, filteredActivityRows.length)} trong ${filteredActivityRows.length} hoạt động` : "0 hoạt động"}</span>
-              {filteredActivityRows.length > 0 && <div><button type="button" aria-label="Trang trước" disabled={activityPage === 1} onClick={() => setActivityPage((page) => page - 1)}><ChevronLeft size={15} /></button>
-                {Array.from({ length: activityPageCount }, (_, index) => index + 1).map((page) => <button type="button" className={activityPage === page ? "active" : ""} aria-current={activityPage === page ? "page" : undefined} key={page} onClick={() => setActivityPage(page)}>{page}</button>)}
-                <button type="button" aria-label="Trang sau" disabled={activityPage === activityPageCount} onClick={() => setActivityPage((page) => page + 1)}><ChevronRight size={15} /></button></div>}
-            </div>
+            <nav className="report-pagination" aria-label="Phân trang hoạt động gần đây">
+              <span role="status">{filteredActivityRows.length > 0 ? `Hiển thị ${activityStart + 1}–${activityEnd} / ${filteredActivityRows.length} hoạt động · Trang ${currentActivityPage} / ${activityPageCount}` : "0 hoạt động"}</span>
+              {filteredActivityRows.length > 0 && <div><button type="button" aria-label="Trang hoạt động trước" aria-controls="report-recent-activities" disabled={currentActivityPage === 1} onClick={() => changeActivityPage(currentActivityPage - 1)}><ChevronLeft size={15} /></button>
+                {activityPages.map((page, index) => <Fragment key={page}>
+                  {index > 0 && page > activityPages[index - 1] + 1 && <span className="report-pagination-gap" aria-hidden="true">…</span>}
+                  <button type="button" aria-label={`Trang hoạt động ${page}`} aria-controls="report-recent-activities" className={currentActivityPage === page ? "active" : ""} aria-current={currentActivityPage === page ? "page" : undefined} onClick={() => changeActivityPage(page)}>{page}</button>
+                </Fragment>)}
+                <button type="button" aria-label="Trang hoạt động sau" aria-controls="report-recent-activities" disabled={currentActivityPage === activityPageCount} onClick={() => changeActivityPage(currentActivityPage + 1)}><ChevronRight size={15} /></button></div>}
+            </nav>
           </article>
         </section>
       </div>

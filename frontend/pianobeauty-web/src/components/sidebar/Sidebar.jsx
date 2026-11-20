@@ -52,6 +52,7 @@ const warehouseManagementChildren = [
 const warehouseStaffTransferChildren = [
   { label: "Nhiệm vụ điều chuyển", path: "/staff/transfer-tasks" },
 ];
+const arrangementManagementItem = { label: "Sắp xếp kho", path: "/warehouse-management/locations", icon: Warehouse };
 
 const ownerOutboundOrderChildren = [
   { label: "Danh sách đơn xuất kho", path: "/outbound-orders?tab=orders" },
@@ -164,7 +165,7 @@ const menuByRole = {
   ],
 
   // Manager quản lý nghiệp vụ kho: KHÔNG có quyền truy cập các danh mục quản lý của Owner/Admin
-  MANAGER: [],
+  MANAGER: [arrangementManagementItem],
 
   STAFF: [
     {
@@ -207,7 +208,7 @@ const menuByRole = {
 };
 
 menuByRole.OWNER = menuByRole.BUSINESS_OWNER;
-menuByRole.WAREHOUSE_MANAGER = menuByRole.ADMIN;
+menuByRole.WAREHOUSE_MANAGER = [...menuByRole.ADMIN, arrangementManagementItem];
 menuByRole.WAREHOUSE_STAFF = menuByRole.STAFF;
 menuByRole.ACCOUNTANT = [
   { label: "Kế toán", path: "/accounting", icon: ChartNoAxesColumn },

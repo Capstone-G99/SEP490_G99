@@ -53,4 +53,5 @@
 }
 .sc-mobile-status-option.is-active { background: #f1f5f9; }
 .sc-mobile-status-option[aria-selected="true"] { background: #eef2ff; color: #4f46e5; font-weight: 600; }
+.sc-mobile-status-option[aria-disabled="true"] { color: #667085; cursor: not-allowed; }
 .sc-mobile-status-option > svg { flex-shrink: 0; }

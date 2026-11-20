@@ -2,24 +2,27 @@ import { useState, useEffect, useRef, useId } from "react";
 import { ChevronDown, Check } from "lucide-react";
 import "./MobileSelect.css";
 
-export default function MobileSelect({ value, onChange, options, label, id }) {
-  const selectedIndex = Math.max(0, options.findIndex(option => option.value === value));
+export default function MobileSelect({ value, onChange, options, label, id, disabled = false, triggerClassName = '', placeholder }) {
+  const matchingIndex = options.findIndex(option => option.value === value);
+  const selectedIndex = matchingIndex < 0 && !placeholder ? 0 : matchingIndex;
+  const displayLabel = options[selectedIndex]?.label || placeholder || "—";
+  const initialActiveIndex = Math.max(0, selectedIndex);
   const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(selectedIndex);
+  const [activeIndex, setActiveIndex] = useState(initialActiveIndex);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
   const listRef = useRef(null);
   const menuId = useId();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || disabled) return;
     listRef.current?.focus();
     const closeOutside = event => {
       if (!rootRef.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [open]);
+  }, [open, disabled]);
 
   useEffect(() => {
     if (!open) return;
@@ -33,9 +36,19 @@ export default function MobileSelect({ value, onChange, options, label, id }) {
   }, [activeIndex, open]);
 
   const choose = index => {
-    onChange(options[index].value);
+    const option = options[index];
+    if (!option || option.disabled) return;
+    onChange(option.value);
     setOpen(false);
     triggerRef.current?.focus();
+  };
+
+  const nextEnabledIndex = (start, direction) => {
+    for (let step = 1; step <= options.length; step++) {
+      const index = (start + direction * step + options.length) % options.length;
+      if (!options[index].disabled) return index;
+    }
+    return activeIndex;
   };
 
   return (
@@ -45,24 +58,25 @@ export default function MobileSelect({ value, onChange, options, label, id }) {
       <button
         id={id}
         type="button"
+        disabled={disabled}
         ref={triggerRef}
-        className="sc-status-filter sc-mobile-status-trigger"
-        aria-label={`${label}: ${options[selectedIndex]?.label || "—"}`}
+        className={`sc-status-filter sc-mobile-status-trigger ${triggerClassName}`}
+        aria-label={`${label}: ${displayLabel}`}
         aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => { setActiveIndex(selectedIndex); setOpen(!open); }}
+        aria-expanded={open && !disabled}
+        aria-controls={open && !disabled ? menuId : undefined}
+        onClick={() => { setActiveIndex(initialActiveIndex); setOpen(!open); }}
         onKeyDown={event => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            setActiveIndex(selectedIndex);
+            setActiveIndex(initialActiveIndex);
             setOpen(true);
           }
         }}
       >
-        <span>{options[selectedIndex]?.label || "—"}</span><ChevronDown size={16} aria-hidden="true" />
+        <span>{displayLabel}</span><ChevronDown size={16} aria-hidden="true" />
       </button>
-      {open && (
+      {open && !disabled && (
         <div
           id={menuId}
           className="sc-mobile-status-menu"
@@ -73,10 +87,10 @@ export default function MobileSelect({ value, onChange, options, label, id }) {
           ref={listRef}
           onKeyDown={event => {
             if (["ArrowDown", "ArrowUp", "Home", "End", "Enter", " ", "Escape"].includes(event.key)) event.preventDefault();
-            if (event.key === "ArrowDown") setActiveIndex(index => (index + 1) % options.length);
-            if (event.key === "ArrowUp") setActiveIndex(index => (index + options.length - 1) % options.length);
-            if (event.key === "Home") setActiveIndex(0);
-            if (event.key === "End") setActiveIndex(options.length - 1);
+            if (event.key === "ArrowDown") setActiveIndex(index => nextEnabledIndex(index, 1));
+            if (event.key === "ArrowUp") setActiveIndex(index => nextEnabledIndex(index, -1));
+            if (event.key === "Home") setActiveIndex(nextEnabledIndex(-1, 1));
+            if (event.key === "End") setActiveIndex(nextEnabledIndex(0, -1));
             if (event.key === "Enter" || event.key === " ") choose(activeIndex);
             if (event.key === "Escape") { setOpen(false); triggerRef.current?.focus(); }
           }}
@@ -87,10 +101,11 @@ export default function MobileSelect({ value, onChange, options, label, id }) {
               id={`${menuId}-${index}`}
               role="option"
               aria-selected={option.value === value}
+              aria-disabled={option.disabled || undefined}
               className={`sc-mobile-status-option ${index === activeIndex ? "is-active" : ""}`}
               onMouseDown={event => event.preventDefault()}
               onClick={() => choose(index)}
-              onPointerMove={event => { if (event.pointerType === "mouse") setActiveIndex(index); }}
+              onPointerMove={event => { if (event.pointerType === "mouse" && !option.disabled) setActiveIndex(index); }}
             >
               <span>{option.label}</span>{option.value === value && <Check size={16} aria-hidden="true" />}
             </div>

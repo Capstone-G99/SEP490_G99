@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   AlertCircle,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  CreditCard,
   FileText,
   Filter,
   Info,
@@ -24,7 +27,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { businessGet } from '../../api/businessService';
+import { businessGet, money } from '../../api/businessService';
 import { brandService, instrumentModelService, warehouseLocationService } from '../../api/masterDataService';
 import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
@@ -33,9 +36,33 @@ import { apiErrorMessage } from '../../api/apiError';
 import { getCurrentUser } from '../../api/authService';
 import { notificationService } from '../../services/notificationService';
 import { normalizeVietnamPhone } from '../../services/phoneValidation';
+import MobileDatePicker from '../../components/common/MobileDatePicker';
+import MobileSelect from '../../components/common/MobileSelect';
+import DeliveryAddressPicker from '../../components/common/DeliveryAddressPicker';
 import './CreateHandoverModal.css';
 
 const PICKER_PAGE_SIZE = 10;
+const MOBILE_HANDOVER_VIEWPORT = '(max-width: 760px)';
+
+function HandoverInfoSection({ id, title, icon: Icon, isMobile, collapsed, onToggle, onReveal, children }) {
+  const isCollapsed = isMobile && collapsed;
+  return <section className={`handover-section-card ${isCollapsed ? 'is-collapsed' : ''}`} aria-labelledby={`${id}-title`}
+    onInvalidCapture={() => {
+      // Reveal required fields before the browser focuses an invalid control.
+      if (isCollapsed) flushSync(onReveal);
+    }}>
+    <div className="handover-section-header">
+      <Icon size={16} aria-hidden="true" />
+      <span id={`${id}-title`}>{title}</span>
+      {isMobile && <button type="button" className="handover-section-toggle" onClick={onToggle}
+        aria-expanded={!isCollapsed} aria-controls={`${id}-content`} aria-label={`${isCollapsed ? 'Mở rộng' : 'Thu gọn'} ${title.toLowerCase()}`}>
+        {isCollapsed ? 'Mở rộng' : 'Thu gọn'}<ChevronDown size={16} className={isCollapsed ? '' : 'is-expanded'} aria-hidden="true" />
+      </button>}
+    </div>
+    <div id={`${id}-content`} className="handover-section-content" hidden={isCollapsed}>{children}</div>
+  </section>;
+}
+
 function AccessoryQuantityControl({ entry, onChange, controlId }) {
   const stock = Number(entry.accessory.stockQuantity || 0);
   const quantity = Number(entry.quantity);
@@ -64,7 +91,15 @@ function AccessoryQuantityControl({ entry, onChange, controlId }) {
   );
 }
 
-const EMPTY_DELIVERY_INFO = { carrierName: '', taxOrCccd: '', companyName: '', recipientEmail: '', deliveryNotes: '' };
+const EMPTY_DELIVERY_INFO = { carrierName: '', taxOrCccd: '', companyName: '', recipientEmail: '', deliveryNotes: '', latitude: null, longitude: null, geocodedAddress: null, addressDetails: null };
+const EMPTY_PAYMENT_DETAILS = { customerBankAccountNumber: '', customerBankName: '', paymentMethod: 'Cash', taxRate: '', discountRate: '' };
+const PAYMENT_METHOD_OPTIONS = [{ value: 'Cash', label: 'Tiền mặt' }, { value: 'BankTransfer', label: 'Chuyển khoản' }];
+const parsePercentage = (value) => {
+  const normalized = String(value).trim().replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
+  const percentage = Number(normalized);
+  return percentage <= 100 ? percentage : null;
+};
 const localToday = () => {
   const value = new Date();
   return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -84,7 +119,26 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState('');
   const [notes, setNotes] = useState('');
   const [deliveryInfo, setDeliveryInfo] = useState({ ...EMPTY_DELIVERY_INFO });
+  const [paymentDetails, setPaymentDetails] = useState({ ...EMPTY_PAYMENT_DETAILS });
+  const updatePaymentField = (field, value) => setPaymentDetails(previous => ({ ...previous, [field]: value }));
   const updateDeliveryField = (field, value) => setDeliveryInfo(previous => ({ ...previous, [field]: value }));
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_HANDOVER_VIEWPORT).matches);
+  const [customerCollapsed, setCustomerCollapsed] = useState(false);
+  const [deliveryCollapsed, setDeliveryCollapsed] = useState(false);
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_HANDOVER_VIEWPORT);
+    const update = () => setIsMobile(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [isOpen]);
 
   const [stockInstruments, setStockInstruments] = useState([]);
   const [models, setModels] = useState([]);
@@ -130,10 +184,13 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
     setExpectedDeliveryDate('');
     setNotes('');
     setDeliveryInfo({ ...EMPTY_DELIVERY_INFO });
+    setPaymentDetails({ ...EMPTY_PAYMENT_DETAILS });
     setSearch('');
     setConditionFilter('all');
     setBrandFilter('all');
     setPickerPage(1);
+    setCustomerCollapsed(false);
+    setDeliveryCollapsed(false);
 
     Promise.all([
       businessGet('business-inventory/instrument-groups')
@@ -144,7 +201,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               condition: g.condition,
               modelId: g.modelId,
               receivedDate: i.receivedAt,
-              sellingPrice: g.sellingPrice || i.sellingPrice || 0,
+              sellingPrice: i.sellingPrice ?? g.sellingPrice ?? null,
             }))
           )
         )
@@ -179,7 +236,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
             'pendinginspection', 'chờ kiểm định',
             'under-repair', 'under_repair', 'đang sửa chữa', 'in-repair', 'in_repair'
           ];
-          return !excluded.includes(st);
+          return item.sellingPrice != null && !excluded.includes(st);
         });
 
         // Deduplicate by instrumentId
@@ -213,9 +270,16 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
           setCustomerPhone(handoverDetail.customerPhone || '');
           setDeliveryAddress(handoverDetail.deliveryAddress || '');
           setSalesChannel(handoverDetail.salesChannel || 'Retail');
-          setExpectedDeliveryDate((handoverDetail.outboundDate || handoverDetail.expectedDeliveryDate)?.slice(0, 10) || '');
+          setExpectedDeliveryDate(handoverDetail.expectedDeliveryDate?.slice(0, 10) || '');
           setNotes(handoverDetail.notes || '');
           setDeliveryInfo({ ...EMPTY_DELIVERY_INFO, ...handoverDetail.deliveryInfo });
+          setPaymentDetails({ ...EMPTY_PAYMENT_DETAILS, ...handoverDetail.paymentDetails,
+            customerBankAccountNumber: handoverDetail.paymentDetails?.customerBankAccountNumber || '',
+            customerBankName: handoverDetail.paymentDetails?.customerBankName || '',
+            paymentMethod: handoverDetail.paymentDetails?.paymentMethod || 'Cash',
+            taxRate: handoverDetail.paymentDetails?.taxRate == null ? '' : String(handoverDetail.paymentDetails.taxRate),
+            discountRate: handoverDetail.paymentDetails?.discountRate == null ? '' : String(handoverDetail.paymentDetails.discountRate),
+          });
 
           const instrumentSelections = new Map();
           const currentInstruments = [];
@@ -238,7 +302,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               notes: item.notes || '',
             });
           });
-          setStockInstruments([...currentInstruments, ...deduped].filter((item, index, list) =>
+          setStockInstruments([...currentInstruments, ...deduped].filter(item => item.sellingPrice != null).filter((item, index, list) =>
             list.findIndex(candidate => Number(candidate.instrumentId) === Number(item.instrumentId)) === index));
           setSelectedItems(instrumentSelections);
 
@@ -303,10 +367,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
 
   const getLocationDisplay = (item) => {
     const loc = locations.find((l) => Number(l.locationId) === Number(item.locationId));
-    const locCode = loc?.locationCode || item.locationCode;
-    const locName = loc?.locationName || item.locationName;
-    if (!locCode && !locName) return 'Chưa xếp ô kệ';
-    return locCode ? `${locCode}${locName ? ` - ${locName}` : ''}` : locName;
+    return loc?.locationName || item.locationName || 'Chưa xếp ô kệ';
   };
 
   const getBrandName = (modelId) => {
@@ -487,20 +548,39 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
     if (submitting || pendingSelection.current) return;
 
     if (!customerName.trim()) {
+      setCustomerCollapsed(false);
       return setError('Vui lòng nhập họ và tên khách hàng.');
     }
     if (!customerPhone.trim()) {
+      setCustomerCollapsed(false);
       return setError('Vui lòng nhập số điện thoại khách hàng.');
     }
     const normalizedCustomerPhone = normalizeVietnamPhone(customerPhone);
     if (!normalizedCustomerPhone) {
+      setCustomerCollapsed(false);
       return setError('Số điện thoại không hợp lệ. Vui lòng nhập 10 chữ số, bắt đầu bằng 0 (ví dụ: 0912345678).');
     }
     if (!deliveryAddress.trim()) {
+      setDeliveryCollapsed(false);
       return setError('Vui lòng nhập địa chỉ giao hàng.');
     }
     if (expectedDeliveryDate && expectedDeliveryDate < localToday()) {
+      setDeliveryCollapsed(false);
       return setError('Ngày hẹn giao dự kiến không được là ngày trong quá khứ.');
+    }
+    if (!PAYMENT_METHOD_OPTIONS.some(option => option.value === paymentDetails.paymentMethod)) {
+      setDeliveryCollapsed(false);
+      return setError('Vui lòng chọn phương thức thanh toán.');
+    }
+    const taxRate = parsePercentage(paymentDetails.taxRate);
+    if (taxRate === null) {
+      setDeliveryCollapsed(false);
+      return setError('Thuế suất là bắt buộc, từ 0 đến 100%, có tối đa 2 chữ số thập phân.');
+    }
+    const discountRate = parsePercentage(paymentDetails.discountRate);
+    if (String(paymentDetails.discountRate).trim() && discountRate === null) {
+      setDeliveryCollapsed(false);
+      return setError('Tỷ lệ chiết khấu phải từ 0 đến 100%, có tối đa 2 chữ số thập phân.');
     }
     if (selectedList.length === 0 && selectedAccessoryList.length === 0) {
       return setError('Đơn xuất hàng phải có ít nhất 1 sản phẩm.');
@@ -520,6 +600,13 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
         customerPhone: normalizedCustomerPhone,
         deliveryAddress: deliveryAddress.trim() || null,
         deliveryInfo: Object.fromEntries(Object.entries(deliveryInfo).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value])),
+        paymentDetails: {
+          customerBankAccountNumber: paymentDetails.customerBankAccountNumber.trim(),
+          customerBankName: paymentDetails.customerBankName.trim(),
+          paymentMethod: paymentDetails.paymentMethod,
+          taxRate,
+          discountRate,
+        },
         salesChannel: salesChannel.trim() || 'Retail',
         expectedDeliveryDate: expectedDeliveryDate ? new Date(expectedDeliveryDate).toISOString() : null,
         notes: notes.trim() || null,
@@ -535,7 +622,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
       const result = isEditing
         ? await outboundOrderService.update(editingOutboundOrderId, {
             orderCode: initialHandover?.outboundOrderCode || initialHandover?.handoverCode,
-            outboundDate: payload.expectedDeliveryDate || new Date().toISOString(),
+            expectedDeliveryDate: payload.expectedDeliveryDate,
             status: initialHandover?.outboundStatus || ({
               PENDING: 'PendingReview', WAITING_PICKING: 'Assigned', OUTBOUND_CREATED: 'Assigned', PICKING: 'Picking',
               INSPECTED: 'Inspected', PENDING_DISPATCH: 'PendingDispatch', CANCELLED: 'Cancelled', COMPLETED: 'Completed',
@@ -546,6 +633,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
             customerPhone: payload.customerPhone,
             deliveryAddress: payload.deliveryAddress,
             deliveryInfo: payload.deliveryInfo,
+            paymentDetails: payload.paymentDetails,
             notes: payload.notes,
             accessories: payload.items.filter(item => item.accessoryId).map(item => ({
               accessoryId: item.accessoryId, quantity: item.quantity, salePrice: item.salePrice, notes: item.notes,
@@ -606,12 +694,13 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
         className="handover-modal-window"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="handover-modal-title"
         onMouseDown={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <header className="handover-modal-header">
           <div className="handover-header-title-wrap">
-            <h2 className="handover-header-title">
+            <h2 id="handover-modal-title" className="handover-header-title">
               <PackageOpen size={22} style={{ color: '#7c3aed' }} />
               {isEditing ? 'Cập nhật đơn xuất hàng' : 'Tạo đơn xuất hàng'}
             </h2>
@@ -634,11 +723,9 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
             {/* Left Column: Customer & Delivery Info */}
             <div className="handover-col-left">
               {/* Customer Information Card */}
-              <div className="handover-section-card">
-                <div className="handover-section-header">
-                  <User size={16} />
-                  <span>Thông tin khách hàng & Giao hàng</span>
-                </div>
+              <HandoverInfoSection id="handover-customer" title="Thông tin khách hàng" icon={User}
+                isMobile={isMobile} collapsed={customerCollapsed} onToggle={() => setCustomerCollapsed(value => !value)}
+                onReveal={() => setCustomerCollapsed(false)}>
                 <div className="handover-input-grid">
                   <label className="handover-field-label">
                     <span>Họ và tên khách hàng <b>*</b></span>
@@ -698,7 +785,50 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                     </div>
                   </label>
 
-                  <div className="handover-form-group-heading"><Truck size={15} /> Thông tin giao hàng</div>
+                  <label className="handover-field-label">
+                    <span>Số tài khoản khách hàng</span>
+                    <div className="handover-input-wrapper"><CreditCard size={15} className="handover-input-icon" />
+                      <input type="text" maxLength={100} value={paymentDetails.customerBankAccountNumber}
+                        onChange={event => updatePaymentField('customerBankAccountNumber', event.target.value)} placeholder="Nhập số tài khoản" />
+                    </div>
+                  </label>
+                  <label className="handover-field-label">
+                    <span>Tên ngân hàng khách hàng</span>
+                    <div className="handover-input-wrapper"><Building size={15} className="handover-input-icon" />
+                      <input maxLength={255} value={paymentDetails.customerBankName}
+                        onChange={event => updatePaymentField('customerBankName', event.target.value)} placeholder="Nhập tên ngân hàng" />
+                    </div>
+                  </label>
+
+                </div>
+              </HandoverInfoSection>
+
+              <HandoverInfoSection id="handover-delivery" title="Thông tin giao hàng" icon={Truck}
+                isMobile={isMobile} collapsed={deliveryCollapsed} onToggle={() => setDeliveryCollapsed(value => !value)}
+                onReveal={() => setDeliveryCollapsed(false)}>
+                <div className="handover-input-grid">
+
+                  <div className="handover-field-label handover-payment-method">
+                    <label htmlFor="handover-payment-method">Phương thức thanh toán <b>*</b></label>
+                    {isMobile ? <MobileSelect id="handover-payment-method" label="Phương thức thanh toán" value={paymentDetails.paymentMethod}
+                      options={PAYMENT_METHOD_OPTIONS} onChange={value => updatePaymentField('paymentMethod', value)} />
+                      : <div className="handover-input-wrapper"><CreditCard size={15} className="handover-input-icon" />
+                        <select id="handover-payment-method" value={paymentDetails.paymentMethod} required
+                          onChange={event => updatePaymentField('paymentMethod', event.target.value)}>
+                          {PAYMENT_METHOD_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                      </div>}
+                  </div>
+                  <label className="handover-field-label">
+                    <span>Thuế suất (%) <b>*</b></span>
+                    <input className="handover-percentage-input" type="text" inputMode="decimal" required
+                      value={paymentDetails.taxRate} onChange={event => updatePaymentField('taxRate', event.target.value)} placeholder="Ví dụ: 0, 8 hoặc 10" />
+                  </label>
+                  <label className="handover-field-label handover-field-wide">
+                    <span>Tỷ lệ chiết khấu (%)</span>
+                    <input className="handover-percentage-input" type="number" inputMode="decimal" min="0" max="100" step="0.01"
+                      value={paymentDetails.discountRate} onChange={event => updatePaymentField('discountRate', event.target.value)} placeholder="Để trống nếu không chiết khấu" />
+                  </label>
 
                   <label className="handover-field-label">
                     <span>Kênh bán hàng</span>
@@ -714,32 +844,28 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                     </div>
                   </label>
 
-                  <label className="handover-field-label">
-                    <span>Ngày hẹn giao dự kiến</span>
-                    <div className="handover-input-wrapper">
+                  <div className="handover-field-label">
+                    <label htmlFor="handover-delivery-date">Ngày hẹn giao dự kiến</label>
+                    {isMobile ? <MobileDatePicker id="handover-delivery-date" label="Ngày hẹn giao dự kiến"
+                      value={expectedDeliveryDate} onChange={setExpectedDeliveryDate} min={localToday()} clearLabel="Xóa ngày hẹn" />
+                      : <div className="handover-input-wrapper">
                       <Calendar size={15} className="handover-input-icon" />
                       <input
+                        id="handover-delivery-date"
                         type="date"
                         min={localToday()}
                         value={expectedDeliveryDate}
                         onChange={(e) => setExpectedDeliveryDate(e.target.value)}
                       />
-                    </div>
-                  </label>
+                    </div>}
+                  </div>
 
-                  <label className="handover-field-label handover-field-wide">
-                    <span>Địa chỉ giao hàng <b>*</b></span>
-                    <div className="handover-input-wrapper">
-                      <MapPin size={15} className="handover-input-icon" style={{ top: '12px' }} />
-                      <textarea
-                        value={deliveryAddress}
-                        onChange={(e) => setDeliveryAddress(e.target.value)}
-                        placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành..."
-                        rows={2}
-                        required
-                      />
-                    </div>
-                  </label>
+                  <DeliveryAddressPicker value={deliveryAddress} disabled={submitting}
+                    location={{ latitude: deliveryInfo.latitude, longitude: deliveryInfo.longitude, geocodedAddress: deliveryInfo.geocodedAddress, addressDetails: deliveryInfo.addressDetails }}
+                    onChange={result => {
+                      setDeliveryAddress(result.address);
+                      setDeliveryInfo(previous => ({ ...previous, latitude: result.latitude, longitude: result.longitude, geocodedAddress: result.geocodedAddress, addressDetails: result.addressDetails }));
+                    }} />
 
                   <label className="handover-field-label handover-field-wide">
                     <span>Ghi chú giao hàng</span>
@@ -751,7 +877,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                   </label>
                   <div className="handover-form-group-heading"><FileText size={15} /> Ghi chú nội bộ</div>
                   <label className="handover-field-label handover-field-wide">
-                    <span>Ghi chú từ Sale Staff gửi Owner & Kho</span>
+                    <span>Ghi chú từ nhân viên bán hàng gửi chủ doanh nghiệp và bộ phận kho</span>
                     <div className="handover-input-wrapper">
                       <FileText size={15} className="handover-input-icon" style={{ top: '12px' }} />
                       <textarea
@@ -763,7 +889,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                     </div>
                   </label>
                 </div>
-              </div>
+              </HandoverInfoSection>
 
               {/* Live Summary Card */}
               <div className="handover-summary-box">
@@ -805,7 +931,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
             <div className="handover-col-right">
               {/* Filter Toolbar */}
               <div className="handover-filter-toolbar">
-                <div className="handover-pills-row">
+                <div className="handover-pills-row handover-product-tabs">
                   <button type="button" className={`handover-pill-btn ${pickerType === 'INSTRUMENT' ? 'active' : ''}`} onClick={() => setPickerType('INSTRUMENT')}>Đàn piano ({stockInstruments.length})</button>
                   <button type="button" className={`handover-pill-btn ${pickerType === 'ACCESSORY' ? 'active' : ''}`} onClick={() => setPickerType('ACCESSORY')}>Phụ kiện ({accessories.length})</button>
                 </div>
@@ -831,7 +957,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                 </div>
 
                 {/* Condition Pills */}
-                {pickerType === 'INSTRUMENT' && <div className="handover-pills-row">
+                {pickerType === 'INSTRUMENT' && <div className="handover-pills-row handover-condition-filters">
                   <button
                     type="button"
                     className={`handover-pill-btn ${conditionFilter === 'all' ? 'active' : ''}`}
@@ -949,6 +1075,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                               </span>
                             </div>
 
+                            <div className="handover-selling-price"><span>Giá bán</span><strong>{money(item.sellingPrice)}</strong></div>
+
                           </div>
                         </div>
                       );
@@ -986,6 +1114,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                           <div className="handover-selection-info">
                             <strong>{m?.modelName || `Model #${entry.instrument.modelId}`}</strong>
                             <small>Serial: {entry.instrument.serialNumber || '—'}</small>
+                            <span className="handover-selected-price">Giá bán: <b>{money(entry.salePrice)}</b></span>
                           </div>
                           <button
                             type="button"
@@ -1030,6 +1159,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
           <footer className="handover-modal-footer">
             <div className="handover-footer-summary">
               <span>Đã chọn: <strong>{selectedList.length} đàn · {selectedAccessoryList.reduce((sum, item) => sum + Number(item.quantity || 0), 0)} phụ kiện</strong></span>
+              {selectedList.length === 0 && selectedAccessoryList.length === 0 &&
+                <small id="handover-selection-hint">Chọn ít nhất 1 sản phẩm để tạo đơn.</small>}
             </div>
 
             <div className="handover-footer-actions">
@@ -1043,16 +1174,14 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               </button>
               <button
                 type="submit"
-                className={`handover-btn-primary ${selectedList.length === 0 && selectedAccessoryList.length === 0 ? 'missing-instrument' : ''}`}
+                className="handover-btn-primary"
+                aria-describedby={selectedList.length === 0 && selectedAccessoryList.length === 0 ? 'handover-selection-hint' : undefined}
                 disabled={submitting || selectionBusy || !deliveryAddress.trim() || Boolean(phoneValidationError) || hasInvalidAccessoryQuantity || (selectedList.length === 0 && selectedAccessoryList.length === 0)}
               >
                 <Send size={15} />
                 <span>
-                  {selectedList.length === 0 && selectedAccessoryList.length === 0
-                    ? 'Đơn xuất hàng cần ít nhất 1 sản phẩm'
-                    : (submitting
-                      ? (isEditing ? 'Đang lưu thay đổi...' : 'Đang gửi đơn xuất hàng...')
-                      : (isEditing ? 'Lưu thay đổi và báo Owner' : 'Gửi danh sách sản phẩm cho Owner'))}
+                  {submitting ? (isEditing ? 'Đang lưu...' : 'Đang gửi...')
+                    : (isEditing ? 'Lưu thay đổi' : 'Gửi đơn xuất hàng')}
                 </span>
               </button>
             </div>

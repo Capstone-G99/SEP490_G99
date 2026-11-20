@@ -341,6 +341,34 @@
   outline: none;
 }
 
+@media (max-width: 768px) {
+  .inventory-audit-page .stocktake-manager .filter-selects { min-width: 0; }
+  .inventory-audit-page .stocktake-manager .filter-selects .sc-mobile-status-trigger {
+    min-height: 48px;
+    border-color: var(--stocktake-border);
+    font-size: 16px;
+    font-weight: 550;
+  }
+  .inventory-audit-page .stocktake-manager .filter-selects .sc-mobile-status-trigger[aria-expanded="true"] {
+    border-color: var(--stocktake-primary);
+  }
+  .inventory-audit-page .stocktake-manager .filter-selects .sc-mobile-status-menu {
+    position: static;
+    width: 100%;
+    margin-top: 6px;
+  }
+  .inventory-audit-page .stocktake-manager .filter-selects .sc-mobile-status-trigger:focus-visible,
+  .inventory-audit-page .stocktake-manager .filter-selects .sc-mobile-status-menu:focus-visible {
+    outline: 2px solid var(--stocktake-primary);
+    outline-offset: 2px;
+  }
+  .inventory-audit-page .stocktake-manager .filter-selects .sc-mobile-status-option > span { min-width: 0; }
+  .inventory-audit-page .stocktake-manager .filter-selects .sc-mobile-status-option[aria-selected="true"] {
+    color: var(--stocktake-primary-dark);
+    background: var(--stocktake-primary-light);
+  }
+}
+
 /* TABLE */
 .stocktake-table-card {
   background: #ffffff;
@@ -1202,6 +1230,12 @@
 .audit-result-filters button span { padding: 1px 6px; border-radius: 4px; background: #f1f5f9; font-size: 11px; }
 .audit-result-filters button[aria-pressed="true"] { color: #5b21b6; background: #f5f3ff; border-color: #a78bfa; font-weight: 650; }
 .audit-result-filters button:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
+.review-modal-card .review-items-header h3 { scroll-margin-top: 14px; }
+.audit-review-pagination { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 14px; }
+.audit-review-pagination > span { color: #334155; font-size: 13px; font-weight: 600; text-align: center; }
+.audit-review-pagination small { display: block; margin-top: 3px; color: #64748b; font-size: 12px; font-weight: 400; }
+.audit-review-pagination button { min-width: 0; min-height: 44px; white-space: normal; }
+.audit-review-pagination button:disabled { opacity: .45; cursor: default; }
 .audit-quantity-explanation { margin: 10px 0 14px; font-size: 12px; color: #64748b; line-height: 1.6; }
 .review-modal-card .review-items-table-wrap { max-height: none; overflow: visible; box-shadow: none; }
 .review-modal-card .review-items-table th { position: static; padding: 12px 10px; font-size: 11px; }

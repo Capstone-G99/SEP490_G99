@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
 import BusinessLayout from './BusinessLayout';
+import MobileSelect from '../../components/common/MobileSelect';
 import { currentRole, useBusinessLoad } from './businessHooks';
 import { businessGet, businessPost, businessDate } from '../../api/businessService';
 import userService from '../../api/userService';
@@ -20,6 +21,19 @@ const labels = { ReturnRequested: 'Đang chuyển hoàn về kho', ArrivedAtWare
   PENDING: 'Chờ KTV kiểm tra', INSPECTING: 'Đang kiểm định', PENDING_REVIEW: 'Chờ Owner duyệt', APPROVED: 'Đã duyệt phương án',
   IN_PROGRESS: 'Đang sửa chữa', PENDING_QA: 'Chờ nghiệm thu', COMPLETED: 'Đã sửa xong', UNREPAIRABLE: 'Không thể sửa chữa' };
 const stageLabels = { waiting: 'Chờ phân công', transit: 'Đang chuyển hoàn', processing: 'Đang xử lý', review: 'Chờ duyệt báo cáo', storage: 'Chờ cất hàng', done: 'Đã hoàn tất' };
+const MOBILE_QUERY = '(max-width: 768px)';
+
+function AfterSalesFilterSelect({ label, value, onChange, options, isMobile, disabled }) {
+  const id = useId();
+  return <div className="after-sales-filter-select">
+    <label htmlFor={id}>{label}</label>
+    {isMobile ? <MobileSelect id={id} label={label} value={value} onChange={onChange} options={options} disabled={disabled} />
+      : <select id={id} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
+        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>}
+  </div>;
+}
+
 const normalizeSearch = value => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 const isLiquidation = location => /thanh ly|liquidation/.test(
   normalizeSearch([location.zone, location.description, location.aisle, location.locationName].join(' ')))
@@ -59,6 +73,14 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
   const [requestType, setRequestType] = useState('');
   const [status, setStatus] = useState('');
   const [assignee, setAssignee] = useState('');
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_QUERY);
+    const update = () => setIsMobile(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const [page, setPage] = useState(1);
   useEffect(() => { setPage(1); }, [search, requestType, status, assignee, selectedOrderId]);
   const state = useBusinessLoad(async () => {
@@ -185,9 +207,6 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
   const content = <>
     <div className="after-sales-intro"><span className="after-sales-eyebrow">QUẢN LÝ SAU BÁN HÀNG</span>
       <p>{staff ? 'Theo dõi kết quả sửa chữa và xác nhận vị trí cất cho các đơn hàng hoàn được giao.' : 'Tiếp nhận yêu cầu, phân công người phụ trách và theo dõi kết quả xử lý tập trung.'}</p>
-      {!embedded && <ol className="after-sales-flow" aria-label="Quy trình xử lý hàng hoàn">
-        {['Sales xác nhận về kho', 'Owner phân công', 'KTV xử lý', 'Staff cất hàng'].map((step, index) => <li key={step}><span>{index + 1}</span>{step}{index < 3 && <ArrowRight size={14} aria-hidden="true" />}</li>)}
-      </ol>}
     </div>
     {!embedded && <div className="after-sales-stats">{stats.map(({ label, value, filter, icon: Icon, tone }) =>
       <button type="button" key={label} className={`after-sales-stat ${tone} ${status === filter ? 'is-active' : ''}`}
@@ -199,9 +218,13 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
         {hasFilters && <button type="button" onClick={clearFilters}><RotateCcw size={14} /> Xóa bộ lọc</button>}</div>
       <div className="after-sales-filter-grid">
         <label className="after-sales-search"><span>Tìm kiếm</span><div><Search size={17} aria-hidden="true" /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Mã đơn, khách hàng, serial..." /></div></label>
-        {!staff && <label><span>Loại yêu cầu</span><select value={requestType} onChange={event => setRequestType(event.target.value)}><option value="">Tất cả loại yêu cầu</option><option value="return">Hoàn hàng về kho</option><option value="onsite">Sửa tại nhà khách</option></select></label>}
-        <label><span>Trạng thái xử lý</span><select value={status} onChange={event => setStatus(event.target.value)}><option value="">Tất cả trạng thái</option>{Object.entries(stageLabels).filter(([value]) => !staff || ['processing', 'storage', 'done'].includes(value)).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
-        <label><span>Người phụ trách</span><select value={assignee} onChange={event => setAssignee(event.target.value)}><option value="">Tất cả người phụ trách</option>{peopleOptions.map(person => <option value={person.id} key={person.id}>{person.name}</option>)}</select></label>
+        {!staff && <AfterSalesFilterSelect label="Loại yêu cầu" value={requestType} onChange={setRequestType} isMobile={isMobile} disabled={state.busy}
+          options={[{ value: '', label: 'Tất cả loại yêu cầu' }, { value: 'return', label: 'Hoàn hàng về kho' }, { value: 'onsite', label: 'Sửa tại nhà khách' }]} />}
+        <AfterSalesFilterSelect label="Trạng thái xử lý" value={status} onChange={setStatus} isMobile={isMobile} disabled={state.busy}
+          options={[{ value: '', label: 'Tất cả trạng thái' }, ...Object.entries(stageLabels)
+            .filter(([value]) => !staff || ['processing', 'storage', 'done'].includes(value)).map(([value, label]) => ({ value, label }))]} />
+        <AfterSalesFilterSelect label="Người phụ trách" value={assignee} onChange={setAssignee} isMobile={isMobile} disabled={state.busy}
+          options={[{ value: '', label: 'Tất cả người phụ trách' }, ...peopleOptions.map(person => ({ value: String(person.id), label: person.name }))]} />
       </div>
       <div className="after-sales-results" role="status" aria-live="polite">Hiển thị <strong>{filteredOrders.length}</strong> / {orders.length} đơn{selectedOrderId && <span> · Đang xem đơn được chọn</span>}
         {selectedOrderId && !embedded && <Link to={staff ? '/staff/return-storage' : '/after-sales'}>{staff ? 'Xem tất cả nhiệm vụ' : 'Xem tất cả đơn'} <ArrowRight size={12} /></Link>}
@@ -313,5 +336,5 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
       <fieldset disabled={state.busy} className="business-body">{content}</fieldset>
     </section>;
   }
-  return <BusinessLayout title={title} state={state} className="after-sales-layout">{content}</BusinessLayout>;
+  return <BusinessLayout title={title} state={state} className="after-sales-layout" hideRefresh>{content}</BusinessLayout>;
 }

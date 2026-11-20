@@ -695,6 +695,23 @@
 .im-selling-price-group input { box-sizing: border-box; width: 180px; padding: 9px 10px; border: 1px solid #d0d5dd; border-radius: 7px; font: inherit; font-size: 13px; }
 .im-selling-price-group small { flex-basis: 100%; color: #667085; font-size: 11px; }
 .im-selling-price-error { flex-basis: 100%; margin: 0; color: #b42318; font-size: 12px; }
+.im-model-selling-price { padding: 10px; background: #f8fafc; }
+.im-row-selling-price { min-width: 140px; }
+.im-selling-price-value { display: block; color: #5b21b6; }
+.im-selling-price-source { display: block; margin-top: 4px; color: #64748b; font-size: 11px; }
+.im-price-edit-button { display: inline-flex; align-items: center; min-height: 36px; max-width: 100%; margin-top: 6px; padding: 6px 10px; border: 1px solid #ddd6fe; border-radius: 7px; background: #f5f3ff; color: #6d28d9; font: inherit; font-size: 12px; cursor: pointer; }
+.im-instrument-price-dialog { box-sizing: border-box; width: min(520px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 0; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 16px; background: white; color: #334155; box-shadow: 0 20px 60px #0f172a40; }
+.im-instrument-price-dialog::backdrop { background: #0f172a70; }
+.im-instrument-price-dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 26px); }
+.im-instrument-price-dialog :is(.im-modal-header, .im-modal-footer) { flex-shrink: 0; }
+.im-instrument-price-dialog .im-modal-body { min-height: 0; overflow-y: auto; }
+.im-instrument-price-dialog p { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.im-instrument-price-dialog .im-modal-footer { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.im-instrument-price-dialog .im-modal-footer button { min-height: 44px; }
+.im-price-summary { display: grid; gap: 6px; padding: 12px; border-radius: 8px; background: #f5f3ff; font-size: 13px; }
+.im-individual-price-field { display: grid; gap: 8px; font-size: 13px; font-weight: 600; }
+.im-individual-price-field input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; font-size: 16px; }
+.im-instrument-price-dialog .im-price-hint { color: #64748b; font-size: 12px; }
 
 .im-type-new {
   border: 1px solid #a7f3d0;
@@ -1766,10 +1783,24 @@
 
 
 @media (max-width: 768px) {
-  .im-page > .personnel-main { scrollbar-gutter: auto; }
+  .im-page > .personnel-main {
+    display: flex;
+    flex-direction: column;
+    scrollbar-gutter: auto;
+    background: #f8fafc;
+  }
+  .im-page > .personnel-main > .header { flex-shrink: 0; }
 
-  .im-page .im-main-content { padding: 14px 12px 20px; }
-  .im-page .im-container { height: auto; }
+  /* The main viewport owns scrolling. Nested scroll containers and shrinking
+     flex items can cut off the expanded instrument cards on narrow screens. */
+  .im-page .im-main-content {
+    flex: 1 0 auto;
+    min-height: 0;
+    overflow: visible;
+    padding: 14px 12px max(20px, env(safe-area-inset-bottom));
+  }
+  .im-page .im-container { height: auto; flex: 0 0 auto; }
+  .im-page .im-container > * { flex-shrink: 0; }
   .im-page .im-search-box,
   .im-page .im-filter-item,
   .im-page .im-location-picker-trigger span { min-width: 0; }
@@ -1868,6 +1899,8 @@
 
   .im-page .im-table .im-row-number { display: none; }
   .im-page .im-table :is(.im-row-serial, .im-row-actions) { grid-column: 1 / -1; }
+  .im-page .im-table .im-row-selling-price { grid-column: 1 / -1; }
+  .im-page .im-price-edit-button { min-height: 44px; }
   .im-page .im-row-serial .im-id-badge { font-size: 13px; text-align: left; }
   .im-page .im-table .im-row-actions { padding-top: 10px; border-top: 1px solid #e2e8f0; }
   .im-page .im-table .im-location-btn { min-height: 44px; max-width: 100%; text-align: left; }
@@ -1903,6 +1936,15 @@
     overscroll-behavior: contain;
   }
   .im-page :is(.im-modal-header, .im-modal-footer, .im-detail-header) { flex-shrink: 0; }
+  .im-form-status { min-width: 0; }
+  .im-form-status .sc-mobile-status-trigger {
+    background: #f8fafc;
+    font-size: 16px;
+  }
+  .im-form-status .sc-mobile-status-menu {
+    position: static;
+    margin-top: 6px;
+  }
   .im-page .im-modal-footer .im-btn,
   .im-page .im-modal-actions-flex .im-btn,
   .im-page .im-close-btn { min-height: 44px; }

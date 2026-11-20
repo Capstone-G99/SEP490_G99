@@ -7,6 +7,7 @@ internal static class BusinessOperationsModel
 {
     public static void Configure(ModelBuilder model)
     {
+        OutboundOrderPaymentSchema.Configure(model);
         model.Entity<DispatchOrder>(b =>
         {
             b.HasKey(x => x.DispatchOrderId);
@@ -20,7 +21,7 @@ internal static class BusinessOperationsModel
             b.HasIndex(x => x.ReturnReceivingRecordId).IsUnique();
         });
         model.Entity<OutboundOrderItem>().Property(x => x.IssuedCondition).HasMaxLength(50);
-        model.Ignore<InstrumentSellingPriceGroup>();
+        InstrumentSellingPriceSchema.Configure(model);
         model.Ignore<InstrumentPriceVersion>();
         model.Entity<Instrument>().Ignore(x => x.PriceVersion);
         model.Entity<SparePartLot>(b =>

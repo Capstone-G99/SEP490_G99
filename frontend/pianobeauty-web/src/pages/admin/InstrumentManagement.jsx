@@ -14,6 +14,9 @@ import axiosClient from "../../api/axiosClient";
 import { apiErrorMessage } from "../../api/apiError";
 import { getInstrumentStatusLabel, toInstrumentView } from "../../api/instrumentAdapter";
 import CatalogFilterInput from "../../components/common/CatalogFilterInput";
+import MobileSelect from "../../components/common/MobileSelect";
+import SellingPriceEditor from "../../components/instruments/SellingPriceEditor";
+import InstrumentSellingPriceDialog from "../../components/instruments/InstrumentSellingPriceDialog";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
 import {
@@ -84,6 +87,12 @@ const CONDITION_CONFIG = {
 };
 
 const INSTRUMENT_PAGE_SIZE = 10;
+const MOBILE_FORM_VIEWPORT = "(max-width: 768px)";
+const FORM_STATUS_ID = "im-form-status";
+const FORM_STATUS_OPTIONS = [
+  "CÓ SẴN", "CHỜ SỬA CHỮA", "ĐANG SỬA CHỮA", "ĐÃ SỬA CHỮA",
+  "CHỜ XUẤT", "ĐANG XUẤT", "CHỜ THANH LÝ", "ĐANG LƯU KHO",
+].map((value) => ({ value, label: value }));
 
 const DEFAULT_FILTER_STATUSES = ["Available", "Out-for-repair", "Under-repair", "Repaired", "Reserved", "Dispatching", "PendingDisposal", "Lost"];
 
@@ -684,10 +693,12 @@ export default function InstrumentManagement() {
   const toggleCondition = (key) => setCollapsedConditions((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [isMobileForm, setIsMobileForm] = useState(() => window.matchMedia(MOBILE_FORM_VIEWPORT).matches);
   const [editingItem, setEditingItem] = useState(null);
 
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [viewingItem, setViewingItem] = useState(null);
+  const [sellingPriceItem, setSellingPriceItem] = useState(null);
   const [repairContext, setRepairContext] = useState({ loading: false, error: "", activeOrder: null, completedOrder: null, cost: null });
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -698,6 +709,16 @@ export default function InstrumentManagement() {
   const [locationPickerPurpose, setLocationPickerPurpose] = useState("form");
   const [selectedLocationZone, setSelectedLocationZone] = useState("");
   const [selectedLocationAisle, setSelectedLocationAisle] = useState("");
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_FORM_VIEWPORT);
+    const update = () => setIsMobileForm(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  const formStatus = formData.status || "CÓ SẴN";
+  const changeFormStatus = (status) => setFormData((current) => ({ ...current, status }));
 
   useEffect(() => {
     if (!isLocationPickerOpen || locationPickerPurpose !== "liquidation") return undefined;
@@ -1429,6 +1450,12 @@ export default function InstrumentManagement() {
                                     </span>
                                   </div>
 
+                                  <div className="im-model-selling-price">
+                                    <SellingPriceEditor group={{ modelId: model.modelId, brandId: model.items[0]?.brandId,
+                                      brandName: model.brandName, modelName: model.modelName,
+                                      condition: model.items[0]?.raw?.priceGroupCondition || model.items[0]?.raw?.condition,
+                                      price: model.items[0]?.raw?.groupSellingPrice ?? null }} onSaved={() => loadData(page)} />
+                                  </div>
                                   <div className="im-table-responsive">
                                     <table className="im-table" role="table" aria-label={`Danh sách đàn ${model.brandName} ${model.modelName}`}>
                                       <thead role="rowgroup">
@@ -1440,6 +1467,7 @@ export default function InstrumentManagement() {
                                           <th role="columnheader" scope="col" className="text-center">TUỔI ĐÀN</th>
                                           <th role="columnheader" scope="col" className="text-center">VỊ TRÍ</th>
                                           <th role="columnheader" scope="col" className="text-center">GIÁ NHẬP</th>
+                                          <th role="columnheader" scope="col" className="text-center">GIÁ BÁN</th>
                                           <th role="columnheader" scope="col" className="text-center">TRẠNG THÁI</th>
                                           <th role="columnheader" scope="col" className="text-center" style={{ width: "190px" }}>THAO TÁC</th>
                                         </tr>
@@ -1484,6 +1512,12 @@ export default function InstrumentManagement() {
                                                   + {formatCurrency(getRepairCostForPriceColumn(item))} sửa chữa
                                                 </span>
                                               )}
+                                            </td>
+                                            <td role="cell" className="im-row-selling-price text-center" data-label="Giá bán">
+                                              <strong className="im-selling-price-value">{item.sellingPrice == null ? 'Chưa cấu hình' : formatCurrency(item.sellingPrice)}</strong>
+                                              <small className="im-selling-price-source">{item.raw?.sellingPriceOverride != null ? 'Giá riêng' : item.sellingPrice != null ? 'Theo giá nhóm' : 'Chưa có giá nhóm'}</small>
+                                              <button type="button" className="im-price-edit-button" onClick={() => setSellingPriceItem(item)}
+                                                aria-label={`Chỉnh giá bán riêng cho đàn ${item.serial || item.id}`}>{item.raw?.sellingPriceOverride != null ? 'Sửa giá riêng' : 'Đặt giá riêng'}</button>
                                             </td>
                                             <td role="cell" className="text-center" data-label="Trạng thái">{renderStatus(item.status)}</td>
                                             <td role="cell" className="im-row-actions text-center im-dropdown-container">
@@ -1594,6 +1628,9 @@ export default function InstrumentManagement() {
           </div>
         </div>
       </main>
+
+      {sellingPriceItem && <InstrumentSellingPriceDialog instrument={sellingPriceItem} onClose={() => setSellingPriceItem(null)}
+        onSaved={async () => { await loadData(page); showToast('Đã cập nhật giá bán.'); }} />}
 
       {inventoryActionModal?.type === "showroom" && (
         <div className="im-modal-overlay" onMouseDown={(event) => {
@@ -1816,9 +1853,9 @@ export default function InstrumentManagement() {
       
       {isFormModalOpen && (
         <div className="im-modal-overlay">
-          <div className="im-modal">
+          <div className="im-modal" role="dialog" aria-modal="true" aria-labelledby="im-instrument-form-title">
             <div className="im-modal-header">
-              <h3 className="im-modal-title">
+              <h3 id="im-instrument-form-title" className="im-modal-title">
                 <Music size={20} className="im-text-primary" />
                 {editingItem ? "Sửa Thông Tin Đàn" : "Thêm Đàn Mới"}
               </h3>
@@ -1867,21 +1904,18 @@ export default function InstrumentManagement() {
                     </button>
                   </div>
                 )}
-                <div className="im-form-group">
-                  <label>Trạng thái</label>
-                  <div className="im-select-wrapper">
-                    <select value={formData.status || "CÓ SẴN"} onChange={(e) => setFormData({ ...formData, status: e.target.value })} className="im-select">
-                      <option value="CÓ SẴN">CÓ SẴN</option>
-                      <option value="CHỜ SỬA CHỮA">CHỜ SỬA CHỮA</option>
-                      <option value="ĐANG SỬA CHỮA">ĐANG SỬA CHỮA</option>
-                      <option value="ĐÃ SỬA CHỮA">ĐÃ SỬA CHỮA</option>
-                      <option value="CHỜ XUẤT">CHỜ XUẤT</option>
-                      <option value="ĐANG XUẤT">ĐANG XUẤT</option>
-                      <option value="CHỜ THANH LÝ">CHỜ THANH LÝ</option>
-                      <option value="ĐANG LƯU KHO">ĐANG LƯU KHO</option>
-                    </select>
-                    <ChevronDown className="im-select-icon" size={14} />
-                  </div>
+                <div className="im-form-group im-form-status">
+                  <label htmlFor={FORM_STATUS_ID}>Trạng thái</label>
+                  {isMobileForm ? (
+                    <MobileSelect id={FORM_STATUS_ID} label="Trạng thái" value={formStatus} onChange={changeFormStatus} options={FORM_STATUS_OPTIONS} />
+                  ) : (
+                    <div className="im-select-wrapper">
+                      <select id={FORM_STATUS_ID} value={formStatus} onChange={(event) => changeFormStatus(event.target.value)} className="im-select">
+                        {FORM_STATUS_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                      <ChevronDown className="im-select-icon" size={14} />
+                    </div>
+                  )}
                 </div>
               </div>
               {error && <p className="login-error" role="alert">{error}</p>}

@@ -333,13 +333,15 @@ export function InvoiceManagement({
 
   const handleAddRow = (groupIdx) => {
     const newGroups = [...paymentNoteData.groups];
-    newGroups[groupIdx].items.push({
+    const group = newGroups[groupIdx];
+    const item = {
       id: `row_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
       content: "",
       yen: "",
       source: groupIdx === 1 ? "Tiền mặt" : "TK Công Ty",
       vnd: "",
-    });
+    };
+    newGroups[groupIdx] = { ...group, items: [...(group.items || []), item] };
     setPaymentNoteData({ ...paymentNoteData, groups: newGroups });
   };
 
@@ -3037,12 +3039,12 @@ export function InvoiceManagement({
       {/* ================= MODAL 4: GHI CHÚ THANH TOÁN (PAYMENT NOTE) ================= */}
       {paymentNoteModalInvoice && createPortal(
         <div className="inv-modal-overlay inv-payment-note-overlay" onClick={() => setPaymentNoteModalInvoice(null)}>
-          <div className="inv-pn-modal-container" onClick={(e) => e.stopPropagation()}>
-            <div className="inv-modal-header" style={{ padding: "14px 20px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <div className="inv-pn-modal-container" role="dialog" aria-modal="true" aria-labelledby="inv-payment-note-title" onClick={(e) => e.stopPropagation()}>
+            <div className="inv-modal-header">
+              <div className="inv-pn-heading">
                 <Receipt size={20} color="#7c3aed" />
                 <div>
-                  <h4 style={{ margin: 0, fontSize: "16px", color: "#0f172a", fontWeight: 700 }}>
+                  <h4 id="inv-payment-note-title">
                     Biểu Mẫu Ghi Chú Thanh Toán
                   </h4>
                   <small style={{ color: "#64748b" }}>
@@ -3051,46 +3053,19 @@ export function InvoiceManagement({
                 </div>
               </div>
 
-              <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+              <div className="inv-pn-header-actions">
                 <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    background: "#f0fdf4",
-                    border: "1px solid #bbf7d0",
-                    borderRadius: "8px",
-                    padding: "5px 12px",
-                    fontSize: "12.5px",
-                    color: "#166534",
-                  }}
+                  className="inv-pn-rate"
                   title="Tỷ giá JPY/VNĐ được cập nhật tự động theo thời gian thực"
                 >
-                  <span
-                    style={{
-                      width: "8px",
-                      height: "8px",
-                      borderRadius: "50%",
-                      background: "#22c55e",
-                      display: "inline-block",
-                      boxShadow: "0 0 0 2px rgba(34, 197, 94, 0.25)",
-                    }}
-                  />
+                  <span className="inv-pn-rate-indicator" aria-hidden="true" />
                   <span>
                     Tỷ giá thời gian thực:{" "}
                     <strong style={{ color: "#15803d" }}>1 JPY ≈ {Number(exchangeRate).toFixed(2)} VNĐ</strong>
                   </span>
                   <button
                     type="button"
-                    style={{
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      padding: "2px",
-                      color: "#16a34a",
-                      display: "flex",
-                      alignItems: "center",
-                    }}
+                    className="inv-pn-refresh-rate"
                     onClick={fetchLiveRate}
                     title="Làm mới tỷ giá thời gian thực"
                   >
@@ -3111,15 +3086,16 @@ export function InvoiceManagement({
                 >
                   <Save size={13} /> Lưu Ghi Chú
                 </button>
-
-                <button
-                  type="button"
-                  style={{ background: "none", border: "none", cursor: "pointer", marginLeft: "4px" }}
-                  onClick={() => setPaymentNoteModalInvoice(null)}
-                >
-                  <X size={18} color="#64748b" />
-                </button>
               </div>
+
+              <button
+                type="button"
+                className="inv-pn-close"
+                aria-label="Đóng biểu mẫu ghi chú thanh toán"
+                onClick={() => setPaymentNoteModalInvoice(null)}
+              >
+                <X size={18} />
+              </button>
             </div>
 
             <div className="inv-pn-table-wrapper">
@@ -3155,121 +3131,93 @@ export function InvoiceManagement({
                     </thead>
                     <tbody>
                       {paymentNoteData.groups.map((group, groupIdx) => {
-                        if (!group.items || group.items.length === 0) {
-                          return (
-                            <tr key={group.id || groupIdx}>
-                              <td
-                                className="inv-pn-cat-cell"
-                                style={{ width: "135px", verticalAlign: "middle", textAlign: "center" }}
+                        const items = group.items || [];
+                        const categoryCell = (
+                          <th rowSpan={items.length || 1} className="inv-pn-cat-cell">
+                            <div className="inv-pn-category">
+                              <span>{group.category}</span>
+                              <button
+                                type="button"
+                                className="sbm-btn sbm-btn-outline sbm-btn-sm inv-pn-add-btn"
+                                onClick={() => handleAddRow(groupIdx)}
+                                title={`Thêm hàng vào nhóm ${group.category}`}
                               >
-                                <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a", marginBottom: "8px" }}>
-                                  {group.category}
-                                </div>
-                                <button
-                                  type="button"
-                                  className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                                  style={{
-                                    padding: "3px 8px",
-                                    fontSize: "11.5px",
-                                    color: "#0055d4",
-                                    borderColor: "#bfdbfe",
-                                    background: "#eff6ff",
-                                    fontWeight: 600,
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "4px",
-                                  }}
-                                  onClick={() => handleAddRow(groupIdx)}
-                                >
-                                  <Plus size={12} /> Thêm hàng
-                                </button>
-                              </td>
-                              <td colSpan={5} style={{ textAlign: "center", color: "#94a3b8", fontStyle: "italic", padding: "14px" }}>
+                                <Plus size={12} /> Thêm hàng
+                              </button>
+                            </div>
+                          </th>
+                        );
+
+                        if (items.length === 0) {
+                          return (
+                            <tr key={group.id || groupIdx} className="inv-pn-empty-row">
+                              {categoryCell}
+                              <td colSpan={5} className="inv-pn-empty-message">
                                 Chưa có dòng nào trong nhóm {group.category}. Nhấn "Thêm hàng" để bắt đầu.
                               </td>
                             </tr>
                           );
                         }
 
-                        return group.items.map((item, itemIdx) => (
-                          <tr key={item.id || `${groupIdx}-${itemIdx}`}>
-                            {itemIdx === 0 && (
-                              <td
-                                rowSpan={group.items.length}
-                                className="inv-pn-cat-cell"
-                                style={{ width: "135px", verticalAlign: "middle", textAlign: "center" }}
-                              >
-                                <div style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a", marginBottom: "8px" }}>
-                                  {group.category}
-                                </div>
-                                <button
-                                  type="button"
-                                  className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                                  style={{
-                                    padding: "4px 8px",
-                                    fontSize: "11.5px",
-                                    color: "#0055d4",
-                                    borderColor: "#bfdbfe",
-                                    background: "#eff6ff",
-                                    fontWeight: 600,
-                                    borderRadius: "6px",
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "4px",
-                                  }}
-                                  onClick={() => handleAddRow(groupIdx)}
-                                  title={`Thêm hàng vào nhóm ${group.category}`}
-                                >
-                                  <Plus size={12} /> Thêm hàng
-                                </button>
-                              </td>
-                            )}
+                        return items.map((item, itemIdx) => (
+                          <tr key={item.id || `${groupIdx}-${itemIdx}`} className="inv-pn-item-row">
+                            {itemIdx === 0 && categoryCell}
 
                             <td className="inv-pn-content-cell">
-                              <input
-                                type="text"
-                                className="inv-pn-cell-input"
-                                placeholder="Nhập nội dung chi phí..."
-                                value={item.content || ""}
-                                onChange={(e) => handleContentChange(groupIdx, itemIdx, e.target.value)}
-                              />
+                              <label className="inv-pn-field">
+                                <span>Nội dung</span>
+                                <input
+                                  type="text"
+                                  className="inv-pn-cell-input"
+                                  placeholder="Nhập nội dung chi phí..."
+                                  value={item.content || ""}
+                                  onChange={(e) => handleContentChange(groupIdx, itemIdx, e.target.value)}
+                                />
+                              </label>
                             </td>
 
                             <td className="inv-pn-jpy-cell">
-                              <input
-                                type="text"
-                                className="inv-pn-cell-input"
-                                style={{ textAlign: "center" }}
-                                placeholder="Nhập số Yên (hoặc cty, Chưa tt...)"
-                                value={item.yen || ""}
-                                onChange={(e) => handleYenChange(groupIdx, itemIdx, e.target.value)}
-                              />
+                              <label className="inv-pn-field">
+                                <span>Yên</span>
+                                <input
+                                  type="text"
+                                  className="inv-pn-cell-input"
+                                  placeholder="Nhập số Yên (hoặc cty, Chưa tt...)"
+                                  value={item.yen || ""}
+                                  onChange={(e) => handleYenChange(groupIdx, itemIdx, e.target.value)}
+                                />
+                              </label>
                             </td>
 
                             <td className="inv-pn-source-cell">
-                              <select
-                                className="inv-pn-cell-select"
-                                value={item.source || ""}
-                                onChange={(e) => handleSourceChange(groupIdx, itemIdx, e.target.value)}
-                              >
-                                <option value="">-- Chọn nguồn --</option>
-                                <option value="TK Công Ty">TK Công Ty</option>
-                                <option value="Tiền mặt">Tiền mặt</option>
-                              </select>
+                              <label className="inv-pn-field">
+                                <span>Nguồn</span>
+                                <select
+                                  className="inv-pn-cell-select"
+                                  value={item.source || ""}
+                                  onChange={(e) => handleSourceChange(groupIdx, itemIdx, e.target.value)}
+                                >
+                                  <option value="">-- Chọn nguồn --</option>
+                                  <option value="TK Công Ty">TK Công Ty</option>
+                                  <option value="Tiền mặt">Tiền mặt</option>
+                                </select>
+                              </label>
                             </td>
 
                             <td className="inv-pn-vnd-cell">
-                              <input
-                                type="text"
-                                className="inv-pn-cell-input"
-                                style={{ textAlign: "right", fontWeight: 600 }}
-                                placeholder="0 ₫"
-                                value={item.vnd || ""}
-                                onChange={(e) => handleVndChange(groupIdx, itemIdx, e.target.value)}
-                              />
+                              <label className="inv-pn-field">
+                                <span>Quy đổi VNĐ</span>
+                                <input
+                                  type="text"
+                                  className="inv-pn-cell-input"
+                                  placeholder="0 ₫"
+                                  value={item.vnd || ""}
+                                  onChange={(e) => handleVndChange(groupIdx, itemIdx, e.target.value)}
+                                />
+                              </label>
                             </td>
 
-                            <td style={{ textAlign: "center", verticalAlign: "middle" }}>
+                            <td className="inv-pn-delete-cell">
                               <button
                                 type="button"
                                 className="inv-pn-del-btn"
@@ -3277,6 +3225,7 @@ export function InvoiceManagement({
                                 title="Xóa dòng này"
                               >
                                 <Trash2 size={14} />
+                                <span>Xóa dòng</span>
                               </button>
                             </td>
                           </tr>
@@ -3314,16 +3263,7 @@ export function InvoiceManagement({
               })()}
             </div>
 
-            <div
-              style={{
-                padding: "12px 24px",
-                borderTop: "1px solid #e2e8f0",
-                background: "#ffffff",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
+            <div className="inv-pn-footer">
               <div style={{ fontSize: "12px", color: "#64748b" }}>
                 * Bảng ghi chú hạch toán chi phí ngoài Invoice &amp; Thuế phí cho từng lô hàng thực tế.
               </div>

@@ -26,15 +26,59 @@ Report 4 – Software Design Specification
 
 # II. Detailed Code Design
 
-# 1. <Feature/Function Name1>
+## 1. Purchasing and Receiving
 
-## 1.1 Class Diagram
+### 1.1 FE2.1 Sales Contract Management
 
-## 1.2 <Sequence Diagram Name1>
+### 1.2 FE2.2 Commercial Invoice Management
 
-## 1.3 <Sequence Diagram Name2>
+### 1.3 FE2.3 Import Document Verification
 
-# 2. <Feature/Function Name2>
+### 1.4 FE2.4 Goods Receipt Management
+
+### 1.5 FE2.5 Customer Return Receipt Management
+
+### 1.6 FE2.6 Supplier Management
+
+## 2. Outbound and Order Fulfillment
+
+### 2.1 FE3.1 Goods Delivery Note Management
+
+### 2.2 FE3.2 Order Picking Management
+
+### 2.3 FE3.3 Picking Results Management
+
+### 2.4 FE3.4 Goods Dispatch Management
+
+### 2.5 FE3.5 Order Fulfillment Tracking
+
+## 3. Repair Management
+
+### 3.1 FE4.1 Repair Task Management
+
+### 3.2 FE4.2 Repairability Assessment Management
+
+### 3.3 FE4.3 Spare Parts Issue Note Management
+
+### 3.4 FE4.4 Repair Execution Management
+
+### 3.5 FE4.5 Repair Quality Inspection Management
+
+### 3.6 FE4.6 Repair History
+
+## 4. Stocktaking and Reconciliation
+
+### 4.1 FE8.1 Stocktaking Task Management
+
+### 4.2 FE8.2 Instrument Stocktaking
+
+### 4.3 FE8.3 Accessory Stocktaking
+
+### 4.4 FE8.4 Spare Part Stocktaking
+
+### 4.5 FE8.5 Inventory Reconciliation Management
+
+### 4.6 FE8.6 Stocktaking History
 
 # III. Design for Non-Functional Requirements
 
@@ -140,25 +184,153 @@ Report 4 – Software Design Specification
 
 # II. Detailed Code Design
 
-[Provide detailed design set for features involving the most integrations with the backend and external services, limit at 2-3 design sets. Each set includes Class Diagram and Sequence Diagram(s)]
+The following sequence diagrams show interactions between users, the web application, API endpoints and inventory or purchasing records. API paths are shown relative to `/api/v1` unless the resource is already identified in the diagram.
 
-# 1. <Feature/Function Name1>
+## 1. Purchasing and Receiving
 
-# 1.1 Class Diagram
+### 1.1 FE2.1 Sales Contract Management
 
-[This part presents the class diagram for the relevant feature]
+![Sequence diagram for FE2.1 Sales Contract Management](report-4-sequences/FE2.1.png)
 
-# 1.2 <Sequence Diagram Name1>
+*Figure II-1.1. Sales Contract Management sequence diagram.*
 
-[Provide the sequence diagram(s) for the feature, see the sample below]
+### 1.2 FE2.2 Commercial Invoice Management
 
-# 1.3 <Sequence Diagram Name2>
+![Sequence diagram for FE2.2 Commercial Invoice Management](report-4-sequences/FE2.2.png)
 
-…
+*Figure II-1.2. Commercial Invoice Management sequence diagram.*
 
-# 2. <Feature/Function Name2>
+### 1.3 FE2.3 Import Document Verification
 
-…
+![Sequence diagram for FE2.3 Import Document Verification](report-4-sequences/FE2.3.png)
+
+*Figure II-1.3. Import Document Verification sequence diagram.*
+
+### 1.4 FE2.4 Goods Receipt Management
+
+![Sequence diagram for FE2.4 Goods Receipt Management](report-4-sequences/FE2.4.png)
+
+*Figure II-1.4. Goods Receipt Management sequence diagram.*
+
+### 1.5 FE2.5 Customer Return Receipt Management
+
+![Sequence diagram for FE2.5 Customer Return Receipt Management](report-4-sequences/FE2.5.png)
+
+*Figure II-1.5. Customer Return Receipt Management sequence diagram.*
+
+### 1.6 FE2.6 Supplier Management
+
+![Sequence diagram for FE2.6 Supplier Management](report-4-sequences/FE2.6.png)
+
+*Figure II-1.6. Supplier Management sequence diagram.*
+
+## 2. Outbound and Order Fulfillment
+
+### 2.1 FE3.1 Goods Delivery Note Management
+
+![Sequence diagram for FE3.1 Goods Delivery Note Management](report-4-sequences/FE3.1.png)
+
+*Figure II-2.1. Goods Delivery Note Management sequence diagram.*
+
+### 2.2 FE3.2 Order Picking Management
+
+![Sequence diagram for FE3.2 Order Picking Management](report-4-sequences/FE3.2.png)
+
+*Figure II-2.2. Order Picking Management sequence diagram.*
+
+### 2.3 FE3.3 Picking Results Management
+
+![Sequence diagram for FE3.3 Picking Results Management](report-4-sequences/FE3.3.png)
+
+*Figure II-2.3. Picking Results Management sequence diagram.*
+
+### 2.4 FE3.4 Goods Dispatch Management
+
+![Sequence diagram for FE3.4 Goods Dispatch Management](report-4-sequences/FE3.4.png)
+
+*Figure II-2.4. Goods Dispatch Management sequence diagram.*
+
+### 2.5 FE3.5 Order Fulfillment Tracking
+
+![Sequence diagram for FE3.5 Order Fulfillment Tracking](report-4-sequences/FE3.5.png)
+
+*Figure II-2.5. Order Fulfillment Tracking sequence diagram.*
+
+## 3. Repair Management
+
+### 3.1 FE4.1 Repair Task Management
+
+![Sequence diagram for FE4.1 Repair Task Management](report-4-sequences/FE4.1.png)
+
+*Figure II-3.1. Repair Task Management sequence diagram.*
+
+### 3.2 FE4.2 Repairability Assessment Management
+
+![Sequence diagram for FE4.2 Repairability Assessment Management](report-4-sequences/FE4.2.png)
+
+*Figure II-3.2. Repairability Assessment Management sequence diagram.*
+
+### 3.3 FE4.3 Spare Parts Issue Note Management
+
+![Sequence diagram for FE4.3 Spare Parts Issue Note Management](report-4-sequences/FE4.3.png)
+
+*Figure II-3.3. Spare Parts Issue Note Management sequence diagram.*
+
+### 3.4 FE4.4 Repair Execution Management
+
+![Sequence diagram for FE4.4 Repair Execution Management](report-4-sequences/FE4.4.png)
+
+*Figure II-3.4. Repair Execution Management sequence diagram.*
+
+### 3.5 FE4.5 Repair Quality Inspection Management
+
+![Sequence diagram for FE4.5 Repair Quality Inspection Management](report-4-sequences/FE4.5.png)
+
+*Figure II-3.5. Repair Quality Inspection Management sequence diagram.*
+
+### 3.6 FE4.6 Repair History
+
+![Sequence diagram for FE4.6 Repair History](report-4-sequences/FE4.6.png)
+
+*Figure II-3.6. Repair History sequence diagram.*
+
+## 4. Stocktaking and Reconciliation
+
+### 4.1 FE8.1 Stocktaking Task Management
+
+![Sequence diagram for FE8.1 Stocktaking Task Management](report-4-sequences/FE8.1.png)
+
+*Figure II-4.1. Stocktaking Task Management sequence diagram.*
+
+### 4.2 FE8.2 Instrument Stocktaking
+
+![Sequence diagram for FE8.2 Instrument Stocktaking](report-4-sequences/FE8.2.png)
+
+*Figure II-4.2. Instrument Stocktaking sequence diagram.*
+
+### 4.3 FE8.3 Accessory Stocktaking
+
+![Sequence diagram for FE8.3 Accessory Stocktaking](report-4-sequences/FE8.3.png)
+
+*Figure II-4.3. Accessory Stocktaking sequence diagram.*
+
+### 4.4 FE8.4 Spare Part Stocktaking
+
+![Sequence diagram for FE8.4 Spare Part Stocktaking](report-4-sequences/FE8.4.png)
+
+*Figure II-4.4. Spare Part Stocktaking sequence diagram.*
+
+### 4.5 FE8.5 Inventory Reconciliation Management
+
+![Sequence diagram for FE8.5 Inventory Reconciliation Management](report-4-sequences/FE8.5.png)
+
+*Figure II-4.5. Inventory Reconciliation Management sequence diagram.*
+
+### 4.6 FE8.6 Stocktaking History
+
+![Sequence diagram for FE8.6 Stocktaking History](report-4-sequences/FE8.6.png)
+
+*Figure II-4.6. Stocktaking History sequence diagram.*
 
 # III. Design for Non-Functional Requirements
 

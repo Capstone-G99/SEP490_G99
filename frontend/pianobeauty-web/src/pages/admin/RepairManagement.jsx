@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
+import MobileSelect from '../../components/common/MobileSelect';
 import {
   Wrench,
   Plus,
@@ -35,6 +36,8 @@ import { isRepairOverdue, useRepairClock } from '../../utils/repairDeadline';
 import './RepairManagement.css';
 
 const GROUPS_PER_PAGE = 12;
+const MOBILE_QUERY = '(max-width: 768px)';
+const STATUS_FILTER_ID = 'repair-instrument-status-filter';
 const repairGroupKey = repair => {
   if (repair.repairAssignmentId) return `assignment-${repair.repairAssignmentId}`;
   const handoverCode = String(repair.sourceHandoverCode || '').trim();
@@ -217,6 +220,14 @@ export default function RepairManagement() {
 
   // Filters & Pagination
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_QUERY);
+    const update = () => setIsMobile(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const now = useRepairClock();
   const [page, setPage] = useState(1);
 
@@ -483,16 +494,20 @@ export default function RepairManagement() {
                   <h2 id="repair-list-title">Danh sách đơn sửa chữa</h2>
                 </div>
                 <div className="repair-toolbar-actions">
-                  <label className="repair-status-filter">
-                    <span>Trạng thái nhạc cụ</span>
-                    <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                  <div className="repair-status-filter">
+                    <label htmlFor={STATUS_FILTER_ID}>Trạng thái nhạc cụ</label>
+                    {isMobile ? <MobileSelect id={STATUS_FILTER_ID} label="Trạng thái nhạc cụ"
+                      value={statusFilter} onChange={setStatusFilter}
+                      options={STATUS_OPTIONS.map(({ value, label }) => ({ value,
+                        label: `${label} (${value === 'ALL' ? repairs.length : (statusCounts.get(value) ?? 0)})`,
+                      }))} /> : <select id={STATUS_FILTER_ID} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
                       {STATUS_OPTIONS.map(({ value, label }) => (
                         <option key={value} value={value}>
                           {label} ({value === 'ALL' ? repairs.length : (statusCounts.get(value) ?? 0)})
                         </option>
                       ))}
-                    </select>
-                  </label>
+                    </select>}
+                  </div>
                   <span className="repair-toolbar-counter">
                     <strong>{groupedRepairs.length}</strong> đơn/nhóm · {filteredRepairs.length} nhạc cụ
                   </span>

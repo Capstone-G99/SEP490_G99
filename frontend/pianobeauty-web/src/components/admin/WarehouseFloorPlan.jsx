@@ -416,10 +416,10 @@ function FloorLocationPin({ bounds: { x, y, width, height }, label }) {
   </g>;
 }
 
-export default function WarehouseFloorPlan({ locations, activeTab, occupancy, onSelectRow, onLocationsChanged, targetLocation }) {
+export default function WarehouseFloorPlan({ locations, activeTab, occupancy, onSelectRow, onLocationsChanged, targetLocation, startAtLocation = false }) {
   const [document,setDocument]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[editing,setEditing]=useState(false);
   const [mapLocations, setMapLocations] = useState([]);
-  const [isViewZoomed,setIsViewZoomed]=useState(false);
+  const [isViewZoomed,setIsViewZoomed]=useState(startAtLocation);
   const load=async()=>{
     setLoading(true);
     setError('');

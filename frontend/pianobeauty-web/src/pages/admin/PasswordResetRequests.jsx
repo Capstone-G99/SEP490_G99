@@ -6,6 +6,7 @@ import userService from "../../api/userService";
 import { apiErrorMessage } from "../../api/apiError";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
+import MobileSelect from "../../components/common/MobileSelect";
 import "./PersonnelManagement.css";
 import "./PasswordResetRequests.css";
 
@@ -17,6 +18,9 @@ const statusLabels = {
   COMPLETED: "Đã đổi mật khẩu",
   EXPIRED: "Đã hết hạn",
 };
+const MOBILE_VIEWPORT = "(max-width: 700px)";
+const statusOptions = [{ value: "all", label: "Tất cả trạng thái" },
+  ...Object.entries(statusLabels).map(([value, label]) => ({ value, label }))];
 
 export default function PasswordResetRequests() {
   const navigate = useNavigate();
@@ -53,6 +57,14 @@ export default function PasswordResetRequests() {
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [roleFilter, setRoleFilter] = useState("all");
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_VIEWPORT).matches);
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_VIEWPORT);
+    const update = () => setIsMobile(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   const roles = useMemo(() => [...new Set(requests.map((item) => item.role).filter(Boolean))], [requests]);
   const filteredRequests = useMemo(() => {
@@ -97,7 +109,7 @@ export default function PasswordResetRequests() {
     return null;
   }
 
-  return <div className="personnel-management-page">
+  return <div className="personnel-management-page password-reset-page">
     <Sidebar />
     <main className="personnel-main">
       <Header />
@@ -119,9 +131,6 @@ export default function PasswordResetRequests() {
             <h1>Yêu cầu đặt lại mật khẩu</h1>
             <p>Quản lý người dùng / Yêu cầu đặt lại mật khẩu</p>
           </div></div>
-          <button type="button" className="personnel-primary-button" onClick={loadRequests} disabled={loading}>
-            <RefreshCw size={17} />Làm mới
-          </button>
         </section>
         <section className="personnel-filters password-request-filters">
           <label className="personnel-field">
@@ -131,20 +140,22 @@ export default function PasswordResetRequests() {
               <input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="Tìm theo họ tên, tên người dùng, email..." />
             </div>
           </label>
-          <label className="personnel-field">
-            <span>Trạng thái</span>
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <div className="personnel-field personnel-filter-select-field">
+            <label htmlFor="password-request-status">Trạng thái</label>
+            {isMobile ? <MobileSelect id="password-request-status" label="Trạng thái" value={statusFilter}
+              onChange={setStatusFilter} options={statusOptions} /> : <select id="password-request-status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
               <option value="all">Tất cả trạng thái</option>
               {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-          <label className="personnel-field">
-            <span>Vai trò</span>
-            <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
+            </select>}
+          </div>
+          <div className="personnel-field personnel-filter-select-field">
+            <label htmlFor="password-request-role">Vai trò</label>
+            {isMobile ? <MobileSelect id="password-request-role" label="Vai trò" value={roleFilter} onChange={setRoleFilter}
+              options={[{ value: "all", label: "Tất cả vai trò" }, ...roles.map(role => ({ value: role, label: role }))]} /> : <select id="password-request-role" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
               <option value="all">Tất cả vai trò</option>
               {roles.map((role) => <option key={role} value={role}>{role}</option>)}
-            </select>
-          </label>
+            </select>}
+          </div>
           <button type="button" className="personnel-clear-filters" disabled={!keyword && statusFilter === "all" && roleFilter === "all"}
             onClick={() => { setKeyword(""); setStatusFilter("all"); setRoleFilter("all"); }}>
             <X size={16} />Xóa bộ lọc
@@ -157,17 +168,17 @@ export default function PasswordResetRequests() {
           </div><span>{filteredRequests.length}/{requests.length} yêu cầu</span></div>
           {loading ? <div className="password-reset-empty-state"><RefreshCw className="password-request-spin" /><span>Đang tải dữ liệu...</span></div>
             : filteredRequests.length === 0 ? <div className="password-reset-empty-state"><KeyRound size={36} /><strong>{requests.length === 0 ? "Chưa có yêu cầu đặt lại mật khẩu" : "Không tìm thấy yêu cầu phù hợp"}</strong></div>
-              : <div className="personnel-table-scroll"><table className="personnel-table password-request-table">
-                <thead><tr><th>STT</th><th>Người dùng</th><th>Email</th><th>Vai trò</th><th>Thời gian yêu cầu</th><th>Trạng thái</th><th>Người xử lý</th><th>Thao tác</th></tr></thead>
-                <tbody>{filteredRequests.map((item, index) => <tr key={item.requestId}>
-                  <td>{index + 1}</td>
-                  <td><strong>{item.fullName}</strong><span className="personnel-username">{item.username}</span></td>
-                  <td>{item.email}</td><td>{item.role}</td><td>{formatDate(item.requestedAt)}</td>
-                  <td><span className={`password-request-status ${item.status?.toLowerCase()}`}>{statusLabels[item.status] || item.status}</span></td>
-                  <td>{item.processedBy || "-"}</td>
-                  <td>{item.status === "PENDING" ? <div className="password-request-actions">
-                    <button className="approve" disabled={processingId === item.requestId} onClick={() => processRequest(item, true)}>Phê duyệt</button>
-                    <button className="reject" disabled={processingId === item.requestId} onClick={() => processRequest(item, false)}>Từ chối</button>
+              : <div className="personnel-table-scroll"><table className="personnel-table password-request-table" role="table" aria-label="Danh sách yêu cầu đặt lại mật khẩu">
+                <thead role="rowgroup"><tr role="row"><th scope="col">STT</th><th scope="col">Người dùng</th><th scope="col">Email</th><th scope="col">Vai trò</th><th scope="col">Thời gian yêu cầu</th><th scope="col">Trạng thái</th><th scope="col">Người xử lý</th><th scope="col">Thao tác</th></tr></thead>
+                <tbody role="rowgroup">{filteredRequests.map((item, index) => <tr key={item.requestId} role="row">
+                  <td role="cell" data-label="STT">{index + 1}</td>
+                  <td role="cell" data-label="Người dùng"><strong>{item.fullName}</strong><span className="personnel-username">{item.username}</span></td>
+                  <td role="cell" data-label="Email">{item.email}</td><td role="cell" data-label="Vai trò">{item.role}</td><td role="cell" data-label="Thời gian yêu cầu">{formatDate(item.requestedAt)}</td>
+                  <td role="cell" data-label="Trạng thái"><span className={`password-request-status ${item.status?.toLowerCase()}`}>{statusLabels[item.status] || item.status}</span></td>
+                  <td role="cell" data-label="Người xử lý">{item.processedBy || "-"}</td>
+                  <td role="cell" data-label="Thao tác">{item.status === "PENDING" ? <div className="password-request-actions">
+                    <button type="button" className="approve" disabled={processingId === item.requestId} onClick={() => processRequest(item, true)}>Phê duyệt</button>
+                    <button type="button" className="reject" disabled={processingId === item.requestId} onClick={() => processRequest(item, false)}>Từ chối</button>
                   </div> : <span>-</span>}</td>
                 </tr>)}</tbody>
               </table></div>}

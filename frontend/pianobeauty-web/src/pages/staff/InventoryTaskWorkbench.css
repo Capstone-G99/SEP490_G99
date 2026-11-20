@@ -70,7 +70,8 @@
 .stocktake-staff .staff-section-heading { margin-bottom: 10px; gap: 8px; }
 .stocktake-staff .staff-section-heading h3 { font-size: 13px; font-weight: 650; }
 .stocktake-staff .staff-location-field { gap: 5px; }
-.stocktake-staff .staff-location-field > span { font-size: 11px; font-weight: 600; }
+.stocktake-staff .staff-location-field > span,
+.stocktake-staff .staff-location-field > label { font-size: 11px; font-weight: 600; color: #475569; }
 .stocktake-staff .staff-text-action { padding: 5px 8px; font-size: 11px; border-radius: 6px; }
 .stocktake-staff .staff-text-action:hover { background: #eff6ff; }
 .stocktake-staff .loc-inspection-card { border-width: 1px; border-radius: 10px; box-shadow: none; }
@@ -163,7 +164,19 @@
   .inventory-audit-page .stocktake-staff .staff-task-facts,
   .inventory-audit-page .stocktake-staff .staff-field-progress small,
   .inventory-audit-page .stocktake-staff .staff-check-table .mono-sub { font-size: 12px; }
-  .inventory-audit-page .stocktake-staff .staff-location-selectors { gap: 8px; }
+  .inventory-audit-page .stocktake-staff .staff-location-selectors { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .stocktake-staff .staff-location-select-arrow { display: none; }
+  .stocktake-staff .staff-location-field .sc-mobile-status-filter { flex: none; max-width: 100%; }
+  .stocktake-staff .staff-location-field .sc-mobile-status-trigger {
+    width: 100%; height: auto; min-height: 44px; padding: 10px 12px;
+    border-color: var(--stocktake-border); border-radius: 8px;
+    color: #334155; font: inherit; font-size: 13px; line-height: 1.5; white-space: normal;
+  }
+  .stocktake-staff .staff-location-field .sc-mobile-status-trigger:disabled { background: #f8fafc; color: #94a3b8; cursor: default; }
+  .stocktake-staff .staff-location-field .sc-mobile-status-trigger[aria-expanded="true"] { border-color: #2563eb; }
+  .stocktake-staff .staff-location-field .sc-mobile-status-menu { max-width: 100%; max-height: min(240px, 35dvh); }
+  .stocktake-staff .staff-location-field .sc-mobile-status-option { min-height: 44px; font-size: 13px; line-height: 1.5; white-space: normal; }
+  .stocktake-staff .staff-location-field .sc-mobile-status-option > span { min-width: 0; overflow-wrap: anywhere; }
   .inventory-audit-page .stocktake-staff .staff-location-navigator { padding: 10px; }
   .inventory-audit-page .stocktake-staff .staff-section-heading { gap: 6px; margin-bottom: 8px; }
   .inventory-audit-page .stocktake-staff .staff-section-heading h3 { font-size: 12px; }

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import RepairMaterialLedger from "../../components/repairs/RepairMaterialLedger";
 import RepairMaterialPickList from "../../components/repairs/RepairMaterialPickList";
-import WarehouseFloorPlan from "../../components/admin/WarehouseFloorPlan";
+import WarehouseLocationMapDialog from "../../components/admin/WarehouseLocationMapDialog";
 import {
   Wrench,
   Clock3,
@@ -13,7 +13,6 @@ import {
   Plus,
   Trash2,
   FileText,
-  RefreshCw,
   X,
   User,
   Calendar,
@@ -28,6 +27,7 @@ import {
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
+import MobileSelect from "../../components/common/MobileSelect";
 import repairService from "../../api/repairService";
 import outboundOrderService from "../../api/outboundOrderService";
 import instrumentService from "../../api/instrumentService";
@@ -53,6 +53,8 @@ import {
 } from "../business/DispatchOrders";
 import "./RepairTaskStaff.css";
 import "./RepairTaskMobile.css";
+
+const MOBILE_TASK_FILTER_VIEWPORT = '(max-width: 768px)';
 
 const STATUS_FILTERS = [
   { value: "ALL", label: "Tất cả" },
@@ -100,21 +102,6 @@ const orderStorageLocation = (order) => ({
   locationCode: order?.locationCode,
 });
 
-function RepairStorageMapDialog({ target, onClose }) {
-  const dialogRef = useRef(null);
-  useEffect(() => {
-    if (!dialogRef.current.open) dialogRef.current.showModal();
-  }, []);
-
-  return <dialog ref={dialogRef} className="repair-storage-map-dialog" aria-labelledby="repair-storage-map-title" onClose={onClose}>
-    <header className="repair-task-modal-header">
-      <div><h3 id="repair-storage-map-title">Sơ đồ kho</h3><p>{target.label}</p></div>
-      <button type="button" className="repair-storage-map-close" onClick={() => dialogRef.current.close()} aria-label="Đóng sơ đồ kho"><X size={20} /></button>
-    </header>
-    <WarehouseFloorPlan targetLocation={target} />
-  </dialog>;
-}
-
 export default function RepairTaskStaff() {
   const [searchParams] = useSearchParams();
   const isReturnTab = searchParams.get('tab') === 'return_inspection';
@@ -125,6 +112,13 @@ export default function RepairTaskStaff() {
 
   const [taskCategory, setTaskCategory] = useState(initialCategory);
   const [showMobileTaskList, setShowMobileTaskList] = useState(false);
+  const [isMobileFilters, setIsMobileFilters] = useState(() => window.matchMedia(MOBILE_TASK_FILTER_VIEWPORT).matches);
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_TASK_FILTER_VIEWPORT);
+    const update = () => setIsMobileFilters(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const workspaceRef = useRef(null);
   const openMobileWorkspace = () => {
     setShowMobileTaskList(false);
@@ -1501,6 +1495,24 @@ export default function RepairTaskStaff() {
     { value: "Approved", label: "Đã duyệt kết quả" }
   ];
 
+  const chooseWorkshopStatus = (value) => {
+    setStatusFilter(value);
+    if (value === 'RETURN_INSPECTION' && returnInspectionTasks.length > 0 && !selectedReturnTaskId) {
+      setSelectedReturnTaskId(returnInspectionTasks[0].dispatchOrderId);
+      setSelectedTaskId(null);
+    }
+  };
+  const mobileStatusOptions = taskCategory === 'WORKSHOP'
+    ? STATUS_FILTERS.map(filter => {
+      const count = filter.value === 'ALL' ? tasks.length + returnInspectionTasks.length
+        : filter.value === 'RETURN_INSPECTION' ? returnInspectionTasks.length
+          : tasks.filter(task => getRepairDisplayStatus(task) === filter.value).length;
+      return { value: filter.value, label: `${filter.label} (${count})` };
+    })
+    : ON_SITE_STATUS_FILTERS.map(filter => ({ value: filter.value,
+      label: `${filter.label} (${filter.value === 'ALL' ? onSiteTasks.length
+        : onSiteTasks.filter(task => (task.parsedRepair?.status || 'Assigned') === filter.value).length})` }));
+
   if (currentRole && !isRepairTechnician) {
     return null;
   }
@@ -1517,20 +1529,25 @@ export default function RepairTaskStaff() {
             <div>
               <span className="repair-task-eyebrow"><Wrench size={15} /> Công việc kỹ thuật</span>
               <h1>Nhiệm Vụ Kiểm Định & Sửa Chữa</h1>
-              <p>Tiếp nhận kiểm định tình trạng đàn, lập đề xuất linh kiện và thực hiện sửa chữa.</p>
-            </div>
-            <div className="repair-task-header-actions">
-              <button
-                type="button"
-                className="repair-task-btn secondary"
-                onClick={() => { loadTasks(); loadDispatchTasks(); }}
-                disabled={loading}
-              >
-                <RefreshCw size={15} className={loading ? "spin" : ""} /> Làm mới
-              </button>
             </div>
           </div>
 
+          {isMobileFilters ? <div className="repair-task-mobile-filters">
+            <div className="repair-task-mobile-filter-field">
+              <label htmlFor="repair-task-category-filter">Loại nhiệm vụ</label>
+              <MobileSelect id="repair-task-category-filter" label="Loại nhiệm vụ" value={taskCategory}
+                onChange={value => { setTaskCategory(value); setSearch(''); }} options={[
+                  { value: 'WORKSHOP', label: `Tại xưởng (${tasks.length + returnInspectionTasks.length})${pendingReturnCount > 0 ? ` · ${pendingReturnCount} chờ kiểm tra hoàn` : ''}` },
+                  { value: 'ONSITE', label: `Tận nơi (${onSiteTasks.length})${onSitePendingCount > 0 ? ` · ${onSitePendingCount} chờ xuất linh kiện` : ''}` },
+                ]} />
+            </div>
+            <div className="repair-task-mobile-filter-field">
+              <label htmlFor="repair-task-status-filter">Trạng thái nhiệm vụ</label>
+              <MobileSelect id="repair-task-status-filter" label="Trạng thái nhiệm vụ"
+                value={taskCategory === 'WORKSHOP' ? statusFilter : onSiteStatusFilter} options={mobileStatusOptions}
+                onChange={taskCategory === 'WORKSHOP' ? chooseWorkshopStatus : setOnSiteStatusFilter} />
+            </div>
+          </div> : <>
           {/* Category Tabs: Sửa chữa tại kho vs Sửa chữa tận nơi */}
           <div className="repair-task-category-tabs" style={{ display: 'flex', gap: '10px', margin: '0 0 16px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
             <button
@@ -1626,15 +1643,7 @@ export default function RepairTaskStaff() {
                     type="button"
                     key={f.value}
                     className={`repair-pill-btn ${statusFilter === f.value ? 'active' : ''}`}
-                    onClick={() => {
-                      setStatusFilter(f.value);
-                      if (f.value === "RETURN_INSPECTION") {
-                        if (returnInspectionTasks.length > 0 && !selectedReturnTaskId) {
-                          setSelectedReturnTaskId(returnInspectionTasks[0].dispatchOrderId);
-                          setSelectedTaskId(null);
-                        }
-                      }
-                    }}
+                    onClick={() => chooseWorkshopStatus(f.value)}
                   >
                     {f.label}
                     <span
@@ -1665,6 +1674,7 @@ export default function RepairTaskStaff() {
               })
             )}
           </div>
+          </>}
 
           {/* Main 2-Column Split View */}
           <div className="repair-task-split-view">
@@ -3033,7 +3043,7 @@ export default function RepairTaskStaff() {
           )}
 
         </div>
-        {storageMapTarget && <RepairStorageMapDialog target={storageMapTarget} onClose={() => setStorageMapTarget(null)} />}
+        {storageMapTarget && <WarehouseLocationMapDialog target={storageMapTarget} onClose={() => setStorageMapTarget(null)} />}
       </main>
     </div>
   );

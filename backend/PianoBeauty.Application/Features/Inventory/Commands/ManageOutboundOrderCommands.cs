@@ -18,17 +18,7 @@ public record ConfirmOutboundRestockCommand(long Id) : IRequest<Result<bool>>;
 public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOutboundOrderCommand, Result<OutboundOrderSummaryDto>>
 {
     internal static string UpsertWorkflowSection(string? workflowData, string section, string? content)
-    {
-        var text = workflowData ?? string.Empty;
-        var startTag = $"[{section}:";
-        var endTag = $":{section}]";
-        var start = text.IndexOf(startTag, StringComparison.Ordinal);
-        var end = start < 0 ? -1 : text.IndexOf(endTag, start, StringComparison.Ordinal);
-        if (end >= 0) text = text.Remove(start, end + endTag.Length - start).Trim();
-        if (string.IsNullOrWhiteSpace(content)) return text;
-        var block = $"{startTag}{content}{endTag}";
-        return string.IsNullOrWhiteSpace(text) ? block : $"{text}\n{block}";
-    }
+        => OutboundOrderWorkflowSection.Write(workflowData, section, content);
     private static bool HasAccessoryAddition(IEnumerable<OutboundAccessoryItemDto> current,
         IEnumerable<OutboundAccessoryItemDto> requested)
     {
@@ -263,12 +253,21 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             order.AssignedStaff = null;
         }
         order.OrderCode = code;
-        order.OutboundDate = request.Dto.OutboundDate;
+        var outboundDate = request.Dto.OutboundDate ?? order.OutboundDate;
+        if (request.Dto.HasExpectedDeliveryDate)
+            OutboundDeliverySchedule.Write(order, request.Dto.ExpectedDeliveryDate);
+        else if (outboundDate != order.OutboundDate)
+            OutboundDeliverySchedule.Write(order, OutboundDeliverySchedule.Read(order));
+        order.OutboundDate = outboundDate;
         order.Status = newStatus;
+        OutboundOrderPaymentDetailsMapping.Apply(order, request.Dto.PaymentDetails);
         if (request.Dto.CustomerName != null || request.Dto.CustomerPhone != null
             || request.Dto.DeliveryAddress != null || request.Dto.DeliveryInfo != null)
         {
             var delivery = request.Dto.DeliveryInfo ?? OrderHandoverDeliveryInfo.Read(order.WorkflowData) ?? new();
+            if (request.Dto.DeliveryInfo is null && request.Dto.DeliveryAddress != null
+                && delivery.RecipientAddress?.Trim() != request.Dto.DeliveryAddress.Trim())
+                OrderHandoverDeliveryInfo.ClearLocation(delivery);
             if (request.Dto.CustomerName != null) delivery.RecipientName = request.Dto.CustomerName.Trim();
             if (request.Dto.CustomerPhone != null) delivery.RecipientPhone = request.Dto.CustomerPhone.Trim();
             if (request.Dto.DeliveryAddress != null) delivery.RecipientAddress = request.Dto.DeliveryAddress.Trim();
@@ -1127,6 +1126,7 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
             OutboundOrderId = order.OutboundOrderId,
             OrderCode = order.OrderCode,
             OutboundDate = order.OutboundDate,
+            ExpectedDeliveryDate = OutboundDeliverySchedule.Read(order),
             SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
         Status = order.Status,
@@ -1160,7 +1160,11 @@ public sealed class UpdateOutboundOrderCommandValidator : AbstractValidator<Upda
     {
         RuleFor(x => x.Id).GreaterThan(0);
         RuleFor(x => x.Dto.OrderCode).NotEmpty().MaximumLength(100);
-        RuleFor(x => x.Dto.OutboundDate).NotEmpty();
+        RuleFor(x => x.Dto.OutboundDate).Must(date => date != DateTime.MinValue);
         RuleFor(x => x.Dto.Status).Must(status => Statuses.Contains(status, StringComparer.OrdinalIgnoreCase));
+        RuleFor(x => x.Dto.PaymentDetails!).SetValidator(new OutboundOrderPaymentDetailsValidator())
+            .When(x => x.Dto.PaymentDetails != null);
+        RuleFor(x => x.Dto.DeliveryInfo!).SetValidator(new DeliveryCoordinatesValidator())
+            .When(x => x.Dto.DeliveryInfo != null);
     }
 }

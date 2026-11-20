@@ -30,7 +30,7 @@ export default function SellingPriceEditor({ group, onSaved }) {
       <label><span>Giá bán (VNĐ)</span><input aria-label={`Giá bán ${group.brandName} ${group.modelName} ${conditionLabel(group.condition)}`} required type="number" min="0" step="0.01" value={price} onChange={e => setPrice(e.target.value)} disabled={busy} /></label>
       <button type="submit" className="im-btn im-btn-primary" disabled={busy}>{busy ? 'Đang lưu...' : 'Lưu giá nhóm'}</button>
     </form>}
-    {isOwner() && <small>Áp dụng cho tất cả nhạc cụ cùng thương hiệu, model và tình trạng, ở mọi trạng thái, kể cả sản phẩm nhập sau.</small>}
+    {isOwner() && <small>Áp dụng cho đàn cùng Phân loại và Model, kể cả đàn nhập sau. Đàn đã đặt giá riêng sẽ giữ nguyên giá riêng.</small>}
     {error && <p role="alert" className="im-selling-price-error">{error}</p>}
   </div>;
 }

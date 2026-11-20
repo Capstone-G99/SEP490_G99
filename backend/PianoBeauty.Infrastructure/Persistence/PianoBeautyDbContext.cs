@@ -26,6 +26,8 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<BatchItem> BatchItems { get; set; } = null!;
         public DbSet<DiscrepancyReport> DiscrepancyReports { get; set; } = null!;
         public DbSet<Instrument> Instruments { get; set; } = null!;
+        public DbSet<InstrumentSellingPriceGroup> InstrumentSellingPriceGroups => Set<InstrumentSellingPriceGroup>();
+        public DbSet<InstrumentSellingPriceOverride> InstrumentSellingPriceOverrides => Set<InstrumentSellingPriceOverride>();
         public DbSet<WarehouseLocation> WarehouseLocations { get; set; } = null!;
         public DbSet<WarehouseFloorPlan> WarehouseFloorPlans => Set<WarehouseFloorPlan>();
         public DbSet<InventoryTransaction> InventoryTransactions { get; set; } = null!;
@@ -45,6 +47,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<WarehousePlacementTaskItem> WarehousePlacementTaskItems { get; set; } = null!;
         public DbSet<StockAdjustment> StockAdjustments { get; set; } = null!;
         public DbSet<OutboundOrder> OutboundOrders { get; set; } = null!;
+        public DbSet<OutboundOrderPaymentDetails> OutboundOrderPaymentDetails { get; set; } = null!;
         public DbSet<DispatchOrder> DispatchOrders => Set<DispatchOrder>();
         public DbSet<OutboundOrderItem> OutboundOrderItems { get; set; } = null!;
         public DbSet<SalesContract> SalesContracts => Set<SalesContract>();

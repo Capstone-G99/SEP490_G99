@@ -354,7 +354,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             CustomerPhone = delivery?.RecipientPhone,
             DeliveryAddress = delivery?.RecipientAddress,
             SalesChannel = order.SalesChannel,
-            ExpectedDeliveryDate = order.OutboundDate,
+            ExpectedDeliveryDate = OutboundDeliverySchedule.Read(order),
             Status = order.Status,
             Notes = delivery?.DeliveryNotes,
             OutboundOrderId = order.OutboundOrderId,

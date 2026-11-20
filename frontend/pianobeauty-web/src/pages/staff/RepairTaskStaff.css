@@ -703,32 +703,6 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.repair-storage-map-dialog {
-  box-sizing: border-box;
-  width: min(1000px, calc(100% - 24px));
-  max-height: calc(100dvh - 24px);
-  padding: 0;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  background: #fff;
-  color: #0f172a;
-  box-shadow: 0 20px 40px #0f172a40;
-  overflow: auto;
-}
-.repair-storage-map-dialog::backdrop { background: #0f172a8c; }
-.repair-storage-map-dialog header { gap: 12px; }
-.repair-storage-map-dialog header p { margin: 4px 0 0; color: #475569; font-size: 13px; overflow-wrap: anywhere; }
-.repair-storage-map-close {
-  display: grid;
-  place-items: center;
-  flex: 0 0 36px;
-  height: 36px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #fff;
-  color: #475569;
-  cursor: pointer;
-}
 .repair-workshop-dates { display: flex; flex-wrap: wrap; gap: 8px 24px; color: #64748b; font-size: 12px; }
 .repair-workshop-dates > span { display: inline-flex; align-items: center; gap: 6px; }
 .repair-picking-history { border-top: 1px solid #e2e8f0; padding-top: 4px; }

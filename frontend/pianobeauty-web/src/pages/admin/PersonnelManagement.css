@@ -705,12 +705,25 @@ button {
   margin: 0;
 }
 
-.personnel-field > span {
+.personnel-field > span,
+.personnel-field > label {
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.4;
 }
+
+.personnel-filter-select-field .sc-mobile-status-filter { flex: none; }
+.personnel-filter-select-field .sc-mobile-status-trigger {
+  min-height: 44px; border-color: #e5e0ed; border-radius: 9px;
+  color: var(--text); font: inherit; font-size: 14px;
+}
+.personnel-filter-select-field .sc-mobile-status-trigger:focus-visible,
+.personnel-filter-select-field .sc-mobile-status-trigger[aria-expanded="true"] {
+  outline: none; border-color: #a78ad9; box-shadow: 0 0 0 3px rgba(139, 112, 197, .12);
+}
+.personnel-filter-select-field .sc-mobile-status-menu { max-height: min(240px, 35dvh); border-color: #e5e0ed; }
+.personnel-filter-select-field .sc-mobile-status-option { font-size: 14px; }
 
 .personnel-input-wrapper {
   display: flex;
@@ -836,7 +849,8 @@ button {
     grid-column: auto;
   }
 
-  .personnel-field > span {
+  .personnel-field > span,
+  .personnel-field > label {
     font-size: 12px;
   }
 
@@ -1876,7 +1890,21 @@ button {
 .personnel-modal form { padding: 24px 28px 26px; }
 .personnel-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
 .personnel-modal-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.personnel-modal-field > span { color: #514961; font-size: 12px; font-weight: 700; }
+.personnel-modal-field > span, .personnel-modal-field > label { color: #514961; font-size: 12px; font-weight: 700; }
+.personnel-modal-select-field .sc-mobile-status-filter { flex: none; }
+.personnel-modal-select-field .sc-mobile-status-trigger {
+  min-height: 44px; border-color: #e5dfef; border-radius: 10px;
+  color: #332b42; font: inherit; font-size: 14px;
+}
+.personnel-modal-select-field .sc-mobile-status-trigger:focus-visible,
+.personnel-modal-select-field .sc-mobile-status-trigger[aria-expanded="true"] {
+  border-color: #a78ad9; outline: none; box-shadow: 0 0 0 3px rgba(139, 112, 197, .12);
+}
+.personnel-modal-select-field .sc-mobile-status-trigger:disabled { cursor: not-allowed; opacity: .7; }
+.personnel-modal-select-field .sc-mobile-status-menu {
+  position: static; margin-top: 6px; max-height: min(240px, 35dvh); border-color: #e5dfef;
+}
+.personnel-modal-select-field .sc-mobile-status-option { font-size: 14px; }
 .personnel-modal-field b { color: #d84e68; }
 .personnel-modal-field input, .personnel-modal-field select {
   width: 100%; min-height: 43px; padding: 10px 12px; color: #332b42; background: #fff;

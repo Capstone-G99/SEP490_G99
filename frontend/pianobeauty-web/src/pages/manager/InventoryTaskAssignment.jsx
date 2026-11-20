@@ -1,5 +1,5 @@
 import { floorCategory } from '../../utils/warehouseFloorPlan';
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   ClipboardList,
@@ -52,9 +52,27 @@ import { notificationService } from "../../services/notificationService";
 import modal from "../../services/modalService";
 import InventoryAuditItemHistory from "../../components/admin/InventoryAuditItemHistory.jsx";
 import InstrumentLocationTrace from "../../components/inventory/InstrumentLocationTrace.jsx";
+import MobileSelect from "../../components/common/MobileSelect.jsx";
+import MobileDateTimePicker from "../../components/common/MobileDateTimePicker.jsx";
 import { auditItemKey, getAuditItemResult, getAuditLocation, getReportVersions, getTaskAuditHistory, formatAuditTime } from "../../services/inventoryAuditReview.js";
 import "./InventoryTaskAssignment.css";
 import "../inventory/InventoryAuditResponsive.css";
+
+const MOBILE_QUERY = "(max-width: 768px)";
+const MOBILE_REVIEW_PAGE_SIZE = 3;
+const STATUS_FILTER_OPTIONS = [
+  { value: "all", label: "Tất cả trạng thái" },
+  { value: "pending", label: "Chờ thực hiện" },
+  { value: "in_progress", label: "Đang kiểm kê" },
+  { value: "submitted", label: "Chờ Owner duyệt" },
+  { value: "approved", label: "Đã duyệt" },
+  { value: "rejected", label: "Yêu cầu kiểm lại" },
+];
+const RESULT_FILTER_OPTIONS = [
+  { value: "all", label: "Tất cả kết quả" },
+  { value: "has_issues", label: "Có sai lệch / sự cố" },
+  { value: "matched", label: "Số lượng khớp 100%" },
+];
 
 // Helpers to accurately determine Zone and Aisle matching WarehouseLocation
 export const getCategoryKey = (loc) => {
@@ -178,6 +196,15 @@ export default function InventoryTaskAssignment() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [resultFilter, setResultFilter] = useState("all");
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+
+  useEffect(() => {
+    const media = window.matchMedia(MOBILE_QUERY);
+    const update = () => setIsMobile(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -185,6 +212,8 @@ export default function InventoryTaskAssignment() {
   const [selectedReportId, setSelectedReportId] = useState("");
   const [expandedHistoryKey, setExpandedHistoryKey] = useState("");
   const [reviewItemFilter, setReviewItemFilter] = useState("all");
+  const [reviewPage, setReviewPage] = useState(1);
+  const reviewItemsHeadingRef = useRef(null);
   const [managerNotes, setManagerNotes] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
   const [recheckDeadline, setRecheckDeadline] = useState("");
@@ -1132,6 +1161,18 @@ export default function InventoryTaskAssignment() {
   const reviewLocations = activeReport?.locations || reviewTask?.locations || [];
   const locationDisplay = item => getAuditLocation(item, reviewLocations, enrichedLocations);
 
+  useEffect(() => {
+    setReviewPage(1);
+    setExpandedHistoryKey('');
+  }, [reviewTask?.id, activeReport?.id, reviewItemFilter, isMobile]);
+
+  const changeReviewPage = (page) => {
+    setReviewPage(page);
+    setExpandedHistoryKey('');
+    reviewItemsHeadingRef.current?.scrollIntoView({ block: 'start' });
+    reviewItemsHeadingRef.current?.focus({ preventScroll: true });
+  };
+
   if (role && !isOwner) {
     return null;
   }
@@ -1252,20 +1293,17 @@ export default function InventoryTaskAssignment() {
             </div>
 
             <div className="filter-selects">
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                <option value="all">Tất cả trạng thái</option>
-                <option value="pending">Chờ thực hiện</option>
-                <option value="in_progress">Đang kiểm kê</option>
-                <option value="submitted">Chờ Owner duyệt</option>
-                <option value="approved">Đã duyệt</option>
-                <option value="rejected">Yêu cầu kiểm lại</option>
-              </select>
-
-              <select value={resultFilter} onChange={(e) => setResultFilter(e.target.value)}>
-                <option value="all">Tất cả kết quả</option>
-                <option value="has_issues">Có sai lệch / sự cố</option>
-                <option value="matched">Số lượng khớp 100%</option>
-              </select>
+              {isMobile ? <>
+                <MobileSelect label="Lọc trạng thái kiểm kê" value={statusFilter} onChange={setStatusFilter} options={STATUS_FILTER_OPTIONS} />
+                <MobileSelect label="Lọc kết quả kiểm kê" value={resultFilter} onChange={setResultFilter} options={RESULT_FILTER_OPTIONS} />
+              </> : <>
+                <select aria-label="Lọc trạng thái kiểm kê" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                  {STATUS_FILTER_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <select aria-label="Lọc kết quả kiểm kê" value={resultFilter} onChange={(e) => setResultFilter(e.target.value)}>
+                  {RESULT_FILTER_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </>}
             </div>
           </div>
 
@@ -1456,7 +1494,15 @@ export default function InventoryTaskAssignment() {
 
                 <div className="form-field">
                   <label htmlFor="assignment-staff">Nhân viên kho phụ trách <span className="assignment-required">*</span></label>
-                  <select
+                  {isMobile ? <MobileSelect
+                    id="assignment-staff"
+                    label="Nhân viên kho phụ trách"
+                    value={String(formStaffId)}
+                    onChange={setFormStaffId}
+                    options={[{ value: '', label: '-- Chọn nhân viên kho --' }, ...warehouseStaffUsers.map(user => ({
+                      value: String(user.userId || user.id), label: user.fullName || user.username,
+                    }))]}
+                  /> : <select
                     id="assignment-staff"
                     required
                     value={formStaffId}
@@ -1468,7 +1514,7 @@ export default function InventoryTaskAssignment() {
                         {u.fullName || u.username}
                       </option>
                     ))}
-                  </select>
+                  </select>}
                   {warehouseStaffUsers.length === 0 && (
                     <small style={{ color: "#d97706", fontSize: "11px", marginTop: "4px", display: "block" }}>
                       * Không tìm thấy nhân viên nào có vai trò Nhân viên kho.
@@ -1478,7 +1524,8 @@ export default function InventoryTaskAssignment() {
 
                 <div className="form-field">
                   <label htmlFor="assignment-deadline">Hạn hoàn thành <span className="assignment-required">*</span></label>
-                  <input
+                  {isMobile ? <MobileDateTimePicker id="assignment-deadline" label="Hạn hoàn thành"
+                    value={formDeadline} onChange={setFormDeadline} min={getAuditDateTimeInputValue()} /> : <input
                     id="assignment-deadline"
                     required
                     type="datetime-local"
@@ -1486,7 +1533,7 @@ export default function InventoryTaskAssignment() {
                     min={getAuditDateTimeInputValue()}
                     value={formDeadline}
                     onChange={(e) => setFormDeadline(e.target.value)}
-                  />
+                  />}
                 </div>
               </div>
 
@@ -1539,7 +1586,12 @@ export default function InventoryTaskAssignment() {
                   </div>
 
                   <div className="loc-search-row">
-                    <select
+                    {isMobile ? <MobileSelect
+                      label="Lọc khu vực kiểm kê"
+                      value={locationZoneFilter}
+                      onChange={setLocationZoneFilter}
+                      options={[{ value: 'ALL', label: 'Tất cả khu vực (Zone)' }, ...zones.map(zone => ({ value: zone, label: zone }))]}
+                    /> : <select
                       aria-label="Lọc khu vực kiểm kê"
                       value={locationZoneFilter}
                       onChange={(e) => setLocationZoneFilter(e.target.value)}
@@ -1549,7 +1601,7 @@ export default function InventoryTaskAssignment() {
                       {zones.map((z) => (
                         <option key={z} value={z}>{z}</option>
                       ))}
-                    </select>
+                    </select>}
 
                     <div className="loc-quick-search">
                       <Search size={14} />
@@ -1894,14 +1946,15 @@ export default function InventoryTaskAssignment() {
                   <div className="form-meta-grid">
                     <div className="form-field">
                       <label htmlFor="extension-deadline">Thời hạn mới <span className="assignment-required">*</span></label>
-                      <input
+                      {isMobile ? <MobileDateTimePicker id="extension-deadline" label="Thời hạn mới"
+                        value={extensionDeadline} onChange={setExtensionDeadline} min={getAuditDateTimeInputValue()} /> : <input
                         id="extension-deadline"
                         type="datetime-local"
                         step={60}
                         min={getAuditDateTimeInputValue()}
                         value={extensionDeadline}
                         onChange={(event) => setExtensionDeadline(event.target.value)}
-                      />
+                      />}
                     </div>
                     <div className="form-field">
                       <label htmlFor="extension-reason">
@@ -2125,6 +2178,11 @@ export default function InventoryTaskAssignment() {
                 const matchingCount = rows.length - attentionCount - incompleteCount;
                 const visibleRows = rows.filter(row => reviewItemFilter === 'attention' ? needsAttention(row)
                   : reviewItemFilter === 'incomplete' ? incomplete(row) : true);
+                const pageCount = Math.max(1, Math.ceil(visibleRows.length / MOBILE_REVIEW_PAGE_SIZE));
+                const currentPage = Math.min(reviewPage, pageCount);
+                const pageStart = (currentPage - 1) * MOBILE_REVIEW_PAGE_SIZE;
+                const pageEnd = Math.min(pageStart + MOBILE_REVIEW_PAGE_SIZE, visibleRows.length);
+                const pageRows = isMobile ? visibleRows.slice(pageStart, pageEnd) : visibleRows;
                 const foundCount = rows.filter(row => row.result.status === 'found_elsewhere').length;
                 return (
                   <div className="review-items-container">
@@ -2136,7 +2194,7 @@ export default function InventoryTaskAssignment() {
                     </div>
                     {foundCount > 0 && <p className="audit-found-notice"><MapPin size={18} aria-hidden="true" /><span><strong>{foundCount} đàn được tìm thấy tại vị trí khác.</strong> Xem vị trí tìm thấy và chuỗi đối chiếu ngay bên dưới từng đàn.</span></p>}
                     <div className="review-items-header">
-                      <h3>Chi tiết kết quả kiểm kê</h3>
+                      <h3 ref={reviewItemsHeadingRef} tabIndex={-1}>Chi tiết kết quả kiểm kê</h3>
                       <span className="review-items-count">{visibleRows.length} / {items.length} mục</span>
                     </div>
                     <div className="audit-result-filters" role="group" aria-label="Lọc kết quả kiểm kê">
@@ -2144,7 +2202,7 @@ export default function InventoryTaskAssignment() {
                         <button key={value} type="button" aria-pressed={reviewItemFilter === value} onClick={() => setReviewItemFilter(value)}>{text}<span>{count}</span></button>)}
                     </div>
                     <p className="audit-quantity-explanation">SL thực tế được ghi nhận tại vị trí kiểm kê. Đàn tìm thấy ở vị trí khác có SL tại ô ban đầu là 0, không phải báo mất đàn.</p>
-                    <div className="review-items-table-wrap">
+                    <div className="review-items-table-wrap" id="audit-review-items">
                       <table className="review-items-table">
                         <colgroup>
                           <col style={{ width: "10%" }} />
@@ -2170,7 +2228,7 @@ export default function InventoryTaskAssignment() {
                         </thead>
                         <tbody>
                           {!visibleRows.length && <tr className="audit-empty-row"><td colSpan={8}>Không có vật phẩm trong nhóm kết quả này.</td></tr>}
-                          {visibleRows.map(({ item: it, result }, idx) => {
+                          {pageRows.map(({ item: it, result }, idx) => {
                             const isInst = it.type === "INSTRUMENT";
                             const isAccessory = it.type === "ACCESSORY";
                             const status = result.status;
@@ -2247,6 +2305,13 @@ export default function InventoryTaskAssignment() {
                         </tbody>
                       </table>
                     </div>
+                    {isMobile && pageCount > 1 && <nav className="audit-review-pagination" aria-label="Phân trang chi tiết kết quả kiểm kê">
+                      <button type="button" className="stocktake-secondary-btn" aria-label="Trang kết quả trước"
+                        aria-controls="audit-review-items" disabled={currentPage === 1} onClick={() => changeReviewPage(currentPage - 1)}>Trước</button>
+                      <span role="status">Trang {currentPage} / {pageCount}<small>{pageStart + 1}–{pageEnd} / {visibleRows.length} mục</small></span>
+                      <button type="button" className="stocktake-secondary-btn" aria-label="Trang kết quả sau"
+                        aria-controls="audit-review-items" disabled={currentPage === pageCount} onClick={() => changeReviewPage(currentPage + 1)}>Sau</button>
+                    </nav>}
                   </div>
                 );
               })()}
@@ -2300,7 +2365,8 @@ export default function InventoryTaskAssignment() {
                         onChange={(e) => setRejectionReason(e.target.value)}
                       />
                       <label htmlFor="recheck-deadline" className="text-danger">Hạn hoàn thành kiểm kê lại *</label>
-                      <input
+                      {isMobile ? <MobileDateTimePicker id="recheck-deadline" label="Hạn hoàn thành kiểm kê lại"
+                        value={recheckDeadline} onChange={setRecheckDeadline} min={getAuditDateTimeInputValue()} /> : <input
                         id="recheck-deadline"
                         type="datetime-local"
                         step={60}
@@ -2308,7 +2374,7 @@ export default function InventoryTaskAssignment() {
                         min={getAuditDateTimeInputValue()}
                         value={recheckDeadline}
                         onChange={event => setRecheckDeadline(event.target.value)}
-                      />
+                      />}
                     </div>
                   )}
                 </div>

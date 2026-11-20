@@ -113,6 +113,8 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
             PurchasePrice = instrument.PurchasePrice,
             CurrentCostPrice = instrument.CurrentCostPrice,
             SellingPrice = instrument.SellingPrice,
+            GroupSellingPrice = instrument.GroupSellingPrice,
+            SellingPriceOverride = instrument.SellingPriceOverride,
             Status = instrument.Status,
             LocationId = instrument.LocationId,
             Notes = instrument.Notes,

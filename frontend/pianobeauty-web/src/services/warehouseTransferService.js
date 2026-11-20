@@ -8,6 +8,8 @@ const URL = "/api/v1/warehouse-transfer-tasks";
 let syncing = null;
 const userKey = () => String(getCurrentUser()?.userId ?? getCurrentUser()?.id ?? "");
 const isOwner = () => ["BUSINESS_OWNER", "OWNER", "ADMIN"].includes(String(getCurrentUser()?.roleCode || getCurrentUser()?.role || "").toUpperCase());
+export const isArrangementTask = (task) => task.type === "WAREHOUSE_ARRANGEMENT";
+export const canManageArrangement = (role) => ["BUSINESS_OWNER", "OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(role);
 export const isTaskAssignedToUser = (task, user) => {
   const id = user?.userId ?? user?.id;
   if (task.assignedStaffId != null) return id != null && String(task.assignedStaffId) === String(id);
@@ -18,7 +20,9 @@ export const warehouseTransferService = {
     try {
       const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
       if (!Array.isArray(list)) return [];
-      return list.filter(task => isOwner() || isTaskAssignedToUser(task, getCurrentUser()))
+      const user = getCurrentUser();
+      const role = String(user?.roleCode || user?.role || "").toUpperCase();
+      return list.filter(task => isOwner() || (isArrangementTask(task) && canManageArrangement(role)) || isTaskAssignedToUser(task, user))
         .sort((a,b) => new Date(b.assignedAt || 0) - new Date(a.assignedAt || 0));
     } catch { return []; }
   },
@@ -52,6 +56,15 @@ export const warehouseTransferService = {
     finally { if (syncing?.promise === promise) syncing = null; }
   },
   getById(taskId) { return this.getAll().find(t => t.taskId === taskId) || null; },
+  async getArrangementOptions() {
+    const { data } = await axiosClient.get(`${URL}/arrangement/options`);
+    return data;
+  },
+  async assignArrangement(input) {
+    const { data } = await axiosClient.post(`${URL}/arrangement`, input);
+    this.saveAll([data, ...this.getAll().filter(task => task.taskId !== data.taskId)]);
+    return data;
+  },
   getPendingTaskForInstrument(id) {
     return this.getAll().find(t => t.status === "Pending" && [t.instrumentId, t.inventoryNumber, t.serialNumber].some(value => value != null && String(value) === String(id))) || null;
   },

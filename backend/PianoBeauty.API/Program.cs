@@ -64,6 +64,13 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
 // Application & Infrastructure Services
 // ============================================================
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddHttpClient("AddressGeocoding", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(8);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("PianoBeauty/1.0");
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+});
+builder.Services.AddSingleton<AddressGeocodingService>();
 builder.Services.AddSingleton<NotificationChangeFeed>();
 builder.Services.AddHttpClient(nameof(NotificationSocketRelay));
 if (!builder.Environment.IsEnvironment("Testing"))
@@ -207,7 +214,9 @@ using (var schemaScope = app.Services.CreateScope())
         await schemaDb.Database.ExecuteSqlRawAsync(WarehouseFloorPlanSchema.CreateSql);
     }
     await RepairAssignmentSchema.EnsureAsync(schemaDb);
+    await InstrumentSellingPriceSchema.EnsureAsync(schemaDb);
     await OutboundOrderWorkflowDataSchema.EnsureAsync(schemaDb);
+    await OutboundOrderPaymentSchema.EnsureAsync(schemaDb);
     var recoveredRepairs = await new DetachedRepairRecovery(schemaDb,
         schemaScope.ServiceProvider.GetRequiredService<PianoBeauty.Application.Common.Interfaces.IRepairPartRepository>())
         .RunAsync();

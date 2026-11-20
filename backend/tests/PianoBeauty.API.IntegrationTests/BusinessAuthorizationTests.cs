@@ -69,6 +69,20 @@ public class BusinessAuthorizationTests : IClassFixture<ApiFactory>
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Theory]
+    [InlineData("ACCOUNTANT")]
+    [InlineData("WAREHOUSE_STAFF")]
+    [InlineData("REPAIR_TECHNICIAN")]
+    [InlineData("SALE_STAFF")]
+    public async Task InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(string role)
+    {
+        using var client = Client(role);
+        (await client.PutAsJsonAsync("/api/v1/instrument-selling-prices/instruments/1", new { price = 100 }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.DeleteAsync("/api/v1/instrument-selling-prices/instruments/1"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     [Fact]
     public async Task TechnicianCannotApproveOwnUnrepairableReport()
     {
