@@ -172,7 +172,7 @@ export default function OutboundOrderManagement() {
   const [allRepairMaterials, setAllRepairMaterials] = useState([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
-  const [exportingInvoices, setExportingInvoices] = useState(() => new Map());
+  const [exportingInvoiceIds, setExportingInvoiceIds] = useState(() => new Set());
 
   useEffect(() => {
     const media = window.matchMedia(MOBILE_VIEWPORT);
@@ -480,16 +480,16 @@ export default function OutboundOrderManagement() {
     }
   };
 
-  const handleInvoiceExport = async (order, includeSellerDetails) => {
+  const handleInvoiceExport = async (order) => {
     const { dispatchOrderId, orderCode } = order;
-    setExportingInvoices((current) => new Map(current).set(dispatchOrderId, includeSellerDetails));
+    setExportingInvoiceIds((current) => new Set(current).add(dispatchOrderId));
     try {
-      await downloadDispatchInvoice(dispatchOrderId, orderCode, includeSellerDetails);
+      await downloadDispatchInvoice(dispatchOrderId, orderCode, true);
     } catch (cause) {
       modal.alert(cause.message, 'Không thể xuất Excel hóa đơn', { variant: 'danger' });
     } finally {
-      setExportingInvoices((current) => {
-        const next = new Map(current);
+      setExportingInvoiceIds((current) => {
+        const next = new Set(current);
         next.delete(dispatchOrderId);
         return next;
       });
@@ -1359,21 +1359,17 @@ export default function OutboundOrderManagement() {
                               >
                                 <Eye size={16} />
                               </button>
-                              {isOwner && item.status === 'Dispatched' && item.dispatchOrderId != null && [
-                                { includeSellerDetails: false, label: 'Xuất file EasyInvoice' },
-                                { includeSellerDetails: true, label: 'Excel kèm thông tin bên bán' },
-                              ].map(({ includeSellerDetails, label }) => (
+                              {isOwner && item.status === 'Dispatched' && item.dispatchOrderId != null && (
                                 <button
-                                  key={label}
                                   type="button"
                                   className="action-btn"
-                                  onClick={() => handleInvoiceExport(item, includeSellerDetails)}
-                                  disabled={exportingInvoices.has(item.dispatchOrderId)}
+                                  onClick={() => handleInvoiceExport(item)}
+                                  disabled={exportingInvoiceIds.has(item.dispatchOrderId)}
                                 >
                                   <Download size={16} aria-hidden="true" />
-                                  {exportingInvoices.get(item.dispatchOrderId) === includeSellerDetails ? 'Đang tạo file Excel…' : label}
+                                  {exportingInvoiceIds.has(item.dispatchOrderId) ? 'Đang tạo file Excel…' : 'Xuất file Invoice'}
                                 </button>
-                              ))}
+                              )}
                               {!isStaff
                                 && !handovers.some((h) => String(h.outboundOrderId) === String(item.outboundOrderId))
                                 && ['Draft', 'PendingReview', 'Assigned', 'Picking', 'Inspected'].includes(item.status) && (
