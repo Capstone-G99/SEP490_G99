@@ -506,7 +506,7 @@ export function Header() {
     notificationService.markAsRead(n.id);
     if (n.id === 1 || n.title?.includes("Lô hàng") || n.type === "BATCH_ARRIVED" || n.type === "BATCH_CREATED") {
       setShowNotifications(false);
-      navigate("/admin/supplier-batches?tab=receivings");
+      navigate("/supplier-batch-management?tab=receiving");
       return;
     }
     if (n.type === "PORT_ARRIVAL_3DAYS" || n.type === "PORT_ARRIVAL_1DAY") {
@@ -899,8 +899,10 @@ export function Header() {
                   gap: "6px",
                 }}
                 onClick={() => {
+                  const invoice = portModalAlert.invoice || portModalAlert.data;
+                  const invoiceKey = invoice?.invoiceNo || invoice?.invoiceId || invoice?.id;
                   setPortModalAlert(null);
-                  navigate("/admin/supplier-batches?tab=invoices");
+                  navigate(`/supplier-batch-management?tab=invoices${invoiceKey ? `&invoice=${encodeURIComponent(invoiceKey)}` : ""}`);
                 }}
               >
                 <span>Xem Commercial Invoice</span>

@@ -78,6 +78,13 @@ function WarehouseLocationRedirect() {
   return <Navigate to={target} replace />;
 }
 
+function SupplierBatchLegacyRedirect() {
+  const [params] = useSearchParams();
+  if (params.get("tab") === "receivings") params.set("tab", "receiving");
+  const query = params.toString();
+  return <Navigate to={`/supplier-batch-management${query ? `?${query}` : "?tab=contracts"}`} replace />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -104,6 +111,7 @@ export default function App() {
           <Route path="/purchase-proposals/:proposalId" element={<PurchaseProposalDetail />} />
           <Route path="/master-data" element={<MasterData />} />
           <Route path="/supplier-batch-management" element={<SupplierBatchManagement />} />
+          <Route path="/admin/supplier-batches" element={<SupplierBatchLegacyRedirect />} />
           <Route path="/supplier-management" element={<SupplierManagement />} />
           <Route path="/suppliers" element={<SupplierManagement />} />
           <Route path="/supplier-batch-management/create" element={<PurchaseOrderCreate />} />

@@ -693,6 +693,7 @@ export default function SupplierBatchManagement() {
     const searchParams = new URLSearchParams(location.search);
     const tabParam = searchParams.get("tab");
     const receivingIdParam = searchParams.get("receivingId");
+    const invoiceParam = searchParams.get("invoice");
 
     if (tabParam === "invoices") {
       setActiveTab("invoices");
@@ -700,6 +701,24 @@ export default function SupplierBatchManagement() {
       setSelectedReceivingId(null);
       setIsInvoiceReceivingModalOpen(false);
       setInvoiceForReceiving(null);
+      if (invoiceParam) {
+        const matchesInvoice = (invoice) =>
+          String(invoice?.invoiceNo || "") === String(invoiceParam)
+          || String(invoice?.invoiceId || invoice?.id || "") === String(invoiceParam);
+        const cachedInvoice = invoiceService.getAll().find(matchesInvoice);
+        if (cachedInvoice) {
+          setSelectedInvoiceToView(cachedInvoice);
+        } else {
+          invoiceService.fetchAll()
+            .then((items) => {
+              const invoice = (Array.isArray(items) ? items : []).find(matchesInvoice);
+              if (invoice) setSelectedInvoiceToView(invoice);
+            })
+            .catch(() => {});
+        }
+      } else {
+        setSelectedInvoiceToView(null);
+      }
     } else if (tabParam === "invoice-receiving") {
       setActiveTab("invoices");
       setIsReceivingDetailOpen(false);
