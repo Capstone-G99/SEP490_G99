@@ -1,37 +1,23 @@
-using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Security;
-using PianoBeauty.Application.Features.Receiving.Commands;
-using PianoBeauty.Application.Features.Receiving.DTOs;
-using PianoBeauty.Application.Features.Receiving.Queries;
 
 namespace PianoBeauty.API.Controllers;
 
+/// <summary>Compatibility endpoint for the removed PO discrepancy-report workflow.</summary>
 [ApiController]
 [Route("api/v1/receiving/discrepancies")]
 [PermissionAuthorize(PermissionCodes.InventoryRead)]
 public sealed class ReceivingDiscrepanciesController : ControllerBase
 {
-    private readonly IMediator _mediator;
-    public ReceivingDiscrepanciesController(IMediator mediator) => _mediator = mediator;
-
-    [HttpGet]
-    public async Task<IActionResult> GetAll()
+    [AcceptVerbs("GET", "POST", "PUT", "PATCH", "DELETE")]
+    [Route("{**path}")]
+    public IActionResult Removed() => StatusCode(StatusCodes.Status410Gone, new
     {
-        var result = await _mediator.Send(new GetDiscrepancyReportsQuery());
-        return result.IsSuccess
-            ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "DISCREPANCY_ERROR", message = result.Error } });
-    }
-
-    [HttpPost("{id:long}/decision")]
-    [PermissionAuthorize(PermissionCodes.InventoryAdjustApprove)]
-    public async Task<IActionResult> Decide(long id, [FromBody] DecideQuantityDiscrepancyDto dto)
-    {
-        var result = await _mediator.Send(new DecideQuantityDiscrepancyCommand(id, dto));
-        return result.IsSuccess
-            ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "DISCREPANCY_ERROR", message = result.Error } });
-    }
+        error = new
+        {
+            code = "DISCREPANCY_REPORTS_REMOVED",
+            message = "Báo cáo sai lệch theo PO đã được gỡ bỏ. Kết quả kiểm hàng hiện được lưu trong ReceivingInspections."
+        }
+    });
 }

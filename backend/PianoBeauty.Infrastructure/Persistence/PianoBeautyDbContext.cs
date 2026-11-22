@@ -18,13 +18,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<InstrumentType> InstrumentTypes { get; set; } = null!;
         public DbSet<Brand> Brands { get; set; } = null!;
         public DbSet<InstrumentModel> InstrumentModels { get; set; } = null!;
-        public DbSet<PurchaseProposal> PurchaseProposals { get; set; } = null!;
-        public DbSet<PurchaseProposalItem> PurchaseProposalItems { get; set; } = null!;
-        public DbSet<PurchaseProposalSparePartItem> PurchaseProposalSparePartItems { get; set; } = null!;
         public DbSet<Supplier> Suppliers { get; set; } = null!;
-        public DbSet<Batch> Batches { get; set; } = null!;
-        public DbSet<BatchItem> BatchItems { get; set; } = null!;
-        public DbSet<DiscrepancyReport> DiscrepancyReports { get; set; } = null!;
         public DbSet<Instrument> Instruments { get; set; } = null!;
         public DbSet<InstrumentSellingPriceGroup> InstrumentSellingPriceGroups => Set<InstrumentSellingPriceGroup>();
         public DbSet<InstrumentSellingPriceOverride> InstrumentSellingPriceOverrides => Set<InstrumentSellingPriceOverride>();
@@ -136,6 +130,17 @@ namespace PianoBeauty.Infrastructure.Persistence
                 entity.Property(e => e.CreatedAt).HasColumnName("created_at");
                 entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
             });
+
+            // These legacy purchase-planning tables were physically removed by
+            // migrations 20261114153659 and 20261115000100. Keep their CLR
+            // classes only so historical migrations compile; they must not be
+            // part of the current EF model or be queried at runtime.
+            modelBuilder.Ignore<Batch>();
+            modelBuilder.Ignore<BatchItem>();
+            modelBuilder.Ignore<PurchaseProposal>();
+            modelBuilder.Ignore<PurchaseProposalItem>();
+            modelBuilder.Ignore<PurchaseProposalSparePartItem>();
+            modelBuilder.Ignore<DiscrepancyReport>();
         }
         public DbSet<SparePartLot> SparePartLots => Set<SparePartLot>();
         public DbSet<RepairMaterialAllocation> RepairMaterialAllocations => Set<RepairMaterialAllocation>();

@@ -289,10 +289,6 @@ public class SalesContractsController : ControllerBase
                 .Where(order => order.ReturnReceivingRecordId != null)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(order => order.ReturnReceivingRecordId, (long?)null));
-            var deletedDiscrepancies = await _dbContext.DiscrepancyReports
-                .Where(report => report.ReceivingRecordId > 0)
-                .ExecuteDeleteAsync();
-
             // Dọn đàn đã materialize + ledger TRƯỚC khi xoá phiếu nhập.
             // Đàn được nhận diện qua ledger "Receipt" trỏ về ReceivingRecord,
             // nên phải gom danh sách id trước rồi xoá theo thứ tự (FK RESTRICT).
@@ -332,7 +328,7 @@ public class SalesContractsController : ControllerBase
             var deletedContracts = await _dbContext.SalesContracts.ExecuteDeleteAsync();
 
             await transaction.CommitAsync();
-            return (deletedContracts, deletedInvoices, deletedReceivings, deletedDiscrepancies,
+            return (deletedContracts, deletedInvoices, deletedReceivings,
                     detachedReturns, deletedInstruments, deletedTransactions);
         });
 
@@ -352,7 +348,6 @@ public class SalesContractsController : ControllerBase
             deletionCounts.deletedContracts,
             deletionCounts.deletedInvoices,
             deletionCounts.deletedReceivings,
-            deletionCounts.deletedDiscrepancies,
             deletionCounts.detachedReturns,
             deletionCounts.deletedInstruments,
             deletionCounts.deletedTransactions,

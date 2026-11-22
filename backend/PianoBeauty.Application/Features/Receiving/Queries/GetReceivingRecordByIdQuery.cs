@@ -21,14 +21,10 @@ public class GetReceivingRecordByIdQueryHandler
     : IRequestHandler<GetReceivingRecordByIdQuery, Result<ReceivingRecordDto>>
 {
     private readonly IReceivingRecordRepository _receivingRecords;
-    private readonly IBatchRepository _batchRepository;
 
-    public GetReceivingRecordByIdQueryHandler(
-        IReceivingRecordRepository receivingRecords,
-        IBatchRepository batchRepository)
+    public GetReceivingRecordByIdQueryHandler(IReceivingRecordRepository receivingRecords)
     {
         _receivingRecords = receivingRecords;
-        _batchRepository = batchRepository;
     }
 
     public async Task<Result<ReceivingRecordDto>> Handle(
@@ -42,18 +38,12 @@ public class GetReceivingRecordByIdQueryHandler
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
         }
 
-        PianoBeauty.Domain.Entities.Batch? parentBatch = null;
-        if (record.Batch != null && record.Batch.ParentBatchId.HasValue)
-        {
-            parentBatch = await _batchRepository.GetByIdWithInstrumentsAsync(record.Batch.ParentBatchId.Value);
-        }
-
         var latestInspection = record.Inspections
             .OrderByDescending(i => i.InspectionDate)
             .ThenByDescending(i => i.ReceivingInspectionId)
             .FirstOrDefault();
 
-        return Result<ReceivingRecordDto>.Success(MapToDto(record, latestInspection, parentBatch));
+        return Result<ReceivingRecordDto>.Success(MapToDto(record, latestInspection));
     }
 
     internal static ReceivingRecordDto MapToDto(

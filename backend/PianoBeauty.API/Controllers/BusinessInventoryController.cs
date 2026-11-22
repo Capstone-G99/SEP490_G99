@@ -31,32 +31,13 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
 
     [HttpGet("part-lot-sources")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public async Task<IActionResult> LotSources(CancellationToken ct) => Ok(await db.BatchItems.AsNoTracking().Where(i => i.IsSparePart && i.SparePartId != null)
-        .Select(i => new { i.BatchItemId, i.SparePartId, PurchaseOrder = i.Batch!.BatchCode, UnitCost = i.ProposedPurchasePrice }).ToListAsync(ct));
+    public IActionResult LotSources(CancellationToken ct) => StatusCode(StatusCodes.Status410Gone,
+        "Nguồn lô theo Batch/PO đã được gỡ bỏ.");
 
     [HttpPost("part-lots/reconcile")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public async Task<IActionResult> ReconcileLot(ReconcileLotInput input, CancellationToken ct)
-    {
-        if (input.Quantity <= 0 || string.IsNullOrWhiteSpace(input.ContainerName) || input.ContainerName.Length > 200 || input.ReceivedAt == default) return BadRequest();
-        IActionResult? failure = null;
-        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            var part = await db.SpareParts.SingleOrDefaultAsync(p => p.SparePartId == input.SparePartId, ct);
-            var source = await db.BatchItems.SingleOrDefaultAsync(i => i.BatchItemId == input.BatchItemId && i.IsSparePart && i.SparePartId == input.SparePartId, ct);
-            if (part is null || source is null || !await db.WarehouseLocations.AnyAsync(l => l.LocationId == input.LocationId && l.IsActive, ct)) { failure = BadRequest("Nguồn PO hoặc vị trí không hợp lệ."); return; }
-            var known = await db.SparePartLots.Where(l => l.SparePartId == input.SparePartId).SumAsync(l => (int?)l.RemainingQuantity, ct) ?? 0;
-            if (input.Quantity > part.StockQuantity - known) { failure = Conflict("Số lượng vượt tồn cũ chưa đối chiếu."); return; }
-            db.SparePartLots.Add(new SparePartLot { SparePartId = input.SparePartId, ContainerName = input.ContainerName.Trim(),
-                UnitCost = source.ProposedPurchasePrice, ReceivedQuantity = input.Quantity, RemainingQuantity = input.Quantity, LocationId = input.LocationId, ReceivedAt = input.ReceivedAt });
-            db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "SparePart", EntityId = input.SparePartId, Action = "LegacyLotReconciliation",
-                BeforeValue = (part.StockQuantity - known).ToString(), AfterValue = $"{part.StockQuantity - known - input.Quantity}; PO line {input.BatchItemId}; {input.ContainerName}", PerformedBy = actor.UserId!.Value });
-            part.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
-        });
-        return failure ?? Ok();
-    }
+    public IActionResult ReconcileLot(ReconcileLotInput input, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status410Gone, "Đối chiếu lô theo Batch/PO đã được gỡ bỏ.");
 
     [HttpGet("repair-material-requests")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]
@@ -313,16 +294,13 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     public async Task<IActionResult> PartGroups(CancellationToken ct)
     {
         var parts = await db.SpareParts.AsNoTracking().ToListAsync(ct);
-        var lots = await db.SparePartLots.AsNoTracking()
-            .Include(l => l.ReceivingQuantityEntry).ThenInclude(e => e!.BatchItem).ThenInclude(i => i!.Batch)
-            .ToListAsync(ct);
+        var lots = await db.SparePartLots.AsNoTracking().ToListAsync(ct);
         return Ok(parts.Select(p => new { p.SparePartId, p.PartCode, p.PartName, p.Unit, p.StockQuantity,
             UnreconciledQuantity = p.StockQuantity - lots.Where(l => l.SparePartId == p.SparePartId).Sum(l => l.RemainingQuantity),
             Prices = lots.Where(l => l.SparePartId == p.SparePartId && l.RemainingQuantity > 0).GroupBy(l => l.UnitCost).OrderBy(g => g.Key)
                 .Select(g => new { UnitCost = g.Key, Containers = g.Count(), Quantity = g.Sum(l => l.RemainingQuantity),
                     Lots = g.OrderBy(l => l.RemainingQuantity).ThenBy(l => l.ReceivedAt).Select(l => new { l.SparePartLotId,
-                        l.ContainerName, BatchItemId = l.ReceivingQuantityEntry?.BatchItemId,
-                        PurchaseOrder = l.ReceivingQuantityEntry?.BatchItem?.Batch?.BatchCode,
+                        l.ContainerName,
                         l.LocationId, l.RemainingQuantity, l.ReceivedAt }) }) }));
     }
 

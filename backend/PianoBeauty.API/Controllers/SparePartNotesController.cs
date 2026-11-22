@@ -2,7 +2,6 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Security;
-using PianoBeauty.Application.Features.PurchaseProposals.DTOs;
 using PianoBeauty.Application.Features.SparePartNotes.Commands;
 using PianoBeauty.Application.Features.SparePartNotes.DTOs;
 using PianoBeauty.Application.Features.SparePartNotes.Queries;
@@ -82,12 +81,13 @@ public sealed class SparePartNotesController : ControllerBase
     /// Sau khi convert thành công, Note ở trạng thái "Converted" và không thể convert lại.
     /// </summary>
     [HttpPost("{id:long}/convert")]
-    [ProducesResponseType(typeof(PurchaseProposalDto), StatusCodes.Status201Created)]
-    public async Task<IActionResult> ConvertToProposal(long id)
+    [ProducesResponseType(StatusCodes.Status410Gone)]
+    public IActionResult ConvertToProposal(long id) => StatusCode(StatusCodes.Status410Gone, new
     {
-        var result = await _mediator.Send(new ConvertNoteToProposalCommand(id));
-        return result.IsSuccess
-            ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "NOTE_ERROR", message = result.Error } });
-    }
+        error = new
+        {
+            code = "PURCHASE_PROPOSALS_REMOVED",
+            message = "Không thể chuyển ghi chú thành đề xuất mua vì nghiệp vụ Purchase Proposal đã được gỡ bỏ."
+        }
+    });
 }
