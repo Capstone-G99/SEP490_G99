@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace PianoBeauty.Domain.Entities
 {
@@ -20,6 +21,7 @@ namespace PianoBeauty.Domain.Entities
         public string ReceivingCode { get; set; } = null!;
 
         public long? SupplierId { get; set; }
+        [NotMapped]
         public long? BatchId { get; set; }
 
         /// <summary>
@@ -59,6 +61,7 @@ namespace PianoBeauty.Domain.Entities
         public DateTime UpdatedAt { get; set; }
 
         public Supplier? Supplier { get; set; }
+        [NotMapped]
         public Batch? Batch { get; set; }
         public User CreatedByUser { get; set; } = null!;
         public User? AssignedTechnician { get; set; }

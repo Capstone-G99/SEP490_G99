@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace PianoBeauty.Domain.Entities;
 
 /// <summary>
@@ -8,6 +10,7 @@ public class ReceivingQuantityEntry
 {
     public long ReceivingQuantityEntryId { get; set; }
     public long ReceivingRecordId { get; set; }
+    [NotMapped]
     public long? BatchItemId { get; set; }
     public long InstrumentTypeId { get; set; }
     public long ModelId { get; set; }
@@ -22,6 +25,7 @@ public class ReceivingQuantityEntry
     public DateTime CreatedAt { get; set; }
 
     public ReceivingRecord ReceivingRecord { get; set; } = null!;
+    [NotMapped]
     public BatchItem? BatchItem { get; set; }
     public InstrumentType InstrumentType { get; set; } = null!;
     public InstrumentModel Model { get; set; } = null!;

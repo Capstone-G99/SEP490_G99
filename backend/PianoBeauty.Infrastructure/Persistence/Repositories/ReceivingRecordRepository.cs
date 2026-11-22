@@ -169,13 +169,11 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
         return Task.FromResult(false);
     }
 
-    public async Task<IReadOnlyList<ReceivingRecord>> GetByBatchIdAsync(
+    public Task<IReadOnlyList<ReceivingRecord>> GetByBatchIdAsync(
         long batchId,
         CancellationToken cancellationToken = default)
     {
-        return await _context.ReceivingRecords
-            .Include(r => r.Instruments)
-            .Where(r => r.BatchId == batchId)
-            .ToListAsync(cancellationToken);
+        // Purchase-order batches no longer exist in the physical schema.
+        return Task.FromResult<IReadOnlyList<ReceivingRecord>>(Array.Empty<ReceivingRecord>());
     }
 }

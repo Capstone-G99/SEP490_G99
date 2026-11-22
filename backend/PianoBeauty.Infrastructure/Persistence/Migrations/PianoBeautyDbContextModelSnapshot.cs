@@ -1986,9 +1986,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("ReceivingQuantityEntryId"));
 
-                    b.Property<long?>("BatchItemId")
-                        .HasColumnType("bigint");
-
                     b.Property<string>("ContainerName")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -2033,8 +2030,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
 
                     b.HasKey("ReceivingQuantityEntryId");
 
-                    b.HasIndex("BatchItemId");
-
                     b.HasIndex("CreatedBy");
 
                     b.HasIndex("InstrumentTypeId");
@@ -2044,8 +2039,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.HasIndex("ModelId");
 
                     b.HasIndex("ReceivingRecordId");
-
-                    b.HasIndex("ReceivingRecordId", "BatchItemId");
 
                     b.ToTable("ReceivingQuantityEntries", t =>
                         {
@@ -2062,9 +2055,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("ReceivingRecordId"));
 
                     b.Property<long?>("AssignedTechnicianId")
-                        .HasColumnType("bigint");
-
-                    b.Property<long?>("BatchId")
                         .HasColumnType("bigint");
 
                     b.Property<decimal?>("CifTotal")
@@ -2120,8 +2110,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.HasKey("ReceivingRecordId");
 
                     b.HasIndex("AssignedTechnicianId");
-
-                    b.HasIndex("BatchId");
 
                     b.HasIndex("CreatedBy");
 
@@ -3969,11 +3957,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.ReceivingQuantityEntry", b =>
                 {
-                    b.HasOne("PianoBeauty.Domain.Entities.BatchItem", "BatchItem")
-                        .WithMany()
-                        .HasForeignKey("BatchItemId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("PianoBeauty.Domain.Entities.User", "CreatedByUser")
                         .WithMany()
                         .HasForeignKey("CreatedBy")
@@ -4003,8 +3986,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("BatchItem");
-
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("InstrumentType");
@@ -4023,11 +4004,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .HasForeignKey("AssignedTechnicianId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("PianoBeauty.Domain.Entities.Batch", "Batch")
-                        .WithMany()
-                        .HasForeignKey("BatchId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("PianoBeauty.Domain.Entities.User", "CreatedByUser")
                         .WithMany()
                         .HasForeignKey("CreatedBy")
@@ -4040,8 +4016,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("AssignedTechnician");
-
-                    b.Navigation("Batch");
 
                     b.Navigation("CreatedByUser");
 
