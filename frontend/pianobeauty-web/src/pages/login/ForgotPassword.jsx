@@ -72,9 +72,9 @@ export default function ForgotPassword() {
               <p style={{ textAlign: 'center', color: '#64748b', fontSize: '14px', lineHeight: '1.6' }}>
                 {success} Link khôi phục sau khi được gửi chỉ có hiệu lực trong 10 phút và dùng được một lần.
               </p>
-              <Link to="/login" className="login-button" style={{ marginTop: '16px', textDecoration: 'none', display: 'flex', justifyContent: 'center', width: '100%' }}>
+              <Link to="/login" className="login-button back-action-button" style={{ marginTop: '16px', textDecoration: 'none', display: 'flex', justifyContent: 'center', width: '100%' }}>
                 <ArrowLeft size={20} style={{ marginRight: '8px' }} />
-                <span>QUAY LẠI ĐĂNG NHẬP</span>
+                <span>Quay lại</span>
               </Link>
             </div>
           ) : (
@@ -110,9 +110,9 @@ export default function ForgotPassword() {
 
           {!success && (
             <div style={{ marginTop: "20px", textAlign: "center" }}>
-              <Link to="/login" className="forgot-link" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+              <Link to="/login" className="forgot-link back-action-button" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
                 <ArrowLeft size={16} />
-                Quay lại trang đăng nhập
+                Quay lại
               </Link>
             </div>
           )}

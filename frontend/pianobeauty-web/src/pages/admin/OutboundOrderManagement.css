@@ -260,6 +260,7 @@
   gap: 12px;
   align-items: center;
 }
+.outbound-create-short { display: none; }
 
 .outbound-button {
   display: inline-flex;
@@ -278,7 +279,7 @@
 
 .outbound-button.primary {
   color: #fff;
-  background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   box-shadow: 0 4px 14px rgba(124, 58, 237, 0.25);
 }
 
@@ -291,7 +292,7 @@
 .outbound-button.secondary {
   color: #334155;
   border-color: #cbd5e1;
-  background: #ffffff;
+  background: #f1f5f9;
 }
 
 .outbound-button.secondary:hover {
@@ -817,7 +818,7 @@
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   color: #475467;
-  background: #ffffff;
+  background: #f1f5f9;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -850,7 +851,7 @@
 }
 
 .outbound-row-actions button.action-btn.primary-action {
-  background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: #ffffff;
   border: none;
   box-shadow: 0 2px 6px rgba(124, 58, 237, 0.25);
@@ -933,8 +934,8 @@
 
 .outbound-pagination button.active {
   color: #ffffff;
-  border-color: #7c3aed;
-  background: #7c3aed;
+  border-color: #4f46e5;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   font-weight: 800;
   box-shadow: 0 2px 6px rgba(124, 58, 237, 0.25);
 }
@@ -1505,7 +1506,7 @@
   font-weight: 600;
   cursor: pointer;
   border: 1px solid #e2e8f0;
-  background: #ffffff;
+  background: #f1f5f9;
   color: #475569;
   transition: all 0.15s ease;
 }
@@ -1546,9 +1547,9 @@
 }
 
 .outbound-pill-btn.active {
-  background: #7c3aed;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: #ffffff;
-  border-color: #7c3aed;
+  border-color: #4f46e5;
   font-weight: 700;
   box-shadow: 0 2px 6px rgba(124, 58, 237, 0.25);
 }
@@ -2468,6 +2469,35 @@
 }
 
 @media (max-width: 768px) {
+  /* Warehouse picking: keep order context and item actions compact on phones. */
+  .outbound-staff-picking.outbound-detail-content { padding: 12px 12px 32px; }
+  .outbound-staff-picking.outbound-detail-content > .outbound-back { min-height: 40px; margin-bottom: 10px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-hero { padding: 14px; border-radius: 12px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-heading { gap: 12px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-heading > div:first-child { min-width: 0; width: 100%; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-heading h1 { font-size: 20px; line-height: 1.25; }
+  .outbound-staff-picking.outbound-detail-content .outbound-eyebrow { margin-bottom: 6px; padding: 3px 8px; font-size: 10px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-heading-meta { gap: 6px; margin-top: 8px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-heading .outbound-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+  .outbound-staff-picking.outbound-detail-content .outbound-heading-actions:empty { display: none; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-heading .outbound-heading-actions > button { flex: 1 1 140px; min-width: 0; min-height: 44px; padding: 8px 10px; white-space: normal; text-align: center; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-page-card { margin-top: 10px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-summary { gap: 6px; padding: 10px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-summary > div { padding: 8px; gap: 4px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-summary > div > span { font-size: 10px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-summary strong { font-size: 12px; overflow-wrap: anywhere; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-page-card.outbound-detail-items { padding: 10px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-title { margin-bottom: 10px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-responsive-table tbody { gap: 8px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-responsive-table tbody > tr:not(.outbound-branch-row) { padding: 10px; gap: 9px; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, .04); }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-responsive-table td[data-label]::before { margin-bottom: 3px; font-weight: 600; }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-responsive-table .outbound-detail-item-identity { padding-bottom: 8px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-mobile-inspection { width: fit-content; max-width: 100%; }
+  .outbound-staff-picking.outbound-detail-content .outbound-mobile-inspection .sc-mobile-status-filter { width: auto; }
+  .outbound-staff-picking.outbound-detail-content .outbound-mobile-inspection .sc-mobile-status-trigger { min-height: 38px; width: auto; max-width: 100%; gap: 8px; padding: 6px 9px; font-size: 13px; }
+  .outbound-staff-picking.outbound-detail-content .outbound-mobile-inspection .sc-mobile-status-menu { min-width: 200px; max-width: min(280px, calc(100vw - 60px)); }
+  .outbound-staff-picking.outbound-detail-content .outbound-detail-responsive-table .outbound-item-reason-input { width: 100%; min-height: 38px; padding: 6px 9px; box-sizing: border-box; font-size: 14px; }
+
   .outbound-detail-content .outbound-detail-page-card {
     margin-top: 16px;
     border-radius: 12px;
@@ -2668,6 +2698,13 @@
     width: 100%;
     min-height: 44px;
   }
+
+  .outbound-management > .outbound-heading-has-action { flex-direction: row; align-items: flex-end; gap: 8px; }
+  .outbound-heading-has-action > div:first-child { flex: 1; min-width: 0; }
+  .outbound-heading-has-action .outbound-heading-actions { width: auto; flex: 0 0 auto; }
+  .outbound-management > .outbound-heading-has-action .outbound-button { width: auto; padding: 0 10px; gap: 4px; white-space: nowrap; }
+  .outbound-heading-has-action .outbound-create-full { display: none; }
+  .outbound-heading-has-action .outbound-create-short { display: inline; }
 
   .outbound-management > .outbound-stats-grid {
     display: grid;

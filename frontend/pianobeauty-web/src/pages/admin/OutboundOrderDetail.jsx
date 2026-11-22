@@ -1306,22 +1306,22 @@ export default function OutboundOrderDetail() {
       <Sidebar />
       <main className="personnel-main outbound-page">
         <Header />
-        <div className="outbound-content outbound-detail-content">
+        <div className={`outbound-content outbound-detail-content${isPickingMode && isWarehouseAccount ? ' outbound-staff-picking' : ''}`}>
           {isPickingMode ? (
             <button
               type="button"
-              className="outbound-back"
+              className="outbound-back back-action-button"
               onClick={() => navigate('/outbound-orders?tab=tasks')}
             >
-              <ArrowLeft size={17} /> Quay lại danh sách nhiệm vụ
+              <ArrowLeft size={17} /> Quay lại
             </button>
           ) : (
             <button
               type="button"
-              className="outbound-back"
+              className="outbound-back back-action-button"
               onClick={() => navigate('/outbound-orders?tab=orders')}
             >
-              <ArrowLeft size={17} /> Quay lại danh sách đơn xuất kho
+              <ArrowLeft size={17} /> Quay lại
             </button>
           )}
 

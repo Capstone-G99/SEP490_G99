@@ -499,9 +499,9 @@
 }
 
 .handover-pill-btn.active {
-  background: #7c3aed;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: #ffffff;
-  border-color: #7c3aed;
+  border-color: #4f46e5;
   font-weight: 700;
   box-shadow: 0 2px 6px rgba(124, 58, 237, 0.25);
 }
@@ -964,7 +964,7 @@
   padding: 9px 18px;
   border-radius: 10px;
   border: 1px solid #cbd5e1;
-  background: #ffffff;
+  background: #f1f5f9;
   color: #334155;
   font-size: 13px;
   font-weight: 700;
@@ -986,7 +986,7 @@
   padding: 9px 22px;
   border-radius: 10px;
   border: 1px solid transparent;
-  background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: #ffffff;
   font-size: 13.5px;
   font-weight: 750;
@@ -996,7 +996,7 @@
 }
 
 .handover-btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #6d28d9 0%, #5b21b6 100%);
+  background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
   transform: translateY(-1px);
   box-shadow: 0 6px 16px rgba(124, 58, 237, 0.35);
 }

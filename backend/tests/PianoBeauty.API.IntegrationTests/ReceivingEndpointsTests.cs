@@ -133,6 +133,60 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
         received.GetProperty("quantity").GetInt32().Should().Be(accessoriesOnly ? 2 : 1);
     }
 
+    [Fact]
+    public async Task FinalizeInvoice_ReusesMatchingAccessoryAndPreservesEachReceiptQuantity()
+    {
+        if (Skip) return;
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        var location = new PianoBeauty.Domain.Entities.WarehouseLocation
+        {
+            LocationCode = $"LOC-{Guid.NewGuid():N}", LocationType = "INSTRUMENT", IsActive = true
+        };
+        var otherLocation = new PianoBeauty.Domain.Entities.WarehouseLocation
+        {
+            LocationCode = $"LOC-{Guid.NewGuid():N}", LocationType = "INSTRUMENT", IsActive = true
+        };
+        var firstNo = $"INVOICE-{Guid.NewGuid():N}";
+        var secondNo = $"INVOICE-{Guid.NewGuid():N}";
+        db.WarehouseLocations.AddRange(location, otherLocation);
+        db.CommercialInvoices.AddRange(
+            new() { InvoiceNo = firstNo, Status = "AwaitingReceiving" },
+            new() { InvoiceNo = secondNo, Status = "AwaitingReceiving" });
+        await db.SaveChangesAsync();
+
+        object Payload(string invoiceNo, object[] accessories) => new
+        {
+            invoiceNo, resolution = "full", exchangeRate = 165, finalTotalAmount = 2000,
+            shortageDeductedAmount = 0, pendingCompensationItems = Array.Empty<object>(),
+            instruments = Array.Empty<object>(), accessories, spareParts = Array.Empty<object>()
+        };
+        var first = Payload(firstNo, [new { accessoryName = "PIANO BENCH", stockQuantity = 2, locationId = location.LocationId }]);
+        var second = Payload(secondNo,
+        [
+            new { accessoryName = " piano bench ", stockQuantity = 3, locationId = location.LocationId },
+            new { accessoryName = "PIANO BENCH", stockQuantity = 4, locationId = otherLocation.LocationId }
+        ]);
+        using var client = ManagerClient();
+        const string endpoint = "/api/v1/receiving/records/finalize-invoice";
+        var firstResponse = await client.PostAsJsonAsync(endpoint, first);
+        firstResponse.StatusCode.Should().Be(HttpStatusCode.OK, await firstResponse.Content.ReadAsStringAsync());
+        var firstId = (await firstResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions)).GetProperty("receivingRecordId").GetInt64();
+        var secondResponse = await client.PostAsJsonAsync(endpoint, second);
+        secondResponse.StatusCode.Should().Be(HttpStatusCode.OK, await secondResponse.Content.ReadAsStringAsync());
+        var secondId = (await secondResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions)).GetProperty("receivingRecordId").GetInt64();
+        (await client.PostAsJsonAsync(endpoint, second)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var stock = await db.Accessories.AsNoTracking().Where(a => a.LocationId == location.LocationId || a.LocationId == otherLocation.LocationId).ToListAsync();
+        stock.Should().HaveCount(2);
+        stock.Single(a => a.LocationId == location.LocationId).StockQuantity.Should().Be(5);
+        stock.Single(a => a.LocationId == otherLocation.LocationId).StockQuantity.Should().Be(4);
+        var firstDetail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receiving/records/{firstId}", JsonOptions);
+        var secondDetail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receiving/records/{secondId}", JsonOptions);
+        firstDetail.GetProperty("items").EnumerateArray().Single().GetProperty("quantity").GetInt32().Should().Be(2);
+        secondDetail.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("quantity").GetInt32()).Should().Equal(3, 4);
+    }
+
     private static object CreateRecordBody(long? supplierId = null) => new
     {
         supplierId,

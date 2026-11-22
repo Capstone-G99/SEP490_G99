@@ -19,7 +19,7 @@ export default function ReceivingReceiptExportButton({ receipt, onError, classNa
   };
 
   return (
-    <button type="button" className={className} onClick={handleExport} disabled={exporting}>
+    <button type="button" className={`${className} export-file-button export-file-green`} onClick={handleExport} disabled={exporting}>
       <Download size={16} /> {exporting ? "Đang xuất Excel…" : "Xuất Excel"}
     </button>
   );

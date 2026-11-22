@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../common/Pagination';
 import { useEffect, useMemo, useState } from "react";
 import {
   Search,
@@ -46,7 +47,7 @@ export default function SparePartTab({ onCreateProposal }) {
   const [selectedIds, setSelectedIds] = useState(new Set());
 
   // Pagination
-  const PAGE_SIZE = 15;
+  const [PAGE_SIZE, setPageSize] = useState(15);
   const [page, setPage] = useState(1);
 
   const loadData = async () => {
@@ -137,7 +138,7 @@ export default function SparePartTab({ onCreateProposal }) {
   const pagedItems = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
     return items.slice(start, start + PAGE_SIZE);
-  }, [items, page]);
+  }, [items, page, PAGE_SIZE]);
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
 
   const formatCurrency = (v) =>
@@ -360,31 +361,9 @@ export default function SparePartTab({ onCreateProposal }) {
       {/* Pagination */}
       {items.length > 0 && (
         <div className="sbm-pagination-bar" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px", background: "#ffffff", borderTop: "1px solid #e2e8f0", flexWrap: "wrap", gap: "10px" }}>
-          <span style={{ color: "#64748b", fontSize: 13, fontWeight: 500 }}>
-            Hiển thị {(page - 1) * PAGE_SIZE + 1} - {Math.min(page * PAGE_SIZE, items.length)} trên {items.length} linh kiện
-          </span>
-          {totalPages > 1 && (
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              <button
-                type="button"
-                className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                ‹ Trước
-              </button>
-              <span style={{ padding: "0 12px", fontSize: 13, color: "#475569" }}>
-                Trang {page}/{totalPages}
-              </span>
-              <button
-                type="button"
-                className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Sau ›
-              </button>
-            </div>
+          <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, items.length - (page - 1) * PAGE_SIZE))} total={items.length} label="linh kiện" />
+          {items.length > 0 && (
+            <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
           )}
         </div>
       )}

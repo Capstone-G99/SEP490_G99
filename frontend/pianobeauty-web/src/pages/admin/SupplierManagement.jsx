@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage.js";
@@ -33,7 +34,7 @@ import { invoiceService } from "../../services/invoiceService";
 import "./PersonnelManagement.css";
 import "./SupplierManagement.css";
 
-const PAGE_SIZE = 10;
+
 
 const EMPTY_FORM = {
   supplierCode: "",
@@ -108,6 +109,7 @@ export default function SupplierManagement() {
 
   // Pagination
   const [page, setPage] = useState(1);
+  const [PAGE_SIZE, setPageSize] = useState(10);
 
   // Form Modal (Add / Edit)
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -226,7 +228,7 @@ export default function SupplierManagement() {
   const paginatedSuppliers = useMemo(() => {
     const startIndex = (page - 1) * PAGE_SIZE;
     return filteredSuppliers.slice(startIndex, startIndex + PAGE_SIZE);
-  }, [filteredSuppliers, page]);
+  }, [filteredSuppliers, page, PAGE_SIZE]);
 
   // Adjust page if current page exceeds total pages
   useEffect(() => {
@@ -518,9 +520,10 @@ export default function SupplierManagement() {
                   type="button"
                   className="sup-btn sup-btn-primary"
                   onClick={handleOpenAdd}
+                  aria-label="Thêm nhà cung cấp"
                 >
                   <Plus size={18} />
-                  <span>Thêm Nhà Cung Cấp</span>
+                  <span>Thêm</span>
                 </button>
               </div>
             </section>
@@ -899,37 +902,9 @@ export default function SupplierManagement() {
               {/* Pagination controls */}
               {filteredSuppliers.length > 0 && (
                 <div className="supplier-pagination-bar">
-                  <div className="supplier-pagination-info">
-                    Đang xem từ <strong>{(page - 1) * PAGE_SIZE + 1}</strong> đến{" "}
-                    <strong>{Math.min(page * PAGE_SIZE, filteredSuppliers.length)}</strong> trong tổng số{" "}
-                    <strong>{filteredSuppliers.length}</strong> nhà cung cấp
-                  </div>
+                  <PaginationSummary count={paginatedSuppliers.length} total={filteredSuppliers.length} label="nhà cung cấp" />
 
-                  <div className="supplier-pagination-controls">
-                    <button
-                      type="button"
-                      className="sup-btn sup-btn-secondary"
-                      style={{ height: 34, padding: "0 12px", fontSize: 13 }}
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    >
-                      Trang trước
-                    </button>
-
-                    <span className="supplier-page-pill">
-                      Trang {page} / {totalPages}
-                    </span>
-
-                    <button
-                      type="button"
-                      className="sup-btn sup-btn-secondary"
-                      style={{ height: 34, padding: "0 12px", fontSize: 13 }}
-                      disabled={page >= totalPages}
-                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    >
-                      Trang sau
-                    </button>
-                  </div>
+                  <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
                 </div>
               )}
             </section>

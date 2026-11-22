@@ -18,9 +18,14 @@
 }
 
 .stocktake-manager {
+  --stocktake-primary: #7c3aed;
+  --stocktake-primary-dark: #6d28d9;
+  --stocktake-primary-light: #f5f3ff;
   background: transparent !important;
   color: var(--stocktake-text);
   padding: 24px 32px;
+  max-width: 1560px;
+  margin: 0 auto;
 }
 
 /* UNIFIED NAVIGATION TABS (BRANCH GROUPING) */
@@ -30,7 +35,7 @@
   padding: 4px;
   border-radius: 10px;
   gap: 4px;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
   border: 1px solid var(--stocktake-border);
 }
 
@@ -99,6 +104,7 @@
   align-items: center;
   gap: 10px;
 }
+.stocktake-add-short { display: none; }
 
 /* BUTTONS */
 .stocktake-primary-btn,
@@ -119,20 +125,26 @@
 }
 
 .stocktake-primary-btn {
-  background: var(--stocktake-primary);
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: #ffffff;
   border: 1px solid var(--stocktake-primary);
-  box-shadow: 0 2px 6px rgba(139, 94, 60, 0.2);
+  box-shadow: 0 2px 6px rgba(124, 58, 237, 0.2);
+}
+
+.stocktake-manager :is(.stocktake-primary-btn, .stocktake-secondary-btn, .stocktake-view-btn, .action-btn-highlight) > svg {
+  flex: 0 0 auto;
+  margin: 0;
+  color: currentColor;
 }
 
 .stocktake-primary-btn:hover {
-  background: var(--stocktake-primary-dark);
+  background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
   border-color: var(--stocktake-primary-dark);
   transform: translateY(-1px);
 }
 
 .stocktake-secondary-btn {
-  background: #ffffff;
+  background: #f1f5f9;
   color: #475569;
   border: 1px solid #cbd5e1;
 }
@@ -219,7 +231,7 @@
 
 .stocktake-stat-card.card-active {
   border-color: var(--stocktake-primary);
-  box-shadow: 0 0 0 2px rgba(139, 94, 60, 0.15);
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.15);
 }
 
 .stocktake-stat-card.card-alert {
@@ -290,6 +302,11 @@
   gap: 14px;
   margin-bottom: 18px;
   flex-wrap: wrap;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--stocktake-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
 }
 
 .filter-search-box {
@@ -521,7 +538,7 @@
   color: #94a3b8;
 }
 
-.empty-state-wrap svg {
+.empty-state-wrap > svg {
   margin-bottom: 12px;
   color: #cbd5e1;
 }

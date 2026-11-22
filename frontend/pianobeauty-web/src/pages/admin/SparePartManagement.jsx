@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import React, { Fragment, useEffect, useMemo, useState } from "react";
 import {
   PackageOpen,
@@ -34,7 +35,7 @@ import "./PersonnelManagement.css";
 import "./InstrumentManagement.css";
 import "./SparePartManagement.css";
 
-const PAGE_SIZE = 20;
+
 const MOBILE_QUERY = "(max-width: 768px)";
 const getRequiredPurchaseQuantity = (item) => Math.max(
   0,
@@ -118,6 +119,7 @@ export default function SparePartManagement() {
 
   // Pagination & tree expansion
   const [page, setPage] = useState(1);
+  const [PAGE_SIZE, setPageSize] = useState(20);
   const [expandedRows, setExpandedRows] = useState({});
   const isRowExpanded = (id) => expandedRows[id] ?? !isMobile;
 
@@ -405,7 +407,7 @@ export default function SparePartManagement() {
   const pagedItems = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
     return filteredItems.slice(start, start + PAGE_SIZE);
-  }, [filteredItems, page]);
+  }, [filteredItems, page, PAGE_SIZE]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const visiblePages = [...new Set(totalPages <= 7
     ? Array.from({ length: totalPages }, (_, index) => index + 1)
@@ -933,37 +935,8 @@ export default function SparePartManagement() {
               {/* Pagination */}
               {total > 0 && (
                 <div className="spm-pagination-bar">
-                  <div className="spm-pagination-info">
-                    Hiển thị <strong>{(page - 1) * PAGE_SIZE + 1} - {Math.min(page * PAGE_SIZE, total)}</strong> trong <strong>{total}</strong> linh kiện
-                  </div>
-                  <nav className="spm-pagination-controls" aria-label="Phân trang danh sách linh kiện">
-                    <button
-                      className="spm-page-btn"
-                      type="button"
-                      aria-label="Trang trước"
-                      disabled={page <= 1}
-                      onClick={() => setPage(current => Math.max(1, current - 1))}
-                    >
-                      <ChevronLeft size={16} />
-                    </button>
-                    {visiblePages.map((number, index) => (
-                      <Fragment key={number}>
-                        {index > 0 && number - visiblePages[index - 1] > 1 && <span className="spm-page-ellipsis" aria-hidden="true">…</span>}
-                        <button type="button" className={`spm-page-btn spm-page-number${number === page ? ' active' : ''}`}
-                          aria-label={`Trang ${number}`} aria-current={number === page ? 'page' : undefined}
-                          onClick={() => setPage(number)}>{number}</button>
-                      </Fragment>
-                    ))}
-                    <button
-                      className="spm-page-btn"
-                      type="button"
-                      aria-label="Trang sau"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage(current => Math.min(totalPages, current + 1))}
-                    >
-                      <ChevronRight size={16} />
-                    </button>
-                  </nav>
+                  <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, total - (page - 1) * PAGE_SIZE))} total={total} label="linh kiện" />
+                  <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
                 </div>
               )}
             </div>

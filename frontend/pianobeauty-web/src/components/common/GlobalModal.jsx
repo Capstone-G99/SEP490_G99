@@ -193,7 +193,7 @@ export default function GlobalModal() {
           {modalData.type !== 'alert' && (
             <button
               type="button"
-              className="pb-global-modal-btn secondary"
+              className={`pb-global-modal-btn secondary${modalData.cancelText === 'Quay lại' ? ' back-action-button' : ''}`}
               onClick={handleCancel}
             >
               {modalData.cancelText || 'Hủy'}

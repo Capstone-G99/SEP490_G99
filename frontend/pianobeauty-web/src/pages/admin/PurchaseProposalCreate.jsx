@@ -312,10 +312,10 @@ export default function PurchaseProposalCreate() {
             <div>
               <button
                 type="button"
-                className="sbm-back-link"
+                className="sbm-back-link back-action-button"
                 onClick={() => navigate("/supplier-batch-management?tab=proposals")}
               >
-                <ArrowLeft size={17} /> Quay lại danh sách đề xuất
+                <ArrowLeft size={17} /> Quay lại
               </button>
               <div className="sbm-detail-page-title">
                 <Send size={28} />

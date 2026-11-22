@@ -673,7 +673,7 @@ export function Header() {
               title="Quản lý hồ sơ"
             >
               <div className="header-user-info">
-                <div className="header-user-name">{user?.fullName || user?.username || "Người dùng"}</div>
+                <div className="header-user-name">{user?.fullName?.trim() || user?.username || "Người dùng"}</div>
                 <div className="header-user-role">{user?.role || ""}</div>
               </div>
               <div className="header-user-avatar-wrapper">

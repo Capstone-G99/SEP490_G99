@@ -59,7 +59,7 @@
   border: 1px solid transparent;
 }
 .im-btn-outline {
-  background: white;
+  background: #f1f5f9;
   border-color: #e2e8f0;
   color: #334155;
 }
@@ -67,12 +67,12 @@
   background: #f8fafc;
 }
 .im-btn-primary {
-  background: var(--primary, #8f55d9);
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: white;
   box-shadow: 0 4px 6px rgba(143, 85, 217, 0.2);
 }
 .im-btn-primary:hover {
-  background: var(--primary-hover, #7840c0);
+  background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
   box-shadow: 0 6px 12px rgba(143, 85, 217, 0.3);
 }
 .im-btn-dark {
@@ -769,9 +769,9 @@
 }
 .im-page-btn:hover { background: #f1f5f9; }
 .im-page-btn.active {
-  background: var(--primary, #8f55d9);
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: white;
-  border-color: var(--primary, #8f55d9);
+  border-color: #4f46e5;
 }
 
 /* Modals */
@@ -1918,6 +1918,21 @@
     padding: 6px 3px;
     border: 1px solid #e2e8f0;
     border-radius: 6px;
+  }
+  .im-page .im-actions .im-view-btn {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+  }
+  .im-page .im-actions .im-edit-btn:not(:disabled) {
+    background: #f5f3ff;
+    border-color: #ddd6fe;
+    color: #6d28d9;
+  }
+  .im-page .im-actions .im-liquidation-btn:not(:disabled) {
+    background: #fff1f2;
+    border-color: #fecdd3;
+    color: #be123c;
   }
   .im-page .im-action-label { display: block; font-size: 11px; font-weight: 600; line-height: 1.3; }
 

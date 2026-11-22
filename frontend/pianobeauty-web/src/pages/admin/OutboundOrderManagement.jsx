@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -45,7 +46,7 @@ import HandoverDetailModal from './HandoverDetailModal';
 import DispatchOrders from '../business/DispatchOrders';
 import './OutboundOrderManagement.css';
 
-const PAGE_SIZE = 15;
+
 const MOBILE_VIEWPORT = '(max-width: 768px)';
 const STATUS_FILTER_ID = 'outbound-status-filter';
 const FROM_DATE_FILTER_ID = 'outbound-date-from';
@@ -162,6 +163,7 @@ export default function OutboundOrderManagement() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
+  const [PAGE_SIZE, setPageSize] = useState(15);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);
@@ -728,7 +730,7 @@ export default function OutboundOrderManagement() {
       <main className="personnel-main outbound-page">
         <Header />
         <div className="outbound-content outbound-management">
-          <header className="outbound-heading">
+          <header className={`outbound-heading${activeTab === 'handovers' && isSaleStaff ? ' outbound-heading-has-action' : ''}`}>
             <div>
               <span className="outbound-eyebrow"><Truck size={16} /> Quản lý xuất hàng</span>
               <h1>
@@ -749,8 +751,9 @@ export default function OutboundOrderManagement() {
                   type="button"
                   className="outbound-button primary"
                   onClick={() => setShowCreateHandoverModal(true)}
+                  aria-label="Tạo đơn xuất hàng"
                 >
-                  <Plus size={18} /> Tạo đơn xuất hàng
+                  <Plus size={18} /><span className="outbound-create-full">Tạo đơn xuất hàng</span><span className="outbound-create-short">Tạo đơn</span>
                 </button>
               </div>
             )}
@@ -1364,26 +1367,8 @@ export default function OutboundOrderManagement() {
 
             {!loading && filteredItems.length > 0 && (
               <footer className="outbound-pagination">
-                <span>Trang {page} / {totalPages} · Tối đa {PAGE_SIZE} mục mỗi trang</span>
-                <div>
-                  <button type="button" aria-label="Trang trước" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>
-                    <ChevronLeft size={18} />
-                  </button>
-                  {Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => (
-                    <button
-                      type="button"
-                      key={pageNumber}
-                      className={pageNumber === page ? 'active' : ''}
-                      aria-label={`Trang ${pageNumber}`}
-                      onClick={() => setPage(pageNumber)}
-                    >
-                      {pageNumber}
-                    </button>
-                  ))}
-                  <button type="button" aria-label="Trang sau" disabled={page === totalPages} onClick={() => setPage((current) => current + 1)}>
-                    <ChevronRight size={18} />
-                  </button>
-                </div>
+                <PaginationSummary count={items.length} total={filteredItems.length} label="đơn" />
+                <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
               </footer>
             )}
           </section>

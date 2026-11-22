@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Package,
@@ -61,7 +62,7 @@ const EMPTY_FORM = {
   notes: "",
 };
 
-const PAGE_SIZE = 12;
+
 const MOBILE_FORM_QUERY = "(max-width: 768px)";
 const accessoryZoneName = location => openFloorZoneName(location, "ACCESSORY");
 
@@ -124,6 +125,7 @@ export default function AccessoryManagement() {
   const [isLocationPopoverOpen, setIsLocationPopoverOpen] = useState(false);
   const locationPopoverRef = useRef(null);
   const [page, setPage] = useState(1);
+  const [PAGE_SIZE, setPageSize] = useState(12);
 
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -237,7 +239,7 @@ export default function AccessoryManagement() {
   const pagedItems = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
     return filteredItems.slice(start, start + PAGE_SIZE);
-  }, [filteredItems, page]);
+  }, [filteredItems, page, PAGE_SIZE]);
 
   // Reset page when filter changes
   useEffect(() => {
@@ -640,64 +642,9 @@ export default function AccessoryManagement() {
             {/* Pagination */}
             {filteredItems.length > 0 && (
               <div className="am-pagination">
-                <div>
-                  Hiển thị{" "}
-                  <strong>
-                    {(page - 1) * PAGE_SIZE + 1} -{" "}
-                    {Math.min(page * PAGE_SIZE, filteredItems.length)}
-                  </strong>{" "}
-                  trong <strong>{filteredItems.length}</strong> phụ kiện
-                </div>
+                <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, filteredItems.length - (page - 1) * PAGE_SIZE))} total={filteredItems.length} label="phụ kiện" />
 
-                <nav className="am-page-nav" aria-label="Phân trang danh sách phụ kiện">
-                  <button
-                    type="button"
-                    className="am-page-btn"
-                    aria-label="Trang trước"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => {
-                    if (
-                      totalPages > 7 &&
-                      p !== 1 &&
-                      p !== totalPages &&
-                      Math.abs(p - page) > 2
-                    ) {
-                      if (p === 2 || p === totalPages - 1) {
-                        return (
-                          <span key={p} style={{ padding: "0 4px", color: "#94a3b8" }}>
-                            ...
-                          </span>
-                        );
-                      }
-                      return null;
-                    }
-                    return (
-                      <button
-                        key={p}
-                        type="button"
-                        className={`am-page-btn ${page === p ? "active" : ""}`}
-                        aria-label={`Trang ${p}`}
-                        aria-current={page === p ? "page" : undefined}
-                        onClick={() => setPage(p)}
-                      >
-                        {p}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    className="am-page-btn"
-                    aria-label="Trang sau"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </nav>
+                <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
               </div>
             )}
           </div>

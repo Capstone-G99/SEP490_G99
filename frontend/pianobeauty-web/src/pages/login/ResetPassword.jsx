@@ -78,7 +78,7 @@ export default function ResetPassword() {
             </p>
           </div>
 
-          {success ? <div className="login-success"><strong>Đặt lại mật khẩu thành công.</strong><p>Bạn có thể đăng nhập bằng mật khẩu mới.</p><Link to="/login" className="login-button">QUAY LẠI ĐĂNG NHẬP</Link></div> : <form onSubmit={handleSubmit}>
+          {success ? <div className="login-success"><strong>Đặt lại mật khẩu thành công.</strong><p>Bạn có thể đăng nhập bằng mật khẩu mới.</p><Link to="/login" className="login-button back-action-button">Quay lại</Link></div> : <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label htmlFor="new-password">MẬT KHẨU MỚI</label>
               <div className="input-wrapper">
@@ -161,9 +161,9 @@ export default function ResetPassword() {
             </button>
           </form>}
 
-          <Link to="/login" className="back-home reset-password-back">
+          <Link to="/login" className="back-home reset-password-back back-action-button">
             <ArrowLeft size={17} />
-            <span>QUAY LẠI ĐĂNG NHẬP</span>
+            <span>Quay lại</span>
           </Link>
         </section>
       </section>

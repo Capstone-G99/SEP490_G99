@@ -280,8 +280,8 @@ export default function RepairOrderCreate() {
         
         <div className="repair-create-container">
           {/* Nút quay lại */}
-          <button type="button" className="repair-back-button" onClick={() => navigate("/repair")}>
-            <ArrowLeft size={17} /> Quay lại danh sách sửa chữa
+          <button type="button" className="repair-back-button back-action-button" onClick={() => navigate("/repair")}>
+            <ArrowLeft size={17} /> Quay lại
           </button>
           
           {/* Tiêu đề & Thao tác */}

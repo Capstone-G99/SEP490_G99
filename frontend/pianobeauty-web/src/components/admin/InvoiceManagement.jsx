@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../common/Pagination';
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { createPortal } from "react-dom";
@@ -165,7 +166,7 @@ export function InvoiceManagement({
   // Pagination for main table
   const [currentPage, setCurrentPage] = useState(1);
   const [isMobileView, setIsMobileView] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches);
-  const listPageSize = isMobileView ? 3 : 10;
+  const [listPageSize, setListPageSize] = useState(() => isMobileView ? 3 : 10);
   const InvoiceOverview = isMobileView ? "div" : "table";
   const InvoiceOverviewBody = isMobileView ? "div" : "tbody";
   const InvoiceOverviewRow = isMobileView ? "article" : "tr";
@@ -176,7 +177,7 @@ export function InvoiceManagement({
   const [viewingDocPage, setViewingDocPage] = useState(1);
   const [docSearch, setDocSearch] = useState("");
   const [isExportingOriginal, setIsExportingOriginal] = useState(false);
-  const docPageSize = isMobileView ? 3 : 10;
+  const [docPageSize, setDocPageSize] = useState(() => isMobileView ? 3 : 10);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 768px)");
@@ -1671,43 +1672,8 @@ export function InvoiceManagement({
         {/* Pagination Bar */}
         {filteredInvoices.length > 0 && (
           <div className="inv-pagination">
-            <span style={{ fontSize: "13px", color: "#64748b" }}>
-              Trang {currentPage} / {totalPages} (Tổng số {filteredInvoices.length} Invoice)
-            </span>
-            <div className="inv-pagination-controls">
-              <button
-                type="button"
-                className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                disabled={currentPage <= 1}
-                onClick={() => setCurrentPage((p) => p - 1)}
-              >
-                <ChevronLeft size={14} /> Trước
-              </button>
-              {invoicePageNumbers.map((p, index) => (
-                <Fragment key={p}>
-                  {index > 0 && p > invoicePageNumbers[index - 1] + 1 && <span aria-hidden="true">…</span>}
-                <button
-                  key={p}
-                  type="button"
-                  className={`sbm-btn sbm-btn-sm ${p === currentPage ? "sbm-btn-primary" : "sbm-btn-outline"}`}
-                  style={{ minWidth: "30px", padding: "4px 8px" }}
-                  aria-label={`Trang Invoice ${p}`}
-                  aria-current={p === currentPage ? "page" : undefined}
-                  onClick={() => setCurrentPage(p)}
-                >
-                  {p}
-                </button>
-                </Fragment>
-              ))}
-              <button
-                type="button"
-                className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                disabled={currentPage >= totalPages}
-                onClick={() => setCurrentPage((p) => p + 1)}
-              >
-                Sau <ChevronRight size={14} />
-              </button>
-            </div>
+            <PaginationSummary count={Math.min(listPageSize, Math.max(0, filteredInvoices.length - (currentPage - 1) * listPageSize))} total={filteredInvoices.length} label="hóa đơn" />
+            <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} pageSize={listPageSize} onPageSizeChange={(size) => { setListPageSize(size); setCurrentPage(1); }} />
           </div>
         )}
       </div>
@@ -2397,7 +2363,7 @@ export function InvoiceManagement({
                   <button
                     type="button"
                     className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                    style={{ background: "#ffffff", borderColor: "#7c3aed", color: "#7c3aed", fontWeight: 600 }}
+                    style={{ background: "#f5f3ff", borderColor: "#7c3aed", color: "#7c3aed", fontWeight: 600 }}
                     onClick={handleLoadSampleEpcoInvoice}
                     title="Nạp ngay hóa đơn chuẩn từ file EPCO INC. EP-260707"
                   >
@@ -2407,7 +2373,7 @@ export function InvoiceManagement({
                   <button
                     type="button"
                     className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                    style={{ background: "#ffffff", borderColor: "#ea580c", color: "#ea580c", fontWeight: 600 }}
+                    style={{ background: "#fff7ed", borderColor: "#ea580c", color: "#c2410c", fontWeight: 600 }}
                     onClick={handleLoadDiscrepancyInvoice}
                     title="Nạp hóa đơn có sai lệch để thử nghiệm đối chiếu thừa thiếu nhầm lẫn"
                   >
@@ -2708,7 +2674,7 @@ export function InvoiceManagement({
                 })()}
                 <button
                   type="button"
-                  className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                  className="sbm-btn sbm-btn-outline sbm-btn-sm export-file-button export-file-blue"
                   onClick={() => handleExportOriginalInvoice(viewingInvoice)}
                   title="Xuất file hóa đơn gốc đã import"
                   disabled={isExportingOriginal}
@@ -2717,7 +2683,7 @@ export function InvoiceManagement({
                 </button>
                 <button
                   type="button"
-                  className="sbm-btn sbm-btn-outline sbm-btn-sm"
+                  className="sbm-btn sbm-btn-outline sbm-btn-sm back-action-button"
                   onClick={handleBackToList}
                 >
                   <ArrowLeft size={16} /> Quay lại
@@ -2922,31 +2888,10 @@ export function InvoiceManagement({
                 </div>}
 
                 {/* Doc Pagination Controls */}
-                {totalDocPages > 1 && (
+                {filteredDocItems.length > 0 && (
                   <div className="inv-doc-pagination">
-                    <div className="inv-pagination-controls">
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        aria-label="Trang sản phẩm trước"
-                        disabled={viewingDocPage <= 1}
-                        onClick={() => setViewingDocPage((p) => p - 1)}
-                      >
-                        <ChevronLeft size={13} />
-                      </button>
-                      <span style={{ fontSize: "12px", color: "#64748b" }}>
-                        Trang {viewingDocPage} / {totalDocPages} · {filteredDocItems.length} sản phẩm
-                      </span>
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        aria-label="Trang sản phẩm sau"
-                        disabled={viewingDocPage >= totalDocPages}
-                        onClick={() => setViewingDocPage((p) => p + 1)}
-                      >
-                        <ChevronRight size={13} />
-                      </button>
-                    </div>
+                    <PaginationSummary count={paginatedDocItems.length} total={filteredDocItems.length} label="sản phẩm" />
+                    <Pagination page={viewingDocPage} totalPages={totalDocPages} onChange={setViewingDocPage} pageSize={docPageSize} onPageSizeChange={(size) => { setDocPageSize(size); setViewingDocPage(1); }} />
                   </div>
                 )}
 
@@ -3026,10 +2971,10 @@ export function InvoiceManagement({
 
               <button
                 type="button"
-                className="sbm-btn sbm-btn-outline"
+                className="sbm-btn sbm-btn-outline back-action-button"
                 onClick={handleBackToList}
               >
-                <ArrowLeft size={16} /> Quay lại danh sách
+                <ArrowLeft size={16} /> Quay lại
               </button>
             </div>
           </div>

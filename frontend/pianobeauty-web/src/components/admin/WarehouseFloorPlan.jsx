@@ -10,7 +10,7 @@ import { areaPoints, pointInPolygon, segmentEntersPolygon, wallAreaConflict, pol
 import { floorObstacleError } from '../../utils/floorPlanValidation';
 import { floorRowError, positiveInteger } from '../../utils/floorRowValidation';
 import { getFloorPianoCells, getFloorPianoFrame, layoutFloorPianoCells } from '../../utils/floorPianoCells';
-import { floorObjectHasStock, getFloorRowQuantity, layoutFloorRacks } from '../../utils/floorStorageRows';
+import { floorLayoutHasStock, floorObjectHasStock, getFloorRowQuantity, layoutFloorRacks } from '../../utils/floorStorageRows';
 import './WarehouseFloorPlan.css';
 
 const clone = value => structuredClone(value);
@@ -121,6 +121,7 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
   const [saving,setSaving] = useState(false);
   const [discard,setDiscard] = useState(false);
   const [templatePrompt,setTemplatePrompt] = useState(false);
+  const [clearPrompt,setClearPrompt] = useState(false);
   const [rowName,setRowName] = useState('');
   const [rowCount,setRowCount] = useState(6);
   const [rowArea,setRowArea] = useState('');
@@ -129,6 +130,7 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
   const dirty=initial.current!==JSON.stringify(draft) || polygonPoints.length>0;
   const item=selected ? draft[selected.collection].find(x=>x.id===selected.id) : null;
   const removalBlocked = selected && floorObjectHasStock(selected.collection, item, draft, locations, occupancy);
+  const clearBlocked = floorLayoutHasStock(draft, locations, occupancy);
   const area=item && selected.collection==='rows' ? draft.areas.find(a=>a.id===item.areaId) : null;
   const isRackRow = (area?.category ?? item?.sourceType) === 'SPARE_PART';
   const rowCategory=draft.areas.find(a=>a.id===rowArea)?.category;
@@ -311,6 +313,11 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
     }
   };
   const loadTemplate=()=>{commit({...referenceFloorPlan(draft.revision),rows:draft.rows.map(r=>({...r,areaId:null}))});setPoints([]);setSelected(null);setTemplatePrompt(false);setZoom(.6);};
+  const clearLayout=()=>{
+    if(clearBlocked){setError('Không thể xóa bố cục vì còn hàng hoặc vị trí giữ chỗ.');setClearPrompt(false);return;}
+    commit({...draft,areas:[],walls:[],tags:[],rows:draft.rows.filter(row=>!row.areaId)});
+    setPoints([]);setHoverPoint(null);setSelected(null);setRowArea('');setTool('select');setClearPrompt(false);
+  };
   return createPortal(<div className="wfp-backdrop">
     <section className="wfp-editor" role="dialog" aria-modal="true" aria-labelledby="wfp-title" ref={dialogRef} onKeyDown={keyDown}>
       <header><div><span className="wfp-eyebrow">VỊ TRÍ LƯU KHO</span><h2 id="wfp-title">Cấu hình mặt bằng kho</h2></div><button ref={closeRef} type="button" className="wfp-icon" aria-label="Đóng cấu hình mặt bằng" onClick={askClose} disabled={saving}><X size={20}/></button></header>
@@ -339,6 +346,9 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
           <p className="wfp-help">{tool==='wall'?'Kéo từ điểm đầu đến điểm cuối để vẽ tường hoặc đường phân chia.':tool==='area'?'Khu vực có thể có hình bất kỳ, gồm các góc lõm. Các cạnh không được tự cắt nhau.':tool==='tag'?'Chạm lên mặt bằng để đặt tag, rồi sửa tên bên dưới.':'Kéo đối tượng để đổi vị trí. Chọn dãy rồi kéo cạnh/góc để đổi kích thước; phím mũi tên để căn chỉnh.'}</p>
           <button type="button" className="wfp-text-button" onClick={()=>setTemplatePrompt(true)}>Nạp bố trí tham khảo theo ảnh</button>
           {templatePrompt && <div className="wfp-inline-confirm"><p>Thay phần vẽ bằng bố trí tham khảo? Các dãy hiện có sẽ về danh sách chưa bố trí.</p><button type="button" onClick={loadTemplate}>Nạp bố trí</button><button type="button" onClick={()=>setTemplatePrompt(false)}>Giữ bản vẽ</button></div>}
+          <button type="button" className="wfp-remove" onClick={()=>setClearPrompt(true)} disabled={clearBlocked || (!draft.areas.length && !draft.walls.length && !draft.tags.length)} title={clearBlocked ? 'Không thể xóa khi bố cục còn hàng hoặc vị trí giữ chỗ.' : undefined}><Trash2 size={16}/> Xóa tất cả bố cục</button>
+          {clearBlocked && <p className="wfp-help">Không thể xóa tất cả khi bố cục còn hàng hoặc vị trí giữ chỗ.</p>}
+          {clearPrompt && <div className="wfp-inline-confirm"><p>Xóa tất cả khu vực, dãy đã bố trí, đường chia và tag? Các vị trí tương ứng sẽ ngừng sử dụng khi lưu cấu hình.</p><button type="button" className="wfp-remove" onClick={clearLayout}>Xóa bố cục</button><button type="button" onClick={()=>setClearPrompt(false)}>Hủy</button></div>}
           <h3>2. Tạo và bố trí dãy</h3>
           <form onSubmit={addRow}>
             <label>Tên dãy<input value={rowName} maxLength={50} onChange={e=>setRowName(e.target.value)} placeholder="VD: A1, Yamaha…" aria-invalid={!!rowName.trim() && !!newNameError} aria-describedby={showRowError?'wfp-new-row-error':undefined} required/></label>

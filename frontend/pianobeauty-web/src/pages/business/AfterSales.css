@@ -98,8 +98,8 @@
 .after-sales-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-top: 20px; padding: 18px; border: 1px solid #eee8fa; border-radius: 10px; background: #faf8ff; }
 .after-sales-form > label, .after-sales-form > div { flex: 1 1 190px; min-width: 0; }
 .after-sales-required { color: #cf5360; }
-.after-sales-form button[type="submit"] { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 11px 18px; border: 1px solid #7c3aed; border-radius: 8px; background: #7c3aed; color: white; font-size: 13px; font-weight: 600; cursor: pointer; }
-.after-sales-form button[type="submit"]:hover:not(:disabled) { background: #6d28d9; border-color: #6d28d9; color: white; }
+.after-sales-form button[type="submit"] { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 11px 18px; border: 1px solid #4f46e5; border-radius: 8px; background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%); color: white; font-size: 13px; font-weight: 600; cursor: pointer; }
+.after-sales-form button[type="submit"]:hover:not(:disabled) { background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%); border-color: #4338ca; color: white; }
 .after-sales-report { margin-top: 18px; border: 1px solid #e9edf3; border-radius: 10px; background: white; overflow: hidden; }
 .after-sales-report > summary { display: flex; align-items: center; gap: 8px; padding: 14px 16px; color: #7c3aed; cursor: pointer; font-size: 12px; font-weight: 600; list-style: none; }
 .after-sales-report > summary::-webkit-details-marker { display: none; }
@@ -116,7 +116,7 @@
 .after-sales-embedded .after-sales-intro { margin-bottom: 16px; }
 .after-sales-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
 .after-sales-heading h2 { margin: 0; color: #344054; font-size: 20px; }
-.after-sales-heading button { min-height: 38px; padding: 8px 14px; border: 1px solid #dfe3ec; border-radius: 8px; background: white; color: #7c3aed; font-size: 12px; cursor: pointer; }
+.after-sales-heading button { min-height: 38px; padding: 8px 14px; border: 1px solid #dfe3ec; border-radius: 8px; background: #f1f5f9; color: #7c3aed; font-size: 12px; cursor: pointer; }
 .after-sales-filters :is(input, select):focus-visible, .after-sales-form select:focus-visible, .after-sales-report summary:focus-visible, .after-sales-stats button:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 3px; }
 @media (max-width: 1100px) {
   .after-sales-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

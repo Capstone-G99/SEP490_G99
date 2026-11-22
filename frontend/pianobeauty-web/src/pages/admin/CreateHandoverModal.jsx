@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -42,7 +43,7 @@ import MobileSelect from '../../components/common/MobileSelect';
 import DeliveryAddressPicker from '../../components/common/DeliveryAddressPicker';
 import './CreateHandoverModal.css';
 
-const PICKER_PAGE_SIZE = 10;
+
 const MOBILE_HANDOVER_VIEWPORT = '(max-width: 760px)';
 
 function HandoverInfoSection({ id, title, icon: Icon, isMobile, collapsed, onToggle, onReveal, children }) {
@@ -153,6 +154,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
   const [conditionFilter, setConditionFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
   const [pickerPage, setPickerPage] = useState(1);
+  const [PICKER_PAGE_SIZE, setPickerPageSize] = useState(10);
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -530,8 +532,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
   }, [accessories, search]);
   const pickerTotalItems = pickerType === 'ACCESSORY' ? filteredAccessories.length : filteredInstruments.length;
   const pickerTotalPages = Math.max(1, Math.ceil(pickerTotalItems / PICKER_PAGE_SIZE));
-  const pagedInstruments = useMemo(() => filteredInstruments.slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE), [filteredInstruments, pickerPage]);
-  const pagedAccessories = useMemo(() => filteredAccessories.slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE), [filteredAccessories, pickerPage]);
+  const pagedInstruments = useMemo(() => filteredInstruments.slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE), [filteredInstruments, pickerPage, PICKER_PAGE_SIZE]);
+  const pagedAccessories = useMemo(() => filteredAccessories.slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE), [filteredAccessories, pickerPage, PICKER_PAGE_SIZE]);
   useEffect(() => { setPickerPage(1); }, [pickerType, search, conditionFilter, brandFilter]);
   useEffect(() => { if (pickerPage > pickerTotalPages) setPickerPage(pickerTotalPages); }, [pickerPage, pickerTotalPages]);
   const toggleAccessory = (accessory) => setSelectedAccessories(previous => {
@@ -1088,13 +1090,9 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                 )}
               </div>
 
-              {pickerTotalItems > PICKER_PAGE_SIZE && <div className="handover-picker-pagination">
-                <span>Hiển thị {(pickerPage - 1) * PICKER_PAGE_SIZE + 1}–{Math.min(pickerPage * PICKER_PAGE_SIZE, pickerTotalItems)} / {pickerTotalItems}</span>
-                <div>
-                  <button type="button" disabled={pickerPage === 1} onClick={() => setPickerPage(page => page - 1)}>Trang trước</button>
-                  <strong>{pickerPage} / {pickerTotalPages}</strong>
-                  <button type="button" disabled={pickerPage === pickerTotalPages} onClick={() => setPickerPage(page => page + 1)}>Trang sau</button>
-                </div>
+              {pickerTotalItems > 0 && <div className="handover-picker-pagination">
+                <PaginationSummary count={Math.min(PICKER_PAGE_SIZE, Math.max(0, pickerTotalItems - (pickerPage - 1) * PICKER_PAGE_SIZE))} total={pickerTotalItems} label="sản phẩm" />
+                <Pagination page={pickerPage} totalPages={pickerTotalPages} onChange={setPickerPage} pageSize={PICKER_PAGE_SIZE} onPageSizeChange={(size) => { setPickerPageSize(size); setPickerPage(1); }} />
               </div>}
 
               {/* Selected Pianos Bottom Drawer */}

@@ -3144,12 +3144,12 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
       )}
       <div className="dispatch-order-actions">
         {isSale && ['Delivering', 'Delivered', 'Returning', 'Returned'].includes(order.status) && order.dispatchedAt && (
-          <button type="button" className="dispatch-btn secondary" onClick={handleExportInvoice} disabled={exportingInvoice}>
+          <button type="button" className="dispatch-btn secondary export-file-button export-file-blue" onClick={handleExportInvoice} disabled={exportingInvoice}>
             <FileText size={16} /> {exportingInvoice ? 'Đang tạo file Excel…' : 'Xuất file Invoice'}
           </button>
         )}
         {pendingDispatch && isSale && (
-          <button type="button" className="dispatch-btn secondary" onClick={handleExportReceipt} disabled={exportingReceipt}>
+          <button type="button" className="dispatch-btn secondary export-file-button export-file-green" onClick={handleExportReceipt} disabled={exportingReceipt}>
             <FileText size={16} /> {exportingReceipt ? 'Đang tạo Excel…' : 'Xuất phiếu xuất kho'}
           </button>
         )}
@@ -3321,7 +3321,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
               {cancelReturnError && <p role="alert">{cancelReturnError}</p>}
             </div>
             <div className="dispatch-modal-footer">
-              <button type="button" className="dispatch-btn secondary" disabled={cancellingReturn} onClick={() => setShowCancelReturnModal(false)}>Quay lại</button>
+              <button type="button" className="dispatch-btn secondary back-action-button" disabled={cancellingReturn} onClick={() => setShowCancelReturnModal(false)}>Quay lại</button>
               <button type="button" className="dispatch-btn primary" disabled={cancellingReturn} onClick={handleCancelReturn}>{cancellingReturn ? 'Đang xử lý...' : 'Xác nhận hủy yêu cầu hoàn'}</button>
             </div>
           </div>

@@ -23,7 +23,8 @@ import {
   MapPin,
   ExternalLink,
   RotateCcw,
-  ClipboardCheck
+  ClipboardCheck,
+  ChevronDown
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
@@ -1684,7 +1685,9 @@ export default function RepairTaskStaff() {
               <button type="button" className="repair-mobile-task-toggle"
                 aria-expanded={showMobileTaskList} aria-controls="technician-task-list"
                 onClick={() => setShowMobileTaskList(previous => !previous)}>
-                <Layers size={18} /> {showMobileTaskList ? 'Thu gọn danh sách' : 'Chọn / đổi nhiệm vụ'}
+                <span className="repair-mobile-toggle-icon"><Layers size={18} /></span>
+                <span className="repair-mobile-toggle-copy"><strong>Danh sách nhiệm vụ</strong><small>{taskCategory === 'ONSITE' ? filteredOnSiteTasks.length : filteredTasks.length + (['ALL', 'RETURN_INSPECTION'].includes(statusFilter) ? filteredReturnInspectionTasks.length : 0)} nhiệm vụ phù hợp</small></span>
+                <ChevronDown className={`repair-mobile-toggle-chevron${showMobileTaskList ? ' is-open' : ''}`} size={18} aria-hidden="true" />
               </button>
               <div className="repair-task-search-bar">
                 <Search size={16} color="#64748b" />

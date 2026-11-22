@@ -188,8 +188,8 @@ export default function PurchaseProposalDetail() {
         <div className="sbm-container sbm-detail-page">
           <div className="sbm-detail-page-header">
             <div>
-              <button type="button" className="sbm-back-link" onClick={() => navigate("/supplier-batch-management?tab=proposals")}>
-                <ArrowLeft size={17} /> Quay lại danh sách đề xuất
+              <button type="button" className="sbm-back-link back-action-button" onClick={() => navigate("/supplier-batch-management?tab=proposals")}>
+                <ArrowLeft size={17} /> Quay lại
               </button>
               <div className="sbm-detail-page-title">
                 <ClipboardList size={28} />
@@ -253,8 +253,8 @@ export default function PurchaseProposalDetail() {
           {error && (
             <div className="login-error" style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-start' }}>
               <span>{error}</span>
-              <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm" onClick={() => navigate("/supplier-batch-management?tab=proposals")}>
-                Quay lại danh sách đề xuất mua hàng
+              <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm back-action-button" onClick={() => navigate("/supplier-batch-management?tab=proposals")}>
+                Quay lại
               </button>
             </div>
           )}

@@ -1256,8 +1256,8 @@ export default function RepairDetail() {
       <main className="personnel-main">
         <Header />
         <div className="repair-detail-page">
-          <button type="button" className="repair-back-button" onClick={() => navigate("/repair")}>
-            <ArrowLeft size={17} /> Quay lại quản lý sửa chữa
+          <button type="button" className="repair-back-button back-action-button" onClick={() => navigate("/repair")}>
+            <ArrowLeft size={17} /> Quay lại
           </button>
 
           {loading && <div className="repair-detail-state">Đang tải chi tiết sửa chữa...</div>}
@@ -1810,11 +1810,11 @@ export default function RepairDetail() {
                 <div className="repair-modal-footer">
                   <button 
                     type="button" 
-                    className="repair-btn-secondary" 
+                    className="repair-btn-secondary back-action-button"
                     onClick={() => setShowWarningModal(false)}
                     disabled={submitting}
                   >
-                    Quay lại kiểm tra
+                    Quay lại
                   </button>
                   <button 
                     type="button" 

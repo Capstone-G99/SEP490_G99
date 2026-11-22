@@ -532,8 +532,8 @@ export default function OutboundOrderCreate() {
       <main className="personnel-main outbound-page">
         <Header />
         <form className="outbound-content" onSubmit={submit}>
-          <button type="button" className="outbound-back" onClick={() => navigate(isEditMode ? `/outbound-orders/${editOrder.outboundOrderId}` : '/outbound-orders')}>
-            <ArrowLeft size={17} /> Quay lại {isEditMode ? 'chi tiết đơn' : 'danh sách'}
+          <button type="button" className="outbound-back back-action-button" onClick={() => navigate(isEditMode ? `/outbound-orders/${editOrder.outboundOrderId}` : '/outbound-orders')}>
+            <ArrowLeft size={17} /> Quay lại
           </button>
           <header className="outbound-heading">
             <div>

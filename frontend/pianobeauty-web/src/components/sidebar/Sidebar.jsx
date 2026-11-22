@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { getCurrentUser, logout } from "../../api/authService";
-import inventoryAuditService, { isAuditTaskAssignedToUser } from "../../api/inventoryAuditService";
+import inventoryAuditService, {
+  isAuditTaskAssignedToUser,
+} from "../../api/inventoryAuditService";
 import repairService from "../../api/repairService";
 import { businessGet } from "../../api/businessService";
 import outboundOrderService from "../../api/outboundOrderService";
@@ -33,13 +35,19 @@ import "./Sidebar.css";
 
 const ownerSupplierBatchChildren = [
   { label: "Sales Contract", path: "/supplier-batch-management?tab=contracts" },
-  { label: "Commercial Invoice", path: "/supplier-batch-management?tab=invoices" },
+  {
+    label: "Commercial Invoice",
+    path: "/supplier-batch-management?tab=invoices",
+  },
   { label: "Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
   { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
 ];
 
 const warehouseStaffSupplierBatchChildren = [
-  { label: "Danh sách Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
+  {
+    label: "Danh sách Phiếu nhập kho",
+    path: "/supplier-batch-management?tab=receiving",
+  },
 ];
 
 const warehouseManagementChildren = [
@@ -52,7 +60,11 @@ const warehouseManagementChildren = [
 const warehouseStaffTransferChildren = [
   { label: "Nhiệm vụ điều chuyển", path: "/staff/transfer-tasks" },
 ];
-const arrangementManagementItem = { label: "Sắp xếp kho", path: "/warehouse-management/locations", icon: Warehouse };
+const arrangementManagementItem = {
+  label: "Sắp xếp kho",
+  path: "/warehouse-management/locations",
+  icon: Warehouse,
+};
 
 const ownerOutboundOrderChildren = [
   { label: "Danh sách đơn xuất kho", path: "/outbound-orders?tab=orders" },
@@ -90,7 +102,11 @@ const userManagementChildren = [
   { label: "Yêu cầu đặt lại mật khẩu", path: "/password-reset-requests" },
 ];
 
-const ownerReportItem = { label: "Báo cáo", path: "/report", icon: ChartNoAxesColumn };
+const ownerReportItem = {
+  label: "Báo cáo",
+  path: "/report",
+  icon: ChartNoAxesColumn,
+};
 
 const adminUserManagementItem = {
   label: "Quản lý người dùng",
@@ -100,9 +116,9 @@ const adminUserManagementItem = {
   children: userManagementChildren,
 };
 
-const ownerWarehouseManagementItem = { 
-  label: "Quản lý kho", 
-  path: "/warehouse-management", 
+const ownerWarehouseManagementItem = {
+  label: "Quản lý kho",
+  path: "/warehouse-management",
   defaultPath: "/warehouse-management/instruments",
   icon: Warehouse,
   children: warehouseManagementChildren,
@@ -129,6 +145,7 @@ const menuByRole = {
   // Thống kê, Quản lý Danh mục, Quản lý Nhà cung cấp, Hợp đồng/Hóa đơn nhập hàng, Danh sách đơn xuất kho, Quản lý kho, Phân công kiểm kho, Quản lý sửa chữa, Báo cáo CHỈ DÀNH CHO OWNER
   BUSINESS_OWNER: [
     { label: "Thống kê", path: "/admin-dashboard", icon: LayoutDashboard },
+    ownerReportItem,
     {
       label: "Quản lý Danh mục",
       path: "/master-data",
@@ -139,6 +156,7 @@ const menuByRole = {
       path: "/supplier-management",
       icon: Building2,
     },
+    ownerWarehouseManagementItem,
     {
       label: "Quản lý nhập hàng",
       path: "/supplier-batch-management",
@@ -153,16 +171,12 @@ const menuByRole = {
       icon: Truck,
       children: ownerOutboundOrderChildren,
     },
-    ownerWarehouseManagementItem,
-    ownerInventoryAuditItem,
     ownerRepairItem,
-    ownerReportItem,
+    ownerInventoryAuditItem,
   ],
 
   // Admin quản trị hệ thống: Quản lý người dùng DÀNH CHO ADMIN
-  ADMIN: [
-    adminUserManagementItem,
-  ],
+  ADMIN: [adminUserManagementItem],
 
   // Manager quản lý nghiệp vụ kho: KHÔNG có quyền truy cập các danh mục quản lý của Owner/Admin
   MANAGER: [arrangementManagementItem],
@@ -253,28 +267,54 @@ function Sidebar() {
 
   useEffect(() => {
     const mobileQuery = window.matchMedia("(max-width: 768px)");
-    const closeOnMobile = (event) => { if (event.matches) closeSidebar(); };
+    const closeOnMobile = (event) => {
+      if (event.matches) closeSidebar();
+    };
     mobileQuery.addEventListener("change", closeOnMobile);
     return () => mobileQuery.removeEventListener("change", closeOnMobile);
   }, [closeSidebar]);
 
-  const matchesMenuRoute = (item) => [item.path, ...(item.children || []).map(child => child.path)]
-    .some(path => {
-      const base = path.split('?')[0];
-      return location.pathname === base || location.pathname.startsWith(base + '/');
-    });
-  const [expandedSubmenus, setExpandedSubmenus] = useState(() => Object.fromEntries(
-    (menuByRole[role] || []).filter(item => item.children?.length).map(item => [item.path, matchesMenuRoute(item)])
-  ));
+  const matchesMenuRoute = (item) =>
+    [item.path, ...(item.children || []).map((child) => child.path)].some(
+      (path) => {
+        const base = path.split("?")[0];
+        return (
+          location.pathname === base || location.pathname.startsWith(base + "/")
+        );
+      },
+    );
+  const [expandedSubmenus, setExpandedSubmenus] = useState(() =>
+    Object.fromEntries(
+      (menuByRole[role] || [])
+        .filter((item) => item.children?.length)
+        .map((item) => [item.path, matchesMenuRoute(item)]),
+    ),
+  );
 
   useEffect(() => {
-    const activeParents = (menuByRole[role] || []).filter(item => item.children?.length &&
-      [item.path, ...item.children.map(child => child.path)].some(path => {
-        const base = path.split('?')[0];
-        return location.pathname === base || location.pathname.startsWith(base + '/');
-      })).map(item => item.path);
-    setExpandedSubmenus(previous => activeParents.every(path => previous[path]) ? previous
-      : { ...previous, ...Object.fromEntries(activeParents.map(path => [path, true])) });
+    const activeParents = (menuByRole[role] || [])
+      .filter(
+        (item) =>
+          item.children?.length &&
+          [item.path, ...item.children.map((child) => child.path)].some(
+            (path) => {
+              const base = path.split("?")[0];
+              return (
+                location.pathname === base ||
+                location.pathname.startsWith(base + "/")
+              );
+            },
+          ),
+      )
+      .map((item) => item.path);
+    setExpandedSubmenus((previous) =>
+      activeParents.every((path) => previous[path])
+        ? previous
+        : {
+            ...previous,
+            ...Object.fromEntries(activeParents.map((path) => [path, true])),
+          },
+    );
   }, [location.pathname, role]);
 
   useEffect(() => {
@@ -291,7 +331,8 @@ function Sidebar() {
       setIsCollapsed((prev) => !prev);
     };
     window.addEventListener("toggle-sidebar", handleToggleEvent);
-    return () => window.removeEventListener("toggle-sidebar", handleToggleEvent);
+    return () =>
+      window.removeEventListener("toggle-sidebar", handleToggleEvent);
   }, [moveFocusOutsideContent]);
 
   // Đếm nhiệm vụ kiểm kho chưa hoàn thành để đánh dấu chấm đỏ
@@ -305,12 +346,22 @@ function Sidebar() {
         const currentUser = getCurrentUser();
         const currentRole = currentUser?.role?.trim().toUpperCase();
         const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(currentRole);
-        const isManager = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+        const isManager = [
+          "ADMIN",
+          "MANAGER",
+          "WAREHOUSE_MANAGER",
+          "BUSINESS_OWNER",
+          "OWNER",
+        ].includes(currentRole);
 
         if (isStaff) {
-          const myTasks = tasks.filter(task => isAuditTaskAssignedToUser(task, currentUser));
+          const myTasks = tasks.filter((task) =>
+            isAuditTaskAssignedToUser(task, currentUser),
+          );
           // Uncompleted: pending, in_progress, rejected, or anything not approved/completed
-          const uncompleted = myTasks.filter((t) => t.status !== "approved" && t.status !== "completed");
+          const uncompleted = myTasks.filter(
+            (t) => t.status !== "approved" && t.status !== "completed",
+          );
           setUncompletedAuditCount(uncompleted.length);
         } else if (isManager) {
           const pendingReview = tasks.filter((t) => t.status === "submitted");
@@ -333,8 +384,14 @@ function Sidebar() {
     return () => {
       window.removeEventListener("storage", checkUncompletedTasks);
       window.removeEventListener("stocktake-updated", checkUncompletedTasks);
-      window.removeEventListener("inventory-audit-changed", checkUncompletedTasks);
-      window.removeEventListener("pb_notification_updated", checkUncompletedTasks);
+      window.removeEventListener(
+        "inventory-audit-changed",
+        checkUncompletedTasks,
+      );
+      window.removeEventListener(
+        "pb_notification_updated",
+        checkUncompletedTasks,
+      );
     };
   }, [location.pathname]);
 
@@ -349,10 +406,22 @@ function Sidebar() {
       requestInFlight = true;
       try {
         const currentUser = getCurrentUser();
-        const currentRole = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
+        const currentRole = (currentUser?.role || currentUser?.roleCode || "")
+          .trim()
+          .toUpperCase();
         const currentUserId = currentUser?.userId || currentUser?.id;
-        const isTechnician = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(currentRole);
-        const isManager = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+        const isTechnician = [
+          "REPAIR_TECHNICIAN",
+          "TECHNICIAN",
+          "KY_THUAT_VIEN",
+        ].includes(currentRole);
+        const isManager = [
+          "ADMIN",
+          "MANAGER",
+          "WAREHOUSE_MANAGER",
+          "BUSINESS_OWNER",
+          "OWNER",
+        ].includes(currentRole);
 
         if (isTechnician) {
           let workshopCount = 0;
@@ -361,7 +430,8 @@ function Sidebar() {
             const orders = await repairService.getOrders(params);
             if (Array.isArray(orders)) {
               workshopCount = orders.filter(
-                (o) => !["COMPLETED", "CANCELLED", "NOT_FOUND"].includes(o.status)
+                (o) =>
+                  !["COMPLETED", "CANCELLED", "NOT_FOUND"].includes(o.status),
               ).length;
             }
           } catch (e) {
@@ -376,12 +446,20 @@ function Sidebar() {
                 let repair = null;
                 if (d.onSiteRepair) {
                   try {
-                    repair = typeof d.onSiteRepair === "string" ? JSON.parse(d.onSiteRepair) : d.onSiteRepair;
+                    repair =
+                      typeof d.onSiteRepair === "string"
+                        ? JSON.parse(d.onSiteRepair)
+                        : d.onSiteRepair;
                   } catch {}
                 }
                 if (!repair) return false;
-                const matchStaff = !currentUserId || String(repair.staffId) === String(currentUserId);
-                const isNotDone = repair.status !== "Approved" && repair.status !== "Cancelled" && repair.status !== "Completed";
+                const matchStaff =
+                  !currentUserId ||
+                  String(repair.staffId) === String(currentUserId);
+                const isNotDone =
+                  repair.status !== "Approved" &&
+                  repair.status !== "Cancelled" &&
+                  repair.status !== "Completed";
                 return matchStaff && isNotDone;
               }).length;
             }
@@ -397,7 +475,8 @@ function Sidebar() {
             const orders = await repairService.getOrders();
             if (Array.isArray(orders)) {
               const pendingCount = orders.filter(
-                (o) => o.status === "PENDING_REVIEW" || o.status === "PENDING_QA"
+                (o) =>
+                  o.status === "PENDING_REVIEW" || o.status === "PENDING_QA",
               ).length;
               if (isMounted) setUncompletedRepairCount(pendingCount);
             }
@@ -418,14 +497,23 @@ function Sidebar() {
 
     window.addEventListener("storage", checkUncompletedRepairTasks);
     window.addEventListener("repair-task-updated", checkUncompletedRepairTasks);
-    window.addEventListener("pb_notification_updated", checkUncompletedRepairTasks);
+    window.addEventListener(
+      "pb_notification_updated",
+      checkUncompletedRepairTasks,
+    );
     const intervalId = setInterval(checkUncompletedRepairTasks, 30000);
 
     return () => {
       isMounted = false;
       window.removeEventListener("storage", checkUncompletedRepairTasks);
-      window.removeEventListener("repair-task-updated", checkUncompletedRepairTasks);
-      window.removeEventListener("pb_notification_updated", checkUncompletedRepairTasks);
+      window.removeEventListener(
+        "repair-task-updated",
+        checkUncompletedRepairTasks,
+      );
+      window.removeEventListener(
+        "pb_notification_updated",
+        checkUncompletedRepairTasks,
+      );
       clearInterval(intervalId);
     };
   }, [location.pathname]);
@@ -442,19 +530,34 @@ function Sidebar() {
     const checkUncompletedOutbound = async () => {
       try {
         const currentUser = getCurrentUser();
-        const currentRole = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
+        const currentRole = (currentUser?.role || currentUser?.roleCode || "")
+          .trim()
+          .toUpperCase();
         const currentUserId = currentUser?.userId || currentUser?.id;
         const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(currentRole);
-        const isTech = ["REPAIR_TECHNICIAN", "TECHNICIAN", "KY_THUAT_VIEN"].includes(currentRole);
+        const isTech = [
+          "REPAIR_TECHNICIAN",
+          "TECHNICIAN",
+          "KY_THUAT_VIEN",
+        ].includes(currentRole);
         const isSale = ["SALE_STAFF", "SALE"].includes(currentRole);
-        const isOwner = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+        const isOwner = [
+          "ADMIN",
+          "MANAGER",
+          "WAREHOUSE_MANAGER",
+          "BUSINESS_OWNER",
+          "OWNER",
+        ].includes(currentRole);
 
         if (isTech || isStaff) {
           const orders = await outboundOrderService.getOrders().catch(() => []);
           if (Array.isArray(orders) && isMounted) {
             const myTasks = orders.filter((o) => {
-              const matchAssigned = !currentUserId || String(o.assignedTo) === String(currentUserId);
-              const isNotDone = o.status !== "Completed" && o.status !== "Cancelled";
+              const matchAssigned =
+                !currentUserId ||
+                String(o.assignedTo) === String(currentUserId);
+              const isNotDone =
+                o.status !== "Completed" && o.status !== "Cancelled";
               return matchAssigned && isNotDone;
             });
             setUncompletedOutboundCount(myTasks.length);
@@ -462,17 +565,38 @@ function Sidebar() {
         } else if (isSale) {
           const [orders, dispatchOrders] = await Promise.all([
             outboundOrderService.getOrders().catch(() => []),
-            businessGet('dispatch-orders').catch(() => [])
+            businessGet("dispatch-orders").catch(() => []),
           ]);
           if (isMounted) {
-            const myOrders = Array.isArray(orders) ? orders.filter((order) => {
-              const matchSale = !currentUserId || String(order.createdBy) === String(currentUserId);
-              return matchSale && ["PendingReview", "Assigned", "Picking", "Inspected"].includes(order.status);
-            }) : [];
-            const myDispatches = Array.isArray(dispatchOrders) ? dispatchOrders.filter((d) => {
-              const matchSale = !currentUserId || String(d.handoverInfo?.saleStaffId) === String(currentUserId);
-              return matchSale && (d.status === "PendingDispatch" || d.status === "Delivering");
-            }) : [];
+            const myOrders = Array.isArray(orders)
+              ? orders.filter((order) => {
+                  const matchSale =
+                    !currentUserId ||
+                    String(order.createdBy) === String(currentUserId);
+                  return (
+                    matchSale &&
+                    [
+                      "PendingReview",
+                      "Assigned",
+                      "Picking",
+                      "Inspected",
+                    ].includes(order.status)
+                  );
+                })
+              : [];
+            const myDispatches = Array.isArray(dispatchOrders)
+              ? dispatchOrders.filter((d) => {
+                  const matchSale =
+                    !currentUserId ||
+                    String(d.handoverInfo?.saleStaffId) ===
+                      String(currentUserId);
+                  return (
+                    matchSale &&
+                    (d.status === "PendingDispatch" ||
+                      d.status === "Delivering")
+                  );
+                })
+              : [];
             setUncompletedHandoverCount(myOrders.length);
             setUncompletedDispatchCount(myDispatches.length);
             setUncompletedOutboundCount(myOrders.length + myDispatches.length);
@@ -480,14 +604,20 @@ function Sidebar() {
         } else if (isOwner) {
           const [orders, dispatchOrders] = await Promise.all([
             outboundOrderService.getOrders().catch(() => []),
-            businessGet('dispatch-orders').catch(() => [])
+            businessGet("dispatch-orders").catch(() => []),
           ]);
           if (isMounted) {
             const pendingOrders = Array.isArray(orders)
-              ? orders.filter((o) => o.status === "PendingReview" || o.status === "Inspected").length
+              ? orders.filter(
+                  (o) =>
+                    o.status === "PendingReview" || o.status === "Inspected",
+                ).length
               : 0;
             const pendingDispatches = Array.isArray(dispatchOrders)
-              ? dispatchOrders.filter((d) => d.status === "PendingDispatch" || d.status === "Delivering").length
+              ? dispatchOrders.filter(
+                  (d) =>
+                    d.status === "PendingDispatch" || d.status === "Delivering",
+                ).length
               : 0;
             setUncompletedOrderCount(pendingOrders);
             setUncompletedHandoverCount(0);
@@ -505,14 +635,23 @@ function Sidebar() {
     checkUncompletedOutbound();
     window.addEventListener("storage", checkUncompletedOutbound);
     window.addEventListener("outbound-order-updated", checkUncompletedOutbound);
-    window.addEventListener("pb_notification_updated", checkUncompletedOutbound);
+    window.addEventListener(
+      "pb_notification_updated",
+      checkUncompletedOutbound,
+    );
     const intervalId = setInterval(checkUncompletedOutbound, 30000);
 
     return () => {
       isMounted = false;
       window.removeEventListener("storage", checkUncompletedOutbound);
-      window.removeEventListener("outbound-order-updated", checkUncompletedOutbound);
-      window.removeEventListener("pb_notification_updated", checkUncompletedOutbound);
+      window.removeEventListener(
+        "outbound-order-updated",
+        checkUncompletedOutbound,
+      );
+      window.removeEventListener(
+        "pb_notification_updated",
+        checkUncompletedOutbound,
+      );
       clearInterval(intervalId);
     };
   }, [location.pathname]);
@@ -525,15 +664,32 @@ function Sidebar() {
     const checkUncompletedReceiving = async () => {
       try {
         const currentUser = getCurrentUser();
-        const currentRole = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
+        const currentRole = (currentUser?.role || currentUser?.roleCode || "")
+          .trim()
+          .toUpperCase();
         const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(currentRole);
-        const isOwner = ["ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+        const isOwner = [
+          "ADMIN",
+          "MANAGER",
+          "WAREHOUSE_MANAGER",
+          "BUSINESS_OWNER",
+          "OWNER",
+        ].includes(currentRole);
 
         if (isStaff || isOwner) {
           const res = await receivingService.getAll().catch(() => []);
-          const list = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : []);
+          const list = Array.isArray(res?.items)
+            ? res.items
+            : Array.isArray(res)
+              ? res
+              : [];
           if (isMounted) {
-            const pending = list.filter((r) => r.status === "Draft" || r.status === "Inspecting" || (isOwner && r.status === "PendingReview"));
+            const pending = list.filter(
+              (r) =>
+                r.status === "Draft" ||
+                r.status === "Inspecting" ||
+                (isOwner && r.status === "PendingReview"),
+            );
             setUncompletedReceivingCount(pending.length);
           }
         } else {
@@ -547,14 +703,23 @@ function Sidebar() {
     checkUncompletedReceiving();
     window.addEventListener("storage", checkUncompletedReceiving);
     window.addEventListener("receiving-updated", checkUncompletedReceiving);
-    window.addEventListener("pb_notification_updated", checkUncompletedReceiving);
+    window.addEventListener(
+      "pb_notification_updated",
+      checkUncompletedReceiving,
+    );
     const intervalId = setInterval(checkUncompletedReceiving, 30000);
 
     return () => {
       isMounted = false;
       window.removeEventListener("storage", checkUncompletedReceiving);
-      window.removeEventListener("receiving-updated", checkUncompletedReceiving);
-      window.removeEventListener("pb_notification_updated", checkUncompletedReceiving);
+      window.removeEventListener(
+        "receiving-updated",
+        checkUncompletedReceiving,
+      );
+      window.removeEventListener(
+        "pb_notification_updated",
+        checkUncompletedReceiving,
+      );
       clearInterval(intervalId);
     };
   }, [location.pathname]);
@@ -567,14 +732,24 @@ function Sidebar() {
     const checkAdminTasks = async () => {
       try {
         const currentUser = getCurrentUser();
-        const currentRole = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
-        const isAdmin = ["ADMIN", "BUSINESS_OWNER", "OWNER"].includes(currentRole);
+        const currentRole = (currentUser?.role || currentUser?.roleCode || "")
+          .trim()
+          .toUpperCase();
+        const isAdmin = ["ADMIN", "BUSINESS_OWNER", "OWNER"].includes(
+          currentRole,
+        );
 
         if (isAdmin) {
-          const requests = await userService.getPasswordResetRequests().catch(() => []);
-          const list = Array.isArray(requests) ? requests : (requests?.items || []);
+          const requests = await userService
+            .getPasswordResetRequests()
+            .catch(() => []);
+          const list = Array.isArray(requests)
+            ? requests
+            : requests?.items || [];
           if (isMounted) {
-            const pending = list.filter((r) => r.status === "PENDING" || r.status == null);
+            const pending = list.filter(
+              (r) => r.status === "PENDING" || r.status == null,
+            );
             setUncompletedAdminCount(pending.length);
           }
         } else {
@@ -612,7 +787,8 @@ function Sidebar() {
               (t) =>
                 !t.assignedStaffId ||
                 String(t.assignedStaffId) === String(currentUserId) ||
-                (currentUsername && t.assignedStaffUsername === currentUsername)
+                (currentUsername &&
+                  t.assignedStaffUsername === currentUsername),
             )
           : pending;
         setUncompletedTransferCount(myPending.length);
@@ -630,7 +806,10 @@ function Sidebar() {
     if (path === "/staff/transfer-tasks") {
       return uncompletedTransferCount;
     }
-    if (path === "/staff/inventory-stocktake" || path === "/manager/inventory-task-assignment") {
+    if (
+      path === "/staff/inventory-stocktake" ||
+      path === "/manager/inventory-task-assignment"
+    ) {
       return uncompletedAuditCount;
     }
     if (path === "/staff/repair-tasks" || path === "/repair") {
@@ -652,7 +831,10 @@ function Sidebar() {
     if (path.startsWith("/staff/transfer-tasks")) {
       return uncompletedTransferCount;
     }
-    if (path.startsWith("/staff/inventory-stocktake") || path.startsWith("/manager/inventory-task-assignment")) {
+    if (
+      path.startsWith("/staff/inventory-stocktake") ||
+      path.startsWith("/manager/inventory-task-assignment")
+    ) {
       return uncompletedAuditCount;
     }
     if (path.startsWith("/staff/repair-tasks") || path.startsWith("/repair")) {
@@ -665,7 +847,10 @@ function Sidebar() {
       if (path.includes("tab=orders")) return uncompletedOrderCount;
       return uncompletedOutboundCount;
     }
-    if (path.includes("tab=receiving") || path.startsWith("/customer-returns")) {
+    if (
+      path.includes("tab=receiving") ||
+      path.startsWith("/customer-returns")
+    ) {
       return uncompletedReceivingCount;
     }
     if (path.startsWith("/password-reset-requests")) {
@@ -721,11 +906,16 @@ function Sidebar() {
               const Icon = item.icon;
               const hasChildren = Boolean(item.children?.length);
               const isParentActive = matchesMenuRoute(item);
-              const isOpen = Boolean(expandedSubmenus[item.path] ?? isParentActive);
+              const isOpen = Boolean(
+                expandedSubmenus[item.path] ?? isParentActive,
+              );
 
               if (hasChildren) {
                 return (
-                  <div key={item.path} className={`sidebar-menu-group ${isOpen ? "open" : ""}`}>
+                  <div
+                    key={item.path}
+                    className={`sidebar-menu-group ${isOpen ? "open" : ""}`}
+                  >
                     <div
                       className={`sidebar-link sidebar-parent-link ${isParentActive ? "active" : ""}`}
                       onClick={() => {
@@ -735,7 +925,11 @@ function Sidebar() {
                             [item.path]: true,
                           }));
                           if (typeof window !== "undefined") {
-                            window.dispatchEvent(new CustomEvent("sbm-tab-switch", { detail: { path: item.defaultPath } }));
+                            window.dispatchEvent(
+                              new CustomEvent("sbm-tab-switch", {
+                                detail: { path: item.defaultPath },
+                              }),
+                            );
                           }
                           navigate(item.defaultPath);
                           return;
@@ -770,42 +964,91 @@ function Sidebar() {
                     {isOpen && (
                       <div className="sidebar-submenu">
                         {item.children.map((child) => {
-                          const requestedTab = new URLSearchParams(location.search).get("tab");
-                          const currentTab = !requestedTab || requestedTab === "contract-reconciliation"
-                            ? "contracts"
-                            : (requestedTab === "invoice-receiving" ? "invoices" : requestedTab);
-                          const targetTab = new URLSearchParams(child.path.split("?")[1] || "").get("tab");
+                          const requestedTab = new URLSearchParams(
+                            location.search,
+                          ).get("tab");
+                          const currentTab =
+                            !requestedTab ||
+                            requestedTab === "contract-reconciliation"
+                              ? "contracts"
+                              : requestedTab === "invoice-receiving"
+                                ? "invoices"
+                                : requestedTab;
+                          const targetTab = new URLSearchParams(
+                            child.path.split("?")[1] || "",
+                          ).get("tab");
 
                           let isChildActive = false;
-                          if (child.path.startsWith("/supplier-batch-management")) {
-                            if (location.pathname.includes("/supplier-batch-management/receiving")) {
+                          if (
+                            child.path.startsWith("/supplier-batch-management")
+                          ) {
+                            if (
+                              location.pathname.includes(
+                                "/supplier-batch-management/receiving",
+                              )
+                            ) {
                               isChildActive = targetTab === "receiving";
-                            } else if (location.pathname.includes("/supplier-batch-management/orders")) {
+                            } else if (
+                              location.pathname.includes(
+                                "/supplier-batch-management/orders",
+                              )
+                            ) {
                               isChildActive = targetTab === "orders";
-                            } else if (location.pathname === "/supplier-batch-management") {
+                            } else if (
+                              location.pathname === "/supplier-batch-management"
+                            ) {
                               isChildActive = currentTab === targetTab;
                             }
-                          } else if (child.path.startsWith("/outbound-orders")) {
+                          } else if (
+                            child.path.startsWith("/outbound-orders")
+                          ) {
                             if (location.pathname === "/outbound-orders") {
-                              const outboundDefaultTab = (role === 'SALE_STAFF' || role === 'SALE')
-                                ? 'handovers'
-                                : (['STAFF', 'WAREHOUSE_STAFF', 'REPAIR_TECHNICIAN'].includes(role) ? 'tasks' : 'orders');
-                              const effectiveTab = requestedTab || outboundDefaultTab;
+                              const outboundDefaultTab =
+                                role === "SALE_STAFF" || role === "SALE"
+                                  ? "handovers"
+                                  : [
+                                        "STAFF",
+                                        "WAREHOUSE_STAFF",
+                                        "REPAIR_TECHNICIAN",
+                                      ].includes(role)
+                                    ? "tasks"
+                                    : "orders";
+                              const effectiveTab =
+                                requestedTab || outboundDefaultTab;
                               isChildActive = effectiveTab === targetTab;
-                            } else if (location.pathname.startsWith("/outbound-orders/")) {
+                            } else if (
+                              location.pathname.startsWith("/outbound-orders/")
+                            ) {
                               isChildActive = targetTab === "orders";
                             }
-                          } else if (child.path.startsWith("/repair") || child.path.startsWith("/staff/repair-tasks")) {
-                            isChildActive = location.pathname.startsWith(child.path);
-                          } else if (child.path.startsWith("/staff/transfer-tasks")) {
-                            isChildActive = location.pathname.startsWith("/staff/transfer-tasks");
-                          } else if (child.path.startsWith("/warehouse-management")) {
-                            isChildActive = location.pathname === child.path || (child.path === "/warehouse-management/locations" && location.pathname === "/warehouse-location");
+                          } else if (
+                            child.path.startsWith("/repair") ||
+                            child.path.startsWith("/staff/repair-tasks")
+                          ) {
+                            isChildActive = location.pathname.startsWith(
+                              child.path,
+                            );
+                          } else if (
+                            child.path.startsWith("/staff/transfer-tasks")
+                          ) {
+                            isChildActive = location.pathname.startsWith(
+                              "/staff/transfer-tasks",
+                            );
+                          } else if (
+                            child.path.startsWith("/warehouse-management")
+                          ) {
+                            isChildActive =
+                              location.pathname === child.path ||
+                              (child.path ===
+                                "/warehouse-management/locations" &&
+                                location.pathname === "/warehouse-location");
                           } else {
-                            isChildActive = location.pathname === child.path.split('?')[0];
+                            isChildActive =
+                              location.pathname === child.path.split("?")[0];
                           }
 
-                          const childUncompletedCount = getChildUncompletedCount(child.path);
+                          const childUncompletedCount =
+                            getChildUncompletedCount(child.path);
                           const hasChildUncompleted = childUncompletedCount > 0;
 
                           return (
@@ -814,17 +1057,27 @@ function Sidebar() {
                               to={child.path}
                               onClick={(e) => {
                                 handleLinkClick();
-                                if (child.path.startsWith("/supplier-batch-management")) {
+                                if (
+                                  child.path.startsWith(
+                                    "/supplier-batch-management",
+                                  )
+                                ) {
                                   e.preventDefault();
                                   if (typeof window !== "undefined") {
-                                    window.dispatchEvent(new CustomEvent("sbm-tab-switch", { detail: { path: child.path } }));
+                                    window.dispatchEvent(
+                                      new CustomEvent("sbm-tab-switch", {
+                                        detail: { path: child.path },
+                                      }),
+                                    );
                                   }
                                   navigate(child.path);
                                 }
                               }}
                               className={`sidebar-sub-link ${isChildActive ? "active" : ""}`}
                             >
-                              <span className={`sidebar-sub-dot ${hasChildUncompleted ? "has-uncompleted" : ""}`} />
+                              <span
+                                className={`sidebar-sub-dot ${hasChildUncompleted ? "has-uncompleted" : ""}`}
+                              />
                               <span>{child.label}</span>
                               {hasChildUncompleted && (
                                 <span
@@ -844,7 +1097,12 @@ function Sidebar() {
               return (
                 <NavLink
                   key={item.path}
-                  to={item.path === "/admin-dashboard" && location.pathname === "/owner/dashboard" ? "/owner/dashboard" : item.path}
+                  to={
+                    item.path === "/admin-dashboard" &&
+                    location.pathname === "/owner/dashboard"
+                      ? "/owner/dashboard"
+                      : item.path
+                  }
                   end
                   onClick={handleLinkClick}
                   className={({ isActive }) =>
@@ -861,7 +1119,6 @@ function Sidebar() {
                       />
                     )}
                   </span>
-
                 </NavLink>
               );
             })}
@@ -899,9 +1156,17 @@ function Sidebar() {
           }
         >
           {isCollapsed ? (
-            <ChevronsRight size={18} strokeWidth={2.2} style={{ pointerEvents: 'none' }} />
+            <ChevronsRight
+              size={18}
+              strokeWidth={2.2}
+              style={{ pointerEvents: "none" }}
+            />
           ) : (
-            <ChevronsLeft size={18} strokeWidth={2.2} style={{ pointerEvents: 'none' }} />
+            <ChevronsLeft
+              size={18}
+              strokeWidth={2.2}
+              style={{ pointerEvents: "none" }}
+            />
           )}
         </button>
       </aside>
@@ -911,4 +1176,3 @@ function Sidebar() {
 
 export { Sidebar };
 export default Sidebar;
-

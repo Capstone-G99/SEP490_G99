@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../common/Pagination';
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { createPortal } from "react-dom";
@@ -558,7 +559,7 @@ export default function SalesContractManagement({
     typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches
   );
   const [isConfirmingWarehouseArrival, setIsConfirmingWarehouseArrival] = useState(false);
-  const invoiceRecPageSize = isMobileProductView ? 3 : 10;
+  const [invoiceRecPageSize, setInvoiceRecPageSize] = useState(() => isMobileProductView ? 3 : 10);
   const invoiceModalFileInputRef = useRef(null);
 
   const invoiceModalFilteredRows = useMemo(() => {
@@ -968,7 +969,7 @@ export default function SalesContractManagement({
   const docPageRef = useRef(null);
   const pdfWindowRef = useRef(null);
   const [pdfContractPending, setPdfContractPending] = useState(null);
-  const DOC_PAGE_SIZE = 10;
+  const [DOC_PAGE_SIZE, setDocPageSize] = useState(10);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 768px)");
@@ -981,11 +982,11 @@ export default function SalesContractManagement({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [previewPage, setPreviewPage] = useState(1);
   const [previewSearch, setPreviewSearch] = useState("");
-  const PREVIEW_PAGE_SIZE = isMobileProductView ? 3 : 10;
+  const [PREVIEW_PAGE_SIZE, setPreviewPageSize] = useState(() => isMobileProductView ? 3 : 10);
 
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [editItemsPage, setEditItemsPage] = useState(1);
-  const EDIT_PAGE_SIZE = 10;
+  const [EDIT_PAGE_SIZE, setEditPageSize] = useState(10);
 
   const [isPoModalOpen, setIsPoModalOpen] = useState(false);
 
@@ -1130,7 +1131,7 @@ export default function SalesContractManagement({
       (docPage - 1) * DOC_PAGE_SIZE,
       docPage * DOC_PAGE_SIZE
     );
-  }, [filteredDocItems, docPage, docViewAll]);
+  }, [filteredDocItems, docPage, docViewAll, DOC_PAGE_SIZE]);
 
   const isSparePartItem = (item) => {
     const explicitType = String(item?.itemType || item?.type || item?.category || "").toUpperCase();
@@ -1165,7 +1166,7 @@ export default function SalesContractManagement({
   }, [detailProductTab, detailCategorizedItems]);
 
   const showProductCards = isMobileProductView;
-  const detailPageSize = showProductCards ? 3 : DOC_PAGE_SIZE;
+  const [detailPageSize, setDetailPageSize] = useState(() => showProductCards ? 3 : 10);
   const totalDetailProductPages = Math.max(1, Math.ceil(detailVisibleItems.length / detailPageSize));
   const paginatedDetailItems = detailVisibleItems.slice(
     (detailProductPage - 1) * detailPageSize,
@@ -1481,7 +1482,7 @@ export default function SalesContractManagement({
     });
   }, [contracts, invoicesList, searchQuery, statusFilter]);
 
-  const contractPageSize = isMobileProductView ? 3 : 10;
+  const [contractPageSize, setContractPageSize] = useState(() => isMobileProductView ? 3 : 10);
   const ContractOverview = isMobileProductView ? "div" : "table";
   const ContractOverviewBody = isMobileProductView ? "div" : "tbody";
   const ContractOverviewRow = isMobileProductView ? "article" : "tr";
@@ -2944,41 +2945,8 @@ export default function SalesContractManagement({
         {/* Main contract pagination */}
         {filteredContracts.length > 0 && (
           <div className="sc-pagination">
-            <div className="sc-pagination-info">
-              Hiển thị <b>{(contractPage - 1) * contractPageSize + 1} - {Math.min(contractPage * contractPageSize, filteredContracts.length)}</b> trên tổng số <b>{filteredContracts.length}</b> hợp đồng
-            </div>
-            <div className="sc-pagination-controls">
-              <button
-                type="button"
-                className="sc-page-btn"
-                disabled={contractPage <= 1}
-                onClick={() => setContractPage((p) => p - 1)}
-              >
-                Trước
-              </button>
-              {contractPageNumbers.map((pg, index) => (
-                <Fragment key={pg}>
-                  {index > 0 && pg > contractPageNumbers[index - 1] + 1 && <span aria-hidden="true">…</span>}
-                  <button
-                    type="button"
-                    className={`sc-page-btn ${pg === contractPage ? "active" : ""}`}
-                    aria-label={`Trang hợp đồng ${pg}`}
-                    aria-current={pg === contractPage ? "page" : undefined}
-                    onClick={() => setContractPage(pg)}
-                  >
-                    {pg}
-                  </button>
-                </Fragment>
-              ))}
-              <button
-                type="button"
-                className="sc-page-btn"
-                disabled={contractPage >= totalContractPages}
-                onClick={() => setContractPage((p) => p + 1)}
-              >
-                Sau
-              </button>
-            </div>
+            <PaginationSummary count={Math.min(contractPageSize, Math.max(0, filteredContracts.length - (contractPage - 1) * contractPageSize))} total={filteredContracts.length} label="hợp đồng" />
+            <Pagination page={contractPage} totalPages={totalContractPages} onChange={setContractPage} pageSize={contractPageSize} onPageSizeChange={(size) => { setContractPageSize(size); setContractPage(1); }} />
           </div>
         )}
       </div>
@@ -3878,53 +3846,8 @@ export default function SalesContractManagement({
                     {/* Import preview pagination */}
                     {filteredPreviewItems.length > 0 && (
                       <div className="sc-pagination" style={{ borderTop: "1px solid #e2e8f0" }}>
-                        <div className="sc-pagination-info">
-                          Hiển thị <b>{(previewPage - 1) * PREVIEW_PAGE_SIZE + 1} - {Math.min(previewPage * PREVIEW_PAGE_SIZE, filteredPreviewItems.length)}</b> trên tổng số <b>{filteredPreviewItems.length}</b> sản phẩm (Trang {previewPage}/{totalPreviewPages})
-                        </div>
-                        <div className="sc-pagination-controls">
-                          <button
-                            type="button"
-                            className="sc-page-btn"
-                            disabled={previewPage <= 1}
-                            onClick={() => setPreviewPage((p) => p - 1)}
-                          >
-                            Trước
-                          </button>
-                          {Array.from({ length: totalPreviewPages }, (_, i) => i + 1).filter(pg => !isMobileProductView || pg === previewPage).map((pg) => {
-                            if (
-                              pg === 1 ||
-                              pg === totalPreviewPages ||
-                              (pg >= previewPage - 2 && pg <= previewPage + 2)
-                            ) {
-                              return (
-                                <button
-                                  type="button"
-                                  key={pg}
-                                  className={`sc-page-btn ${pg === previewPage ? "active" : ""}`}
-                                  aria-label={`Trang ${pg}`}
-                                  aria-current={pg === previewPage ? "page" : undefined}
-                                  onClick={() => setPreviewPage(pg)}
-                                >
-                                  {pg}
-                                </button>
-                              );
-                            } else if (
-                              (pg === previewPage - 3 && pg > 1) ||
-                              (pg === previewPage + 3 && pg < totalPreviewPages)
-                            ) {
-                              return <span key={pg} style={{ padding: "0 4px", color: "#94a3b8" }}>...</span>;
-                            }
-                            return null;
-                          })}
-                          <button
-                            type="button"
-                            className="sc-page-btn"
-                            disabled={previewPage >= totalPreviewPages}
-                            onClick={() => setPreviewPage((p) => p + 1)}
-                          >
-                            Sau
-                          </button>
-                        </div>
+                        <PaginationSummary count={Math.min(PREVIEW_PAGE_SIZE, Math.max(0, filteredPreviewItems.length - (previewPage - 1) * PREVIEW_PAGE_SIZE))} total={filteredPreviewItems.length} label="sản phẩm" />
+                        <Pagination page={previewPage} totalPages={totalPreviewPages} onChange={setPreviewPage} pageSize={PREVIEW_PAGE_SIZE} onPageSizeChange={(size) => { setPreviewPageSize(size); setPreviewPage(1); }} />
                       </div>
                     )}
                   </div>
@@ -4368,39 +4291,10 @@ export default function SalesContractManagement({
               </div>
 
               {/* Pagination 10 for Edit Items */}
-              {Math.ceil((editingContract.items?.length || 0) / EDIT_PAGE_SIZE) > 1 && (
+              {(editingContract.items?.length || 0) > 0 && (
                 <div className="sc-pagination" style={{ border: "1px solid #e2e8f0", borderTop: "none", borderRadius: "0 0 10px 10px", marginBottom: "10px" }}>
-                  <div className="sc-pagination-info">
-                    Hiển thị <b>{(editItemsPage - 1) * EDIT_PAGE_SIZE + 1} - {Math.min(editItemsPage * EDIT_PAGE_SIZE, editingContract.items.length)}</b> trên tổng số <b>{editingContract.items.length}</b> sản phẩm (Trang {editItemsPage}/{Math.ceil(editingContract.items.length / EDIT_PAGE_SIZE)})
-                  </div>
-                  <div className="sc-pagination-controls">
-                    <button
-                      type="button"
-                      className="sc-page-btn"
-                      disabled={editItemsPage <= 1}
-                      onClick={() => setEditItemsPage((p) => p - 1)}
-                    >
-                      Trước
-                    </button>
-                    {Array.from({ length: Math.ceil(editingContract.items.length / EDIT_PAGE_SIZE) }, (_, i) => i + 1).map((pg) => (
-                      <button
-                        type="button"
-                        key={pg}
-                        className={`sc-page-btn ${pg === editItemsPage ? "active" : ""}`}
-                        onClick={() => setEditItemsPage(pg)}
-                      >
-                        {pg}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="sc-page-btn"
-                      disabled={editItemsPage >= Math.ceil(editingContract.items.length / EDIT_PAGE_SIZE)}
-                      onClick={() => setEditItemsPage((p) => p + 1)}
-                    >
-                      Sau
-                    </button>
-                  </div>
+                  <PaginationSummary count={Math.min(EDIT_PAGE_SIZE, Math.max(0, editingContract.items.length - (editItemsPage - 1) * EDIT_PAGE_SIZE))} total={editingContract.items.length} label="sản phẩm" />
+                  <Pagination page={editItemsPage} totalPages={Math.ceil(editingContract.items.length / EDIT_PAGE_SIZE)} onChange={setEditItemsPage} pageSize={EDIT_PAGE_SIZE} onPageSizeChange={(size) => { setEditPageSize(size); setEditItemsPage(1); }} />
                 </div>
               )}
             </div>
@@ -4444,7 +4338,7 @@ export default function SalesContractManagement({
                 <div className="sc-doc-export-menu">
                   <button
                     type="button"
-                    className="sbm-btn sc-btn-primary sbm-btn-sm"
+                    className="sbm-btn sc-btn-primary sbm-btn-sm export-file-button export-file-blue"
                     onClick={() => setIsDocExportMenuOpen((open) => !open)}
                     aria-expanded={isDocExportMenuOpen}
                   >
@@ -4455,6 +4349,7 @@ export default function SalesContractManagement({
                     <div className="sc-doc-export-dropdown">
                       <button
                         type="button"
+                        className="export-file-button export-file-blue"
                         onClick={() => {
                           setIsDocExportMenuOpen(false);
                           handleOpenOriginalContractPdf(selectedContract);
@@ -4464,6 +4359,7 @@ export default function SalesContractManagement({
                       </button>
                       <button
                         type="button"
+                        className="export-file-button export-file-green"
                         onClick={() => {
                           setIsDocExportMenuOpen(false);
                           salesContractService.exportToExcel(selectedContract);
@@ -4474,7 +4370,7 @@ export default function SalesContractManagement({
                     </div>
                   )}
                 </div>
-                <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm" onClick={handleCloseDocViewer}>
+                <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm back-action-button" onClick={handleCloseDocViewer}>
                   <ArrowLeft size={16} /> Quay lại
                 </button>
               </div>
@@ -4687,17 +4583,8 @@ export default function SalesContractManagement({
                     </div>
                     )}
                     <div className="sc-contract-detail-pagination">
-                      <span>Hiển thị {detailVisibleItems.length ? (detailProductPage - 1) * detailPageSize + 1 : 0} - {Math.min(detailProductPage * detailPageSize, detailVisibleItems.length)} trên {detailVisibleItems.length} sản phẩm{showProductCards ? ` · Trang ${detailProductPage}/${totalDetailProductPages}` : ""}</span>
-                      <div aria-label="Phân trang danh sách sản phẩm">
-                        <button type="button" disabled={detailProductPage <= 1} onClick={() => setDetailProductPage((page) => page - 1)}>Trước</button>
-                        {detailPageNumbers.map((page, index) => (
-                          <Fragment key={page}>
-                            {index > 0 && page - detailPageNumbers[index - 1] > 1 && <span className="sc-contract-page-ellipsis" aria-hidden="true">…</span>}
-                            <button type="button" aria-label={`Trang ${page}`} aria-current={page === detailProductPage ? "page" : undefined} className={page === detailProductPage ? "active" : ""} onClick={() => setDetailProductPage(page)}>{page}</button>
-                          </Fragment>
-                        ))}
-                        <button type="button" disabled={detailProductPage >= totalDetailProductPages} onClick={() => setDetailProductPage((page) => page + 1)}>Sau</button>
-                      </div>
+                      <PaginationSummary count={Math.min(detailPageSize, Math.max(0, detailVisibleItems.length - (detailProductPage - 1) * detailPageSize))} total={detailVisibleItems.length} label="sản phẩm" />
+                      <Pagination page={detailProductPage} totalPages={totalDetailProductPages} onChange={setDetailProductPage} pageSize={detailPageSize} onPageSizeChange={(size) => { setDetailPageSize(size); setDetailProductPage(1); }} />
                     </div>
                   </section>
                 </div>
@@ -4845,65 +4732,8 @@ export default function SalesContractManagement({
                 {/* Pagination 10 for Document Viewer */}
                 {!pdfContractPending && filteredDocItems.length > 0 && (
                   <div className="sc-pagination" style={{ margin: "12px 0 16px 0", border: "1px solid #cbd5e1", borderRadius: "8px" }}>
-                    <div className="sc-pagination-info">
-                      {docViewAll ? (
-                        <span>Đang hiển thị <b>tất cả {filteredDocItems.length}</b> sản phẩm</span>
-                      ) : (
-                        <span>
-                          Hiển thị <b>{(docPage - 1) * DOC_PAGE_SIZE + 1} - {Math.min(docPage * DOC_PAGE_SIZE, filteredDocItems.length)}</b> trên tổng số <b>{filteredDocItems.length}</b> sản phẩm (Trang {docPage}/{totalDocPages})
-                        </span>
-                      )}
-                    </div>
-                    <div className="sc-pagination-controls">
-                      <button
-                        type="button"
-                        className="sc-page-btn"
-                        disabled={docPage <= 1 || docViewAll}
-                        onClick={() => setDocPage((p) => p - 1)}
-                      >
-                        Trước
-                      </button>
-                      {!docViewAll && Array.from({ length: totalDocPages }, (_, i) => i + 1).map((pg) => {
-                        if (
-                          pg === 1 ||
-                          pg === totalDocPages ||
-                          (pg >= docPage - 2 && pg <= docPage + 2)
-                        ) {
-                          return (
-                            <button
-                              type="button"
-                              key={pg}
-                              className={`sc-page-btn ${pg === docPage ? "active" : ""}`}
-                              onClick={() => setDocPage(pg)}
-                            >
-                              {pg}
-                            </button>
-                          );
-                        } else if (
-                          (pg === docPage - 3 && pg > 1) ||
-                          (pg === docPage + 3 && pg < totalDocPages)
-                        ) {
-                          return <span key={pg} style={{ padding: "0 4px", color: "#94a3b8" }}>...</span>;
-                        }
-                        return null;
-                      })}
-                      <button
-                        type="button"
-                        className="sc-page-btn"
-                        disabled={docPage >= totalDocPages || docViewAll}
-                        onClick={() => setDocPage((p) => p + 1)}
-                      >
-                        Sau
-                      </button>
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        style={{ marginLeft: 8 }}
-                        onClick={() => setDocViewAll(!docViewAll)}
-                      >
-                        {docViewAll ? "Phân trang (10 dòng/trang)" : `Xem tất cả ${filteredDocItems.length} dòng`}
-                      </button>
-                    </div>
+                    <PaginationSummary count={docViewAll ? filteredDocItems.length : Math.min(DOC_PAGE_SIZE, Math.max(0, filteredDocItems.length - (docPage - 1) * DOC_PAGE_SIZE))} total={filteredDocItems.length} label="sản phẩm" />
+                    <Pagination page={docPage} totalPages={totalDocPages} onChange={setDocPage} pageSize={DOC_PAGE_SIZE} onPageSizeChange={(size) => { setDocPageSize(size); setDocPage(1); }} disabled={docViewAll} />
                   </div>
                 )}
 
@@ -4990,10 +4820,10 @@ export default function SalesContractManagement({
               )}
               <button
                 type="button"
-                className="sbm-btn sbm-btn-outline"
+                className="sbm-btn sbm-btn-outline back-action-button"
                 onClick={handleCloseDocViewer}
               >
-                <ArrowLeft size={16} /> Quay lại danh sách
+                <ArrowLeft size={16} /> Quay lại
               </button>
             </div>
           </div>
@@ -5832,44 +5662,10 @@ export default function SalesContractManagement({
                   </div>}
 
                   {/* Pagination for Reconciliation Table */}
-                  {totalInvoiceModalRecPages > 1 && (
+                  {invoiceModalFilteredRows.length > 0 && (
                     <div className="sc-rec-pagination">
-                      <div className="sc-pagination-info" style={{ fontSize: "11.5px", color: "#475569" }}>
-                        Hiển thị <b>{(invoiceModalRecPage - 1) * invoiceRecPageSize + 1} - {Math.min(invoiceModalRecPage * invoiceRecPageSize, invoiceModalFilteredRows.length)}</b> / <b>{invoiceModalFilteredRows.length}</b> mục đối chiếu
-                      </div>
-                      <div className="sc-pagination-controls">
-                        <button
-                          type="button"
-                          className="sc-page-btn"
-                          disabled={invoiceModalRecPage <= 1}
-                          onClick={() => setInvoiceModalRecPage((p) => Math.max(1, p - 1))}
-                        >
-                          Trước
-                        </button>
-                        {invoiceRecPageNumbers.map((pg, index) => (
-                          <Fragment key={pg}>
-                            {index > 0 && pg > invoiceRecPageNumbers[index - 1] + 1 && <span aria-hidden="true">…</span>}
-                          <button
-                            type="button"
-                            key={pg}
-                            className={`sc-page-btn ${pg === invoiceModalRecPage ? "active" : ""}`}
-                            aria-label={`Trang đối chiếu ${pg}`}
-                            aria-current={pg === invoiceModalRecPage ? "page" : undefined}
-                            onClick={() => setInvoiceModalRecPage(pg)}
-                          >
-                            {pg}
-                          </button>
-                          </Fragment>
-                        ))}
-                        <button
-                          type="button"
-                          className="sc-page-btn"
-                          disabled={invoiceModalRecPage >= totalInvoiceModalRecPages}
-                          onClick={() => setInvoiceModalRecPage((p) => Math.min(totalInvoiceModalRecPages, p + 1))}
-                        >
-                          Sau
-                        </button>
-                      </div>
+                      <PaginationSummary count={Math.min(invoiceRecPageSize, Math.max(0, invoiceModalFilteredRows.length - (invoiceModalRecPage - 1) * invoiceRecPageSize))} total={invoiceModalFilteredRows.length} label="mục đối chiếu" />
+                      <Pagination page={invoiceModalRecPage} totalPages={totalInvoiceModalRecPages} onChange={setInvoiceModalRecPage} pageSize={invoiceRecPageSize} onPageSizeChange={(size) => { setInvoiceRecPageSize(size); setInvoiceModalRecPage(1); }} />
                     </div>
                   )}
                 </>
@@ -5980,7 +5776,7 @@ export default function SalesContractManagement({
                   </button>
                 )}
 
-                <button type="button" className="sbm-btn sbm-btn-outline" onClick={closeReconciliationDetail}>
+                <button type="button" className={`sbm-btn sbm-btn-outline${reconciliationContractNo ? ' back-action-button' : ''}`} onClick={closeReconciliationDetail}>
                   {reconciliationContractNo && <ChevronLeft size={16} />} {reconciliationContractNo ? "Quay lại" : "Đóng"}
                 </button>
 

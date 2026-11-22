@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage.js";
@@ -19,6 +20,9 @@ import {
   Download,
   Plus,
   DollarSign,
+  Eye,
+  UserRoundX,
+  UserRoundCheck,
 } from "lucide-react";
 
 import Sidebar from "../../components/sidebar/Sidebar";
@@ -128,7 +132,7 @@ export default function PersonnelPage() {
   const [loadError, setLoadError] = useState("");
 
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
   const [modalMode, setModalMode] = useState(null); // "add" | "view" | "edit"
   const [selectedStaff, setSelectedStaff] = useState(null);
   const [formData, setFormData] = useState({});
@@ -439,10 +443,11 @@ export default function PersonnelPage() {
               type="button"
               className="personnel-primary-button"
               onClick={openAddModal}
+              aria-label="Thêm người dùng mới"
             >
               <Plus size={17} />
 
-              <span>Thêm người dùng mới</span>
+              <span className="personnel-add-full">Thêm người dùng mới</span><span className="personnel-add-short">Thêm</span>
             </button>
           </section>
 
@@ -564,7 +569,7 @@ export default function PersonnelPage() {
               <div className="personnel-table-bottom">
                 <button
                   type="button"
-                  className="personnel-export-button"
+                  className="personnel-export-button export-file-button export-file-green"
                   onClick={exportCSV}
                 >
                   <Download size={15} />
@@ -646,26 +651,32 @@ export default function PersonnelPage() {
                             type="button"
                             className="personnel-action-button"
                             onClick={() => openStaffModal(person, "view")}
+                            aria-label={`Xem hồ sơ ${person.name}`}
+                            title="Xem hồ sơ"
                           >
-                            Hồ sơ
+                            <Eye size={17} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
                             className="personnel-action-button personnel-action-edit"
                             onClick={() => openStaffModal(person, "edit")}
+                            aria-label={`Chỉnh sửa ${person.name}`}
+                            title="Chỉnh sửa"
                           >
-                            Sửa
+                            <Pencil size={17} aria-hidden="true" />
                           </button>
                           {person.roleCode !== "ADMIN" && (
                             <button
                               type="button"
                               className={`personnel-action-button ${person.status === "Đang hoạt động" ? "personnel-action-disable" : "personnel-action-enable"}`}
+                              aria-label={`${person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"} ${person.name}`}
+                              title={person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"}
                               onClick={() => {
                                 if (person.status === "Đang hoạt động") setStatusActionUser(person);
                                 else handleToggleAccountStatus(person);
                               }}
                             >
-                              {person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"}
+                              {person.status === "Đang hoạt động" ? <UserRoundX size={17} aria-hidden="true" /> : <UserRoundCheck size={17} aria-hidden="true" />}
                             </button>
                           )}
                         </div>
@@ -685,24 +696,8 @@ export default function PersonnelPage() {
             </div>
             {filteredStaff.length > 0 && (
               <div className="personnel-pagination">
-                <div className="personnel-pagination-summary">
-                  Hiển thị {pageStart + 1}–{Math.min(pageStart + pageSize, filteredStaff.length)} trong {filteredStaff.length} người dùng
-                </div>
-                <div className="personnel-page-controls" aria-label="Phân trang danh sách người dùng">
-                  <button type="button" onClick={() => setCurrentPage((page) => page - 1)} disabled={currentPage === 1}>Trước</button>
-                  {Array.from({ length: totalPages }, (_, index) => index + 1).map((page) => (
-                    <button
-                      type="button"
-                      key={page}
-                      className={page === currentPage ? "active" : ""}
-                      aria-current={page === currentPage ? "page" : undefined}
-                      onClick={() => setCurrentPage(page)}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                  <button type="button" onClick={() => setCurrentPage((page) => page + 1)} disabled={currentPage === totalPages}>Sau</button>
-                </div>
+                <PaginationSummary count={pagedStaff.length} total={filteredStaff.length} label="người dùng" />
+                <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} pageSize={pageSize} onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }} />
               </div>
             )}
           </section>

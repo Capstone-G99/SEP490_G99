@@ -28,7 +28,6 @@ public sealed class DropSelectedDatabaseTablesOnly : Migration
         migrationBuilder.Sql("DROP TABLE IF EXISTS `CashEntries`;");
         migrationBuilder.Sql("DROP TABLE IF EXISTS `MoneySources`;");
         migrationBuilder.Sql("DROP TABLE IF EXISTS `InstrumentSellingPriceGroups`;");
-        migrationBuilder.Sql("DROP TABLE IF EXISTS `ReceivingInspections`;");
         migrationBuilder.Sql("DROP TABLE IF EXISTS `DiscrepancyReports`;");
         migrationBuilder.Sql("DROP TABLE IF EXISTS `BatchItems`;");
         migrationBuilder.Sql("DROP TABLE IF EXISTS `Batches`;");

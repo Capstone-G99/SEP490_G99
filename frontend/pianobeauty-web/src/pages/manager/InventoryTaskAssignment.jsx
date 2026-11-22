@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { floorCategory } from '../../utils/warehouseFloorPlan';
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
@@ -59,7 +60,7 @@ import "./InventoryTaskAssignment.css";
 import "../inventory/InventoryAuditResponsive.css";
 
 const MOBILE_QUERY = "(max-width: 768px)";
-const MOBILE_REVIEW_PAGE_SIZE = 3;
+
 const STATUS_FILTER_OPTIONS = [
   { value: "all", label: "Tất cả trạng thái" },
   { value: "pending", label: "Chờ thực hiện" },
@@ -213,6 +214,7 @@ export default function InventoryTaskAssignment() {
   const [expandedHistoryKey, setExpandedHistoryKey] = useState("");
   const [reviewItemFilter, setReviewItemFilter] = useState("all");
   const [reviewPage, setReviewPage] = useState(1);
+  const [MOBILE_REVIEW_PAGE_SIZE, setReviewPageSize] = useState(3);
   const reviewItemsHeadingRef = useRef(null);
   const [managerNotes, setManagerNotes] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
@@ -1209,9 +1211,10 @@ export default function InventoryTaskAssignment() {
                 type="button"
                 className="stocktake-primary-btn"
                 onClick={() => setShowCreateModal(true)}
+                aria-label="Giao nhiệm vụ kiểm kê"
               >
                 <Plus size={18} />
-                Giao nhiệm vụ kiểm kê
+                <span className="stocktake-add-full">Giao nhiệm vụ kiểm kê</span><span className="stocktake-add-short">Giao</span>
               </button>
             </div>
           </div>
@@ -2305,13 +2308,7 @@ export default function InventoryTaskAssignment() {
                         </tbody>
                       </table>
                     </div>
-                    {isMobile && pageCount > 1 && <nav className="audit-review-pagination" aria-label="Phân trang chi tiết kết quả kiểm kê">
-                      <button type="button" className="stocktake-secondary-btn" aria-label="Trang kết quả trước"
-                        aria-controls="audit-review-items" disabled={currentPage === 1} onClick={() => changeReviewPage(currentPage - 1)}>Trước</button>
-                      <span role="status">Trang {currentPage} / {pageCount}<small>{pageStart + 1}–{pageEnd} / {visibleRows.length} mục</small></span>
-                      <button type="button" className="stocktake-secondary-btn" aria-label="Trang kết quả sau"
-                        aria-controls="audit-review-items" disabled={currentPage === pageCount} onClick={() => changeReviewPage(currentPage + 1)}>Sau</button>
-                    </nav>}
+                    {isMobile && visibleRows.length > 0 && <div className="pb-pagination-bar"><PaginationSummary count={pageRows.length} total={visibleRows.length} label="mục" /><Pagination page={currentPage} totalPages={pageCount} onChange={changeReviewPage} pageSize={MOBILE_REVIEW_PAGE_SIZE} onPageSizeChange={(size) => { setReviewPageSize(size); changeReviewPage(1); }} /></div>}
                   </div>
                 );
               })()}

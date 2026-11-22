@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Sidebar from '../../components/sidebar/Sidebar';
@@ -35,7 +36,7 @@ import RepairHistoryModal from '../../components/repairs/RepairHistoryModal';
 import { isRepairOverdue, useRepairClock } from '../../utils/repairDeadline';
 import './RepairManagement.css';
 
-const GROUPS_PER_PAGE = 12;
+
 const MOBILE_QUERY = '(max-width: 768px)';
 const STATUS_FILTER_ID = 'repair-instrument-status-filter';
 const repairGroupKey = repair => {
@@ -230,6 +231,7 @@ export default function RepairManagement() {
   }, []);
   const now = useRepairClock();
   const [page, setPage] = useState(1);
+  const [GROUPS_PER_PAGE, setPageSize] = useState(12);
 
   const loadRepairs = useCallback(async () => {
     setRepairsLoading(true);
@@ -350,7 +352,7 @@ export default function RepairManagement() {
   const totalPages = Math.max(1, Math.ceil(groupedRepairs.length / GROUPS_PER_PAGE));
   const pagedRepairGroups = useMemo(() => {
     return groupedRepairs.slice((page - 1) * GROUPS_PER_PAGE, page * GROUPS_PER_PAGE);
-  }, [groupedRepairs, page]);
+  }, [groupedRepairs, page, GROUPS_PER_PAGE]);
 
   useEffect(() => {
     setPage(1);
@@ -531,50 +533,9 @@ export default function RepairManagement() {
             {/* Pagination */}
             {!repairsLoading && filteredRepairs.length > 0 && (
               <footer className="repair-pagination">
-                <span>
-                  Trang <strong>{page}</strong> / {totalPages}
-                </span>
+                <PaginationSummary count={Math.min(GROUPS_PER_PAGE, Math.max(0, groupedRepairs.length - (page - 1) * GROUPS_PER_PAGE))} total={groupedRepairs.length} label="đơn sửa chữa" />
 
-                <div className="repair-pagination-controls">
-                  <button
-                    type="button"
-                    className="repair-pagination-btn"
-                    disabled={page === 1}
-                    onClick={() => setPage((p) => p - 1)}
-                    aria-label="Trang trước"
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-
-                  {Array.from({ length: totalPages }, (_, i) => i + 1)
-                    .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
-                    .map((p, idx, arr) => {
-                      const prev = arr[idx - 1];
-                      const showEllipsis = prev && p - prev > 1;
-                      return (
-                        <React.Fragment key={p}>
-                          {showEllipsis && <span style={{ padding: '0 4px', color: '#94a3b8' }}>...</span>}
-                          <button
-                            type="button"
-                            className={`repair-pagination-btn ${page === p ? 'active' : ''}`}
-                            onClick={() => setPage(p)}
-                          >
-                            {p}
-                          </button>
-                        </React.Fragment>
-                      );
-                    })}
-
-                  <button
-                    type="button"
-                    className="repair-pagination-btn"
-                    disabled={page === totalPages}
-                    onClick={() => setPage((p) => p + 1)}
-                    aria-label="Trang sau"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
+                <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={GROUPS_PER_PAGE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
               </footer>
             )}
 

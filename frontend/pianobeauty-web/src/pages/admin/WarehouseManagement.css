@@ -4,7 +4,7 @@
 .wm-eyebrow { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; color: #7c3aed; font-size: 12px; font-weight: 850; letter-spacing: .06em; text-transform: uppercase; }
 .wm-page-header h1 { margin: 0; color: #101828; font-size: clamp(26px, 2.25vw, 36px); letter-spacing: -.035em; }
 .wm-page-header p { margin: 9px 0 0; color: #667085; font-size: 14px; }
-.wm-refresh-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px; border: 1px solid #d0d5dd; border-radius: 10px; color: #344054; background: #fff; font-size: 13px; font-weight: 750; }
+.wm-refresh-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px; border: 1px solid #d0d5dd; border-radius: 10px; color: #344054; background: #f1f5f9; font-size: 13px; font-weight: 750; }
 .wm-refresh-button:disabled { cursor: not-allowed; opacity: .6; }
 .wm-error { margin-top: 20px; padding: 12px 15px; border: 1px solid #fecdca; border-radius: 10px; color: #b42318; background: #fff1f1; font-size: 13px; font-weight: 700; }
 .wm-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 26px; }

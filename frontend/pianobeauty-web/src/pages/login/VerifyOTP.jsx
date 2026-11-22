@@ -167,9 +167,9 @@ export default function VerifyOTP() {
             Chưa nhận được mã? Gửi lại mã
           </Link>
 
-          <Link to="/login" className="back-home verify-otp-back">
+          <Link to="/login" className="back-home verify-otp-back back-action-button">
             <ArrowLeft size={17} />
-            <span>QUAY LẠI ĐĂNG NHẬP</span>
+            <span>Quay lại</span>
           </Link>
         </section>
       </section>

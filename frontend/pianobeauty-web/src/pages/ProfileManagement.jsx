@@ -131,7 +131,7 @@ export default function ProfileManagement() {
           </div>
         )}
         <div className="profile-page">
-          <button type="button" className="profile-back" onClick={() => navigate(-1)}>← Quay lại</button>
+          <button type="button" className="profile-back back-action-button" onClick={() => navigate(-1)}>Quay lại</button>
 
           <section className="profile-card" aria-labelledby="profile-title">
             <div className="profile-hero">

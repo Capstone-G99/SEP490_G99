@@ -42,6 +42,12 @@
   .inventory-audit-page .stocktake-heading { margin-bottom: 16px; gap: 12px; }
   .inventory-audit-page .stocktake-heading-actions,
   .inventory-audit-page .stocktake-heading-actions button { width: 100%; }
+  .inventory-audit-page .stocktake-manager .stocktake-heading { flex-wrap: nowrap; align-items: center; gap: 8px; }
+  .inventory-audit-page .stocktake-manager .stocktake-heading > div:first-child { min-width: 0; flex: 1; }
+  .inventory-audit-page .stocktake-manager .stocktake-heading-actions { width: auto; flex: 0 0 auto; }
+  .inventory-audit-page .stocktake-manager .stocktake-heading-actions button { width: auto; }
+  .inventory-audit-page .stocktake-manager .stocktake-add-full { display: none; }
+  .inventory-audit-page .stocktake-manager .stocktake-add-short { display: inline; }
   .inventory-audit-page .stocktake-staff input,
   .inventory-audit-page .stocktake-staff select,
   .inventory-audit-page .stocktake-staff textarea,

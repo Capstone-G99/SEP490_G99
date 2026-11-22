@@ -1121,7 +1121,7 @@ button {
   padding: 7px 9px;
   border: 1px solid #d9c4f5;
   border-radius: 6px;
-  background: #fff;
+  background: #f1f5f9;
   color: var(--primary);
   font-size: 10px;
   font-weight: 700;
@@ -1916,7 +1916,7 @@ button {
 .personnel-modal-footer { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 26px; padding-top: 20px; border-top: 1px solid #f0edf5; }
 .personnel-secondary-button, .personnel-edit-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px;
-  padding: 8px 13px; color: #665b79; background: #fff; border: 1px solid #e5dfef; border-radius: 9px;
+  padding: 8px 13px; color: #665b79; background: #f1f5f9; border: 1px solid #e5dfef; border-radius: 9px;
   font-size: 12px; font-weight: 700; cursor: pointer;
 }
 .personnel-secondary-button:hover, .personnel-edit-button:hover { background: #f8f5fd; border-color: #cfc0e8; }
@@ -2405,6 +2405,85 @@ button {
 
 
 .pm-table td, .pm-table th { white-space: normal !important; word-break: break-word !important; }
+
+/* User management follows the same surfaces and primary action as the other management pages. */
+.personnel-management-page {
+  --text: #0f172a;
+  --text-secondary: #64748b;
+  --text-muted: #64748b;
+  --border: #e2e8f0;
+  --border-light: #f1f5f9;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-light: #eef2ff;
+  background: #f8fafc;
+}
+
+.personnel-management-page .personnel-main,
+.personnel-management-page .personnel-content {
+  background: #f8fafc;
+}
+
+.personnel-management-page .personnel-content {
+  max-width: 1560px;
+  padding: 28px 32px 56px;
+}
+
+.personnel-management-page .personnel-heading { align-items: center; }
+.personnel-management-page .personnel-heading h1 { margin-bottom: 4px; }
+.personnel-management-page .personnel-title-mark { background: #6366f1; }
+
+.personnel-management-page .personnel-primary-button {
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  border-color: #4f46e5;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);
+}
+
+.personnel-management-page .personnel-primary-button:hover:not(:disabled) {
+  background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
+  border-color: #4338ca;
+}
+
+.personnel-management-page :is(.personnel-primary-button, .personnel-export-button, .personnel-clear-filters) > svg {
+  flex: 0 0 auto;
+}
+
+.personnel-management-page .personnel-stat-card,
+.personnel-management-page .personnel-filters,
+.personnel-management-page .personnel-table-card {
+  border-color: #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+}
+
+.personnel-management-page .personnel-stat-card { min-height: 88px; }
+.personnel-management-page .personnel-filters { padding: 16px; gap: 12px; }
+.personnel-add-short { display: none; }
+.personnel-management-page .personnel-row-actions .personnel-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+@media (max-width: 600px) {
+  .personnel-management-page .personnel-content { padding: 16px 12px 32px; }
+  .personnel-management-page .personnel-heading { flex-direction: row; align-items: center; gap: 8px; }
+  .personnel-management-page .personnel-title { flex: 1; }
+  .personnel-management-page .personnel-heading .personnel-primary-button { width: auto; padding: 8px 10px; }
+  .personnel-management-page .personnel-add-full { display: none; }
+  .personnel-management-page .personnel-add-short { display: inline; }
+  .personnel-management-page .personnel-heading h1 { font-size: 20px; }
+  .personnel-management-page .personnel-stat-card { min-height: 76px; padding: 12px; }
+  .personnel-management-page .personnel-filters { padding: 12px; gap: 10px; }
+}
+
+@media (max-width: 380px) {
+  .personnel-management-page .personnel-stat-card { flex-direction: row; align-items: center; }
+}
 
 
 

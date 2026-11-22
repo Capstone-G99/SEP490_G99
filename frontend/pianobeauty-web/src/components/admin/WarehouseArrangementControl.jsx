@@ -247,7 +247,7 @@ export default function WarehouseArrangementControl({ labelZone, onAssigned }) {
         <footer className="im-modal-footer">
           {error && <button type="button" className="im-btn im-btn-outline" disabled={saving} onClick={() => { resetPlan(); setAisle(''); setOptions(null); setReload(value => value + 1); }}>Tải lại sơ đồ</button>}
           {requestId ? <>
-            <button type="button" className="im-btn im-btn-outline" disabled={saving} onClick={() => { setRequestId(null); setError(''); }}>Quay lại</button>
+            <button type="button" className="im-btn im-btn-outline back-action-button" disabled={saving} onClick={() => { setRequestId(null); setError(''); }}>Quay lại</button>
             <button type="submit" className="im-btn im-btn-primary" disabled={saving || !staffId || !deadline}>{saving ? 'Đang giao…' : 'Giao nhiệm vụ'}</button>
           </> : <button type="button" className="im-btn im-btn-primary" disabled={!moves.length || moves.length > 500}
             onClick={() => setRequestId(makeRequestId())}>Xem trước</button>}

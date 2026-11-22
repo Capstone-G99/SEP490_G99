@@ -10,6 +10,11 @@ export function floorObjectHasStock(selection, item, document, locations, occupa
     (Number(occupancy[location.locationId] || 0) > 0 || Boolean(location.instrumentHold)));
 }
 
+export function floorLayoutHasStock(document, locations, occupancy = {}) {
+  return document.areas.some(area => floorObjectHasStock('areas', area, document, locations, occupancy))
+    || document.rows.some(row => row.areaId && floorObjectHasStock('rows', row, document, locations, occupancy));
+}
+
 export function getFloorRowQuantity(row, locations, quantities = {}) {
   const ids = new Set(row.locationIds.map(String));
   return locations.filter(loc => loc.isActive !== false && ids.has(String(loc.locationId)))

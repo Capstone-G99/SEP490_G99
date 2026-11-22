@@ -141,12 +141,29 @@ public sealed class InvoiceReceivingController(PianoBeautyDbContext db, ISender 
             var reference = $"Nhập kho từ phiếu {recordCode} (Invoice: {invoice.InvoiceNo})";
             var receivedItems = await ReadReceivedPianosAsync(recordId, input.ExchangeRate, locations, ct, input.ExtraPianoSerials);
 
+            var accessories = input.Accessories.Count > 0
+                ? await db.Accessories.OrderBy(a => a.AccessoryId).ToListAsync(ct)
+                : [];
             foreach (var dto in input.Accessories)
             {
                 var accessory = AccessoriesController.BuildAccessory(dto);
-                accessory.Notes = $"{reference} | {dto.Notes}";
-                db.Accessories.Add(accessory);
                 receivedItems.Add(MapAccessory(accessory, input.ExchangeRate, locations));
+                var existingAccessory = accessories.FirstOrDefault(a =>
+                    a.LocationId == accessory.LocationId
+                    && SameAccessoryField(a.AccessoryName, accessory.AccessoryName)
+                    && SameAccessoryField(a.Brand, accessory.Brand)
+                    && SameAccessoryField(a.Unit, accessory.Unit));
+                if (existingAccessory is null)
+                {
+                    accessory.Notes = $"{reference} | {dto.Notes}";
+                    db.Accessories.Add(accessory);
+                    accessories.Add(accessory);
+                }
+                else
+                {
+                    existingAccessory.StockQuantity += accessory.StockQuantity;
+                    existingAccessory.UpdatedAt = DateTime.UtcNow;
+                }
             }
             foreach (var part in input.SpareParts)
             {
@@ -234,6 +251,9 @@ public sealed class InvoiceReceivingController(PianoBeautyDbContext db, ISender 
             piano.BrandName, piano.ModelName, piano.SerialNumber, piano.Condition,
             IsExtra: piano.SerialNumber is not null && extraSerials.Contains(piano.SerialNumber))).ToList();
     }
+
+    private static bool SameAccessoryField(string? left, string? right)
+        => string.Equals(left?.Trim() ?? "", right?.Trim() ?? "", StringComparison.OrdinalIgnoreCase);
 
     private static InvoiceReceivedItemDto MapAccessory(Accessory accessory, decimal rate, Dictionary<long, WarehouseLocation> locations)
         => new("ACCESSORY", accessory.AccessoryName, accessory.StockQuantity, accessory.LocationId,

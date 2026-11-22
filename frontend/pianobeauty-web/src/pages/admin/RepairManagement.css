@@ -71,7 +71,7 @@
 
 .repair-btn.secondary {
   color: #334155;
-  background: #ffffff;
+  background: #f1f5f9;
   border-color: #cbd5e1;
 }
 
@@ -83,8 +83,8 @@
 .repair-btn.primary,
 .repair-btn-primary {
   color: #ffffff !important;
-  background: #7c3aed;
-  border: 1px solid #7c3aed;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  border: 1px solid #4f46e5;
   border-radius: 9px;
   min-height: 42px;
   padding: 0 18px;
@@ -102,8 +102,8 @@
 
 .repair-btn.primary:hover:not(:disabled),
 .repair-btn-primary:hover:not(:disabled) {
-  background: #6d28d9;
-  border-color: #6d28d9;
+  background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
+  border-color: #4338ca;
   color: #ffffff !important;
 }
 
@@ -510,7 +510,7 @@
   border: 1px solid #ddd6fe;
   border-radius: 7px;
   color: #6d28d9;
-  background: #fff;
+  background: #f1f5f9;
   font-size: 12px;
   font-weight: 700;
   text-decoration: none;
@@ -582,9 +582,9 @@
 }
 
 .repair-pagination-btn.active {
-  background: #7c3aed;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: #ffffff;
-  border-color: #7c3aed;
+  border-color: #4f46e5;
   font-weight: 800;
 }
 
@@ -1344,7 +1344,7 @@
   padding: 0 18px;
   border: 1px solid #d0d5dd;
   border-radius: 10px;
-  background: #ffffff;
+  background: #f1f5f9;
   color: #344054;
   font-size: 14px;
   font-weight: 700;
@@ -1536,7 +1536,7 @@
   padding: 6px 14px;
   border: 1px solid #c4b5fd;
   border-radius: 8px;
-  background: #ffffff;
+  background: #f1f5f9;
   color: #6d28d9;
   font-size: 12px;
   font-weight: 700;

@@ -94,7 +94,7 @@
 
 .spm-btn-outline {
   border-color: var(--spm-border);
-  background: white;
+  background: #f1f5f9;
 }
 
 .spm-btn-outline:hover {
@@ -129,7 +129,7 @@
 /* Note Header Button */
 .spm-btn-note {
   border-color: #e2e8f0;
-  background: white;
+  background: #f1f5f9;
   color: #475569;
   font-weight: 500;
   border-radius: 8px;
@@ -1292,8 +1292,11 @@
 @media (max-width: 768px) {
   .spm-page > .personnel-main { scrollbar-gutter: auto; }
   .spm-page .spm-main-content { padding: 16px 12px 24px; }
-  .spm-page .spm-header { flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-  .spm-page .spm-title { font-size: clamp(19px, 5vw, 23px); }
+  .spm-page .spm-header { flex-wrap: nowrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .spm-page .spm-header > div:first-child { flex: 1; min-width: 0; }
+  .spm-page .spm-header-actions { flex: 0 0 auto; }
+  .spm-page .spm-header-actions .spm-btn { padding: 8px; }
+  .spm-page .spm-title { font-size: clamp(16px, 5vw, 21px); }
 
   .spm-page .spm-filter-bar {
     box-sizing: border-box;

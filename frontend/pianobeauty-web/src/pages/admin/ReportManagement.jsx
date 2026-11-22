@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
@@ -222,7 +223,7 @@ export default function ReportManagement() {
       ...activityStatus(item.status),
     }));
   }, [inventorySummary]);
-  const activityPageSize = isMobile ? 3 : 10;
+  const [activityPageSize, setActivityPageSize] = useState(() => isMobile ? 3 : 10);
   const activityPageCount = Math.max(1, Math.ceil(filteredActivityRows.length / activityPageSize));
   const currentActivityPage = Math.min(activityPage, activityPageCount);
   const activityStart = (currentActivityPage - 1) * activityPageSize;
@@ -348,7 +349,7 @@ export default function ReportManagement() {
               <div className="report-date-field"><label htmlFor="report-date-to">Đến ngày</label>{isMobile ? <MobileDatePicker id="report-date-to" label="Đến ngày" value={toIsoDate(dateTo)} min={toIsoDate(dateFrom) || undefined} max={isoLocalDate(new Date())}
                 onChange={value => setDateTo(fromIsoDate(value))} /> : <div id="report-date-to" className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateToRef)} onKeyDown={(event) => handleDatePickerKey(event, dateToRef)}><CalendarDays size={16} /><strong>{dateTo || "dd/MM/yyyy"}</strong><input ref={dateToRef} className="report-native-date" aria-label="Chọn đến ngày" type="date" value={toIsoDate(dateTo)} min={toIsoDate(dateFrom)} max={isoLocalDate(new Date())} onChange={(event) => setDateTo(fromIsoDate(event.target.value))} /></div>}</div>
             </div>}
-            <button className="report-export" onClick={exportReport}><Download size={17} />Xuất báo cáo</button>
+            <button className="report-export export-file-button export-file-green" onClick={exportReport}><Download size={17} />Xuất báo cáo</button>
           </div>
         </header>
 
@@ -394,13 +395,8 @@ export default function ReportManagement() {
               <tbody role="rowgroup">{activityRows.length > 0 ? activityRows.map((row, index) => <tr role="row" className="report-activity-row" key={`${row.type}-${row.code}-${index}`}><td role="cell" data-label="Mã phiếu"><strong>{row.code}</strong></td><td role="cell" data-label="Loại nghiệp vụ">{row.type}</td><td role="cell" data-label="Nội dung">{row.object}</td><td role="cell" data-label="Thời gian">{row.time}</td><td role="cell" data-label="Trạng thái"><span className={`report-status ${row.tone}`}>{row.label}</span></td></tr>) : <tr role="row"><td role="cell" className="report-table-empty" colSpan="5">Không có hoạt động trong kỳ báo cáo đã chọn.</td></tr>}</tbody>
             </table></div>
             <nav className="report-pagination" aria-label="Phân trang hoạt động gần đây">
-              <span role="status">{filteredActivityRows.length > 0 ? `Hiển thị ${activityStart + 1}–${activityEnd} / ${filteredActivityRows.length} hoạt động · Trang ${currentActivityPage} / ${activityPageCount}` : "0 hoạt động"}</span>
-              {filteredActivityRows.length > 0 && <div><button type="button" aria-label="Trang hoạt động trước" aria-controls="report-recent-activities" disabled={currentActivityPage === 1} onClick={() => changeActivityPage(currentActivityPage - 1)}><ChevronLeft size={15} /></button>
-                {activityPages.map((page, index) => <Fragment key={page}>
-                  {index > 0 && page > activityPages[index - 1] + 1 && <span className="report-pagination-gap" aria-hidden="true">…</span>}
-                  <button type="button" aria-label={`Trang hoạt động ${page}`} aria-controls="report-recent-activities" className={currentActivityPage === page ? "active" : ""} aria-current={currentActivityPage === page ? "page" : undefined} onClick={() => changeActivityPage(page)}>{page}</button>
-                </Fragment>)}
-                <button type="button" aria-label="Trang hoạt động sau" aria-controls="report-recent-activities" disabled={currentActivityPage === activityPageCount} onClick={() => changeActivityPage(currentActivityPage + 1)}><ChevronRight size={15} /></button></div>}
+              <PaginationSummary count={activityRows.length} total={filteredActivityRows.length} label="hoạt động" />
+              {filteredActivityRows.length > 0 && <Pagination page={currentActivityPage} totalPages={activityPageCount} onChange={changeActivityPage} pageSize={activityPageSize} onPageSizeChange={(size) => { setActivityPageSize(size); changeActivityPage(1); }} />}
             </nav>
           </article>
         </section>

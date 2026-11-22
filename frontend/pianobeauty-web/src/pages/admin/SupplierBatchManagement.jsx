@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -821,6 +822,7 @@ export default function SupplierBatchManagement() {
   const [expandedItems, setExpandedItems] = useState({});
   const [openFormItems, setOpenFormItems] = useState({});
   const [entryPages, setEntryPages] = useState({});
+  const [entryPageSize, setEntryPageSize] = useState(10);
   const [sortDirections, setSortDirections] = useState({});
   const [editingEntryId, setEditingEntryId] = useState(null);
   const [editingForm, setEditingForm] = useState({ containerName: "", quantity: "", notes: "" });
@@ -910,7 +912,7 @@ export default function SupplierBatchManagement() {
   const [itemSearchQuery, setItemSearchQuery] = useState("");
   const [modalPage, setModalPage] = useState(1);
   const [modalFilterTab, setModalFilterTab] = useState("all"); // "all" | "unassigned" | "assigned"
-  const MODAL_PAGE_SIZE = isMobileReceivingList ? 3 : 10;
+  const [MODAL_PAGE_SIZE, setModalPageSize] = useState(() => isMobileReceivingList ? 3 : 10);
   const [invoiceReceivingForm, setInvoiceReceivingForm] = useState({ receivedDate: "", notes: "", warehouseId: "PianoBeauty", containerName: "" });
   const [isSubmittingReceiving, setIsSubmittingReceiving] = useState(false);
   const [activeCategoryTab, setActiveCategoryTab] = useState("PIANO"); // "PIANO" | "ACCESSORY" | "SPARE_PART"
@@ -920,7 +922,7 @@ export default function SupplierBatchManagement() {
   const invoiceExchangeRateRequestRef = useRef(0);
   const [detailFilterCategoryTab, setDetailFilterCategoryTab] = useState("all"); // "all" | "PIANO" | "ACCESSORY" | "SPARE_PART"
   const [detailItemsPage, setDetailItemsPage] = useState(1);
-  const DETAIL_ITEMS_PAGE_SIZE = isMobileReceivingList ? 3 : 10;
+  const [DETAIL_ITEMS_PAGE_SIZE, setDetailItemsPageSize] = useState(() => isMobileReceivingList ? 3 : 10);
   useEffect(() => {
     setDetailItemsPage(1);
   }, [selectedReceivingId, DETAIL_ITEMS_PAGE_SIZE]);
@@ -955,6 +957,7 @@ export default function SupplierBatchManagement() {
   const [boxEditingItem, setBoxEditingItem] = useState(null);
   const [editingBoxes, setEditingBoxes] = useState([]);
   const [boxModalPage, setBoxModalPage] = useState(1);
+  const [boxPageSize, setBoxPageSize] = useState(3);
   const [boxQuickLocationId, setBoxQuickLocationId] = useState("");
   const BOXES_PER_PAGE = 3;
 
@@ -1674,7 +1677,7 @@ export default function SupplierBatchManagement() {
       window.removeEventListener("resize", handleChange);
     };
   }, []);
-  const PAGE_SIZE = activeTab === "receiving" && isMobileReceivingList ? 3 : 15;
+  const [PAGE_SIZE, setListPageSize] = useState(() => activeTab === "receiving" && isMobileReceivingList ? 3 : 15);
 
   const currentList = useMemo(() => {
     if (activeTab === "orders") return filteredBatches;
@@ -3318,7 +3321,7 @@ export default function SupplierBatchManagement() {
           <td className="sbm-actions-cell">
             <div className="sbm-table-actions">
               <button type="button" className="sbm-btn sbm-btn-outline sbm-table-btn" onClick={(e) => { e.stopPropagation(); navigate(`/supplier-batch-management/orders/${b.batchId}`); }}>Xem chi tiết</button>
-              <button type="button" className="sbm-btn sbm-btn-outline sbm-table-btn" onClick={(e) => { e.stopPropagation(); batchService.exportExcel(b.batchId, `${b.batchCode}.xls`).catch((cause) => setError(apiErrorMessage(cause, "Không thể xuất Excel."))); }}><Download size={14} /> Excel</button>
+              <button type="button" className="sbm-btn sbm-btn-outline sbm-table-btn export-file-button export-file-green" onClick={(e) => { e.stopPropagation(); batchService.exportExcel(b.batchId, `${b.batchCode}.xls`).catch((cause) => setError(apiErrorMessage(cause, "Không thể xuất Excel."))); }}><Download size={14} /> Excel</button>
               {isPendingSend && (
                 <>
                   <button
@@ -3862,24 +3865,8 @@ export default function SupplierBatchManagement() {
 
                 {currentList.length > 0 && (
                   <div className="sbm-pagination-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px' }}>
-                    <span>Hiển thị trang {safePage} / {totalPages} ({currentList.length} phiếu nhập)</span>
-                    <div className="sbm-receiving-page-buttons">
-                      <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm" disabled={safePage <= 1} onClick={() => setCurrentPage(safePage - 1)}>Trang trước</button>
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).filter(pageNum => !isMobileReceivingList || pageNum === safePage).map((pageNum) => (
-                        <button
-                          key={pageNum}
-                          type="button"
-                          className={`sbm-btn sbm-btn-sm ${pageNum === safePage ? 'sbm-btn-primary' : 'sbm-btn-outline'}`}
-                          style={{ padding: '4px 10px', fontSize: '13px', minWidth: '32px' }}
-                          aria-label={`Trang ${pageNum}`}
-                          aria-current={pageNum === safePage ? "page" : undefined}
-                          onClick={() => setCurrentPage(pageNum)}
-                        >
-                          {pageNum}
-                        </button>
-                      ))}
-                      <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm" disabled={safePage >= totalPages} onClick={() => setCurrentPage(safePage + 1)}>Trang sau</button>
-                    </div>
+                    <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, currentList.length - (safePage - 1) * PAGE_SIZE))} total={currentList.length} label="phiếu nhập" />
+                    <Pagination page={safePage} totalPages={totalPages} onChange={setCurrentPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setListPageSize(size); setCurrentPage(1); }} />
                   </div>
                 )}
               </div>
@@ -3916,8 +3903,8 @@ export default function SupplierBatchManagement() {
                       onCreated={loadData}
                     />
                   )}
-                  <button type="button" className="sbm-btn sbm-btn-outline" onClick={handleCloseReceivingDetail}>
-                    <ArrowLeft size={16} /> Quay lại danh sách
+                  <button type="button" className="sbm-btn sbm-btn-outline back-action-button" onClick={handleCloseReceivingDetail}>
+                    <ArrowLeft size={16} /> Quay lại
                   </button>
                 </div>
               </div>
@@ -4201,41 +4188,8 @@ export default function SupplierBatchManagement() {
                       </div>
                       {filteredReceivingDetailItems.length > 0 && (
                         <div className="sbm-detail-items-pagination">
-                          <span>
-                            Hiển thị {(detailItemsSafePage - 1) * DETAIL_ITEMS_PAGE_SIZE + 1}–{Math.min(detailItemsSafePage * DETAIL_ITEMS_PAGE_SIZE, filteredReceivingDetailItems.length)} trên {filteredReceivingDetailItems.length} sản phẩm
-                          </span>
-                          <div className="sbm-detail-items-pagination-actions">
-                            <button
-                              type="button"
-                              className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                              disabled={detailItemsSafePage <= 1}
-                              onClick={() => setDetailItemsPage((page) => Math.max(1, page - 1))}
-                            >
-                              Trang trước
-                            </button>
-                            {isMobileReceivingList ? (
-                              <span aria-live="polite">Trang {detailItemsSafePage} / {detailItemsTotalPages}</span>
-                            ) : Array.from({ length: detailItemsTotalPages }, (_, index) => index + 1).map((page) => (
-                              <button
-                                key={page}
-                                type="button"
-                                className={`sbm-btn sbm-btn-sm ${page === detailItemsSafePage ? "sbm-btn-primary" : "sbm-btn-outline"}`}
-                                aria-label={`Trang ${page}`}
-                                aria-current={page === detailItemsSafePage ? "page" : undefined}
-                                onClick={() => setDetailItemsPage(page)}
-                              >
-                                {page}
-                              </button>
-                            ))}
-                            <button
-                              type="button"
-                              className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                              disabled={detailItemsSafePage >= detailItemsTotalPages}
-                              onClick={() => setDetailItemsPage((page) => Math.min(detailItemsTotalPages, page + 1))}
-                            >
-                              Trang sau
-                            </button>
-                          </div>
+                          <PaginationSummary count={Math.min(DETAIL_ITEMS_PAGE_SIZE, Math.max(0, filteredReceivingDetailItems.length - (detailItemsSafePage - 1) * DETAIL_ITEMS_PAGE_SIZE))} total={filteredReceivingDetailItems.length} label="sản phẩm" />
+                          <Pagination page={detailItemsSafePage} totalPages={detailItemsTotalPages} onChange={setDetailItemsPage} pageSize={DETAIL_ITEMS_PAGE_SIZE} onPageSizeChange={(size) => { setDetailItemsPageSize(size); setDetailItemsPage(1); }} />
                         </div>
                       )}
                     </section>
@@ -4460,7 +4414,7 @@ export default function SupplierBatchManagement() {
                                 return sortDir === "asc" ? dateA - dateB : dateB - dateA;
                               });
 
-                              const PAGE_SIZE = 10;
+                              const PAGE_SIZE = entryPageSize;
                               const currentPage = entryPages[comparisonKey] || 1;
                               const totalEntries = sortedEntries.length;
                               const totalPages = Math.ceil(totalEntries / PAGE_SIZE) || 1;
@@ -4629,42 +4583,10 @@ export default function SupplierBatchManagement() {
                                     </div>
                                   )}
 
-                                  {totalPages > 1 && (
+                                  {totalEntries > 0 && (
                                     <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderTop: '1px solid #edf2f7', background: '#faf5ff', flexWrap: 'wrap', gap: '8px' }}>
-                                      <span style={{ color: '#64748b', fontSize: '12px' }}>
-                                        Hiển thị {((currentPage - 1) * PAGE_SIZE) + 1} - {Math.min(currentPage * PAGE_SIZE, totalEntries)} trên {totalEntries} đợt nhận
-                                      </span>
-                                      <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
-                                        <button
-                                          type="button"
-                                          className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                                          disabled={currentPage <= 1}
-                                          style={{ padding: '4px 10px', fontSize: '12px' }}
-                                          onClick={() => setEntryPages((prev) => ({ ...prev, [comparisonKey]: currentPage - 1 }))}
-                                        >
-                                          Trang trước
-                                        </button>
-                                        {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                                          <button
-                                            key={pageNum}
-                                            type="button"
-                                            className={`sbm-btn sbm-btn-sm ${pageNum === currentPage ? 'sbm-btn-primary' : 'sbm-btn-outline'}`}
-                                            style={{ padding: '3px 9px', fontSize: '12px', minWidth: '28px' }}
-                                            onClick={() => setEntryPages((prev) => ({ ...prev, [comparisonKey]: pageNum }))}
-                                          >
-                                            {pageNum}
-                                          </button>
-                                        ))}
-                                        <button
-                                          type="button"
-                                          className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                                          disabled={currentPage >= totalPages}
-                                          style={{ padding: '4px 10px', fontSize: '12px' }}
-                                          onClick={() => setEntryPages((prev) => ({ ...prev, [comparisonKey]: currentPage + 1 }))}
-                                        >
-                                          Trang sau
-                                        </button>
-                                      </div>
+                                      <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, totalEntries - (currentPage - 1) * PAGE_SIZE))} total={totalEntries} label="đợt nhận" />
+                                      <Pagination page={currentPage} totalPages={totalPages} onChange={(value) => setEntryPages(prev => ({ ...prev, [comparisonKey]: value }))} pageSize={entryPageSize} onPageSizeChange={(size) => { setEntryPageSize(size); setEntryPages({}); }} />
                                     </div>
                                   )}
                                 </div>
@@ -5138,7 +5060,7 @@ export default function SupplierBatchManagement() {
                 type="button"
                 className="sbm-btn sbm-btn-outline sbm-btn-sm"
                 onClick={() => handleExitInvoiceReceiving("contracts")}
-                style={{ background: "#fff", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}
+                style={{ background: "#eef2ff", color: "#4338ca", borderColor: "#c7d2fe", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}
               >
                 <FileText size={14} /> <span>Sales Contract</span>
               </button>
@@ -5146,7 +5068,7 @@ export default function SupplierBatchManagement() {
                 type="button"
                 className="sbm-btn sbm-btn-outline sbm-btn-sm"
                 onClick={() => handleExitInvoiceReceiving("invoices")}
-                style={{ background: "#fff", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}
+                style={{ background: "#ecfdf5", color: "#047857", borderColor: "#a7f3d0", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}
               >
                 <Receipt size={14} /> <span>Commercial Invoice</span>
               </button>
@@ -5154,7 +5076,7 @@ export default function SupplierBatchManagement() {
                 type="button"
                 className="sbm-btn sbm-btn-outline sbm-btn-sm"
                 onClick={() => handleExitInvoiceReceiving("receiving")}
-                style={{ background: "#fff", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}
+                style={{ background: "#fff7ed", color: "#c2410c", borderColor: "#fed7aa", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}
               >
                 <Warehouse size={14} /> <span>Phiếu nhập kho</span>
               </button>
@@ -6359,7 +6281,7 @@ export default function SupplierBatchManagement() {
                   }}
                 >
                   <div style={{ color: "#64748b" }}>
-                    Hiển thị <strong>{sortedModalItems.length === 0 ? 0 : (modalPage - 1) * MODAL_PAGE_SIZE + 1} - {Math.min(modalPage * MODAL_PAGE_SIZE, sortedModalItems.length)}</strong> trên tổng số <strong>{sortedModalItems.length}</strong> sản phẩm
+                    <PaginationSummary count={Math.min(MODAL_PAGE_SIZE, Math.max(0, sortedModalItems.length - (modalPage - 1) * MODAL_PAGE_SIZE))} total={sortedModalItems.length} label="sản phẩm" />
                     {unassignedCount > 0 && (
                       <span style={{ color: "#d97706", marginLeft: "8px", fontWeight: 600 }}>
                         (Còn {unassignedCount} sản phẩm cần chọn vị trí)
@@ -6367,58 +6289,8 @@ export default function SupplierBatchManagement() {
                     )}
                   </div>
 
-                  {totalModalPages > 1 && (
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        style={{ padding: "3px 9px", fontSize: "12px" }}
-                        disabled={modalPage <= 1}
-                        onClick={() => setModalPage((p) => Math.max(1, p - 1))}
-                      >
-                        « Trước
-                      </button>
-
-                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
-                        {Array.from({ length: totalModalPages }, (_, i) => i + 1)
-                          .filter((p) => p === 1 || p === totalModalPages || Math.abs(p - modalPage) <= 2)
-                          .map((p, idx, arr) => {
-                            const prev = arr[idx - 1];
-                            const showEllipsis = prev && p - prev > 1;
-                            return (
-                              <Fragment key={p}>
-                                {showEllipsis && <span style={{ padding: "0 4px", color: "#94a3b8" }}>...</span>}
-                                <button
-                                  type="button"
-                                  className={`sbm-btn sbm-btn-sm ${modalPage === p ? "sbm-btn-primary" : "sbm-btn-outline"}`}
-                                  style={{
-                                    padding: "3px 8px",
-                                    fontSize: "12px",
-                                    minWidth: "28px",
-                                    fontWeight: modalPage === p ? 700 : 500,
-                                    background: modalPage === p ? "#2563eb" : "#ffffff",
-                                    color: modalPage === p ? "#ffffff" : "#475569",
-                                    borderColor: modalPage === p ? "#2563eb" : "#cbd5e1",
-                                  }}
-                                  onClick={() => setModalPage(p)}
-                                >
-                                  {p}
-                                </button>
-                              </Fragment>
-                            );
-                          })}
-                      </div>
-
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                        style={{ padding: "3px 9px", fontSize: "12px" }}
-                        disabled={modalPage >= totalModalPages}
-                        onClick={() => setModalPage((p) => Math.min(totalModalPages, p + 1))}
-                      >
-                        Sau »
-                      </button>
-                    </div>
+                  {sortedModalItems.length > 0 && (
+                    <Pagination page={modalPage} totalPages={totalModalPages} onChange={setModalPage} pageSize={MODAL_PAGE_SIZE} onPageSizeChange={(size) => { setModalPageSize(size); setModalPage(1); }} />
                   )}
                 </div>
               </section>
@@ -7096,7 +6968,7 @@ export default function SupplierBatchManagement() {
           }}
         >
           {(() => {
-            const BOX_PER_PAGE = 3;
+            const BOX_PER_PAGE = boxPageSize;
             const totalBoxPages = Math.ceil(editingBoxes.length / BOX_PER_PAGE) || 1;
             const currentBoxPage = Math.min(Math.max(1, boxModalPage), totalBoxPages);
             const startBoxIdx = (currentBoxPage - 1) * BOX_PER_PAGE;
@@ -7266,54 +7138,10 @@ export default function SupplierBatchManagement() {
                       borderBottom: "1px solid #f1f5f9",
                     }}
                   >
-                    <span style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>
-                      Hiển thị thùng {startBoxIdx + 1} - {Math.min(startBoxIdx + BOX_PER_PAGE, editingBoxes.length)} trên tổng số {editingBoxes.length} thùng (Trang {currentBoxPage}/{totalBoxPages})
-                    </span>
+                    <PaginationSummary count={paginatedBoxes.length} total={editingBoxes.length} label="thùng" />
 
-                    {totalBoxPages > 1 && (
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                        <button
-                          type="button"
-                          className="sbm-btn sbm-btn-outline sbm-btn-xs"
-                          style={{ fontSize: "11px", padding: "2px 8px" }}
-                          disabled={currentBoxPage <= 1}
-                          onClick={() => setBoxModalPage((p) => Math.max(1, p - 1))}
-                        >
-                          ◄ Trước
-                        </button>
-
-                        {Array.from({ length: totalBoxPages }, (_, i) => i + 1).map((p) => (
-                          <button
-                            key={p}
-                            type="button"
-                            onClick={() => setBoxModalPage(p)}
-                            style={{
-                              minWidth: "26px",
-                              height: "26px",
-                              padding: "0 6px",
-                              borderRadius: "6px",
-                              border: p === currentBoxPage ? "1px solid #0d9488" : "1px solid #cbd5e1",
-                              background: p === currentBoxPage ? "#0d9488" : "#ffffff",
-                              color: p === currentBoxPage ? "#ffffff" : "#475569",
-                              fontWeight: "700",
-                              fontSize: "11.5px",
-                              cursor: "pointer",
-                            }}
-                          >
-                            {p}
-                          </button>
-                        ))}
-
-                        <button
-                          type="button"
-                          className="sbm-btn sbm-btn-outline sbm-btn-xs"
-                          style={{ fontSize: "11px", padding: "2px 8px" }}
-                          disabled={currentBoxPage >= totalBoxPages}
-                          onClick={() => setBoxModalPage((p) => Math.min(totalBoxPages, p + 1))}
-                        >
-                          Sau ►
-                        </button>
-                      </div>
+                    {editingBoxes.length > 0 && (
+                      <Pagination page={currentBoxPage} totalPages={totalBoxPages} onChange={setBoxModalPage} pageSize={boxPageSize} onPageSizeChange={(size) => { setBoxPageSize(size); setBoxModalPage(1); }} />
                     )}
                   </div>
 
@@ -7434,50 +7262,8 @@ export default function SupplierBatchManagement() {
                   </div>
 
                   {/* Pagination Bar (Bottom) */}
-                  {totalBoxPages > 1 && (
-                    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "6px", marginTop: "4px" }}>
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-xs"
-                        style={{ fontSize: "11px", padding: "2px 8px" }}
-                        disabled={currentBoxPage <= 1}
-                        onClick={() => setBoxModalPage((p) => Math.max(1, p - 1))}
-                      >
-                        ◄ Trang trước
-                      </button>
-
-                      {Array.from({ length: totalBoxPages }, (_, i) => i + 1).map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => setBoxModalPage(p)}
-                          style={{
-                            minWidth: "26px",
-                            height: "26px",
-                            padding: "0 6px",
-                            borderRadius: "6px",
-                            border: p === currentBoxPage ? "1px solid #0d9488" : "1px solid #cbd5e1",
-                            background: p === currentBoxPage ? "#0d9488" : "#ffffff",
-                            color: p === currentBoxPage ? "#ffffff" : "#475569",
-                            fontWeight: "700",
-                            fontSize: "11.5px",
-                            cursor: "pointer",
-                          }}
-                        >
-                          {p}
-                        </button>
-                      ))}
-
-                      <button
-                        type="button"
-                        className="sbm-btn sbm-btn-outline sbm-btn-xs"
-                        style={{ fontSize: "11px", padding: "2px 8px" }}
-                        disabled={currentBoxPage >= totalBoxPages}
-                        onClick={() => setBoxModalPage((p) => Math.min(totalBoxPages, p + 1))}
-                      >
-                        Trang sau ►
-                      </button>
-                    </div>
+                  {editingBoxes.length > 0 && (
+                    <Pagination page={currentBoxPage} totalPages={totalBoxPages} onChange={setBoxModalPage} pageSize={boxPageSize} onPageSizeChange={(size) => { setBoxPageSize(size); setBoxModalPage(1); }} />
                   )}
                 </div>
 
@@ -7750,7 +7536,7 @@ export function PurchaseOrderCreate() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const ITEMS_PAGE_SIZE = 5;
+  const [ITEMS_PAGE_SIZE, setItemsPageSize] = useState(5);
   const [itemsPage, setItemsPage] = useState(1);
 
   const defaultInstrumentItem = () => ({
@@ -8255,10 +8041,10 @@ export function PurchaseOrderCreate() {
             <div>
               <button
                 type="button"
-                className="sbm-back-link"
+                className="sbm-back-link back-action-button"
                 onClick={() => navigate("/supplier-batch-management")}
               >
-                <ArrowLeft size={17} /> Quay lại danh sách
+                <ArrowLeft size={17} /> Quay lại
               </button>
               <div className="sbm-detail-page-title">
                 <Database size={28} />
@@ -8880,7 +8666,7 @@ export function PurchaseOrderCreate() {
               )}
             </div>
 
-            {totalItemPages > 1 && (
+            {poForm.batchItems.length > 0 && (
               <div
                 style={{
                   display: "flex",
@@ -8895,49 +8681,8 @@ export function PurchaseOrderCreate() {
                   gap: "8px",
                 }}
               >
-                <span style={{ fontSize: "13px", color: "#64748b" }}>
-                  Hiển thị dòng {(itemsPage - 1) * ITEMS_PAGE_SIZE + 1} -{" "}
-                  {Math.min(itemsPage * ITEMS_PAGE_SIZE, poForm.batchItems.length)} trên tổng số {poForm.batchItems.length} sản phẩm (Trang {itemsPage}/{totalItemPages})
-                </span>
-                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <button
-                    type="button"
-                    className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                    disabled={itemsPage <= 1}
-                    onClick={() => setItemsPage((p) => Math.max(1, p - 1))}
-                  >
-                    Trang trước
-                  </button>
-                  {Array.from({ length: totalItemPages }, (_, i) => i + 1).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setItemsPage(p)}
-                      style={{
-                        minWidth: "30px",
-                        height: "30px",
-                        padding: "0 6px",
-                        borderRadius: "6px",
-                        border: p === itemsPage ? "1px solid #7c3aed" : "1px solid #cbd5e1",
-                        background: p === itemsPage ? "#7c3aed" : "#ffffff",
-                        color: p === itemsPage ? "#ffffff" : "#475569",
-                        fontWeight: "600",
-                        fontSize: "12px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className="sbm-btn sbm-btn-outline sbm-btn-sm"
-                    disabled={itemsPage >= totalItemPages}
-                    onClick={() => setItemsPage((p) => Math.min(totalItemPages, p + 1))}
-                  >
-                    Trang sau
-                  </button>
-                </div>
+                <PaginationSummary count={Math.min(ITEMS_PAGE_SIZE, Math.max(0, poForm.batchItems.length - (itemsPage - 1) * ITEMS_PAGE_SIZE))} total={poForm.batchItems.length} label="sản phẩm" />
+                <Pagination page={itemsPage} totalPages={totalItemPages} onChange={setItemsPage} pageSize={ITEMS_PAGE_SIZE} onPageSizeChange={(size) => { setItemsPageSize(size); setItemsPage(1); }} />
               </div>
             )}
           </section>

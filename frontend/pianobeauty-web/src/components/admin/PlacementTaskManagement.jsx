@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../common/Pagination';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -37,7 +38,7 @@ const ITEM_STATUS_LABELS = {
   Completed: "Đã xếp",
 };
 
-const PAGE_SIZE = 15;
+
 
 const formatDateTime = (value) => {
   if (!value) return "—";
@@ -74,6 +75,7 @@ export default function PlacementTaskManagement() {
   const [tasks, setTasks] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [PAGE_SIZE, setPageSize] = useState(15);
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
@@ -100,7 +102,7 @@ export default function PlacementTaskManagement() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, search]);
+  }, [page, statusFilter, search, PAGE_SIZE]);
 
   useEffect(() => {
     loadTasks();
@@ -311,15 +313,8 @@ export default function PlacementTaskManagement() {
       </div>
 
       <div className="ptt-pagination">
-        <span>Tổng {total} phiếu · Trang {page}/{totalPages}</span>
-        <div className="ptt-pagination-actions">
-          <button type="button" className="ptt-btn ptt-btn-outline ptt-btn-sm" disabled={page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))}>
-            <ChevronLeft size={14} /> Trước
-          </button>
-          <button type="button" className="ptt-btn ptt-btn-outline ptt-btn-sm" disabled={page >= totalPages || loading} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
-            Sau <ChevronRight size={14} />
-          </button>
-        </div>
+        <PaginationSummary count={tasks.length} total={total} label="phiếu" />
+        <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} disabled={loading} />
       </div>
 
       {detail && (

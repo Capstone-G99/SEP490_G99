@@ -15,10 +15,16 @@
   .technician-repair-page .repair-task-workspace-card { width: 100%; min-height: 0; }
   .technician-repair-page .repair-task-sidebar-card { max-height: min(480px, 60dvh); min-height: 0; }
   .technician-repair-page .repair-mobile-task-toggle {
-    display: flex; align-items: center; justify-content: center; gap: 8px;
-    width: 100%; min-height: 48px; padding: 12px; background: #fff;
-    border: 0; color: #6d28d9; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer;
+    display: flex; align-items: center; justify-content: flex-start; gap: 10px;
+    width: 100%; min-height: 60px; padding: 10px 12px; background: #fff;
+    border: 0; color: #1e293b; font: inherit; font-size: 14px; cursor: pointer; text-align: left;
   }
+  .technician-repair-page .repair-mobile-toggle-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto; border-radius: 10px; background: #eef2ff; color: #4f46e5; }
+  .technician-repair-page .repair-mobile-toggle-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+  .technician-repair-page .repair-mobile-toggle-copy strong { font-size: 13px; line-height: 1.3; }
+  .technician-repair-page .repair-mobile-toggle-copy small { color: #64748b; font-size: 11px; }
+  .technician-repair-page .repair-mobile-toggle-chevron { flex: 0 0 auto; color: #64748b; transition: transform .2s ease; }
+  .technician-repair-page .repair-mobile-toggle-chevron.is-open { transform: rotate(180deg); }
   .technician-repair-page .repair-task-sidebar-card:not(.mobile-expanded) .repair-task-search-bar,
   .technician-repair-page .repair-task-sidebar-card:not(.mobile-expanded) .repair-task-list-container { display: none; }
   .technician-repair-page .repair-task-list-container { min-height: 0; overflow-y: auto; }
@@ -27,8 +33,8 @@
 
 @media (max-width: 768px) {
   .technician-repair-page .repair-task-mobile-filters {
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
-    margin-bottom: 16px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    margin-bottom: 12px; padding: 10px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff;
   }
   .technician-repair-page .repair-task-mobile-filter-field { display: grid; gap: 6px; min-width: 0; }
   .technician-repair-page .repair-task-mobile-filter-field > label { color: #475569; font-size: 12px; font-weight: 600; }
@@ -43,10 +49,10 @@
   .technician-repair-page .repair-task-mobile-filters .sc-mobile-status-option > span { min-width: 0; overflow-wrap: anywhere; }
   .personnel-layout.technician-repair-page > .personnel-main { width: 100%; margin-left: 0; scrollbar-gutter: auto; }
   .technician-repair-page .repair-task-container { padding: 16px 12px max(20px, env(safe-area-inset-bottom)); gap: 0; }
-  .technician-repair-page .repair-task-header { flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .technician-repair-page .repair-task-header { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .technician-repair-page .repair-task-header h1 { font-size: 18px; line-height: 1.4; }
   .technician-repair-page .repair-task-header p { font-size: 13px; line-height: 1.6; }
-  .technician-repair-page button,
+  .technician-repair-page button:not(.sidebar-toggle),
   .technician-repair-page .repair-task-btn,
   .technician-repair-page .repair-pill-btn { min-height: 44px; touch-action: manipulation; white-space: normal; }
   .technician-repair-page input:not([type="radio"]):not([type="checkbox"]),
@@ -79,9 +85,17 @@
   .technician-repair-page .repair-workshop-heading { flex-wrap: wrap; gap: 10px; }
   .technician-repair-page .repair-task-workspace-body { padding: 14px; gap: 16px; }
   .technician-repair-page .repair-task-header-meta { gap: 8px; line-height: 1.6; }
-  .technician-repair-page .repair-workshop-meta { grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 16px 0; }
+  .technician-repair-page .repair-task-split-view { gap: 10px; }
+  .technician-repair-page .repair-task-sidebar-card, .technician-repair-page .repair-task-workspace-card { border-radius: 12px; box-shadow: 0 2px 10px rgba(15, 23, 42, .04); }
+  .technician-repair-page .repair-task-sidebar-card.mobile-expanded .repair-mobile-task-toggle { border-bottom: 1px solid #e2e8f0; }
+  .technician-repair-page .repair-task-search-bar { margin: 10px 10px 0; padding: 0 10px; border: 1px solid #dbe3ed; border-radius: 9px; }
+  .technician-repair-page .repair-task-search-bar input { min-height: 44px; font-size: 16px; }
+  .technician-repair-page .repair-task-list-container { padding: 10px; gap: 8px; }
+  .technician-repair-page .repair-task-item-card { padding: 12px; }
+  .technician-repair-page .repair-task-item-card.selected { background: #f5f3ff; border-color: #a5b4fc; }
+  .technician-repair-page .repair-workshop-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
   .technician-repair-page .repair-workshop-meta > div { border: 0; padding: 0; }
-  .technician-repair-page .repair-workshop-location { grid-column: auto; }
+  .technician-repair-page .repair-workshop-location { grid-column: 1 / -1; }
   .technician-repair-page .repair-workshop-dates { flex-wrap: wrap; gap: 8px; }
   .technician-repair-page .repair-task-item-header,
   .technician-repair-page .repair-task-item-sub,
@@ -92,6 +106,9 @@
   .technician-repair-page .repair-picking-box { padding: 12px; min-width: 0; }
   .technician-repair-page .repair-section-box { min-width: 0; padding: 14px; }
   .technician-repair-page .repair-section-title { flex-wrap: wrap; line-height: 1.5; }
+  .technician-repair-page .repair-deadline-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 8px; }
+  .technician-repair-page .repair-deadline-actions > button { width: 100%; min-width: 0; justify-content: center; padding: 9px 8px; text-align: center; }
+  .technician-repair-page .repair-deadline-actions > button:only-child { grid-column: 1 / -1; }
   .technician-repair-page .onsite-customer-details { grid-template-columns: minmax(0, 1fr); }
   .technician-repair-page .onsite-workspace { min-width: 0; overflow-wrap: anywhere; }
   .technician-repair-page .repair-workspace-scrollable { padding: 14px !important; min-width: 0; }

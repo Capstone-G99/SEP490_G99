@@ -96,3 +96,101 @@ option {
   font-family: inherit;
 }
 
+/* A subtle fallback for buttons without their own hover treatment. */
+@media (hover: hover) {
+  :where(button) {
+    transition: outline-color 160ms ease;
+  }
+
+  :where(button:hover:not(:disabled):not([aria-disabled="true"])) {
+    outline: 1px solid rgba(79, 70, 229, 0.28);
+    outline-offset: 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button) { transition: none; }
+}
+
+/* Export actions: muted colors distinguish file types without competing with primary actions. */
+button.export-file-button.export-file-green {
+  background: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+  color: #047857 !important;
+  box-shadow: none;
+}
+
+button.export-file-button.export-file-blue {
+  background: #eef2ff !important;
+  border-color: #c7d2fe !important;
+  color: #4338ca !important;
+  box-shadow: none;
+}
+
+button.export-file-button.export-file-green:hover:not(:disabled) {
+  background: #d1fae5 !important;
+  border-color: #6ee7b7 !important;
+}
+
+button.export-file-button.export-file-blue:hover:not(:disabled) {
+  background: #e0e7ff !important;
+  border-color: #a5b4fc !important;
+}
+
+button.export-file-button > svg { flex-shrink: 0; }
+
+.back-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 9px;
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+  text-decoration: none;
+}
+
+.back-action-button:hover:not(:disabled) {
+  background: #e2e8f0 !important;
+  border-color: #94a3b8 !important;
+  color: #1e293b !important;
+}
+
+.back-action-button > svg { flex-shrink: 0; }
+
+@media (max-width: 768px) {
+  /* Keep two adjacent actions together on phones, with the back action first. */
+  :is([class*="actions"], [class*="footer"]):has(> button:nth-child(1)):has(> button:nth-child(2)):not(:has(> :nth-child(3))),
+  :is(div, footer, section):has(> button.back-action-button):has(> button:nth-child(1)):has(> button:nth-child(2)):not(:has(> :nth-child(3))),
+  .sc-document-header-actions:has(> .back-action-button):has(> .sc-doc-export-menu):not(:has(> :nth-child(3))) {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  :is([class*="actions"], [class*="footer"]):has(> button:nth-child(1)):has(> button:nth-child(2)):not(:has(> :nth-child(3))) > button,
+  :is(div, footer, section):has(> button.back-action-button):has(> button:nth-child(1)):has(> button:nth-child(2)):not(:has(> :nth-child(3))) > button,
+  .sc-document-header-actions:has(> .back-action-button):has(> .sc-doc-export-menu):not(:has(> :nth-child(3))) > * {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+  }
+
+  :is([class*="actions"], [class*="footer"]):has(> button:nth-child(1)):has(> button:nth-child(2)):not(:has(> :nth-child(3))) > button,
+  :is(div, footer, section):has(> button.back-action-button):has(> button:nth-child(1)):has(> button:nth-child(2)):not(:has(> :nth-child(3))) > button {
+    height: auto;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+  }
+
+  :is(div, footer, section):has(> button.back-action-button):has(> button:nth-child(1)):has(> button:nth-child(2)):not(:has(> :nth-child(3))) > .back-action-button,
+  .sc-document-header-actions > .back-action-button { order: -1; }
+
+  .sc-document-header-actions > .sc-doc-export-menu > button { width: 100%; justify-content: center; }
+}
+

@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useEffect, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
@@ -188,7 +189,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
       - (priority[getStage(parse(b.directReturn), 'return')] ?? 3));
   }
   const hasFilters = Boolean(search || requestType || status || assignee);
-  const pageSize = 5;
+  const [pageSize, setPageSize] = useState(5);
   const pageCount = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const pageOrders = filteredOrders.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -324,10 +325,9 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
         </article>;
       })}
     </div>}
-    {pageCount > 1 && <nav className="after-sales-pagination" aria-label="Phân trang yêu cầu sau bán hàng">
-      <span>Trang {currentPage} / {pageCount} · {filteredOrders.length} đơn</span>
-      <div><button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Trang trước</button>
-        <button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Trang sau</button></div>
+    {filteredOrders.length > 0 && <nav className="after-sales-pagination" aria-label="Phân trang yêu cầu sau bán hàng">
+      <PaginationSummary count={pageOrders.length} total={filteredOrders.length} label="đơn" />
+      <Pagination page={currentPage} totalPages={pageCount} onChange={setPage} pageSize={pageSize} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
     </nav>}
   </>;
   if (embedded) {

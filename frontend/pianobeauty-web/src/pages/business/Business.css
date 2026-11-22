@@ -114,8 +114,8 @@ body.sidebar-collapsed .business-main { width: 100%; margin-left: 0; }
 .business-heading button,
 .business-content form > button,
 .business-content .dispatch-primary {
-  border-color: #7c3aed;
-  background: #7c3aed;
+  border-color: #4f46e5;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: #fff;
   box-shadow: 0 6px 14px rgba(124,58,237,.16);
 }
@@ -123,8 +123,8 @@ body.sidebar-collapsed .business-main { width: 100%; margin-left: 0; }
 .business-heading button:hover:not(:disabled),
 .business-content form > button:hover:not(:disabled),
 .business-content .dispatch-primary:hover:not(:disabled) {
-  border-color: #6d28d9;
-  background: #6d28d9;
+  border-color: #4338ca;
+  background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
 }
 
 .business-content form {
@@ -194,7 +194,7 @@ body.sidebar-collapsed .business-main { width: 100%; margin-left: 0; }
 }
 
 .business-tabs button[aria-selected="true"] {
-  background: #7c3aed;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
   color: #fff;
   box-shadow: 0 4px 10px rgba(124,58,237,.18);
 }

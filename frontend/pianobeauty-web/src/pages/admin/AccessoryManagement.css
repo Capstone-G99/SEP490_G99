@@ -567,7 +567,7 @@ body.sidebar-collapsed .am-main {
 }
 
 .am-btn-outline {
-  background: #ffffff;
+  background: #f1f5f9;
   border-color: #cbd5e1;
   color: #334155;
 }
@@ -717,7 +717,7 @@ body.sidebar-collapsed .am-main {
   height: 32px;
   border-radius: 6px;
   border: 1px solid #e2e8f0;
-  background: #ffffff;
+  background: #f1f5f9;
   color: #475569;
   display: inline-flex;
   align-items: center;

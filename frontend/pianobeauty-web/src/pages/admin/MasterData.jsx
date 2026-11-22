@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -88,7 +89,7 @@ export default function MasterData() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setPageSize] = useState(10);
 
   // Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -446,9 +447,9 @@ export default function MasterData() {
 
   // Pagination Slice
   const currentTotal = activeTab === "types" ? filteredTypes.length : activeTab === "brands" ? filteredBrands.length : filteredModels.length;
-  const paginatedTypes = useMemo(() => filteredTypes.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage), [filteredTypes, currentPage]);
-  const paginatedBrands = useMemo(() => filteredBrands.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage), [filteredBrands, currentPage]);
-  const paginatedModels = useMemo(() => filteredModels.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage), [filteredModels, currentPage]);
+  const paginatedTypes = useMemo(() => filteredTypes.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage), [filteredTypes, currentPage, itemsPerPage]);
+  const paginatedBrands = useMemo(() => filteredBrands.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage), [filteredBrands, currentPage, itemsPerPage]);
+  const paginatedModels = useMemo(() => filteredModels.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage), [filteredModels, currentPage, itemsPerPage]);
 
   const totalPages = Math.ceil(currentTotal / itemsPerPage) || 1;
   const startItem = currentTotal === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1;
@@ -510,11 +511,13 @@ export default function MasterData() {
                 type="button"
                 className="md-btn md-btn-primary"
                 onClick={() => openModalWith(activeTab === "types" ? "type" : activeTab === "brands" ? "brand" : "model")}
+                aria-label={activeTab === "types" ? "Thêm loại nhạc cụ" : activeTab === "brands" ? "Thêm thương hiệu" : "Thêm dòng model"}
               >
                 <Plus size={16} />
-                <span>
+                <span className="md-add-full">
                   {activeTab === "types" ? "Thêm Loại Nhạc Cụ" : activeTab === "brands" ? "Thêm Thương Hiệu" : "Thêm Dòng Model"}
                 </span>
+                <span className="md-add-short">Thêm</span>
               </button>
             </div>
           </div>
@@ -792,48 +795,8 @@ export default function MasterData() {
             {/* 5. PAGINATION SECTION */}
             {currentTotal > 0 && (
               <div className="md-pagination">
-                <div className="md-pagination-info">
-                  Đang hiển thị <strong>{startItem}</strong> - <strong>{endItem}</strong> trên tổng số <strong>{currentTotal}</strong> danh mục
-                </div>
-                <div className="md-pagination-controls">
-                  <button
-                    type="button"
-                    className="md-page-btn"
-                    disabled={currentPage === 1}
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    title="Trang trước"
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-
-                  {Array.from({ length: totalPages }, (_, i) => i + 1)
-                    .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
-                    .map((p, idx, arr) => {
-                      const showEllipsis = idx > 0 && p - arr[idx - 1] > 1;
-                      return (
-                        <span key={p} style={{ display: "inline-flex", alignItems: "center" }}>
-                          {showEllipsis && <span style={{ padding: "0 4px", color: "#94a3b8" }}>...</span>}
-                          <button
-                            type="button"
-                            className={`md-page-btn ${currentPage === p ? "active" : ""}`}
-                            onClick={() => setCurrentPage(p)}
-                          >
-                            {p}
-                          </button>
-                        </span>
-                      );
-                    })}
-
-                  <button
-                    type="button"
-                    className="md-page-btn"
-                    disabled={currentPage === totalPages}
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    title="Trang kế tiếp"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
+                <PaginationSummary count={endItem - startItem + 1} total={currentTotal} label="danh mục" />
+                <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} pageSize={itemsPerPage} onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }} />
               </div>
             )}
           </div>

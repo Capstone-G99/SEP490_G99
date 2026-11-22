@@ -1,3 +1,4 @@
+import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
@@ -86,7 +87,6 @@ const CONDITION_CONFIG = {
   },
 };
 
-const INSTRUMENT_PAGE_SIZE = 10;
 const MOBILE_FORM_VIEWPORT = "(max-width: 768px)";
 const FORM_STATUS_ID = "im-form-status";
 const FORM_STATUS_OPTIONS = [
@@ -224,7 +224,7 @@ function InstrumentLocationFilter({ locations, value, onChange }) {
             })}
           </div>
           <div className="im-location-picker-footer im-location-filter-footer">
-            {zone && <button type="button" className="im-location-picker-back" onClick={() => aisle ? setAisleKey("") : setZoneKey("")}><Undo2 size={15} /> Quay lại</button>}
+            {zone && <button type="button" className="im-location-picker-back back-action-button" onClick={() => aisle ? setAisleKey("") : setZoneKey("")}><Undo2 size={15} /> Quay lại</button>}
             {zone?.locationZone && !aisle && <button type="button" className="im-btn im-btn-outline"
               onClick={() => select({ zoneKey, locationZone: zone.locationZone, label: `${zone.label} › Tất cả dãy` })}>Chọn cả khu</button>}
             {zone?.locationZone && aisle?.locationAisle && <button type="button" className="im-btn im-btn-outline"
@@ -344,6 +344,7 @@ export default function InstrumentManagement() {
   const [total, setTotal] = useState(0);
   const [conditionTotals, setConditionTotals] = useState(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(false);
   const loadRequestId = useRef(0);
   const summaryRequestId = useRef(0);
@@ -794,7 +795,7 @@ export default function InstrumentManagement() {
       const [result, brands, models, locations] = await Promise.all([
         instrumentService.getAll({
           page: targetPage,
-          pageSize: INSTRUMENT_PAGE_SIZE,
+          pageSize,
           search: query || undefined,
           brandId: brandIdVal || undefined,
           typeId: typeIdVal || undefined,
@@ -826,7 +827,7 @@ export default function InstrumentManagement() {
     if (role && !isOwner) return undefined;
     const timer = setTimeout(() => loadData(1, search), 350);
     return () => clearTimeout(timer);
-  }, [role, isOwner, search]);
+  }, [role, isOwner, search, pageSize]);
 
   const loadConditionTotals = async () => {
     const requestId = ++summaryRequestId.current;
@@ -1264,7 +1265,7 @@ export default function InstrumentManagement() {
   const priceAfterRepair = repairContext.activeOrder
     ? (Number(repairContext.cost?.currentCostPrice) || viewingPurchasePrice) + activeRepairPartsCost
     : Number(repairContext.cost?.currentCostPrice) || Number(viewingItem?.raw?.currentCostPrice) || viewingPurchasePrice;
-  const totalPages = Math.max(1, Math.ceil(total / INSTRUMENT_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const firstVisiblePage = Math.max(1, Math.min(page - 2, totalPages - 4));
   const visiblePages = Array.from({ length: Math.min(5, totalPages) }, (_, index) => firstVisiblePage + index);
 
@@ -1524,7 +1525,7 @@ export default function InstrumentManagement() {
                                               <div className="im-actions">
                                                 <button
                                                   onClick={() => handleViewDetails(item)}
-                                                  className="im-icon-btn"
+                                                  className="im-icon-btn im-view-btn"
                                                   aria-label="Xem chi tiết"
                                                   title="Xem chi tiết"
                                                 >
@@ -1533,7 +1534,7 @@ export default function InstrumentManagement() {
                                                 </button>
                                                 <button
                                                   onClick={() => handleEditClick(item)}
-                                                  className="im-icon-btn"
+                                                  className="im-icon-btn im-edit-btn"
                                                   disabled={isReservedForOutbound(item)}
                                                   aria-label="Chỉnh sửa"
                                                   title={isReservedForOutbound(item) ? 'Không thể chỉnh sửa đàn đang chờ xuất' : 'Chỉnh sửa'}
@@ -1600,29 +1601,8 @@ export default function InstrumentManagement() {
               })}
 
               <div className="im-pagination-bar">
-                <div className="im-pagination-info">
-                  <span className="im-dot"></span>
-                  <span>
-                    Hiển thị <strong>{data.length}</strong> trên tổng số <strong>{total}</strong> nhạc cụ
-                  </span>
-                </div>
-                <nav className="im-pagination-controls" aria-label="Phân trang danh sách đàn">
-                  <button type="button" className="im-page-btn" aria-label="Trang trước" disabled={loading || page <= 1} onClick={() => loadData(page - 1, search)}>‹</button>
-                  {visiblePages.map((pageNumber) => (
-                    <button
-                      key={pageNumber}
-                      type="button"
-                      className={`im-page-btn${pageNumber === page ? " active" : ""}`}
-                      aria-label={`Trang ${pageNumber}`}
-                      aria-current={pageNumber === page ? "page" : undefined}
-                      disabled={loading}
-                      onClick={() => { if (pageNumber !== page) loadData(pageNumber, search); }}
-                    >
-                      {pageNumber}
-                    </button>
-                  ))}
-                  <button type="button" className="im-page-btn" aria-label="Trang sau" disabled={loading || page >= totalPages} onClick={() => loadData(page + 1, search)}>›</button>
-                </nav>
+                <PaginationSummary count={data.length} total={total} label="nhạc cụ" />
+                <Pagination page={page} totalPages={totalPages} onChange={(value) => loadData(value, search)} pageSize={pageSize} onPageSizeChange={setPageSize} disabled={loading} />
               </div>
             </div>
           </div>
@@ -1961,7 +1941,7 @@ export default function InstrumentManagement() {
                 {selectedLocationAisle && locationsInSelectedAisle.map((location) => <button key={location.locationId} type="button" onClick={() => chooseLocation(location)}><MapPin size={18} /><span>{location.rack ? `Ô ${location.rack}` : (location.locationName || location.locationCode)}</span><small>{location.locationCode}</small></button>)}
               </div>
               <div className="im-location-picker-footer">
-                {(selectedLocationZone || selectedLocationAisle) && <button type="button" className="im-location-picker-back" onClick={() => { if (selectedLocationAisle) setSelectedLocationAisle(""); else setSelectedLocationZone(""); }}><Undo2 size={15} /> Quay lại</button>}
+                {(selectedLocationZone || selectedLocationAisle) && <button type="button" className="im-location-picker-back back-action-button" onClick={() => { if (selectedLocationAisle) setSelectedLocationAisle(""); else setSelectedLocationZone(""); }}><Undo2 size={15} /> Quay lại</button>}
               </div>
             </div>
           </div>
