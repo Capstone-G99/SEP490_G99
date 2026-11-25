@@ -14,6 +14,53 @@ namespace PianoBeauty.API.IntegrationTests;
 
 public partial class BusinessOperationsTests
 {
+    [Fact]
+    public async Task AssignedTechnicianStoresOnlyFailedOnSiteInstrumentsAndCannotRepeat()
+    {
+        await using var db = Database();
+        var id = await SeedDispatch(db, "Delivering", "New", "Repaired");
+        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 7, LocationCode = "TL-TEST",
+            Zone = "Thanh lý", LocationType = "INSTRUMENT", IsActive = true });
+        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        var ids = dispatch.OutboundOrder.Items.Select(i => i.InstrumentId).Order().ToArray();
+        var repair = new JsonObject { ["status"] = "Approved", ["staffId"] = 1, ["repairResult"] = "Unrepairable",
+            ["instrumentIds"] = new JsonArray(ids.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray()),
+            ["instrumentReports"] = new JsonArray(new JsonObject { ["instrumentId"] = ids[0], ["repairResult"] = "Unrepairable" },
+                new JsonObject { ["instrumentId"] = ids[1], ["repairResult"] = "Repaired" }) };
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow:O}\"}}:DELIVERY_INFO]"
+            + $"[ON_SITE_REPAIR:{repair.ToJsonString()}:ON_SITE_REPAIR]";
+        await Save(db);
+        var sale = As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF");
+        (await sale.Update(id, new(0, Status: "Delivered"), default)).Should().BeOfType<ConflictObjectResult>();
+        var other = As(new DispatchOrdersController(db, new Actor(2)), "TECHNICIAN");
+        (await other.StoreOnSiteFailure(id, new(0, 7), default)).Should().BeOfType<ForbidResult>();
+        var tech = As(new DispatchOrdersController(db, new Actor(1)), "TECHNICIAN");
+        (await tech.StoreOnSiteFailure(id, new(0, 1), default)).Should().BeOfType<BadRequestObjectResult>();
+        (await tech.StoreOnSiteFailure(id, new(0, 7), default)).Should().BeOfType<OkResult>();
+        (await tech.StoreOnSiteFailure(id, new(1, 7), default)).Should().BeOfType<ConflictObjectResult>();
+        db.ChangeTracker.Clear();
+        var instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();
+        instruments[0].Status.Should().Be("PendingDisposal"); instruments[0].LocationId.Should().Be(7);
+        instruments[1].Status.Should().Be("Dispatching");
+        (await db.CustomerReturns.CountAsync()).Should().Be(1);
+        (await db.InventoryTransactions.CountAsync()).Should().Be(1);
+        (await sale.Update(id, new(1, Status: "Delivered"), default)).Should().BeOfType<OkObjectResult>();
+        db.ChangeTracker.Clear();
+        instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();
+        instruments[0].Status.Should().Be("PendingDisposal"); instruments[0].LocationId.Should().Be(7);
+        instruments[1].Status.Should().Be("Sold");
+    }
+
+    [Fact]
+    public void OnSiteLiquidationBlocksCompletionUntilStoredAndSurplusReturned()
+    {
+        const string pending = "[ON_SITE_REPAIR:{\"status\":\"Approved\",\"repairResult\":\"Unrepairable\",\"hasSurplusParts\":true,\"sparePartsReturned\":false}:ON_SITE_REPAIR]";
+        DispatchOrderCompletionPolicy.HasBlockingAfterSales(pending).Should().BeTrue();
+        var stored = pending.Replace("\"sparePartsReturned\":false", "\"sparePartsReturned\":false,\"liquidationStoredAt\":\"2026-11-25T00:00:00Z\"");
+        DispatchOrderCompletionPolicy.HasBlockingAfterSales(stored).Should().BeTrue();
+        DispatchOrderCompletionPolicy.HasBlockingAfterSales(stored.Replace("\"sparePartsReturned\":false", "\"sparePartsReturned\":true")).Should().BeFalse();
+    }
+
     private static async Task<long> SeedAfterSales(PianoBeautyDbContext db)
     {
         var id = await SeedDispatch(db, "Returning", "New", "Repaired");

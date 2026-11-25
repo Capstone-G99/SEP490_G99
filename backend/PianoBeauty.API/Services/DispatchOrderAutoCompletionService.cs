@@ -51,6 +51,8 @@ public static class DispatchOrderCompletionPolicy
         if (repair["status"]?.ToString() == "Cancelled") return false;
         return repair["status"]?.ToString() != "Approved"
             || (repair["repairResult"]?.ToString() != "Repaired"
+                && !(repair["repairResult"]?.ToString() == "Unrepairable"
+                    && !string.IsNullOrWhiteSpace(repair["liquidationStoredAt"]?.ToString()))
                 && !(returned?["status"]?.ToString() == "Cancelled"
                     && repair["repairResult"]?.ToString() == "Unrepairable"))
             || (repair["hasSurplusParts"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) == true

@@ -2486,6 +2486,10 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
       (onSiteRepair.hasSurplusParts && !onSiteRepair.sparePartsReturned)
     )
   );
+  const isAwaitingOnSiteStorage = onSiteRepair?.status !== 'Cancelled'
+    && onSiteRepair?.repairResult === 'Unrepairable'
+    && !onSiteRepair?.liquidationStoredAt
+    && directReturn?.status !== 'Cancelled';
 
   // Kiểm tra đơn hàng có đang trong flow hoàn hàng trực tiếp hay không
   const isReturnInProgress = Boolean(
@@ -3138,7 +3142,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
           deadline={returnDeadlineAt}
           completed={order.status === 'Delivered'}
           blockedReason={isReturnInProgress ? 'Đơn đang hoàn hàng, hệ thống sẽ không tự chốt.'
-            : isRepairInProgress || onSiteRepair?.repairResult === 'Unrepairable' ? 'Đơn đang cần xử lý sửa chữa/hoàn hàng, hệ thống sẽ không tự chốt.'
+            : isRepairInProgress || isAwaitingOnSiteStorage ? 'Đơn đang cần xử lý sửa chữa/hoàn hàng, hệ thống sẽ không tự chốt.'
               : ''}
         />
       )}
@@ -3179,15 +3183,15 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
             <button
               type="button"
               className="dispatch-btn success"
-              disabled={isRepairInProgress || (onSiteRepair?.repairResult === 'Unrepairable' && directReturn?.status !== 'Cancelled') || isReturnInProgress}
+              disabled={isRepairInProgress || isAwaitingOnSiteStorage || isReturnInProgress}
               onClick={() => onUpdate(order, { status: 'Delivered' })}
               title={
                 isReturnInProgress
                   ? "Đang trong quy trình hoàn hàng trực tiếp — Không thể xác nhận giao hàng"
                   : isRepairInProgress
                   ? "Đang trong quá trình sửa chữa tận nơi — Không thể xác nhận giao hàng"
-                  : onSiteRepair?.repairResult === 'Unrepairable' && directReturn?.status !== 'Cancelled'
-                  ? "Nhạc cụ không thể sửa chữa tận nơi — Không thể xác nhận giao hàng"
+                  : isAwaitingOnSiteStorage
+                  ? "Chờ kỹ thuật viên cất đàn không thể sửa vào khu thanh lý"
                   : "Hoàn thành đơn hàng"
               }
             >
@@ -3669,6 +3673,13 @@ export default function DispatchOrders({ embedded = false }) {
                 }
                 returnRequestSaved = true;
               }
+              let completionSaved = false;
+              if (changes.status === 'Delivered') {
+                completionSaved = await state.run(() => businessPut(`dispatch-orders/${item.dispatchOrderId}`, {
+                  revision: item.revision, ...changes,
+                }));
+                if (!completionSaved) return false;
+              }
 
               // Dispatch cross-role notifications
               try {
@@ -3698,14 +3709,19 @@ export default function DispatchOrders({ embedded = false }) {
                     data: { dispatchOrderId: item.dispatchOrderId, orderCode: item.orderCode },
                   });
                 } else if (changes.status === 'Delivered') {
+                  const returnedCount = (item.items || []).filter(product => product.returnedToWarehouse).length;
+                  const title = 'Đơn hàng đã hoàn thành';
+                  const desc = returnedCount
+                    ? `Đơn hàng #${item.orderCode}${customerText} đã hoàn thành; ${returnedCount} đàn đã được nhận lại vào kho.`
+                    : `Đơn hàng #${item.orderCode}${customerText} đã hoàn thành.`;
                   if (saleStaffId) {
                     notificationService.add({
                       type: 'DISPATCH_ORDER_DELIVERED',
                       role: 'SALE_STAFF',
                       targetUserId: saleStaffId,
                       targetUsername: saleStaffName,
-                      title: 'Đơn hàng đã giao thành công',
-                      desc: `Đơn hàng #${item.orderCode}${customerText} đã được giao thành công cho khách hàng.`,
+                      title,
+                      desc,
                       time: 'Vừa xong',
                       data: { dispatchOrderId: item.dispatchOrderId, orderCode: item.orderCode },
                     });
@@ -3713,8 +3729,8 @@ export default function DispatchOrders({ embedded = false }) {
                   notificationService.add({
                     type: 'DISPATCH_ORDER_DELIVERED',
                     role: 'OWNER',
-                    title: 'Đơn hàng giao thành công',
-                    desc: `Đơn hàng #${item.orderCode}${customerText} đã được giao thành công cho khách hàng.`,
+                    title,
+                    desc,
                     time: 'Vừa xong',
                     data: { dispatchOrderId: item.dispatchOrderId, orderCode: item.orderCode },
                   });
@@ -3904,6 +3920,7 @@ export default function DispatchOrders({ embedded = false }) {
                 console.warn('Lỗi gửi thông báo giao vận:', e);
               }
 
+              if (completionSaved) return true;
               if (returnRequestSaved) { await state.load(); return true; }
               return state.run(() =>
                 businessPut(`dispatch-orders/${item.dispatchOrderId}`, {

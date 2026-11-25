@@ -15,6 +15,71 @@ public partial class DispatchOrdersController
         IReadOnlyList<ReturnInspectionInput>? Items = null);
     public record StoreReturnInput(int Revision, IReadOnlyList<ReturnInspectionInput> Items,
         IReadOnlyList<AccessoryReturnInput>? Accessories = null);
+    public record StoreOnSiteFailureInput(int Revision, long LocationId);
+
+    [HttpPost("{id:long}/onsite-liquidation")]
+    [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
+    public async Task<IActionResult> StoreOnSiteFailure(long id, StoreOnSiteFailureInput input, CancellationToken ct)
+    {
+        if (actor.UserId == null) return Unauthorized();
+        IActionResult? failure = null;
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            db.ChangeTracker.Clear(); failure = null;
+            var dispatch = await Query().SingleOrDefaultAsync(d => d.DispatchOrderId == id, ct);
+            if (dispatch == null) { failure = NotFound(); return; }
+            if (dispatch.Revision != input.Revision) { failure = Conflict("Đơn đã thay đổi. Vui lòng tải lại."); return; }
+            var repair = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "ON_SITE_REPAIR");
+            if (JsonInteger(repair?["staffId"]) != actor.UserId) { failure = Forbid(); return; }
+            if (repair?["status"]?.ToString() != "Approved" || repair["repairResult"]?.ToString() != "Unrepairable"
+                || repair["liquidationStoredAt"] != null)
+            { failure = Conflict("Không có đàn chờ cất vào khu thanh lý hoặc nhiệm vụ đã hoàn tất."); return; }
+            var location = await db.WarehouseLocations.SingleOrDefaultAsync(l => l.LocationId == input.LocationId, ct);
+            if (location?.IsActive != true || location.LocationType != "INSTRUMENT" || !IsLiquidationLocation(location))
+            { failure = BadRequest("Chọn vị trí thanh lý đang hoạt động."); return; }
+            var reports = repair["instrumentReports"] as JsonArray;
+            var ids = reports != null
+                ? reports.Where(r => r?["repairResult"]?.ToString() == "Unrepairable").Select(r => JsonInteger(r?["instrumentId"])).ToList()
+                : (repair["instrumentIds"] as JsonArray)?.Select(JsonInteger).ToList() ?? [];
+            var items = dispatch.OutboundOrder.Items.Where(i => ids.Contains(i.InstrumentId)
+                && !i.ReplacedByItemId.HasValue && (i.WasIssued || i.Status == "pass")
+                && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]") != true).ToList();
+            if (ids.Count == 0 || ids.Any(x => !x.HasValue) || ids.Distinct().Count() != ids.Count || items.Count != ids.Count
+                || items.Any(i => i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]") == true || i.Instrument.Status is not ("Sold" or "Dispatching")))
+            { failure = Conflict("Danh sách đàn không hợp lệ hoặc đã được nhận hoàn."); return; }
+            var now = DateTime.UtcNow;
+            var receipt = new ReceivingRecord { ReceivingCode = $"RCV-ONSITE-{id:D6}-{input.Revision}", Status = "Completed",
+                CreatedBy = actor.UserId.Value, ReceivedDate = now, CreatedAt = now, UpdatedAt = now,
+                Notes = $"Nhận đàn không thể sửa tận nơi từ đơn {dispatch.OutboundOrder.OrderCode} vào khu thanh lý." };
+            foreach (var item in items)
+            {
+                var instrument = item.Instrument;
+                item.IssuedCondition ??= InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                item.Notes = $"{item.Notes}\n[CUSTOMER_RETURN_RECEIVED]";
+                instrument.Condition = "Unrepairable"; instrument.Status = "PendingDisposal";
+                instrument.LocationId = location.LocationId; instrument.ReceivedAt = now; instrument.UpdatedAt = now;
+                receipt.Instruments.Add(new ReceivingInstrument { MaterialisedInstrumentId = instrument.InstrumentId,
+                    SerialNumber = instrument.SerialNumber, ModelId = instrument.ModelId, InstrumentTypeId = instrument.InstrumentTypeId,
+                    LocationId = location.LocationId, Condition = "Unrepairable", InspectionResult = "Failed",
+                    PurchasePrice = instrument.PurchasePrice, CurrentCostPrice = instrument.CurrentCostPrice,
+                    IsRepairable = false, CreatedAt = now, UpdatedAt = now, Notes = receipt.Notes });
+                db.CustomerReturns.Add(new CustomerReturn { OutboundOrderItemId = item.OutboundOrderItemId,
+                    RequestKey = $"onsite-return-{id}-{item.OutboundOrderItemId}", Reason = receipt.Notes, Status = "Inspected",
+                    LocationId = location.LocationId, CreatedBy = actor.UserId.Value, ReceivedBy = actor.UserId, CreatedAt = now, ReceivedAt = now });
+                db.InventoryTransactions.Add(new InventoryTransaction { InstrumentId = instrument.InstrumentId,
+                    TransactionType = "CustomerReturn", ToLocationId = location.LocationId, ReferenceType = "DispatchOrder",
+                    ReferenceId = id, PerformedBy = actor.UserId.Value, TransactionDate = now, Notes = receipt.Notes });
+            }
+            db.ReceivingRecords.Add(receipt);
+            repair["liquidationLocationId"] = location.LocationId; repair["liquidationStoredAt"] = now;
+            repair["liquidationStoredByUserId"] = actor.UserId.Value;
+            dispatch.OutboundOrder.WorkflowData = UpsertSection(dispatch.OutboundOrder.WorkflowData, "ON_SITE_REPAIR", repair.ToJsonString());
+            dispatch.Revision++; dispatch.UpdatedAt = now; dispatch.OutboundOrder.Revision++; dispatch.OutboundOrder.UpdatedAt = now;
+            await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
+        });
+        return failure ?? Ok();
+    }
 
     private bool IsAfterSalesOwner() => new[] { "BUSINESS_OWNER", "ADMIN" }.Any(User.IsInRole);
 

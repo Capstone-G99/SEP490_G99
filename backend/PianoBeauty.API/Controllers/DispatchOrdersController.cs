@@ -237,6 +237,8 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 repair["parts"] = previous["parts"]?.DeepClone(); repair["hasSurplusParts"] = previous["hasSurplusParts"]?.DeepClone();
                 repair["repairResult"] = previous["repairResult"]?.DeepClone();
                 repair["instrumentReports"] = previous["instrumentReports"]?.DeepClone();
+                foreach (var field in new[] { "liquidationLocationId", "liquidationStoredAt", "liquidationStoredByUserId" })
+                    repair[field] = previous[field]?.DeepClone();
                 var returningSurplus = repair["sparePartsReturned"]?.ToString() == "true" && previous["sparePartsReturned"]?.ToString() != "true";
                 if (returningSurplus)
                 {
@@ -404,7 +406,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
         catch (System.Text.Json.JsonException) { return null; }
         if (source == null) return null;
         var visible = section == "ON_SITE_REPAIR"
-            ? new[] { "status", "issueDescription", "instrumentIds", "requestedAt", "staffId", "staffName", "assignedAt", "deadline", "repairResult", "approvedAt", "hasSurplusParts", "sparePartsReturned" }
+            ? new[] { "status", "issueDescription", "instrumentIds", "requestedAt", "staffId", "staffName", "assignedAt", "deadline", "repairResult", "approvedAt", "hasSurplusParts", "sparePartsReturned", "liquidationStoredAt" }
             : new[] { "status", "reason", "instrumentIds", "accessoryItems", "arrivedAt", "arrivedBy", "storedAt" };
         var summary = new JsonObject();
         foreach (var key in visible)

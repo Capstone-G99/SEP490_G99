@@ -97,7 +97,10 @@ const HANDOVER_STATUS_LIST = [
   { value: 'DISPATCHED', label: 'Đã xuất hàng' },
   { value: 'DELIVERING', label: 'Đang giao hàng' },
   { value: 'COMPLETED', label: 'Đã hoàn thành' },
+  { value: 'RETURNING', label: 'Đang hoàn hàng' },
+  { value: 'PARTIALLY_RETURNED', label: 'Đã hoàn một phần' },
   { value: 'RETURNED', label: 'Hoàn hàng' },
+  { value: 'FAILED', label: 'Không thành công' },
   { value: 'CANCELLED', label: 'Đã hủy' }
 ];
 
@@ -320,8 +323,10 @@ export default function OutboundOrderManagement() {
         PendingDispatch: 'PENDING_DISPATCH',
         Dispatched: 'DISPATCHED',
         Returning: 'RETURNING',
+        PartiallyReturned: 'PARTIALLY_RETURNED',
         Returned: 'RETURNED',
         Completed: 'COMPLETED',
+        Failed: 'FAILED',
         Cancelled: 'CANCELLED',
       };
       const normalized = (Array.isArray(outboundOrders) ? outboundOrders : []).map((order) => ({
@@ -336,7 +341,8 @@ export default function OutboundOrderManagement() {
         saleStaffName: order.createdByName || 'Sale Staff',
         salesChannel: order.salesChannel || 'Retail',
         expectedDeliveryDate: order.expectedDeliveryDate,
-        status: statusMap[order.status] || order.status,
+        // Return progress is reported separately from the underlying order status.
+        status: statusMap[order.returnStatus || order.status] || order.returnStatus || order.status,
         instrumentCount: Number(order.itemCount || 0),
         accessoryCount: 0,
         itemCount: Number(order.itemCount || 0),
@@ -1190,10 +1196,22 @@ export default function OutboundOrderManagement() {
                             Đã hoàn thành {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
                           </span>
                         )}
+                        {item.status === 'RETURNING' && (
+                          <span className="outbound-status pending_review">Đang hoàn hàng</span>
+                        )}
+                        {item.status === 'PARTIALLY_RETURNED' && (
+                          <span className="outbound-status completed">Đã hoàn một phần</span>
+                        )}
                         {item.status === 'RETURNED' && (
                           <span className="outbound-status cancelled">
                             Hoàn hàng {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
                           </span>
+                        )}
+                        {item.status === 'FAILED' && (
+                          <span className="outbound-status cancelled">Không thành công</span>
+                        )}
+                        {!HANDOVER_STATUS_LIST.some(status => status.value === item.status) && item.status !== 'OUTBOUND_CREATED' && (
+                          <span className="outbound-status">{item.status || 'Chưa xác định'}</span>
                         )}
                         {item.status === 'CANCELLED' && (
                           <span className="outbound-status cancelled">Đã hủy</span>

@@ -140,11 +140,18 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
       return ({ ReturnRequested: 'transit', ArrivedAtWarehouse: 'waiting', Completed: 'done', Rejected: 'done' })[request.status]
         || (request.status === 'RepairAssigned' && isReady(request) ? 'storage' : 'processing');
     }
+    if (request.status === 'Approved' && request.repairResult === 'Unrepairable' && !request.liquidationStoredAt) return 'storage';
     return request.status === 'Requested' ? 'waiting' : request.status === 'Reported' ? 'review'
       : request.status === 'Approved' && (!request.hasSurplusParts || request.sparePartsReturned) ? 'done' : 'processing';
   };
   const guidance = (request, type) => {
     const stage = getStage(request, type);
+    if (stage === 'storage' && type === 'onsite') return <div className="after-sales-action-note warning">
+      <span className="after-sales-action-icon"><AlertTriangle size={23} /></span>
+      <div><span className="after-sales-action-label">BƯỚC HIỆN TẠI</span><strong>Chờ KTV cất đàn vào khu thanh lý</strong>
+        <p>KTV phụ trách chọn vị trí và xác nhận cất các đàn không thể sửa trong nhiệm vụ sửa tại nơi khách.</p>
+        <span className="after-sales-next-owner">Người xử lý tiếp: <b>{request.staffName || 'KTV'}</b></span></div>
+    </div>;
     const messages = {
       transit: ['Sales Staff', 'Chờ xác nhận hàng đã về kho', 'Sales Staff xác nhận “Đơn hoàn đã về đến kho” tại đơn đang xuất. Sau đó Owner mới phân công người xử lý.'],
       waiting: [type === 'return' ? 'Owner' : 'Sales Staff', type === 'return' ? 'Cần giao KTV sửa và Staff cất hàng' : 'Chờ Sales phân công KTV sửa tại nhà khách', type === 'return'

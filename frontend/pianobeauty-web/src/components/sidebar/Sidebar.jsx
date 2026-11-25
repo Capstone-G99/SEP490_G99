@@ -456,10 +456,11 @@ function Sidebar() {
                 const matchStaff =
                   !currentUserId ||
                   String(repair.staffId) === String(currentUserId);
-                const isNotDone =
+                const awaitingStorage = repair.status === "Approved" && repair.repairResult === "Unrepairable" && !repair.liquidationStoredAt;
+                const isNotDone = awaitingStorage || (
                   repair.status !== "Approved" &&
                   repair.status !== "Cancelled" &&
-                  repair.status !== "Completed";
+                  repair.status !== "Completed");
                 return matchStaff && isNotDone;
               }).length;
             }
