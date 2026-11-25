@@ -33,6 +33,10 @@ const userService = {
   async deactivate(id) {
     await axiosClient.delete(`${url}/${id}`);
   },
+  async unlock(id) {
+    const { data } = await axiosClient.post(`${url}/${id}/unlock`);
+    return data;
+  },
   async assignRole(id, roleId) {
     const { data } = await axiosClient.post(`${url}/${id}/roles`, { roleId });
     return data;

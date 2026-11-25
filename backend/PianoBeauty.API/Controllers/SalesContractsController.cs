@@ -7,12 +7,15 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
+using PianoBeauty.API.Authorization;
+using PianoBeauty.Application.Common.Security;
 
 namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/sales-contracts")]
 [Authorize]
+[PermissionAuthorize(PermissionCodes.SalesContractRead)]
 public class SalesContractsController : ControllerBase
 {
     private readonly PianoBeautyDbContext _dbContext;
@@ -76,6 +79,7 @@ public class SalesContractsController : ControllerBase
     }
 
     [HttpPost("{id}/original-pdf")]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(50 * 1024 * 1024)]
     public async Task<IActionResult> UploadOriginalPdf(string id, IFormFile file)
@@ -172,6 +176,7 @@ public class SalesContractsController : ControllerBase
     }
 
     [HttpPost]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     public async Task<IActionResult> Save([FromBody] SalesContract contract)
     {
         if (string.IsNullOrWhiteSpace(contract.ContractNo))
@@ -226,6 +231,7 @@ public class SalesContractsController : ControllerBase
     }
 
     [HttpPut("{id}/status")]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     public async Task<IActionResult> UpdateStatus(string id, [FromBody] StatusUpdateRequest request)
     {
         SalesContract? contract = null;
@@ -278,6 +284,7 @@ public class SalesContractsController : ControllerBase
     /// vì serial của đàn cũ vẫn còn trong bảng <c>instruments</c>.
     /// </summary>
     [HttpDelete("test-data/workflow")]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     public async Task<IActionResult> ClearWorkflowTestData()
     {
         var strategy = _dbContext.Database.CreateExecutionStrategy();
@@ -356,6 +363,7 @@ public class SalesContractsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     public async Task<IActionResult> Delete(string id)
     {
         SalesContract? contract = null;

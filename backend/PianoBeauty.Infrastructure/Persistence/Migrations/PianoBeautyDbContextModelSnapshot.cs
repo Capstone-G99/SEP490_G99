@@ -1455,6 +1455,10 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
 
+                    b.Property<string>("GroupCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
                     b.Property<string>("PermissionCode")
                         .IsRequired()
                         .HasMaxLength(100)

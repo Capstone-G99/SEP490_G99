@@ -51,6 +51,7 @@ const NEW_USER_ROLES = [
 
 const MOBILE_PERSONNEL_VIEWPORT = "(max-width: 700px)";
 const STATUS_OPTIONS = ["Đang hoạt động", "Ngừng hoạt động"].map(value => ({ value, label: value }));
+const FILTER_STATUS_OPTIONS = [...STATUS_OPTIONS, { value: "Tạm khóa đăng nhập", label: "Tạm khóa đăng nhập" }];
 
 const formatUserDate = (value) => {
   if (!value) return "-";
@@ -163,7 +164,9 @@ export default function PersonnelPage() {
         userService.getRoles(),
       ]);
       setRoles(roleResult.map((item) => ({ ...item, displayName: roleLabels[item.roleCode] || item.roleName })));
-      setStaff(result.items.map((item) => ({
+      setStaff(result.items.map((item) => {
+        const isLoginLocked = item.lockedUntil && new Date(item.lockedUntil) > new Date();
+        return ({
         id: item.userId,
         account: item.username,
         name: item.fullName,
@@ -171,14 +174,17 @@ export default function PersonnelPage() {
         roleCode: item.roleCode,
         roleId: item.roleId,
         skill: "",
-        status: item.isActive ? "Đang hoạt động" : "Ngừng hoạt động",
+        status: !item.isActive ? "Ngừng hoạt động" : isLoginLocked ? "Tạm khóa đăng nhập" : "Đang hoạt động",
+        isLoginLocked,
+        lockedUntil: item.lockedUntil,
         jobs: 0,
         email: item.email || "",
         phone: item.phone || "",
         location: "",
         date: formatUserDate(item.createdAt),
         updatedDate: formatUserDate(item.updatedAt),
-      })));
+        });
+      }));
     } catch (error) {
       setLoadError(apiErrorMessage(error));
     } finally {
@@ -305,7 +311,9 @@ export default function PersonnelPage() {
 
   const openStaffModal = (person, mode) => {
     setSelectedStaff(person);
-    setFormData(mode === "edit" ? { ...person, password: "" } : { ...person });
+    setFormData(mode === "edit"
+      ? { ...person, status: person.isLoginLocked ? "Đang hoạt động" : person.status, password: "" }
+      : { ...person });
     setFormError("");
     setModalMode(mode);
   };
@@ -395,6 +403,20 @@ export default function PersonnelPage() {
   };
 
   const handleToggleAccountStatus = async (person) => {
+    if (person.isLoginLocked) {
+      setLoadError("");
+      setChangingStatus(true);
+      try {
+        await userService.unlock(person.id);
+        await loadStaff({ silent: true });
+      } catch (error) {
+        setLoadError(apiErrorMessage(error, "Không thể mở khóa đăng nhập cho tài khoản."));
+      } finally {
+        setChangingStatus(false);
+      }
+      return;
+    }
+
     const isActive = person.status === "Đang hoạt động";
     const actionLabel = isActive ? "vô hiệu hóa" : "kích hoạt";
 
@@ -523,7 +545,7 @@ export default function PersonnelPage() {
                   label="Trạng thái tài khoản"
                   value={status}
                   onChange={setStatus}
-                  options={[{ value: "all", label: "Tất cả trạng thái" }, ...STATUS_OPTIONS]}
+                  options={[{ value: "all", label: "Tất cả trạng thái" }, ...FILTER_STATUS_OPTIONS]}
                 /> : <select
                   id="personnel-filter-status"
                   value={status}
@@ -534,6 +556,8 @@ export default function PersonnelPage() {
                   <option value="Đang hoạt động">Đang hoạt động</option>
 
                   <option value="Ngừng hoạt động">Ngừng hoạt động</option>
+
+                  <option value="Tạm khóa đăng nhập">Tạm khóa đăng nhập</option>
                 </select>}
               </div>
               <button
@@ -630,7 +654,7 @@ export default function PersonnelPage() {
                       <td>
                         <span
                           className={`personnel-status ${
-                            person.status === "Ngừng hoạt động"
+                            person.status !== "Đang hoạt động"
                               ? "personnel-status-leave"
                               : "personnel-status-working"
                           }`}
@@ -653,6 +677,7 @@ export default function PersonnelPage() {
                             onClick={() => openStaffModal(person, "view")}
                             aria-label={`Xem hồ sơ ${person.name}`}
                             title="Xem hồ sơ"
+                            data-tooltip="Xem hồ sơ"
                           >
                             <Eye size={17} aria-hidden="true" />
                           </button>
@@ -662,15 +687,17 @@ export default function PersonnelPage() {
                             onClick={() => openStaffModal(person, "edit")}
                             aria-label={`Chỉnh sửa ${person.name}`}
                             title="Chỉnh sửa"
+                            data-tooltip="Chỉnh sửa"
                           >
                             <Pencil size={17} aria-hidden="true" />
                           </button>
-                          {person.roleCode !== "ADMIN" && (
+                          {(person.roleCode !== "ADMIN" || person.isLoginLocked) && (
                             <button
                               type="button"
                               className={`personnel-action-button ${person.status === "Đang hoạt động" ? "personnel-action-disable" : "personnel-action-enable"}`}
-                              aria-label={`${person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"} ${person.name}`}
-                              title={person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"}
+                              aria-label={`${person.isLoginLocked ? "Mở khóa" : person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"} ${person.name}`}
+                              title={person.isLoginLocked ? "Mở khóa đăng nhập" : person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"}
+                              data-tooltip={person.isLoginLocked ? "Mở khóa đăng nhập" : person.status === "Đang hoạt động" ? "Vô hiệu hóa tài khoản" : "Kích hoạt tài khoản"}
                               onClick={() => {
                                 if (person.status === "Đang hoạt động") setStatusActionUser(person);
                                 else handleToggleAccountStatus(person);

@@ -1,0 +1,223 @@
+.permission-page {
+  display: flex;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  color: #172033;
+  background: #f6f7fb;
+}
+
+.permission-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: calc(100% - 250px);
+  height: 100vh;
+  height: 100dvh;
+  min-width: 0;
+  min-height: 0;
+  margin-left: 250px;
+  overflow: hidden;
+  background: #f6f7fb;
+  scrollbar-gutter: stable;
+}
+
+body.sidebar-collapsed .permission-main { width: 100%; margin-left: 0; }
+
+.permission-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: clamp(16px, 1.7vw, 28px) clamp(16px, 2vw, 32px) clamp(20px, 2vw, 32px);
+}
+
+.permission-titlebar { display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
+.permission-titlebar h1 { margin: 5px 0; color: #111827; font-size: clamp(23px, 2vw, 30px); }
+.permission-titlebar p, .permission-panel-heading p { margin: 0; color: #64748b; }
+.permission-eyebrow { display: flex; align-items: center; gap: 6px; color: #6d28d9; font-size: 12px; font-weight: 800; letter-spacing: .08em; }
+.permission-primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 11px 16px; border: 0 !important; border-radius: 10px; color: white !important; background: #6d28d9 !important; font-weight: 700; cursor: pointer; }
+.permission-primary:disabled { opacity: .55; cursor: not-allowed; }
+.permission-error { display: flex; flex: none; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 11px 14px; border: 1px solid #fecaca; border-radius: 10px; color: #b91c1c; background: #fef2f2; }
+.permission-error button { border: 0; color: inherit; background: none; }
+
+.permission-stats { display: grid; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.permission-stats > div { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 13px 16px; border: 1px solid #e5e7eb; border-radius: 13px; background: white; box-shadow: 0 2px 7px #0f172a0a; }
+.permission-stats svg { box-sizing: content-box; flex: none; padding: 8px; border-radius: 10px; color: #7e22ce; background: #f3e8ff; }
+.permission-stats span { min-width: 0; color: #64748b; }
+.permission-stats strong { display: inline; margin-right: 3px; color: #111827; font-size: 20px; }
+
+.permission-workspace { display: grid; flex: 1; grid-template-columns: minmax(260px, 310px) minmax(0, 1fr); gap: 16px; min-height: 0; overflow: hidden; align-items: stretch; }
+.permission-roles, .permission-permissions { min-width: 0; min-height: 0; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; box-shadow: 0 4px 16px #0f172a0a; }
+.permission-roles { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.permission-permissions { display: flex; flex-direction: column; }
+.permission-panel-heading { flex: none; padding: 15px 18px; border-bottom: 1px solid #e5e7eb; }
+.permission-roles > .permission-panel-heading { position: sticky; z-index: 2; top: 0; background: #fff; }
+.permission-panel-heading h2 { margin: 0 0 3px; font-size: 17px; }
+.permission-panel-heading small { color: #64748b; }
+.permission-role-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid #f1f5f9; color: #334155; background: white; text-align: left; cursor: pointer; }
+.permission-role-item:hover { background: #faf7ff; }
+.permission-role-item.active { background: #f5f3ff; box-shadow: inset 3px 0 #7c3aed; }
+.permission-role-icon { display: grid; flex: none; width: 36px; height: 36px; place-items: center; border-radius: 10px; color: #64748b; background: #f1f5f9; }
+.permission-role-item.active .permission-role-icon { color: #6d28d9; background: #ede9fe; }
+.permission-role-copy { flex: 1; min-width: 0; }
+.permission-role-copy strong, .permission-role-copy code, .permission-role-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.permission-role-copy code, .permission-permission code { margin: 2px 0; color: #7c3aed; font-size: 11px; }
+.permission-role-copy small { color: #64748b; }
+
+.permission-permission-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+.permission-permission-heading > div:first-child { min-width: 0; }
+.permission-permission-heading p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.permission-role-actions { display: flex; flex: none; gap: 8px; }
+.permission-role-actions button, .permission-toolbar button, .permission-savebar > button, .permission-modal footer button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 11px; border: 1px solid #dbe1ea; border-radius: 9px; color: #334155; background: white; font-weight: 650; cursor: pointer; }
+.permission-role-actions .danger { border-color: #fecaca; color: #b91c1c; }
+.permission-toolbar { display: flex; flex: none; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #e5e7eb; background: #fbfcfe; }
+.permission-toolbar label { display: flex; flex: 1; align-items: center; gap: 8px; max-width: 430px; padding: 0 11px; border: 1px solid #dbe1ea; border-radius: 9px; color: #94a3b8; background: white; }
+.permission-toolbar input { width: 100%; min-width: 0; padding: 9px 0; border: 0; outline: 0; }
+.permission-toolbar label .permission-search-clear { display: grid; flex: none; width: 28px; height: 28px; padding: 0; place-items: center; border: 0; border-radius: 6px; color: #64748b; background: transparent; cursor: pointer; }
+.permission-toolbar label .permission-search-clear:hover { color: #6d28d9; background: #f3e8ff; }
+.permission-toolbar label .permission-search-clear:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 1px; }
+.permission-toolbar > div { display: flex; gap: 7px; }
+
+.permission-groups { display: grid; flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: start; align-items: start; gap: 12px; min-height: 0; padding: 14px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.permission-group { display: flex; align-self: start; flex-direction: column; width: 100%; min-width: 0; max-height: 380px; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 12px; }
+.permission-group > header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid #e5e7eb; background: #f8fafc; }
+.permission-group > div { min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.permission-group > header label { display: flex; align-items: center; gap: 8px; font-weight: 750; }
+.permission-group-heading { display: flex; align-items: center; min-width: 0; gap: 7px; }
+.permission-group-heading > button { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 0; border: 0; color: #172033; background: transparent; font: inherit; font-weight: 750; cursor: pointer; }
+.permission-group-heading > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.permission-group-heading > button:hover { color: #6d28d9; }
+.permission-group.collapsed { max-height: none; }
+.permission-group > header small { color: #7c3aed; font-weight: 700; }
+.permission-group input[type=checkbox] { width: 16px; height: 16px; accent-color: #7c3aed; }
+.permission-permission { display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 10px 12px; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
+.permission-permission:last-child { border-bottom: 0; }
+.permission-permission:hover { background: #fafaff; }
+.permission-permission > input { position: absolute; opacity: 0; }
+.permission-permission > span:last-child { min-width: 0; }
+.permission-checkbox { display: grid; flex: none; width: 18px; height: 18px; margin-top: 1px; place-items: center; border: 1.5px solid #cbd5e1; border-radius: 5px; color: transparent; }
+.permission-permission > input:checked + .permission-checkbox { border-color: #7c3aed; color: white; background: #7c3aed; }
+.permission-permission strong, .permission-permission code, .permission-permission small { display: block; overflow-wrap: anywhere; }
+.permission-permission strong { font-size: 13px; }
+.permission-permission small { color: #64748b; line-height: 1.35; }
+.permission-savebar { position: relative; display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid #e5e7eb; background: #fff; }
+.permission-savebar span { color: #64748b; font-size: 13px; }
+.permission-placeholder { padding: 35px; color: #64748b; text-align: center; }
+
+.permission-modal-backdrop { position: fixed; z-index: 1200; inset: 0; display: grid; padding: 18px; place-items: center; background: #0f172a80; }
+.permission-modal { box-sizing: border-box; width: min(520px, 100%); max-height: calc(100dvh - 36px); padding: 20px; overflow-y: auto; border-radius: 14px; background: white; box-shadow: 0 24px 70px #0f172a4d; }
+.permission-modal header { display: flex; justify-content: space-between; gap: 15px; margin-bottom: 18px; }
+.permission-modal h2 { margin: 0 0 4px; }
+.permission-modal header p { margin: 0; color: #64748b; }
+.permission-modal header button { border: 0; background: none; }
+.permission-modal > label { display: block; margin-top: 13px; font-weight: 650; }
+.permission-modal input, .permission-modal textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 10px 11px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; }
+.permission-modal input:focus, .permission-modal textarea:focus { border-color: #7c3aed; outline: 2px solid #ddd6fe; }
+.permission-modal footer { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; }
+.permission-modal footer .permission-primary { padding: 9px 14px; }
+.permission-modal button { cursor: pointer; }
+
+@media (min-width: 1600px) {
+  .permission-workspace { grid-template-columns: 330px minmax(0, 1fr); }
+  .permission-groups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .permission-group { max-height: 430px; }
+}
+
+/* Desktop: give the role and permission tables a full working canvas.
+   The page itself scrolls, while both tables keep their own list scrolling. */
+@media (min-width: 1200px) {
+  .permission-main { overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
+  .permission-content { flex: none; min-height: 0; overflow: visible; }
+  .permission-workspace {
+    flex: none;
+    height: auto;
+    min-height: 760px;
+    overflow: visible;
+  }
+  .permission-roles {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+    height: max-content;
+    max-height: calc(100dvh - 32px);
+  }
+  .permission-permissions {
+    align-self: start;
+    height: auto;
+    min-height: 760px;
+    overflow: visible;
+  }
+  .permission-groups {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
+  .permission-group {
+    align-self: start;
+    max-height: none;
+    overflow: visible;
+  }
+  .permission-group > div {
+    max-height: none;
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
+}
+
+@media (max-width: 1199px) and (min-width: 769px) {
+  .permission-main { overflow-x: hidden; overflow-y: auto; }
+  .permission-content { min-height: auto; overflow: visible; }
+  .permission-workspace { grid-template-columns: 1fr; overflow: visible; }
+  .permission-roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 290px; }
+  .permission-roles > .permission-panel-heading { grid-column: 1 / -1; }
+  .permission-role-item { border-right: 1px solid #f1f5f9; }
+  .permission-permissions { min-height: 620px; }
+  .permission-group { max-height: 360px; }
+}
+
+@media (max-width: 768px) {
+  .permission-page { height: auto; min-height: 100dvh; overflow: visible; }
+  .permission-main { width: 100%; height: auto; min-height: 100dvh; margin-left: 0; overflow: visible; scrollbar-gutter: auto; }
+  .permission-content { min-height: auto; padding: 18px 14px 26px; overflow: visible; }
+  .permission-workspace { grid-template-columns: 1fr; min-height: auto; overflow: visible; }
+  .permission-roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 310px; }
+  .permission-roles > .permission-panel-heading { grid-column: 1 / -1; }
+  .permission-permissions { min-height: 620px; }
+  .permission-groups { flex: none; grid-template-columns: 1fr; max-height: none; overflow: visible; }
+  .permission-group { max-height: 420px; }
+}
+
+@media (max-width: 560px) {
+  .permission-content { padding: 14px 10px 22px; }
+  .permission-titlebar { display: block; margin-bottom: 14px; }
+  .permission-titlebar .permission-primary { width: 100%; margin-top: 12px; }
+  .permission-stats { grid-template-columns: 1fr; gap: 8px; }
+  .permission-stats > div { padding: 10px 12px; }
+  .permission-roles { display: block; max-height: 330px; }
+  .permission-permission-heading, .permission-toolbar, .permission-savebar { align-items: stretch; flex-direction: column; }
+  .permission-role-actions { margin-top: 8px; }
+  .permission-role-actions button { flex: 1; justify-content: center; }
+  .permission-toolbar label { max-width: none; }
+  .permission-toolbar > div { display: grid; grid-template-columns: 1fr 1fr; }
+  .permission-toolbar button { justify-content: center; }
+  .permission-savebar .permission-primary { width: 100%; }
+  .permission-permissions { min-height: 0; }
+  .permission-modal-backdrop { align-items: end; padding: 0; }
+  .permission-modal { width: 100%; max-height: 92dvh; border-radius: 16px 16px 0 0; }
+}
+
+@media (max-width: 380px) {
+  .permission-role-actions { flex-direction: column; }
+  .permission-toolbar > div { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .permission-page *, .permission-page *::before, .permission-page *::after { scroll-behavior: auto !important; transition: none !important; }
+}

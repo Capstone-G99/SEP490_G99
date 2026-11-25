@@ -13,4 +13,5 @@ public interface IPermissionRepository
     Task<bool> ExistsByNameAsync(string permissionName, long? excludePermissionId = null, CancellationToken cancellationToken = default);
     Task<int> CountRolesAsync(long permissionId, CancellationToken cancellationToken = default);
     Task<bool> AllExistAsync(IReadOnlyCollection<long> permissionIds, CancellationToken cancellationToken = default);
+    Task AssignGroupAsync(string groupCode, IReadOnlyCollection<long> permissionIds, CancellationToken cancellationToken = default);
 }

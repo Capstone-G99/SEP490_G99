@@ -41,6 +41,8 @@ import ReturnStorage from "./pages/staff/ReturnStorage";
 import CustomerReturns from "./pages/business/CustomerReturns";
 import SparePartManagement from "./pages/admin/SparePartManagement";
 import AccessoryManagement from "./pages/admin/AccessoryManagement";
+import PermissionManagement from "./pages/admin/PermissionManagement";
+import PermissionGroupManagement from "./pages/admin/PermissionGroupManagement";
 
 function RequireAuth() {
   return hasSession() ? <Outlet /> : <Navigate to="/login" replace />;
@@ -98,6 +100,8 @@ export default function App() {
           <Route path="/personnel-management" element={<PersonnelManagement />} />
           <Route path="/user-management" element={<Navigate to="/personnel-management" replace />} />
           <Route path="/password-reset-requests" element={<PasswordResetRequests />} />
+            <Route path="/role-permissions" element={<PermissionManagement />} />
+            <Route path="/permission-groups" element={<PermissionGroupManagement />} />
           <Route path="/admin-dashboard" element={<Dashboard />} />
           <Route path="/owner/dashboard" element={<Dashboard />} />
           <Route path="/warehouse-location" element={<WarehouseLocationRedirect />} />

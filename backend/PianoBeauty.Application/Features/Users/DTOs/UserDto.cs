@@ -13,6 +13,8 @@ public class UserDto
     public string RoleCode { get; set; } = string.Empty;
     public string RoleName { get; set; } = string.Empty;
     public bool IsActive { get; set; }
+    public int FailedLoginAttempts { get; set; }
+    public DateTime? LockedUntil { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
@@ -56,6 +58,8 @@ public static class UserMappings
             RoleCode = user.Role?.RoleCode ?? string.Empty,
             RoleName = user.Role?.RoleName ?? string.Empty,
             IsActive = user.IsActive,
+            FailedLoginAttempts = user.FailedLoginAttempts,
+            LockedUntil = user.LockedUntil,
             CreatedAt = user.CreatedAt,
             UpdatedAt = user.UpdatedAt
         };

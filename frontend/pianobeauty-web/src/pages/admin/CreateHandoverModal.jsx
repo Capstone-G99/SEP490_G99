@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   AlertCircle,
-  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -33,7 +32,6 @@ import { brandService, instrumentModelService, warehouseLocationService } from '
 import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
 import accessoryService from '../../api/accessoryService';
-import { accessoriesForInstrumentCount } from '../../utils/handoverAccessories';
 import { apiErrorMessage } from '../../api/apiError';
 import { getCurrentUser } from '../../api/authService';
 import { notificationService } from '../../services/notificationService';
@@ -499,8 +497,6 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
         }
       }
     }
-    const instrumentCount = selectedItems.size + (removing ? -1 : 1);
-    setSelectedAccessories(previous => accessoriesForInstrumentCount(accessories, previous, instrumentCount));
     setSelectedItems((prev) => {
       const next = new Map(prev);
       if (next.has(instrument.instrumentId)) {
@@ -851,18 +847,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
 
                   <div className="handover-field-label">
                     <label htmlFor="handover-delivery-date">Ngày hẹn giao dự kiến</label>
-                    {isMobile ? <MobileDatePicker id="handover-delivery-date" label="Ngày hẹn giao dự kiến"
+                    <MobileDatePicker id="handover-delivery-date" label="Ngày hẹn giao dự kiến"
                       value={expectedDeliveryDate} onChange={setExpectedDeliveryDate} min={localToday()} clearLabel="Xóa ngày hẹn" />
-                      : <div className="handover-input-wrapper">
-                      <Calendar size={15} className="handover-input-icon" />
-                      <input
-                        id="handover-delivery-date"
-                        type="date"
-                        min={localToday()}
-                        value={expectedDeliveryDate}
-                        onChange={(e) => setExpectedDeliveryDate(e.target.value)}
-                      />
-                    </div>}
                   </div>
 
                   <DeliveryAddressPicker value={deliveryAddress} disabled={submitting}

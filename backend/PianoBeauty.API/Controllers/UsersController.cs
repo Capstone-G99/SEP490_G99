@@ -89,6 +89,17 @@ public sealed class UsersController : ControllerBase
             : StatusCode(result.StatusCode, Error(result.Error, "USER_ERROR"));
     }
 
+    [HttpPost("{id:long}/unlock")]
+    [PermissionAuthorize(PermissionCodes.UserManage)]
+    [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Unlock(long id, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new UnlockUserCommand(id), cancellationToken);
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, Error(result.Error, "USER_ERROR"));
+    }
+
     [HttpPost("{id:long}/roles")]
     [PermissionAuthorize(PermissionCodes.UserManage)]
     [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]

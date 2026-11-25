@@ -26,6 +26,11 @@ public sealed class DeleteRoleCommandHandler : IRequestHandler<DeleteRoleCommand
             return Result.Failure("Không tìm thấy role", 404);
         }
 
+        if (string.Equals(role.RoleCode, "ADMIN", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Failure("Không thể xóa vai trò quản trị viên", 409);
+        }
+
         var userCount = await _roleRepository.CountUsersAsync(request.Id, cancellationToken);
         if (userCount > 0)
         {

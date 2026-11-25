@@ -27,11 +27,9 @@ public static class DevelopmentDataSeeder
     [
         new("ADMIN", "Administrator", "Development administrator role"),
         new("BUSINESS_OWNER", "Owner", "Business owner and warehouse management"),
-        new("ACCOUNTANT", "Accountant", "Cash, payroll and financial reports"),
         new("WAREHOUSE_STAFF", "Warehouse Staff", "Development warehouse staff role"),
         new("REPAIR_TECHNICIAN", "Repair Technician", "Development repair technician role"),
-        new("SALE_STAFF", "Sale Staff", "Sales staff creating order handovers"),
-        new("STAFF", "Staff", "Legacy development role from KAN-25")
+        new("SALE_STAFF", "Sale Staff", "Sales staff creating order handovers")
     ];
 
     private static readonly SeedPermission[] Permissions =
@@ -49,7 +47,9 @@ public static class DevelopmentDataSeeder
         new(PermissionCodes.UserManage, "Manage users", "Create, update, deactivate and assign roles to users"),
         new(PermissionCodes.RoleManage, "Manage roles", "Create, update and delete roles and their permissions"),
         new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions"),
-        new(PermissionCodes.SparePartNoteManage, "Manage spare-part notes", "Create, update, delete and convert Spare Part notes into purchase proposals")
+        new(PermissionCodes.SparePartNoteManage, "Manage spare-part notes", "Create, update, delete and convert Spare Part notes into purchase proposals"),
+        new(PermissionCodes.SalesContractRead, "Xem hợp đồng mua bán", "Xem danh sách và chi tiết Sales Contract"),
+        new(PermissionCodes.SalesContractManage, "Quản lý hợp đồng mua bán", "Tạo, cập nhật và xóa Sales Contract")
     ];
 
     private static readonly IReadOnlyDictionary<string, string[]> RolePermissionMatrix =
@@ -89,7 +89,6 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.RoleManage,
                 PermissionCodes.PermissionManage
             ],
-            ["ACCOUNTANT"] = [PermissionCodes.InventoryRead, PermissionCodes.MasterDataRead],
             ["SALE_STAFF"] = [PermissionCodes.MasterDataRead, PermissionCodes.InventoryRead],
             ["WAREHOUSE_STAFF"] =
             [
@@ -111,17 +110,6 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.RepairWrite,
                 PermissionCodes.RepairComplete
             ],
-            ["STAFF"] =
-            [
-                PermissionCodes.MasterDataRead,
-                PermissionCodes.InventoryRead,
-                PermissionCodes.InventoryWrite,
-                PermissionCodes.InspectionRead,
-                PermissionCodes.InspectionWrite,
-                PermissionCodes.RepairRead,
-                PermissionCodes.RepairWrite,
-                PermissionCodes.RepairComplete
-            ]
         };
 
     public static async Task SeedAsync(IServiceProvider services, CancellationToken cancellationToken = default)
@@ -411,6 +399,383 @@ public static class DevelopmentDataSeeder
             );
             await dbContext.SaveChangesAsync(cancellationToken);
         }
+
+        await SeedWorkflowDemoDataAsync(dbContext, cancellationToken);
+    }
+
+    private static async Task SeedWorkflowDemoDataAsync(
+        PianoBeautyDbContext dbContext,
+        CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var admin = await dbContext.Users.SingleAsync(
+            user => user.Email == AdminEmail,
+            cancellationToken);
+
+        // Remove the previous piano-only DEMO dataset and its seeded workflow rows.
+        // Accessories and spare parts are intentionally preserved.
+        var demoInstrumentIds = await dbContext.Instruments
+            .Where(item => item.InventoryNumber.StartsWith("DEMO-"))
+            .Select(item => item.InstrumentId)
+            .ToListAsync(cancellationToken);
+        if (demoInstrumentIds.Count > 0)
+        {
+            var demoOutboundItemIds = await dbContext.OutboundOrderItems
+                .Where(item => demoInstrumentIds.Contains(item.InstrumentId))
+                .Select(item => item.OutboundOrderItemId)
+                .ToListAsync(cancellationToken);
+            var demoRepairIds = await dbContext.RepairOrders
+                .Where(item => demoInstrumentIds.Contains(item.InstrumentId))
+                .Select(item => item.RepairOrderId)
+                .ToListAsync(cancellationToken);
+            var demoRepairDetailIds = await dbContext.RepairDetails
+                .Where(item => demoRepairIds.Contains(item.RepairOrderId))
+                .Select(item => item.RepairDetailId)
+                .ToListAsync(cancellationToken);
+
+            await dbContext.CustomerReturns
+                .Where(item => demoOutboundItemIds.Contains(item.OutboundOrderItemId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await dbContext.RepairParts
+                .Where(item => demoRepairDetailIds.Contains(item.RepairDetailId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await dbContext.RepairDetails
+                .Where(item => demoRepairIds.Contains(item.RepairOrderId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await dbContext.RepairOrders
+                .Where(item => demoInstrumentIds.Contains(item.InstrumentId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await dbContext.OutboundOrderItems
+                .Where(item => demoInstrumentIds.Contains(item.InstrumentId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await dbContext.InstrumentSellingPriceOverrides
+                .Where(item => demoInstrumentIds.Contains(item.InstrumentId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await dbContext.Instruments
+                .Where(item => demoInstrumentIds.Contains(item.InstrumentId))
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+        await dbContext.OutboundOrders
+            .Where(item => item.OrderCode.StartsWith("DEMO-"))
+            .ExecuteDeleteAsync(cancellationToken);
+
+        var legacyConditionIds = await dbContext.Instruments
+            .Where(item => item.InventoryNumber.StartsWith("PB-YAMAHA-U3-"))
+            .Select(item => item.InstrumentId)
+            .ToListAsync(cancellationToken);
+        if (legacyConditionIds.Count > 0)
+        {
+            await dbContext.InstrumentSellingPriceOverrides
+                .Where(item => legacyConditionIds.Contains(item.InstrumentId))
+                .ExecuteDeleteAsync(cancellationToken);
+            await dbContext.Instruments
+                .Where(item => legacyConditionIds.Contains(item.InstrumentId))
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+
+        var uprightType = await dbContext.InstrumentTypes
+            .SingleAsync(type => type.TypeName == "Upright Piano", cancellationToken);
+        var brands = await dbContext.Brands.ToListAsync(cancellationToken);
+
+        async Task<Brand> GetOrCreateBrandAsync(string brandName)
+        {
+            var existing = brands.FirstOrDefault(item =>
+                string.Equals(item.BrandName, brandName, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
+                return existing;
+
+            existing = new Brand
+            {
+                BrandName = brandName,
+                Description = $"Thương hiệu piano {brandName}",
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            dbContext.Brands.Add(existing);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            brands.Add(existing);
+            return existing;
+        }
+
+        async Task<InstrumentModel> GetOrCreateModelAsync(string brandName, string modelName, string description)
+        {
+            var brand = await GetOrCreateBrandAsync(brandName);
+            var existing = await dbContext.InstrumentModels.SingleOrDefaultAsync(
+                item => item.BrandId == brand.BrandId && item.ModelName == modelName,
+                cancellationToken);
+            if (existing is not null)
+                return existing;
+
+            existing = new InstrumentModel
+            {
+                BrandId = brand.BrandId,
+                InstrumentTypeId = uprightType.InstrumentTypeId,
+                ModelName = modelName,
+                Description = description,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            dbContext.InstrumentModels.Add(existing);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return existing;
+        }
+
+        var oldU3Model = await dbContext.InstrumentModels.SingleOrDefaultAsync(
+            item => item.ModelName == "U3 Standard", cancellationToken);
+        if (oldU3Model is not null)
+        {
+            oldU3Model.ModelName = "U3";
+            oldU3Model.InstrumentTypeId = uprightType.InstrumentTypeId;
+            oldU3Model.Description = "Yamaha U3 Upright Piano";
+            oldU3Model.UpdatedAt = now;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        var pianoModels = new[]
+        {
+            await GetOrCreateModelAsync("Yamaha", "U3", "Yamaha U3 Upright Piano"),
+            await GetOrCreateModelAsync("Yamaha", "U1", "Yamaha U1 Upright Piano"),
+            await GetOrCreateModelAsync("Kawai", "K-300", "Kawai K-300 Upright Piano"),
+            await GetOrCreateModelAsync("Kawai", "K-500", "Kawai K-500 Upright Piano"),
+            await GetOrCreateModelAsync("Steinway & Sons", "K-132", "Steinway & Sons K-132 Upright Piano")
+        };
+        await dbContext.InstrumentModels
+            .Where(item => item.ModelName == "Demo Workflow Piano"
+                && !dbContext.Instruments.Any(instrument => instrument.ModelId == item.ModelId))
+            .ExecuteDeleteAsync(cancellationToken);
+
+        async Task<WarehouseLocation> GetOrCreateLocationAsync(
+            string code,
+            string name,
+            string locationType = "INSTRUMENT",
+            string zone = "Kho đàn Upright")
+        {
+            var location = await dbContext.WarehouseLocations.SingleOrDefaultAsync(
+                item => item.LocationCode == code,
+                cancellationToken);
+            if (location is not null)
+            {
+                return location;
+            }
+
+            location = new WarehouseLocation
+            {
+                LocationCode = code,
+                LocationName = name,
+                LocationType = locationType,
+                Zone = zone,
+                IsActive = true
+            };
+            dbContext.WarehouseLocations.Add(location);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return location;
+        }
+
+        async Task<Instrument> GetOrCreateInstrumentAsync(
+            string inventoryNumber,
+            string serialNumber,
+            string condition,
+            string status,
+            WarehouseLocation? location,
+            decimal purchasePrice,
+            InstrumentModel instrumentModel,
+            int year,
+            string origin)
+        {
+            var instrument = await dbContext.Instruments.SingleOrDefaultAsync(
+                item => item.InventoryNumber == inventoryNumber,
+                cancellationToken);
+            if (instrument is not null)
+            {
+                instrument.InstrumentTypeId = instrumentModel.InstrumentTypeId;
+                instrument.ModelId = instrumentModel.ModelId;
+                instrument.SerialNumber = serialNumber;
+                instrument.Year = year;
+                instrument.Origin = origin;
+                instrument.UpdatedAt = now;
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return instrument;
+            }
+
+            instrument = new Instrument
+            {
+                InventoryNumber = inventoryNumber,
+                InstrumentTypeId = instrumentModel.InstrumentTypeId,
+                ModelId = instrumentModel.ModelId,
+                SerialNumber = serialNumber,
+                Year = year,
+                Origin = origin,
+                Condition = condition,
+                PurchasePrice = purchasePrice,
+                CurrentCostPrice = purchasePrice,
+                CostBasisAdjustment = 0,
+                ReceivedAt = now.AddMonths(-6),
+                Status = status,
+                LocationId = location?.LocationId,
+                Notes = condition switch
+                {
+                    "New" => "Đàn mới nguyên trạng, đã kiểm tra trước khi nhập kho",
+                    "Used" => "Đàn đã qua sử dụng, ngoại hình và bộ máy còn tốt",
+                    "Repaired" => "Đàn đã bảo dưỡng, căn chỉnh và hoàn thiện sửa chữa",
+                    _ => "Đàn hư hỏng nặng, chờ xử lý thanh lý"
+                },
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            dbContext.Instruments.Add(instrument);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return instrument;
+        }
+
+        var conditionGroups = new[]
+        {
+            new { Code = "NEW", Condition = "New", Status = "Available", Count = 50, BasePrice = 78_000_000m, BaseSale = 98_000_000m, StartYear = 2022, YearSpan = 5, SerialOffset = 100_000, Zone = "Khu đàn mới" },
+            new { Code = "USED", Condition = "Used", Status = "Available", Count = 50, BasePrice = 38_000_000m, BaseSale = 55_000_000m, StartYear = 2005, YearSpan = 18, SerialOffset = 200_000, Zone = "Khu đàn đã qua sử dụng" },
+            new { Code = "REPAIRED", Condition = "Repaired", Status = "Repaired", Count = 50, BasePrice = 45_000_000m, BaseSale = 66_000_000m, StartYear = 1995, YearSpan = 26, SerialOffset = 300_000, Zone = "Khu đàn đã sửa chữa" },
+            new { Code = "UNREPAIRABLE", Condition = "Unrepairable", Status = "PendingDisposal", Count = 20, BasePrice = 18_000_000m, BaseSale = 0m, StartYear = 1980, YearSpan = 31, SerialOffset = 400_000, Zone = "Khu chờ thanh lý" }
+        };
+        foreach (var group in conditionGroups)
+        {
+            for (var index = 1; index <= group.Count; index++)
+            {
+                var instrumentModel = pianoModels[(index - 1) % pianoModels.Length];
+                var modelCode = instrumentModel.ModelName.Replace("-", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
+                var inventoryNumber = $"PB-{group.Code}-{index:000}";
+                var productionYear = group.StartYear + index % group.YearSpan;
+                var serialNumber = $"{modelCode}{productionYear:D4}{group.SerialOffset + index:000000}";
+                var locationCode = $"INS-{group.Code[..Math.Min(group.Code.Length, 4)]}-{index:000}";
+                var location = await GetOrCreateLocationAsync(
+                    locationCode,
+                    $"Vị trí {group.Zone.ToLowerInvariant()} {index:000}",
+                    zone: group.Zone);
+                var purchasePrice = group.BasePrice + (index % 10) * 1_250_000m;
+                var instrument = await GetOrCreateInstrumentAsync(
+                    inventoryNumber,
+                    serialNumber,
+                    group.Condition,
+                    group.Status,
+                    location,
+                    purchasePrice,
+                    instrumentModel,
+                    productionYear,
+                    "Japan");
+                if (group.Condition != "Unrepairable"
+                    && !await dbContext.InstrumentSellingPriceOverrides.AnyAsync(
+                        price => price.InstrumentId == instrument.InstrumentId,
+                        cancellationToken))
+                {
+                    dbContext.InstrumentSellingPriceOverrides.Add(new InstrumentSellingPriceOverride
+                    {
+                        InstrumentId = instrument.InstrumentId,
+                        SellingPrice = group.BaseSale + (index % 10) * 1_500_000m,
+                        ConfiguredBy = admin.UserId,
+                        UpdatedAt = now
+                    });
+                }
+            }
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await dbContext.WarehouseLocations
+            .Where(item => item.LocationType == "INSTRUMENT"
+                && item.LocationCode.StartsWith("DEMO-")
+                && !dbContext.Instruments.Any(instrument => instrument.LocationId == item.LocationId))
+            .ExecuteDeleteAsync(cancellationToken);
+
+        var accessoryLocation = await GetOrCreateLocationAsync(
+            "DEMO-ACC-01", "Kệ phụ kiện demo", "ACCESSORY", "Khu phụ kiện demo");
+        var accessorySeeds = new[]
+        {
+            new { Code = "DEMO-ACC-BENCH", Name = "Ghế đàn piano tăng chỉnh", Category = "Ghế đàn", Brand = "Yamaha", Unit = "Cái", Stock = 12, Purchase = 1_200_000m, Sale = 1_850_000m },
+            new { Code = "DEMO-ACC-COVER-U", Name = "Khăn phủ đàn Upright", Category = "Bảo quản", Brand = "PianoBeauty", Unit = "Cái", Stock = 20, Purchase = 350_000m, Sale = 650_000m },
+            new { Code = "DEMO-ACC-COVER-G", Name = "Khăn phủ đàn Grand", Category = "Bảo quản", Brand = "PianoBeauty", Unit = "Cái", Stock = 8, Purchase = 700_000m, Sale = 1_200_000m },
+            new { Code = "DEMO-ACC-METRONOME", Name = "Máy đập nhịp cơ", Category = "Luyện tập", Brand = "Nikko", Unit = "Cái", Stock = 15, Purchase = 650_000m, Sale = 1_050_000m },
+            new { Code = "DEMO-ACC-HEATER", Name = "Ống sấy chống ẩm piano", Category = "Bảo quản", Brand = "Dampp-Chaser", Unit = "Cái", Stock = 18, Purchase = 450_000m, Sale = 850_000m },
+            new { Code = "DEMO-ACC-CASTER", Name = "Chén kê chân đàn", Category = "Kê đàn", Brand = "PianoBeauty", Unit = "Bộ", Stock = 25, Purchase = 280_000m, Sale = 500_000m },
+            new { Code = "DEMO-ACC-HEADPHONE", Name = "Tai nghe piano điện", Category = "Âm thanh", Brand = "Roland", Unit = "Cái", Stock = 10, Purchase = 900_000m, Sale = 1_450_000m },
+            new { Code = "DEMO-ACC-PEDAL", Name = "Bộ pedal piano điện ba chân", Category = "Pedal", Brand = "Yamaha", Unit = "Bộ", Stock = 7, Purchase = 1_300_000m, Sale = 2_100_000m }
+        };
+        foreach (var seed in accessorySeeds)
+        {
+            if (await dbContext.Accessories.AnyAsync(item => item.AccessoryCode == seed.Code, cancellationToken))
+                continue;
+            dbContext.Accessories.Add(new Accessory
+            {
+                AccessoryCode = seed.Code,
+                AccessoryName = seed.Name,
+                Category = seed.Category,
+                Brand = seed.Brand,
+                Unit = seed.Unit,
+                StockQuantity = seed.Stock,
+                PurchasePrice = seed.Purchase,
+                UnitPrice = seed.Sale,
+                LocationId = accessoryLocation.LocationId,
+                Notes = "Phụ kiện demo để kiểm thử xuất kho",
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var sparePartLocation = await GetOrCreateLocationAsync(
+            "DEMO-SP-01", "Kệ linh kiện demo", "SPARE_PART", "Khu linh kiện demo");
+        var sparePartSeeds = new[]
+        {
+            new { Code = "DEMO-SP-STRING-BASS", Name = "Dây đàn bass piano", Category = "Dây đàn", Unit = "Sợi", Stock = 30, Min = 8, Cost = 420_000m },
+            new { Code = "DEMO-SP-STRING-TREBLE", Name = "Dây đàn treble piano", Category = "Dây đàn", Unit = "Sợi", Stock = 60, Min = 15, Cost = 180_000m },
+            new { Code = "DEMO-SP-HAMMER", Name = "Búa đàn piano", Category = "Bộ máy", Unit = "Cái", Stock = 88, Min = 20, Cost = 95_000m },
+            new { Code = "DEMO-SP-KEY-WHITE", Name = "Phím trắng piano", Category = "Bàn phím", Unit = "Cái", Stock = 40, Min = 10, Cost = 140_000m },
+            new { Code = "DEMO-SP-KEY-BLACK", Name = "Phím đen piano", Category = "Bàn phím", Unit = "Cái", Stock = 25, Min = 8, Cost = 125_000m },
+            new { Code = "DEMO-SP-DAMPER", Name = "Nỉ chặn âm", Category = "Bộ máy", Unit = "Cái", Stock = 70, Min = 15, Cost = 55_000m },
+            new { Code = "DEMO-SP-FELT", Name = "Nỉ búa đàn", Category = "Búa đàn", Unit = "Bộ", Stock = 12, Min = 5, Cost = 1_800_000m },
+            new { Code = "DEMO-SP-PEDAL", Name = "Cụm pedal cơ piano", Category = "Pedal", Unit = "Bộ", Stock = 9, Min = 3, Cost = 2_400_000m },
+            new { Code = "DEMO-SP-PIN", Name = "Chốt lên dây piano", Category = "Khung dây", Unit = "Cái", Stock = 120, Min = 30, Cost = 38_000m },
+            new { Code = "DEMO-SP-ACTION-SPRING", Name = "Lò xo bộ máy piano", Category = "Bộ máy", Unit = "Cái", Stock = 100, Min = 25, Cost = 22_000m }
+        };
+        foreach (var seed in sparePartSeeds)
+        {
+            var part = await dbContext.SpareParts.SingleOrDefaultAsync(
+                item => item.PartCode == seed.Code,
+                cancellationToken);
+            if (part is null)
+            {
+                part = new SparePart
+                {
+                    PartCode = seed.Code,
+                    PartName = seed.Name,
+                    Description = "Linh kiện thay thế demo để kiểm thử sửa chữa",
+                    Category = seed.Category,
+                    Unit = seed.Unit,
+                    StockQuantity = seed.Stock,
+                    MinStockThreshold = seed.Min,
+                    UnitPrice = seed.Cost,
+                    LocationId = sparePartLocation.LocationId,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                dbContext.SpareParts.Add(part);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            if (!await dbContext.SparePartLots.AnyAsync(
+                    lot => lot.SparePartId == part.SparePartId && lot.ContainerName == $"BOX-{seed.Code}",
+                    cancellationToken))
+            {
+                dbContext.SparePartLots.Add(new SparePartLot
+                {
+                    SparePartId = part.SparePartId,
+                    ContainerName = $"BOX-{seed.Code}",
+                    UnitCost = seed.Cost,
+                    ReceivedQuantity = seed.Stock,
+                    RemainingQuantity = seed.Stock,
+                    LocationId = sparePartLocation.LocationId,
+                    ReceivedAt = now.AddDays(-30)
+                });
+            }
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private static async Task<Role> GetOrCreateRoleAsync(

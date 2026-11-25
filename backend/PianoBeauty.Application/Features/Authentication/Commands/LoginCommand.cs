@@ -50,7 +50,7 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, Result<L
         if (user.LockedUntil.HasValue && user.LockedUntil.Value > now)
         {
             return Result<LoginResponseDto>.Failure(
-                "Tài khoản đang bị khóa. Vui lòng thử lại sau", 429);
+                "Tài khoản đang tạm khóa do nhập sai mật khẩu 5 lần. Vui lòng thử lại sau 30 phút hoặc liên hệ quản trị viên để được mở khóa.", 429);
         }
 
         if (user.LockedUntil.HasValue && user.LockedUntil.Value <= now)
@@ -69,7 +69,7 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, Result<L
                 await _userRepository.UpdateAsync(user, cancellationToken);
 
                 return Result<LoginResponseDto>.Failure(
-                    "Tài khoản đã bị khóa do đăng nhập sai quá số lần cho phép", 429);
+                    "Bạn đã nhập sai mật khẩu 5 lần. Tài khoản tạm khóa trong 30 phút; sau thời gian này bạn có thể đăng nhập lại hoặc liên hệ quản trị viên để được mở khóa sớm.", 429);
             }
 
             await _userRepository.UpdateAsync(user, cancellationToken);
@@ -95,7 +95,11 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, Result<L
                 Username = user.Username,
                 Email = user.Email,
                 FullName = user.FullName,
-                Role = user.Role.RoleCode
+                Role = user.Role.RoleCode,
+                Permissions = user.Role.RolePermissions
+                    .Select(item => item.Permission.PermissionCode)
+                    .OrderBy(code => code)
+                    .ToList()
             }
         });
     }

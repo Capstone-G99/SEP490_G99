@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { getCurrentUser, logout } from "../../api/authService";
+import { AUTH_USER_CHANGED_EVENT } from "../../api/authStorage";
 import inventoryAuditService, {
   isAuditTaskAssignedToUser,
 } from "../../api/inventoryAuditService";
@@ -29,6 +30,7 @@ import {
   Truck,
   Building2,
   ArrowLeftRight,
+  ShieldCheck,
 } from "lucide-react";
 
 import "./Sidebar.css";
@@ -99,6 +101,8 @@ const staffInventoryAuditChildren = [
 
 const userManagementChildren = [
   { label: "Danh sách người dùng", path: "/personnel-management" },
+  { label: "Vai trò và phân quyền", path: "/role-permissions", icon: ShieldCheck },
+  { label: "Quyền trong nhóm", path: "/permission-groups", icon: ShieldCheck },
   { label: "Yêu cầu đặt lại mật khẩu", path: "/password-reset-requests" },
 ];
 
@@ -114,6 +118,20 @@ const adminUserManagementItem = {
   defaultPath: "/personnel-management",
   icon: Users,
   children: userManagementChildren,
+};
+
+const adminInboundManagementItem = {
+  label: "Quản lý nhập hàng",
+  path: "/supplier-batch-management",
+  defaultPath: "/supplier-batch-management?tab=contracts",
+  icon: Package,
+  children: [
+    {
+      label: "Sales Contract",
+      path: "/supplier-batch-management?tab=contracts",
+      requiredPermission: "sales-contract.read",
+    },
+  ],
 };
 
 const ownerWarehouseManagementItem = {
@@ -176,7 +194,7 @@ const menuByRole = {
   ],
 
   // Admin quản trị hệ thống: Quản lý người dùng DÀNH CHO ADMIN
-  ADMIN: [adminUserManagementItem],
+  ADMIN: [adminUserManagementItem, adminInboundManagementItem],
 
   // Manager quản lý nghiệp vụ kho: KHÔNG có quyền truy cập các danh mục quản lý của Owner/Admin
   MANAGER: [arrangementManagementItem],
@@ -240,9 +258,19 @@ menuByRole.SALE_STAFF = [
 function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
-  const user = getCurrentUser();
+  const [user, setUser] = useState(() => getCurrentUser());
   const role = (user?.roleCode || user?.role || "").trim().toUpperCase();
   const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(role);
+
+  useEffect(() => {
+    const syncUser = event => setUser(event.type === AUTH_USER_CHANGED_EVENT ? event.detail : getCurrentUser());
+    window.addEventListener(AUTH_USER_CHANGED_EVENT, syncUser);
+    window.addEventListener("storage", syncUser);
+    return () => {
+      window.removeEventListener(AUTH_USER_CHANGED_EVENT, syncUser);
+      window.removeEventListener("storage", syncUser);
+    };
+  }, []);
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
     if (typeof window !== "undefined" && window.innerWidth <= 768) return true;
@@ -862,7 +890,16 @@ function Sidebar() {
   // Menu dành cho user hiện tại
 
   // Nếu role không hợp lệ thì không hiển thị menu
-  const menuItems = menuByRole[role] || [];
+  const grantedPermissions = new Set(user?.permissions || []);
+  const filterMenuByPermissions = (items) => items.flatMap((item) => {
+    if (item.requiredPermission && !grantedPermissions.has(item.requiredPermission)) return [];
+    if (!item.children?.length) return [item];
+    const children = item.children.filter(
+      (child) => !child.requiredPermission || grantedPermissions.has(child.requiredPermission),
+    );
+    return children.length ? [{ ...item, children }] : [];
+  });
+  const menuItems = filterMenuByPermissions(menuByRole[role] || []);
 
   const handleLogout = () => {
     logout();
