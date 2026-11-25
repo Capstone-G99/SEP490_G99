@@ -488,9 +488,13 @@ export default function RepairTaskStaff() {
     try {
       await businessPut(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}`, {
         revision: selectedOnSiteTask.revision,
+        returnLocationId: reportData.returnLocationId || null,
         onSiteRepair: JSON.stringify(reportData)
       });
-      await modal.alert("Đã lưu và duyệt kết quả sửa chữa tận nơi thành công (Mặc định tự động phê duyệt)!", "Thành công", { variant: "success" });
+      const storedByTechnician = reportData.repairResult === 'Unrepairable';
+      await modal.alert(storedByTechnician
+        ? "Đã xác nhận đàn không thể sửa chữa và nhập đàn về khu vực thanh lý. Không cần Owner giao việc cất kho."
+        : "Đã lưu và duyệt kết quả sửa chữa tận nơi thành công (Mặc định tự động phê duyệt)!", "Thành công", { variant: "success" });
       setShowOnSiteReportModal(false);
       await loadOnSiteTasks();
       return true;
@@ -2802,6 +2806,7 @@ export default function RepairTaskStaff() {
               onSubmit={handleReportOnSiteSubmit}
               onSiteRepair={selectedOnSiteTask.parsedRepair}
               spareParts={sparePartsDb}
+              locations={warehouseLocations}
               order={selectedOnSiteTask}
             />
           )}

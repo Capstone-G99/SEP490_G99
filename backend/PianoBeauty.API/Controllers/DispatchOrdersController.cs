@@ -829,6 +829,12 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                     repairData.Remove("staffId"); repairData.Remove("staffName"); repairData.Remove("assignedAt");
                     repairData["requestedAt"] = DateTime.UtcNow; repairData["requestedByUserId"] = actor.UserId.Value;
                 }
+                else if (repairData["status"]?.ToString() == "Approved" && oldRepair?["status"]?.ToString() == "Assigned")
+                {
+                    if (!new[] { "REPAIR_TECHNICIAN", "TECHNICIAN" }.Any(User.IsInRole)
+                        || oldRepair["staffId"]?.ToString() != actor.UserId.Value.ToString())
+                    { failure = Forbid(); return; }
+                }
                 else if (oldRepair?["instrumentIds"] is JsonArray originalSelection)
                 {
                     if (repairData["instrumentIds"] is JsonArray changedSelection
@@ -843,9 +849,26 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             var previousOnsite = DispatchOrderCompletionPolicy.ReadSection(order.WorkflowData, "ON_SITE_REPAIR");
             var reviewedOnsite = onSiteRepairUpdate == null ? null
                 : DispatchOrderCompletionPolicy.ReadSection($"[ON_SITE_REPAIR:{onSiteRepairUpdate}:ON_SITE_REPAIR]", "ON_SITE_REPAIR");
+            var technicianStoresFailedOnsiteRepair = input.OnSiteRepair != null
+                && new[] { "REPAIR_TECHNICIAN", "TECHNICIAN" }.Any(User.IsInRole)
+                && previousOnsite?["status"]?.ToString() == "Assigned"
+                && previousOnsite["staffId"]?.ToString() == actor.UserId.Value.ToString()
+                && reviewedOnsite?["status"]?.ToString() == "Approved"
+                && reviewedOnsite["repairResult"]?.ToString() == "Unrepairable";
+            if (technicianStoresFailedOnsiteRepair)
+            {
+                // The assigned technician has the piano physically with them after the
+                // failed on-site repair, so completing their report also receives it.
+                // No separate Owner assignment/approval is required for warehouse storage.
+                nextStatus = "Returned";
+                var technicianLocation = await db.WarehouseLocations.AsNoTracking()
+                    .SingleOrDefaultAsync(location => location.LocationId == input.ReturnLocationId, ct);
+                if (technicianLocation == null || !technicianLocation.IsActive || !IsLiquidationLocation(technicianLocation))
+                { failure = BadRequest("KTV phải chọn vị trí đàn đang hoạt động trong khu thanh lý để cất đàn."); return; }
+            }
             var approvedOnsiteFailure = input.OnSiteRepair != null
-                && new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(User.IsInRole)
-                && previousOnsite?["status"]?.ToString() == "Reported" && previousOnsite["repairResult"]?.ToString() == "Unrepairable"
+                && (technicianStoresFailedOnsiteRepair || new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(User.IsInRole))
+                && previousOnsite?["status"]?.ToString() is "Assigned" or "Reported"
                 && reviewedOnsite?["status"]?.ToString() == "Approved" && reviewedOnsite["repairResult"]?.ToString() == "Unrepairable";
             if (nextStatus == "Returned" && dispatch.Status is "Delivering" or "Returning" && !input.ReceiveIntoLiquidation
                 && !approvedOnsiteFailure && returning.Any(i => InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) == "New"))
@@ -1077,7 +1100,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 var isDirectRepairable = directReturnJson?.Contains("\"isRepairable\":true") == true
                     || directReturnJson?.Contains("\"isRepairable\": true") == true;
 
-                var isUnrepairable = input.ReceiveIntoLiquidation || isDirectReturnMismatch
+                var isUnrepairable = input.ReceiveIntoLiquidation || isDirectReturnMismatch || approvedOnsiteFailure
                     || (!isDirectRepairable && (string.Equals(input.ReturnCondition, "Unrepairable", StringComparison.OrdinalIgnoreCase)
                     || input.OnSiteRepair?.Contains("\"status\":\"Unrepairable\"") == true
                     || ExtractSection(order.WorkflowData, "ON_SITE_REPAIR")?.Contains("\"status\":\"Unrepairable\"") == true));
