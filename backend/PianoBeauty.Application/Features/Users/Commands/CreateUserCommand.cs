@@ -90,6 +90,8 @@ public sealed class CreateUserCommandValidator : AbstractValidator<CreateUserCom
             .MaximumLength(255).WithMessage("Họ tên không được vượt quá 255 ký tự");
 
         RuleFor(request => request.Dto.Phone)
+            .NotEmpty().WithMessage("Số điện thoại không được để trống")
+            .Matches(@"^(?:\+84|84|0)\d{9}$").WithMessage("Số điện thoại không hợp lệ. Vui lòng nhập 0xxxxxxxxx, 84xxxxxxxxx hoặc +84xxxxxxxxx")
             .MaximumLength(30).WithMessage("Số điện thoại không được vượt quá 30 ký tự");
 
         RuleFor(request => request.Dto.RoleId)

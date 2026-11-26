@@ -1,7 +1,7 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useEffect, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
+import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowLeft, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
 import BusinessLayout from './BusinessLayout';
 import MobileSelect from '../../components/common/MobileSelect';
 import { currentRole, useBusinessLoad } from './businessHooks';
@@ -206,6 +206,12 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     { label: 'Chờ cất hàng', value: orders.filter(order => requestsFor(order).some(row => getStage(row.request, row.type) === 'storage')).length, filter: 'storage', icon: PackageCheck, tone: 'green' },
   ];
   const content = <>
+    {selectedOrderId && !embedded && <Link
+      className="after-sales-back-link"
+      to={staff ? '/outbound-orders?tab=tasks' : '/after-sales'}
+    >
+      <ArrowLeft size={17} aria-hidden="true" /> Quay lại trang danh sách
+    </Link>}
     <div className="after-sales-intro"><span className="after-sales-eyebrow">QUẢN LÝ SAU BÁN HÀNG</span>
       <p>{staff ? 'Theo dõi kết quả sửa chữa và xác nhận vị trí cất cho các đơn hàng hoàn được giao.' : 'Tiếp nhận yêu cầu, phân công người phụ trách và theo dõi kết quả xử lý tập trung.'}</p>
     </div>

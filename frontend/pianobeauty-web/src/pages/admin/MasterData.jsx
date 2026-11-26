@@ -89,7 +89,7 @@ export default function MasterData() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setPageSize] = useState(10);
+  const [itemsPerPage, setPageSize] = useState(12);
 
   // Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -372,6 +372,8 @@ export default function MasterData() {
           await brandService.create(payload);
         }
       } else {
+        const selectedBrand = brands.find((brand) => Number(brand.brandId) === Number(form.brandId));
+        const selectedType = types.find((type) => Number(type.instrumentTypeId) === Number(form.instrumentTypeId));
         const nameExists = models.find(
           (m) => m.modelName.toLowerCase() === inputName.toLowerCase()
             && Number(m.brandId) === Number(form.brandId)
@@ -381,6 +383,9 @@ export default function MasterData() {
 
         if (!form.brandId || !form.instrumentTypeId) {
           throw new Error("Vui lòng chọn đầy đủ Thương hiệu và Phân loại nhạc cụ.");
+        }
+        if (!selectedBrand || !selectedType || selectedBrand.isActive === false || selectedType.isActive === false) {
+          throw new Error("Không thể chọn Thương hiệu hoặc Phân loại nhạc cụ đã tạm ngưng.");
         }
         const payload = {
           modelName: inputName,
@@ -904,7 +909,7 @@ export default function MasterData() {
                       value={form.brandId}
                       onChange={(brandId) => setForm((current) => ({ ...current, brandId }))}
                       disabled={isSaving}
-                      options={brands.map((brand) => ({ value: brand.brandId, label: brand.brandName }))}
+                      options={brands.filter((brand) => brand.isActive !== false).map((brand) => ({ value: brand.brandId, label: brand.brandName }))}
                     />
                   </div>
 
@@ -918,7 +923,7 @@ export default function MasterData() {
                       value={form.instrumentTypeId}
                       onChange={(instrumentTypeId) => setForm((current) => ({ ...current, instrumentTypeId }))}
                       disabled={isSaving}
-                      options={types.map((type) => ({ value: type.instrumentTypeId, label: type.typeName }))}
+                      options={types.filter((type) => type.isActive !== false).map((type) => ({ value: type.instrumentTypeId, label: type.typeName }))}
                     />
                   </div>
                 </div>

@@ -74,6 +74,9 @@ public sealed class GetOutboundOrdersQueryHandler
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct()
             .ToList(),
+        RequiresTechnician = order.Items
+            .Where(IsActiveItem)
+            .Any(item => InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) != "New"),
         RestockPendingCount = order.Items.Count(item =>
             string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
             || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
@@ -274,6 +277,10 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct()
                 .ToList(),
+            RequiresTechnician = order.Items
+                .Where(item => !item.ReplacedByItemId.HasValue
+                    && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
+                .Any(item => InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) != "New"),
             RestockPendingCount = order.Items.Count(item =>
                 string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
                 || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)

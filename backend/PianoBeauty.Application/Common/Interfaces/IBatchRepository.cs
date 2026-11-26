@@ -7,7 +7,6 @@ public interface IBatchRepository
     Task<Batch?> GetByIdAsync(long id);
     Task<Batch?> GetByIdWithInstrumentsAsync(long id);
     Task<Batch?> GetByCodeAsync(string code);
-    Task<Batch?> GetByProposalIdAsync(long purchaseProposalId);
     Task<IReadOnlyList<Batch>> GetAllAsync();
     Task<IReadOnlyList<Batch>> GetBySupplierIdAsync(long supplierId);
     Task<IReadOnlyList<Batch>> GetByParentBatchIdAsync(long parentBatchId);

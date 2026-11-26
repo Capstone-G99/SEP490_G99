@@ -8,6 +8,7 @@ import repairService from "../../api/repairService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
 import { isEmptyInstrumentLocation, isLiquidationStorageLocation, liquidationZoneLabel } from "../../utils/storageLocations";
 import { buildInstrumentLocationTimeline } from "../../utils/instrumentLocationHistory";
+import { readableWorkflowNotes } from "../../utils/workflowNotes";
 import { salesContractService } from "../../services/salesContractService";
 import warehouseTransferService from "../../services/warehouseTransferService";
 import userService from "../../api/userService";
@@ -351,10 +352,14 @@ export default function InstrumentManagement() {
   const [error, setError] = useState("");
   const location = useLocation();
   const [search, setSearch] = useState(location.state?.search || "");
+  const searchRef = useRef(location.state?.search || "");
   const [filterBrandId, setFilterBrandId] = useState(location.state?.filterBrandId || "");
   const [filterTypeId] = useState(location.state?.filterTypeId || "");
   const [filterModelId, setFilterModelId] = useState(location.state?.filterModelId || "");
   const [filterStatus, setFilterStatus] = useState("");
+  const [filterAge, setFilterAge] = useState("");
+  const filterAgeRef = useRef("");
+  const [ageOptions, setAgeOptions] = useState([]);
   const [filterStatuses, setFilterStatuses] = useState(DEFAULT_FILTER_STATUSES);
   const [filterCondition, setFilterCondition] = useState("");
   const [filterLocation, setFilterLocation] = useState(null);
@@ -606,7 +611,7 @@ export default function InstrumentManagement() {
           from: fromLabel,
           to: toLabel,
           performedBy: isShowroomTransfer ? "Owner" : (t.performedByUsername || "Hệ thống"),
-          notes: isShowroomTransfer ? null : (t.notes || "Giao dịch thay đổi vị trí kho"),
+          notes: isShowroomTransfer ? null : readableWorkflowNotes(t.notes, "Giao dịch thay đổi vị trí kho"),
           isCurrent: false,
         });
       });
@@ -778,7 +783,7 @@ export default function InstrumentManagement() {
     setIsLocationPickerOpen(false);
   };
 
-  const loadData = async (targetPage = page, query = search, overrides = {}) => {
+  const loadData = async (targetPage = page, query = searchRef.current, overrides = {}) => {
     const requestId = ++loadRequestId.current;
     setLoading(true);
     setError("");
@@ -790,9 +795,10 @@ export default function InstrumentManagement() {
     const modelIdVal = overrides.modelId !== undefined ? overrides.modelId : filterModelId;
     const statusVal = overrides.status !== undefined ? overrides.status : filterStatus;
     const conditionVal = overrides.condition !== undefined ? overrides.condition : filterCondition;
+    const ageVal = overrides.age !== undefined ? overrides.age : filterAgeRef.current;
     const locationFilter = overrides.location !== undefined ? overrides.location : filterLocation;
     try {
-      const [result, brands, models, locations] = await Promise.all([
+      const [result, brands, models, locations, availableAges] = await Promise.all([
         instrumentService.getAll({
           page: targetPage,
           pageSize,
@@ -802,6 +808,7 @@ export default function InstrumentManagement() {
           modelId: modelIdVal || undefined,
           status: statusVal || undefined,
           condition: conditionVal || undefined,
+          age: ageVal.trim() || undefined,
           locationId: locationFilter?.locationId,
           locationZone: locationFilter?.locationZone,
           locationAisle: locationFilter?.locationAisle,
@@ -809,10 +816,12 @@ export default function InstrumentManagement() {
         brandService.getAll(),
         instrumentModelService.getAll(),
         warehouseLocationService.getOptions(),
+        instrumentService.getAgeOptions(),
       ]);
       if (requestId !== loadRequestId.current) return;
       const nextCatalogs = { brands, models, locations };
       setCatalogs(nextCatalogs);
+      setAgeOptions(availableAges);
       setData(result.items.map((item) => toInstrumentView(item, nextCatalogs)));
       setTotal(result.total);
       setPage(result.page);
@@ -825,9 +834,9 @@ export default function InstrumentManagement() {
 
   useEffect(() => {
     if (role && !isOwner) return undefined;
-    const timer = setTimeout(() => loadData(1, search), 350);
+    const timer = setTimeout(() => loadData(1, searchRef.current), 350);
     return () => clearTimeout(timer);
-  }, [role, isOwner, search, pageSize]);
+  }, [role, isOwner, search, filterAge, pageSize]);
 
   const loadConditionTotals = async () => {
     const requestId = ++summaryRequestId.current;
@@ -860,6 +869,29 @@ export default function InstrumentManagement() {
   }, [role, isOwner, filterTypeId]);
 
   const refreshInventory = () => Promise.all([loadData(page), loadConditionTotals()]);
+
+  const hasActiveFilters = Boolean(
+    search.trim() || filterBrandId || filterModelId || filterStatus || filterAge || filterLocation || filterCondition
+  );
+  const clearFilters = () => {
+    searchRef.current = "";
+    filterAgeRef.current = "";
+    setSearch("");
+    setFilterBrandId("");
+    setFilterModelId("");
+    setFilterStatus("");
+    setFilterAge("");
+    setFilterLocation(null);
+    setFilterCondition("");
+    loadData(1, "", {
+      brandId: "",
+      modelId: "",
+      status: "",
+      age: "",
+      location: null,
+      condition: "",
+    });
+  };
 
   const handleAddClick = () => {
     setEditingItem(null);
@@ -1319,9 +1351,20 @@ export default function InstrumentManagement() {
                     aria-label="Tìm theo thương hiệu, model hoặc số serial"
                     placeholder="Tìm theo thương hiệu, model, số serial..."
                     value={search}
-                    onChange={(event) => setSearch(event.target.value)}
+                    onChange={(event) => {
+                      searchRef.current = event.target.value;
+                      setSearch(event.target.value);
+                    }}
                   />
                 </div>
+                <button
+                  type="button"
+                  className="im-clear-filters"
+                  onClick={clearFilters}
+                  disabled={!hasActiveFilters}
+                >
+                  <X size={15} /> Xóa bộ lọc
+                </button>
               </div>
 
               <div className="im-filter-grid">
@@ -1335,7 +1378,7 @@ export default function InstrumentManagement() {
                     options={modelFilterOptions}
                     onChange={(modelId) => {
                       setFilterModelId(modelId);
-                      loadData(1, search, { modelId });
+                      loadData(1, searchRef.current, { modelId });
                     }}
                   />
                 </div>
@@ -1349,16 +1392,34 @@ export default function InstrumentManagement() {
                     options={statusFilterOptions}
                     onChange={(status) => {
                       setFilterStatus(status);
-                      loadData(1, search, { status });
+                      loadData(1, searchRef.current, { status });
                     }}
                   />
+                </div>
+                <div className="im-filter-item">
+                  <label htmlFor="im-filter-age">TUỔI ĐÀN</label>
+                  <select
+                    id="im-filter-age"
+                    className="im-select"
+                    aria-label="Tìm theo tuổi đàn"
+                    value={filterAge}
+                    onChange={(event) => {
+                      filterAgeRef.current = event.target.value;
+                      setFilterAge(event.target.value);
+                    }}
+                  >
+                    <option value="">Tất cả tuổi đàn</option>
+                    {ageOptions.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
                 </div>
                 <InstrumentLocationFilter
                   locations={catalogs.locations}
                   value={filterLocation}
                   onChange={(nextLocation) => {
                     setFilterLocation(nextLocation);
-                    loadData(1, search, { location: nextLocation });
+                    loadData(1, searchRef.current, { location: nextLocation });
                   }}
                 />
               </div>
@@ -1380,7 +1441,7 @@ export default function InstrumentManagement() {
                       onClick={() => {
                         setFilterCondition(tab.value);
                         setFilterModelId("");
-                        loadData(1, search, { condition: tab.value, modelId: "" });
+                        loadData(1, searchRef.current, { condition: tab.value, modelId: "" });
                       }}
                     >
                       <span className="im-condition-tab-icon"><TabIcon size={18} /></span>
@@ -1602,7 +1663,7 @@ export default function InstrumentManagement() {
 
               <div className="im-pagination-bar">
                 <PaginationSummary count={data.length} total={total} label="nhạc cụ" />
-                <Pagination page={page} totalPages={totalPages} onChange={(value) => loadData(value, search)} pageSize={pageSize} onPageSizeChange={setPageSize} disabled={loading} />
+                <Pagination page={page} totalPages={totalPages} onChange={(value) => loadData(value, searchRef.current)} pageSize={pageSize} onPageSizeChange={setPageSize} disabled={loading} />
               </div>
             </div>
           </div>

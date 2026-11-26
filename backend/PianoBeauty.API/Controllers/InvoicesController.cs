@@ -344,15 +344,17 @@ public class InvoicesController : ControllerBase
                     contract.UpdatedAt = DateTime.UtcNow;
                 }
             }
-            if (!string.IsNullOrWhiteSpace(invoice.ContractNo))
+            if (!invoice.ContractId.HasValue && !string.IsNullOrWhiteSpace(invoice.ContractNo))
             {
-                var contracts = await _dbContext.SalesContracts
+                var contract = await _dbContext.SalesContracts
                     .Where(c => c.ContractNo.ToLower() == invoice.ContractNo.ToLower())
-                    .ToListAsync();
-                foreach (var c in contracts)
+                    .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+                    .ThenByDescending(c => c.CreatedAt)
+                    .FirstOrDefaultAsync();
+                if (contract != null)
                 {
-                    c.Status = contractStatus;
-                    c.UpdatedAt = DateTime.UtcNow;
+                    contract.Status = contractStatus;
+                    contract.UpdatedAt = DateTime.UtcNow;
                 }
             }
         }
@@ -366,8 +368,11 @@ public class InvoicesController : ControllerBase
 
                 var sourceContract = invoice.ContractId.HasValue
                     ? await _dbContext.SalesContracts.FindAsync(invoice.ContractId.Value)
-                    : await _dbContext.SalesContracts.FirstOrDefaultAsync(c =>
-                        invoice.ContractNo != null && c.ContractNo.ToLower() == invoice.ContractNo.ToLower());
+                    : await _dbContext.SalesContracts
+                        .Where(c => invoice.ContractNo != null && c.ContractNo.ToLower() == invoice.ContractNo.ToLower())
+                        .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+                        .ThenByDescending(c => c.CreatedAt)
+                        .FirstOrDefaultAsync();
 
                 var supplierId = await _dbContext.Suppliers
                     .Where(s => invoice.SellerName != null &&
@@ -505,15 +510,17 @@ public class InvoicesController : ControllerBase
                 contract.UpdatedAt = DateTime.UtcNow;
             }
         }
-        if (!string.IsNullOrWhiteSpace(invoice.ContractNo))
+        if (!invoice.ContractId.HasValue && !string.IsNullOrWhiteSpace(invoice.ContractNo))
         {
-            var contracts = await _dbContext.SalesContracts
+            var contract = await _dbContext.SalesContracts
                 .Where(c => c.ContractNo.ToLower() == invoice.ContractNo.ToLower())
-                .ToListAsync();
-            foreach (var c in contracts)
+                .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+                .ThenByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync();
+            if (contract != null)
             {
-                c.Status = contractStatus;
-                c.UpdatedAt = DateTime.UtcNow;
+                contract.Status = contractStatus;
+                contract.UpdatedAt = DateTime.UtcNow;
             }
         }
 

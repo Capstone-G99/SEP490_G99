@@ -23,27 +23,26 @@ export const parseApiDate = (value) => {
   return isNaN(d.getTime()) ? null : d;
 };
 
-/**
- * Formats every business timestamp consistently as "HH:mm:ss dd/MM/yyyy".
- */
+const vietnamDateTimeParts = (date) => Object.fromEntries(
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(date).filter(part => part.type !== 'literal').map(part => [part.type, part.value])
+);
+
+/** Formats every business timestamp consistently as "dd/MM/yyyy HH:mm:ss". */
 export const formatDateTime = (value, fallback = '—') => {
   const d = parseApiDate(value);
   if (!d) return fallback;
   try {
-    const date = new Intl.DateTimeFormat('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    }).format(d);
-    const time = new Intl.DateTimeFormat('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    }).format(d);
-    return `${time} ${date}`;
+    const parts = vietnamDateTimeParts(d);
+    return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}:${parts.second}`;
   } catch {
     return fallback;
   }
@@ -66,12 +65,12 @@ export const formatDate = (value, fallback = '—') => {
 export const formatCalendarDate = (value, fallback = '—') => {
   const date = parseApiDate(value);
   if (!date) return fallback;
-  return new Intl.DateTimeFormat('vi-VN', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(date);
+  try {
+    const parts = vietnamDateTimeParts(date);
+    return `${parts.day}/${parts.month}/${parts.year}`;
+  } catch {
+    return fallback;
+  }
 };
 
 /**
@@ -81,13 +80,8 @@ export const formatTime = (value, fallback = '—') => {
   const d = parseApiDate(value);
   if (!d) return fallback;
   try {
-    return new Intl.DateTimeFormat('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    }).format(d);
+    const parts = vietnamDateTimeParts(d);
+    return `${parts.hour}:${parts.minute}:${parts.second}`;
   } catch {
     return fallback;
   }

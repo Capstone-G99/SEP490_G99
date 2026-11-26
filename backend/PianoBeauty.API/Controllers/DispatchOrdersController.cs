@@ -453,6 +453,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 AccessoryCode = i.Accessory != null ? i.Accessory.AccessoryCode : $"PK-{i.AccessoryId}",
                 AccessoryName = i.Accessory != null ? i.Accessory.AccessoryName : "Phụ kiện",
                 Unit = i.Accessory != null ? i.Accessory.Unit : "Cái",
+                Notes = i.Notes,
                 ReturnedToStock = i.Notes?.Contains("[CUSTOMER_RETURN_RESTOCKED]", StringComparison.Ordinal) == true
                     || i.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) == true,
                 Quantity = DispatchAccessoryQuantity(i),
@@ -609,9 +610,9 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 requestedReturn["instrumentIds"] = new JsonArray(selected.Select(id => (JsonNode?)JsonValue.Create(id!.Value)).ToArray());
                 requestedReturn["isPartial"] = selected.Count < shipped.Count;
                 if (requestedReturn["isPartial"]!.GetValue<bool>()) requestedReturn["refund"] = false;
-                // Each returned piano carries one unit of every accessory type.
-                // Accessory sale rows are stored in the OutboundOrder workflow now;
-                // use AccessoryId as the stable row key for the return workflow.
+                // Only return accessories explicitly attached to one of the selected
+                // pianos. Legacy/unlinked accessory rows must never be inferred from
+                // the number of returned pianos.
                 var accessoryPlan = new JsonArray();
                 JsonArray accessoryRows;
                 try
@@ -619,17 +620,28 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                     accessoryRows = JsonNode.Parse(ExtractSection(dispatch.OutboundOrder.WorkflowData, "ACCESSORY_ITEMS") ?? "[]") as JsonArray ?? [];
                 }
                 catch (System.Text.Json.JsonException) { accessoryRows = []; }
+                var selectedInstrumentIds = selected.Where(id => id.HasValue).Select(id => id!.Value).ToHashSet();
+                var attachedAccessoryQuantities = new Dictionary<long, int>();
                 foreach (var row in accessoryRows.OfType<JsonObject>())
                 {
                     var accessoryId = JsonInteger(row["accessoryId"]);
                     var soldQuantity = JsonInteger(row["quantity"]) ?? 0;
-                    var take = Math.Min(selected.Count, Math.Max(0, (int)soldQuantity));
-                    if (!accessoryId.HasValue || take <= 0) continue;
+                    var notes = row["notes"]?.ToString() ?? string.Empty;
+                    var link = System.Text.RegularExpressions.Regex.Match(notes,
+                        @"\[ATTACHED_TO_INSTRUMENT:(\d+)\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (!accessoryId.HasValue || soldQuantity <= 0 || !link.Success
+                        || !long.TryParse(link.Groups[1].Value, out var attachedInstrumentId)
+                        || !selectedInstrumentIds.Contains(attachedInstrumentId)) continue;
+                    attachedAccessoryQuantities[accessoryId.Value] = attachedAccessoryQuantities.GetValueOrDefault(accessoryId.Value)
+                        + checked((int)soldQuantity);
+                }
+                foreach (var (accessoryId, quantity) in attachedAccessoryQuantities)
+                {
                     accessoryPlan.Add(new JsonObject
                     {
-                        ["orderHandoverItemId"] = accessoryId.Value,
-                        ["accessoryId"] = accessoryId.Value,
-                        ["quantity"] = take
+                        ["orderHandoverItemId"] = accessoryId,
+                        ["accessoryId"] = accessoryId,
+                        ["quantity"] = quantity
                     });
                 }
                 requestedReturn["accessoryItems"] = accessoryPlan;

@@ -20,7 +20,6 @@ namespace PianoBeauty.Domain.Entities
 
         public WarehouseLocation? Location { get; set; }
         public ICollection<RepairPart> RepairParts { get; set; } = new List<RepairPart>();
-        public ICollection<PurchaseProposalSparePartItem> PurchaseProposalItems { get; set; } = new List<PurchaseProposalSparePartItem>();
     }
 }
 

@@ -24,8 +24,6 @@ public sealed class SparePartNoteConfiguration : IEntityTypeConfiguration<SpareP
             .HasMaxLength(50)
             .HasDefaultValue("Draft");
 
-        builder.Property(n => n.ConvertedToProposalId).IsRequired(false);
-
         // FK: User (Restrict)
         builder.HasOne(n => n.Creator)
             .WithMany()
@@ -38,14 +36,7 @@ public sealed class SparePartNoteConfiguration : IEntityTypeConfiguration<SpareP
             .HasForeignKey(n => n.PreferredSupplierId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // FK: PurchaseProposal (optional, Restrict — Note chỉ tham chiếu, không sở hữu)
-        builder.HasOne(n => n.ConvertedToProposal)
-            .WithMany()
-            .HasForeignKey(n => n.ConvertedToProposalId)
-            .OnDelete(DeleteBehavior.Restrict);
-
         builder.HasIndex(n => n.Status);
         builder.HasIndex(n => n.CreatedBy);
-        builder.HasIndex(n => n.ConvertedToProposalId);
     }
 }

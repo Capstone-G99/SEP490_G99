@@ -138,9 +138,6 @@ namespace PianoBeauty.Infrastructure.Persistence
             // part of the current EF model or be queried at runtime.
             modelBuilder.Ignore<Batch>();
             modelBuilder.Ignore<BatchItem>();
-            modelBuilder.Ignore<PurchaseProposal>();
-            modelBuilder.Ignore<PurchaseProposalItem>();
-            modelBuilder.Ignore<PurchaseProposalSparePartItem>();
             modelBuilder.Ignore<DiscrepancyReport>();
         }
         public DbSet<SparePartLot> SparePartLots => Set<SparePartLot>();

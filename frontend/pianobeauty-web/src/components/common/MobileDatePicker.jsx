@@ -97,7 +97,7 @@ export default function MobileDatePicker({ id, label, value, onChange, min = "00
         aria-controls={dialogId}
         onClick={showCalendar}
       >
-        <span>{value ? displayDate(value) : "dd/mm/yyyy"}</span>
+        <span>{value ? displayDate(value) : "dd/MM/yyyy"}</span>
         <CalendarDays size={17} aria-hidden="true" />
       </button>
 

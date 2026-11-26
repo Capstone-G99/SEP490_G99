@@ -47,7 +47,7 @@ public static class DevelopmentDataSeeder
         new(PermissionCodes.UserManage, "Manage users", "Create, update, deactivate and assign roles to users"),
         new(PermissionCodes.RoleManage, "Manage roles", "Create, update and delete roles and their permissions"),
         new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions"),
-        new(PermissionCodes.SparePartNoteManage, "Manage spare-part notes", "Create, update, delete and convert Spare Part notes into purchase proposals"),
+        new(PermissionCodes.SparePartNoteManage, "Manage spare-part notes", "Create, update and delete Spare Part notes"),
         new(PermissionCodes.SalesContractRead, "Xem hợp đồng mua bán", "Xem danh sách và chi tiết Sales Contract"),
         new(PermissionCodes.SalesContractManage, "Quản lý hợp đồng mua bán", "Tạo, cập nhật và xóa Sales Contract")
     ];
@@ -70,7 +70,9 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.UserManage,
                 PermissionCodes.RoleManage,
                 PermissionCodes.PermissionManage,
-                PermissionCodes.SparePartNoteManage
+                PermissionCodes.SparePartNoteManage,
+                PermissionCodes.SalesContractRead,
+                PermissionCodes.SalesContractManage
             ],
             ["BUSINESS_OWNER"] =
             [
@@ -87,7 +89,9 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.SparePartNoteManage,
                 PermissionCodes.UserManage,
                 PermissionCodes.RoleManage,
-                PermissionCodes.PermissionManage
+                PermissionCodes.PermissionManage,
+                PermissionCodes.SalesContractRead,
+                PermissionCodes.SalesContractManage
             ],
             ["SALE_STAFF"] = [PermissionCodes.MasterDataRead, PermissionCodes.InventoryRead],
             ["WAREHOUSE_STAFF"] =

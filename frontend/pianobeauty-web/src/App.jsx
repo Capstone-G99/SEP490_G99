@@ -8,8 +8,6 @@ import ResetPassword from "./pages/login/ResetPassword";
 import VerifyOTP from "./pages/login/VerifyOTP";
 import WarehouseLocation from "./pages/admin/WarehouseLocation";
 import WarehouseManagement from "./pages/admin/WarehouseManagement";
-import PurchaseProposalCreate from "./pages/admin/PurchaseProposalCreate";
-import PurchaseProposalDetail from "./pages/admin/PurchaseProposalDetail";
 import InstrumentManagement from "./pages/admin/InstrumentManagement";
 import MasterData from "./pages/admin/MasterData";
 import SupplierManagement from "./pages/admin/SupplierManagement";
@@ -111,8 +109,6 @@ export default function App() {
           <Route path="/warehouse-management/parts" element={<SparePartManagement />} />
           <Route path="/warehouse-management/locations" element={<WarehouseLocation />} />
           <Route path="/accessories" element={<Navigate to="/warehouse-management/accessories" replace />} />
-          <Route path="/purchase-proposals/create" element={<PurchaseProposalCreate />} />
-          <Route path="/purchase-proposals/:proposalId" element={<PurchaseProposalDetail />} />
           <Route path="/master-data" element={<MasterData />} />
           <Route path="/supplier-batch-management" element={<SupplierBatchManagement />} />
           <Route path="/admin/supplier-batches" element={<SupplierBatchLegacyRedirect />} />

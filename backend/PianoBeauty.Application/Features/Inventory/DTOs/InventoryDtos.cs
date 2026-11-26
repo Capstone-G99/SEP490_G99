@@ -80,6 +80,7 @@ public class OutboundOrderSummaryDto
     public long? AssignedTo { get; set; }
     public string? AssignedStaffName { get; set; }
     public List<string> RepairTechnicianNames { get; set; } = [];
+    public bool RequiresTechnician { get; set; }
     public int RestockPendingCount { get; set; }
 }
 

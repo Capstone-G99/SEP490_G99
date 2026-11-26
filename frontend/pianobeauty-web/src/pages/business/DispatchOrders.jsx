@@ -325,6 +325,18 @@ function CustomerReceivedModal({ isOpen, onClose, onSubmit }) {
   );
 }
 
+const attachedInstrumentIdFromAccessory = accessory => {
+  const match = String(accessory?.notes || '').match(/\[ATTACHED_TO_INSTRUMENT:(\d+)\]/i);
+  return match ? Number(match[1]) : null;
+};
+
+const accessoriesAttachedToInstruments = (order, instrumentIds) => {
+  const selectedIds = new Set(instrumentIds.map(Number));
+  return (order.accessories || []).filter(accessory => !accessory.returnedToStock
+    && Number(accessory.remainingReturnQuantity ?? accessory.quantity) > 0
+    && selectedIds.has(attachedInstrumentIdFromAccessory(accessory)));
+};
+
 // 1b. Modal Yêu cầu Hoàn hàng trực tiếp (Bước 1: Sale Staff yêu cầu, chưa chọn vị trí và tình trạng đàn)
 function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
   const [selectedInstrumentIds, setSelectedInstrumentIds] = useState([]);
@@ -342,6 +354,8 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
   }, [isOpen, order]);
 
   if (!isOpen) return null;
+  const selectedReturnItems = returnableItems.filter(item => selectedInstrumentIds.includes(item.instrumentId));
+  const selectedReturnAccessories = accessoriesAttachedToInstruments(order, selectedInstrumentIds);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -370,7 +384,7 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
             <p className="dispatch-modal-hint" style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', padding: '10px 14px', borderRadius: '8px' }}>
-              Chọn đúng serial khách trả. Kho chỉ nhận các đàn đã chọn, kèm 1 đơn vị của từng loại phụ kiện cho mỗi đàn hoàn.
+              Chọn đúng serial khách trả. Kho chỉ nhận đàn đã chọn và đúng phụ kiện đã được gắn với cây đàn đó trong đơn xuất.
             </p>
 
             <fieldset className="dispatch-return-selection" disabled={saving}>
@@ -383,11 +397,17 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
             </fieldset>
             {selectedInstrumentIds.length > 0 && <div className="dispatch-return-selection-summary">
               <strong>Nhận về kho: {selectedInstrumentIds.length} đàn</strong>
-              <span>{(order.items?.length || 0) - selectedInstrumentIds.length} đàn còn lại không nằm trong lần hoàn này.</span>
-              {[...new Map((order.accessories || []).filter(item => !item.returnedToStock).map(item => [item.accessoryId, item])).values()].map(item => {
-                const available = (order.accessories || []).filter(row => row.accessoryId === item.accessoryId && !row.returnedToStock)
-                  .reduce((sum, row) => sum + Number(row.remainingReturnQuantity ?? row.quantity), 0);
-                return <span key={item.accessoryId}>{item.accessoryName}: {Math.min(selectedInstrumentIds.length, available)} {item.unit}</span>;
+              {selectedReturnItems.map(instrument => {
+                const attached = selectedReturnAccessories.filter(accessory =>
+                  attachedInstrumentIdFromAccessory(accessory) === Number(instrument.instrumentId));
+                return <div key={instrument.instrumentId} className="dispatch-return-selection-product">
+                  <strong>{[instrument.brandName, instrument.modelName].filter(Boolean).join(' ')} · {instrument.serialNumber || instrument.instrumentId}</strong>
+                  {attached.length > 0
+                    ? attached.map(accessory => <span key={`${instrument.instrumentId}-${accessory.orderHandoverItemId || accessory.accessoryId}`}>
+                      ↳ {accessory.accessoryName}: {Number(accessory.remainingReturnQuantity ?? accessory.quantity)} {accessory.unit || 'cái'}
+                    </span>)
+                    : <span>↳ Không có phụ kiện đi kèm</span>}
+                </div>;
               })}
             </div>}
 

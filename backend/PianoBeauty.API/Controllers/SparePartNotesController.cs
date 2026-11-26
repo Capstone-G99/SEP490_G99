@@ -10,8 +10,7 @@ namespace PianoBeauty.API.Controllers;
 
 /// <summary>
 /// REST API cho Note đề xuất mua Linh kiện (FE4 trong specs/features.md).
-/// Cho phép Manager tạo Note từ các Linh kiện dưới ngưỡng, lưu lại và/hoặc
-/// chuyển Note thành Purchase Proposal 1 click.
+/// Cho phép Manager tạo và quản lý Note từ các Linh kiện dưới ngưỡng.
 /// </summary>
 [ApiController]
 [Route("api/v1/spare-part-notes")]
@@ -76,18 +75,4 @@ public sealed class SparePartNotesController : ControllerBase
             : StatusCode(result.StatusCode, new { error = new { code = "NOTE_ERROR", message = result.Error } });
     }
 
-    /// <summary>
-    /// Chuyển Note thành Purchase Proposal với sparePartItems pre-filled.
-    /// Sau khi convert thành công, Note ở trạng thái "Converted" và không thể convert lại.
-    /// </summary>
-    [HttpPost("{id:long}/convert")]
-    [ProducesResponseType(StatusCodes.Status410Gone)]
-    public IActionResult ConvertToProposal(long id) => StatusCode(StatusCodes.Status410Gone, new
-    {
-        error = new
-        {
-            code = "PURCHASE_PROPOSALS_REMOVED",
-            message = "Không thể chuyển ghi chú thành đề xuất mua vì nghiệp vụ Purchase Proposal đã được gỡ bỏ."
-        }
-    });
 }

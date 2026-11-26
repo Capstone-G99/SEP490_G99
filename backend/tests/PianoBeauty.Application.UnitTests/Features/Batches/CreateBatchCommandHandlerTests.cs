@@ -14,7 +14,6 @@ public sealed class CreateBatchCommandHandlerTests
     private readonly Mock<IInstrumentModelRepository> _modelRepository = new(MockBehavior.Loose);
     private readonly Mock<IBrandRepository> _brandRepository = new(MockBehavior.Loose);
     private readonly Mock<IInstrumentTypeRepository> _typeRepository = new(MockBehavior.Loose);
-    private readonly Mock<IPurchaseProposalRepository> _proposalRepository = new(MockBehavior.Loose);
     private readonly Mock<ISparePartRepository> _sparePartRepository = new(MockBehavior.Loose);
 
     private readonly List<Brand> _brands = new();
@@ -84,7 +83,6 @@ public sealed class CreateBatchCommandHandlerTests
             _modelRepository.Object,
             _brandRepository.Object,
             _typeRepository.Object,
-            _proposalRepository.Object,
             _sparePartRepository.Object);
 
         var dto = new CreateBatchDto
@@ -135,7 +133,6 @@ public sealed class CreateBatchCommandHandlerTests
             _modelRepository.Object,
             _brandRepository.Object,
             _typeRepository.Object,
-            _proposalRepository.Object,
             _sparePartRepository.Object);
 
         var dto = new CreateBatchDto

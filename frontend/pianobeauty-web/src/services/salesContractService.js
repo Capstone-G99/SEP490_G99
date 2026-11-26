@@ -380,7 +380,16 @@ export const salesContractService = {
 
   getById(id) {
     const list = this.getAll();
-    return list.find((c) => String(c.contractId) === String(id) || String(c.contractNo) === String(id)) || null;
+    const byId = list.find((c) => String(c.contractId) === String(id));
+    if (byId) return byId;
+    return list
+      .filter((c) => String(c.contractNo).toLowerCase() === String(id).toLowerCase())
+      .sort((a, b) => {
+        const aCancelled = String(a.status).toLowerCase() === "cancelled";
+        const bCancelled = String(b.status).toLowerCase() === "cancelled";
+        if (aCancelled !== bCancelled) return aCancelled ? 1 : -1;
+        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+      })[0] || null;
   },
 
   async save(contract) {
@@ -426,21 +435,7 @@ export const salesContractService = {
       items: mappedItems,
     };
 
-    const existingIdx = list.findIndex((c) => String(c.contractId) === String(fullContract.contractId) || c.contractNo === fullContract.contractNo);
-    let updatedList;
-    if (existingIdx >= 0) {
-      updatedList = [...list];
-      updatedList[existingIdx] = { ...updatedList[existingIdx], ...fullContract };
-    } else {
-      fullContract.createdAt = fullContract.createdAt || now;
-      updatedList = [fullContract, ...list];
-    }
-
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
-
-    // Await sync with Backend MySQL Database
-    try {
-      const payload = {
+    const payload = {
         contractId: typeof fullContract.contractId === "number" ? fullContract.contractId : 0,
         contractNo: fullContract.contractNo,
         contractDate: fullContract.contractDate ? new Date(fullContract.contractDate).toISOString() : null,
@@ -464,23 +459,40 @@ export const salesContractService = {
         shortageNotes: fullContract.shortageNotes || "",
         bankDetails: typeof fullContract.bankDetails === "object" ? JSON.stringify(fullContract.bankDetails) : (fullContract.bankDetails || ""),
         itemsJson: JSON.stringify(mappedItems),
-      };
+    };
 
+    // The database is the source of truth. Do not update the browser cache or
+    // report success until the API has committed the contract.
+    let persisted;
+    try {
       const res = await axiosClient.post("/api/v1/sales-contracts", payload);
-      if (res?.data?.contractId && typeof fullContract.contractId !== "number") {
-        fullContract.contractId = res.data.contractId;
-        const cur = this.getAll();
-        const target = cur.find((x) => x.contractNo === fullContract.contractNo);
-        if (target) {
-          target.contractId = res.data.contractId;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(cur));
-        }
-      }
+      persisted = res?.data;
     } catch (err) {
-      console.warn("Backend sync failed for sales contract:", err?.message);
+      const message = err?.response?.data?.error?.message
+        || err?.response?.data?.message
+        || err?.message
+        || "Không thể lưu hợp đồng vào cơ sở dữ liệu.";
+      throw new Error(message);
     }
 
-    return fullContract;
+    const savedContract = {
+      ...fullContract,
+      contractId: persisted?.contractId ?? fullContract.contractId,
+      createdAt: persisted?.createdAt ?? fullContract.createdAt ?? now,
+      updatedAt: persisted?.updatedAt ?? now,
+    };
+    const existingIdx = list.findIndex((c) => {
+      const sameId = String(c.contractId) === String(savedContract.contractId);
+      const sameActiveContractNo = String(c.contractNo).toLowerCase() === String(savedContract.contractNo).toLowerCase()
+        && String(c.status).toLowerCase() !== "cancelled";
+      return sameId || sameActiveContractNo;
+    });
+    const updatedList = [...list];
+    if (existingIdx >= 0) updatedList[existingIdx] = { ...updatedList[existingIdx], ...savedContract };
+    else updatedList.unshift(savedContract);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+
+    return savedContract;
   },
 
   async remove(id) {

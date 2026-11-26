@@ -13,9 +13,6 @@ public sealed class SparePartNoteDto
     public string Status { get; set; } = "Draft";
     public long CreatedBy { get; set; }
     public string? CreatedByUsername { get; set; }
-    public long? ConvertedToProposalId { get; set; }
-    public string? ConvertedToProposalTitle { get; set; }
-    public DateTime? ConvertedAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public IReadOnlyList<SparePartNoteItemDto> Items { get; set; } = [];

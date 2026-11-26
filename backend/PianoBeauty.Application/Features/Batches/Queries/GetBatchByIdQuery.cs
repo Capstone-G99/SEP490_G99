@@ -114,9 +114,6 @@ public class GetBatchByIdQueryHandler : IRequestHandler<GetBatchByIdQuery, Resul
             ExpectedShipDate = batch.ExpectedShipDate,
             TotalQuantity = batch.TotalQuantity,
             Status = (batch.Status == "Completed" && (await _batchRepository.GetByParentBatchIdAsync(batch.BatchId)).Any(c => c.Status != "Completed")) ? "WaitingSupplemental" : batch.Status,
-            PurchaseProposalId = batch.PurchaseProposalId,
-            PurchaseProposalCode = batch.PurchaseProposal?.ProposalCode,
-            PurchaseProposalTitle = batch.PurchaseProposal?.Title,
             ParentBatchId = batch.ParentBatchId,
             ParentBatchCode = batch.ParentBatch?.BatchCode
         };

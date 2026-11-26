@@ -12,6 +12,10 @@ const instrumentService = {
     const { data } = await axiosClient.get(`${url}/summary`, { params });
     return data;
   },
+  async getAgeOptions() {
+    const { data } = await axiosClient.get(`${url}/age-options`);
+    return Array.isArray(data) ? data : [];
+  },
   async getEveryItem() {
     const items = [];
     let page = 1;

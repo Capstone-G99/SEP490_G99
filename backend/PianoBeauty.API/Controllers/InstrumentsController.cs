@@ -35,13 +35,14 @@ public class InstrumentsController : ControllerBase
         [FromQuery] string? locationZone = null,
         [FromQuery] string? locationAisle = null,
         [FromQuery] string? search = null,
+        [FromQuery] string? age = null,
         [FromQuery] string? sortBy = null,
         [FromQuery] string? sortOrder = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
         var result = await _mediator.Send(new GetAllInstrumentsQuery(
-            typeId, brandId, modelId, status, condition, locationId, locationZone, locationAisle, search, sortBy, sortOrder, page, pageSize));
+            typeId, brandId, modelId, status, condition, locationId, locationZone, locationAisle, search, age, sortBy, sortOrder, page, pageSize));
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
@@ -61,6 +62,16 @@ public class InstrumentsController : ControllerBase
         return result.IsSuccess
             ? Ok(result.Data)
             : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
+    [HttpGet("age-options")]
+    [ProducesResponseType(typeof(IReadOnlyList<InstrumentAgeOptionDto>), 200)]
+    public async Task<IActionResult> GetAgeOptions()
+    {
+        var result = await _mediator.Send(new GetInstrumentAgeOptionsQuery());
+        return result.IsSuccess
+            ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_AGE_OPTIONS_ERROR", message = result.Error } });
     }
 
     [HttpGet("{id}")]

@@ -12,7 +12,6 @@ export const API_ENDPOINTS = {
   orderHandovers: `${root}/order-handovers`,
   instrumentTypes: `${root}/instrument-types`,
   instrumentModels: `${root}/instrument-models`,
-  purchaseProposals: `${root}/purchase-proposals`,
   brands: `${root}/brands`,
   suppliers: `${root}/suppliers`,
   batches: `${root}/batches`,

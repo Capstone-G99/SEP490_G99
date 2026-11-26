@@ -36,7 +36,10 @@ public class SalesContractsController : ControllerBase
         }
 
         return await _dbContext.SalesContracts
-            .FirstOrDefaultAsync(c => c.ContractNo.ToLower() == id.ToLower());
+            .Where(c => c.ContractNo.ToLower() == id.ToLower())
+            .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+            .ThenByDescending(c => c.CreatedAt)
+            .FirstOrDefaultAsync();
     }
 
     private string GetOriginalPdfPath(long contractId)
@@ -67,7 +70,10 @@ public class SalesContractsController : ControllerBase
         if (contract == null)
         {
             contract = await _dbContext.SalesContracts
-                .FirstOrDefaultAsync(c => c.ContractNo.ToLower() == id.ToLower());
+                .Where(c => c.ContractNo.ToLower() == id.ToLower())
+                .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+                .ThenByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync();
         }
 
         if (contract == null)
@@ -187,8 +193,21 @@ public class SalesContractsController : ControllerBase
         // Tự động lưu nhà cung cấp vào hệ thống nếu chưa tồn tại
         await EnsureSupplierExistsAsync(contract.SellerName, contract.SellerPhone, contract.SellerAddress);
 
-        var existing = await _dbContext.SalesContracts
-            .FirstOrDefaultAsync(c => (contract.ContractId > 0 && c.ContractId == contract.ContractId) || c.ContractNo.ToLower() == contract.ContractNo.ToLower());
+        SalesContract? existing;
+        if (contract.ContractId > 0)
+        {
+            existing = await _dbContext.SalesContracts.FindAsync(contract.ContractId);
+        }
+        else
+        {
+            // A cancelled contract is immutable history. Re-importing the same
+            // contract number starts a new lifecycle instead of overwriting it.
+            existing = await _dbContext.SalesContracts
+                .Where(c => c.ContractNo.ToLower() == contract.ContractNo.ToLower()
+                    && c.Status.ToLower() != "cancelled")
+                .OrderByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync();
+        }
 
         if (existing != null)
         {
@@ -243,7 +262,10 @@ public class SalesContractsController : ControllerBase
         if (contract == null)
         {
             contract = await _dbContext.SalesContracts
-                .FirstOrDefaultAsync(c => c.ContractNo.ToLower() == id.ToLower());
+                .Where(c => c.ContractNo.ToLower() == id.ToLower())
+                .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+                .ThenByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync();
         }
 
         if (contract == null)

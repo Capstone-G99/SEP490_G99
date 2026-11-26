@@ -33,14 +33,24 @@ public class UpdateInstrumentModelCommandHandler : IRequestHandler<UpdateInstrum
             return Result<InstrumentModelDto>.Failure("Không tìm thấy model", 404);
         }
 
-        if (!await _brandRepository.ExistsAsync(request.Dto.BrandId))
+        var brand = await _brandRepository.GetByIdAsync(request.Dto.BrandId);
+        if (brand == null)
         {
             return Result<InstrumentModelDto>.Failure("Không tìm thấy thương hiệu", 404);
         }
+        if (!brand.IsActive)
+        {
+            return Result<InstrumentModelDto>.Failure("Không thể chọn thương hiệu đã tạm ngưng", 409);
+        }
 
-        if (!await _typeRepository.ExistsAsync(request.Dto.InstrumentTypeId))
+        var instrumentType = await _typeRepository.GetByIdAsync(request.Dto.InstrumentTypeId);
+        if (instrumentType == null)
         {
             return Result<InstrumentModelDto>.Failure("Không tìm thấy loại nhạc cụ", 404);
+        }
+        if (!instrumentType.IsActive)
+        {
+            return Result<InstrumentModelDto>.Failure("Không thể chọn loại nhạc cụ đã tạm ngưng", 409);
         }
 
         if (await _modelRepository.ExistsByBrandAndNameAsync(request.Dto.BrandId, request.Dto.ModelName, request.Id))

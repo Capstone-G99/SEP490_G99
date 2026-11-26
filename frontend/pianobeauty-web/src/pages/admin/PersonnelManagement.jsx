@@ -52,6 +52,9 @@ const NEW_USER_ROLES = [
 const MOBILE_PERSONNEL_VIEWPORT = "(max-width: 700px)";
 const STATUS_OPTIONS = ["Đang hoạt động", "Ngừng hoạt động"].map(value => ({ value, label: value }));
 const FILTER_STATUS_OPTIONS = [...STATUS_OPTIONS, { value: "Tạm khóa đăng nhập", label: "Tạm khóa đăng nhập" }];
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const normalizePhone = (value) => String(value || "").replace(/[\s().-]/g, "");
+const VIETNAM_PHONE_PATTERN = /^(?:\+84|84|0)\d{9}$/;
 
 const formatUserDate = (value) => {
   if (!value) return "-";
@@ -351,6 +354,18 @@ export default function PersonnelPage() {
       return;
     }
 
+    const normalizedEmail = formData.email.trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(normalizedEmail)) {
+      setFormError("Email không hợp lệ. Vui lòng nhập đúng định dạng, ví dụ: name@pianobeauty.vn.");
+      return;
+    }
+
+    const normalizedPhone = normalizePhone(formData.phone);
+    if (!VIETNAM_PHONE_PATTERN.test(normalizedPhone)) {
+      setFormError("Số điện thoại không hợp lệ. Vui lòng nhập 0xxxxxxxxx, 84xxxxxxxxx hoặc +84xxxxxxxxx.");
+      return;
+    }
+
     if (modalMode === "add" && !newUserRoles.some(item => item.roleId === formData.roleId)) {
       setFormError("Vui lòng chọn vai trò hợp lệ cho người dùng mới.");
       return;
@@ -375,18 +390,18 @@ export default function PersonnelPage() {
       if (modalMode === "add") {
         await userService.create({
           username: normalizedAccount,
-          email: formData.email.trim(),
+          email: normalizedEmail,
           password: formData.password,
           fullName: formData.name.trim(),
-          phone: formData.phone.trim(),
+          phone: normalizedPhone,
           roleId: formData.roleId,
         });
       } else if (modalMode === "edit" && selectedStaff) {
         await userService.update(selectedStaff.id, {
           username: normalizedAccount,
-          email: formData.email.trim(),
+          email: normalizedEmail,
           fullName: formData.name.trim(),
-          phone: formData.phone.trim(),
+          phone: normalizedPhone,
           isActive: formData.status === "Đang hoạt động",
         });
         if (selectedStaff.roleId !== formData.roleId) {
@@ -918,6 +933,8 @@ export default function PersonnelPage() {
                         value={formData.email || ""}
                         onChange={handleFormChange}
                         placeholder="name@pianobeauty.vn"
+                        autoComplete="email"
+                        maxLength={255}
                         required
                       />
                     </label>
@@ -926,10 +943,15 @@ export default function PersonnelPage() {
                         Số điện thoại <b>*</b>
                       </span>
                       <input
+                        type="tel"
                         name="phone"
                         value={formData.phone || ""}
                         onChange={handleFormChange}
                         placeholder="Nhập số điện thoại"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        maxLength={16}
+                        title="Nhập số điện thoại dạng 0xxxxxxxxx, 84xxxxxxxxx hoặc +84xxxxxxxxx"
                         required
                       />
                     </label>

@@ -4,8 +4,7 @@ using System.Collections.Generic;
 namespace PianoBeauty.Domain.Entities;
 
 /// <summary>
-/// Note đề xuất mua linh kiện do Manager tạo. Tập hợp các Linh kiện dưới ngưỡng
-/// (hoặc chọn thủ công) để chuẩn bị cho một Purchase Proposal.
+/// Ghi chú linh kiện do Manager tạo để theo dõi nhu cầu bổ sung tồn kho.
 /// </summary>
 public class SparePartNote
 {
@@ -16,13 +15,10 @@ public class SparePartNote
     /// <summary>Trạng thái: Draft / Converted / Archived.</summary>
     public string Status { get; set; } = "Draft";
     public long CreatedBy { get; set; }
-    public long? ConvertedToProposalId { get; set; }
-    public DateTime? ConvertedAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
     public User Creator { get; set; } = null!;
     public Supplier? PreferredSupplier { get; set; }
-    public PurchaseProposal? ConvertedToProposal { get; set; }
     public ICollection<SparePartNoteItem> Items { get; set; } = new List<SparePartNoteItem>();
 }

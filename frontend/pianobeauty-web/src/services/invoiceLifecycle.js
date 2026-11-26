@@ -7,10 +7,10 @@ export function invoiceMatchesContract(invoice, contract) {
   if (!invoice || !contract) return false;
   const contractNo = clean(typeof contract === "string" ? contract : contract.contractNo);
   const contractId = typeof contract === "object" ? contract.contractId : null;
-  return Boolean(
-    (contractNo && clean(invoice.contractNo || invoice.salesContractNo) === contractNo)
-    || (contractId != null && invoice.contractId != null && String(invoice.contractId) === String(contractId))
-  );
+  if (contractId != null && invoice.contractId != null) {
+    return String(invoice.contractId) === String(contractId);
+  }
+  return Boolean(contractNo && clean(invoice.contractNo || invoice.salesContractNo) === contractNo);
 }
 
 export const findActiveInvoice = (contract, invoices = []) =>

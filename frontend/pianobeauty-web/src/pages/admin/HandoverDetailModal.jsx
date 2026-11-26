@@ -308,20 +308,21 @@ export default function HandoverDetailModal({
               <thead>
                 <tr>
                   <th style={{ width: '40px' }}>STT</th>
-                  <th>Model</th>
                   <th>Serial</th>
-                  <th>Tình trạng</th>
+                  <th>Tên sản phẩm</th>
+                  <th style={{ width: '90px', textAlign: 'center' }}>Số lượng</th>
+                  <th>Tình trạng của đàn</th>
                   <th>Tình trạng kiểm hàng</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="5" className="outbound-empty">Đang tải danh sách đàn...</td>
+                    <td colSpan="6" className="outbound-empty">Đang tải danh sách sản phẩm...</td>
                   </tr>
                 ) : activeItems.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="outbound-empty">Chưa có sản phẩm xuất hàng.</td>
+                    <td colSpan="6" className="outbound-empty">Chưa có sản phẩm xuất hàng.</td>
                   </tr>
                 ) : (
                   activeItems.map((item, idx) => {
@@ -329,18 +330,23 @@ export default function HandoverDetailModal({
                     const cond = conditionTag(item.condition);
                     return (
                       <tr key={`${isAccessory ? 'accessory' : 'instrument'}-${item.orderHandoverItemId || item.accessoryId || idx}-${idx}`}>
-                        <td><strong>{idx + 1}</strong></td>
-                        <td>
-                          <strong>{(isAccessory ? item.accessoryName : item.modelName || item.brandName) || '—'}</strong>
-                          {isAccessory && <div style={{ fontSize: 12, color: '#64748b' }}>SL: {item.quantity} {item.unit}</div>}
+                        <td data-label="STT"><strong>{idx + 1}</strong></td>
+                        <td data-label="Serial">
+                          <strong>{isAccessory ? (item.accessoryCode || `PK-${item.accessoryId}`) : (item.serialNumber || '—')}</strong>
                         </td>
-                        <td>{isAccessory ? '—' : (item.serialNumber || '—')}</td>
-                        <td>
+                        <td data-label="Tên sản phẩm">
+                          <strong>{(isAccessory ? item.accessoryName : item.modelName || item.brandName) || '—'}</strong>
+                          {!isAccessory && item.brandName && item.modelName && <div style={{ fontSize: 12, color: '#64748b' }}>{item.brandName}</div>}
+                        </td>
+                        <td data-label="Số lượng" style={{ textAlign: 'center', fontWeight: 700 }}>
+                          {isAccessory ? `${Number(item.quantity || 1)} ${item.unit || ''}` : '1'}
+                        </td>
+                        <td data-label="Tình trạng của đàn">
                           <span className={`outbound-condition-tag ${cond.className}`}>
                             {isAccessory ? 'Phụ kiện' : cond.label}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Tình trạng kiểm hàng">
                           {formatInspectionStatus(item)}
                         </td>
                       </tr>

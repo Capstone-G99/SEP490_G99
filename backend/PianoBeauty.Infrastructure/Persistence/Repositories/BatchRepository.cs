@@ -11,7 +11,6 @@ public sealed class BatchRepository : IBatchRepository
     public Task<Batch?> GetByIdAsync(long id) => Task.FromResult<Batch?>(null);
     public Task<Batch?> GetByIdWithInstrumentsAsync(long id) => Task.FromResult<Batch?>(null);
     public Task<Batch?> GetByCodeAsync(string code) => Task.FromResult<Batch?>(null);
-    public Task<Batch?> GetByProposalIdAsync(long purchaseProposalId) => Task.FromResult<Batch?>(null);
     public Task<IReadOnlyList<Batch>> GetAllAsync() => Empty();
     public Task<IReadOnlyList<Batch>> GetBySupplierIdAsync(long supplierId) => Empty();
     public Task<IReadOnlyList<Batch>> GetByParentBatchIdAsync(long parentBatchId) => Empty();

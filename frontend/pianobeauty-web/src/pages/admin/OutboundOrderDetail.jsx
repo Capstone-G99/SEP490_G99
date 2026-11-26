@@ -22,6 +22,7 @@ import { warehouseLocationService } from '../../api/masterDataService';
 import { isOwner } from '../business/businessHooks';
 import outboundOrderService from '../../api/outboundOrderService';
 import instrumentService from '../../api/instrumentService';
+import accessoryService from '../../api/accessoryService';
 import orderHandoverService from '../../api/orderHandoverService';
 import repairService from '../../api/repairService';
 import MobileSelect from '../../components/common/MobileSelect';
@@ -116,14 +117,26 @@ const parseAccessoryInspection = (notes = '', quantity) => {
     status: match?.[1]?.toLowerCase() || '',
     availableQuantity: match?.[2] ?? '',
     reason: (match ? String(notes).slice(match[0].length) : (notes || ''))
+      .replace(/\[ATTACHED_TO_INSTRUMENT:\d+\]/gi, '')
       .replace(/(?:\r?\n)?Đã soạn \d+\/\d+\. Phần bổ sung chưa được kiểm hàng\./g, '').trim(),
   };
 };
 
+const attachedInstrumentIdFromNotes = notes => {
+  const match = String(notes || '').match(/\[ATTACHED_TO_INSTRUMENT:(\d+)\]/i);
+  return match ? Number(match[1]) : null;
+};
+const accessoryInspectionKey = (item, fallback = '') => String(
+  item?.clientInspectionKey || item?.orderHandoverItemId || item?.accessoryId || fallback
+);
+
 const groupAccessoryInspectionRows = (items, inspections) => {
   const groups = new Map();
   items.forEach((item) => {
-    const key = isRemovedAccessory(item) ? `removed-${item.orderHandoverItemId}` : `accessory-${item.accessoryId}`;
+    const attachedInstrumentId = item.attachedInstrumentId || attachedInstrumentIdFromNotes(item.notes);
+    const key = isRemovedAccessory(item)
+      ? `removed-${item.orderHandoverItemId}`
+      : `accessory-${item.accessoryId}-instrument-${attachedInstrumentId || 'unknown'}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   });
@@ -137,7 +150,7 @@ const groupAccessoryInspectionRows = (items, inspections) => {
     if (pending && available > 0) reasons.unshift(`Đã soạn ${available}/${quantity}. Phần bổ sung chưa được kiểm hàng.`);
     const pendingRows = rows.filter((row, index) => !reports[index].status && !isRemovedAccessory(row));
     const pendingQuantity = pendingRows.reduce((sum, row) => sum + Number(row.quantity || 1), 0);
-    const pendingReports = pendingRows.map(row => inspections?.[String(row.orderHandoverItemId || row.accessoryId)]
+    const pendingReports = pendingRows.map(row => inspections?.[accessoryInspectionKey(row)]
       || parseAccessoryInspection(row.notes, row.quantity));
     const pendingAvailable = pendingReports.every(report => report.status && report.availableQuantity !== '')
       ? pendingReports.reduce((sum, report, index) => sum + (report.status === 'pass'
@@ -167,13 +180,13 @@ const updateGroupedAccessoryInspection = (previous, item, field, value) => {
   let available = Number(value);
   if (field === 'availableQuantity' && (value === '' || !Number.isInteger(available) || available < 0 || available >= item.pendingQuantity)) {
     item.pendingRows.forEach(row => {
-      const key = String(row.orderHandoverItemId || row.accessoryId);
+      const key = accessoryInspectionKey(row);
       next[key] = { ...previous[key], status: 'missing', availableQuantity: '' };
     });
     return next;
   }
   item.pendingRows.forEach(row => {
-    const key = String(row.orderHandoverItemId || row.accessoryId);
+    const key = accessoryInspectionKey(row);
     const quantity = Number(row.quantity || 1);
     if (field === 'availableQuantity') {
       const allocated = Math.min(available, quantity);
@@ -321,6 +334,7 @@ export default function OutboundOrderDetail() {
   const currentRole = (currentUser?.role || currentUser?.roleCode || '').trim().toUpperCase();
   const isStaff = currentRole === 'STAFF' || currentRole === 'WAREHOUSE_STAFF' || currentRole === 'REPAIR_TECHNICIAN';
   const isWarehouseAccount = currentRole === 'STAFF' || currentRole === 'WAREHOUSE_STAFF';
+  const showPurchasePrice = !isWarehouseAccount;
   const canManage = isOwner() || currentRole === 'MANAGER' || currentRole === 'WAREHOUSE_MANAGER';
   const modeParam = searchParams.get('mode');
   const isPickingMode = modeParam === 'picking' || (isStaff && modeParam !== 'view');
@@ -381,11 +395,25 @@ export default function OutboundOrderDetail() {
     setLoading(true);
     setError('');
     try {
-      const [data, locationData, handovers] = await Promise.all([
+      const [data, locationData, handovers, accessoryCatalogData] = await Promise.all([
         outboundOrderService.getById(orderId),
         warehouseLocationService.getAll({ isActive: '' }),
         Promise.resolve([]),
+        accessoryService.getAll().catch(() => []),
       ]);
+      const accessoryCatalog = Array.isArray(accessoryCatalogData)
+        ? accessoryCatalogData
+        : (accessoryCatalogData?.items || []);
+      const enrichAccessory = item => {
+        const accessory = accessoryCatalog.find(candidate => Number(candidate.accessoryId) === Number(item.accessoryId));
+        return {
+          ...item,
+          accessoryCode: item.accessoryCode || accessory?.accessoryCode,
+          accessoryName: item.accessoryName || accessory?.accessoryName,
+          unit: item.unit || accessory?.unit,
+          attachedInstrumentId: item.attachedInstrumentId || attachedInstrumentIdFromNotes(item.notes),
+        };
+      };
       const itemsMissingProductInfo = (data.items || []).filter((item) => !item.modelName || !item.makerName);
       let enrichedData = data;
       if (itemsMissingProductInfo.length > 0) {
@@ -415,15 +443,18 @@ export default function OutboundOrderDetail() {
         || handover.outboundOrderCode === data.orderCode
       );
       let accessoryItems = (enrichedData.accessories || []).map((item) => ({
-        ...item,
+        ...enrichAccessory(item),
         orderHandoverItemId: item.orderHandoverItemId || item.accessoryId,
+        clientInspectionKey: item.orderHandoverItemId
+          ? `item-${item.orderHandoverItemId}`
+          : `accessory-${item.accessoryId}-instrument-${attachedInstrumentIdFromNotes(item.notes) || 'unknown'}`,
         itemType: 'ACCESSORY',
       }));
       if (linkedHandover?.orderHandoverId) {
         const handoverDetail = await orderHandoverService.getById(linkedHandover.orderHandoverId).catch(() => null);
         accessoryItems = (handoverDetail?.items || []).filter((item) =>
           item.accessoryId != null || String(item.itemType || '').toUpperCase() === 'ACCESSORY'
-        );
+        ).map(item => ({ ...enrichAccessory(item), clientInspectionKey: `item-${item.orderHandoverItemId}` }));
       }
       enrichedData = {
         ...enrichedData,
@@ -483,7 +514,7 @@ export default function OutboundOrderDetail() {
       });
       setItemInspections(initialMap);
       setAccessoryInspections(Object.fromEntries(accessoryItems.map((item, index) => [
-        String(item.orderHandoverItemId || item.accessoryId || index),
+        accessoryInspectionKey(item, index),
         parseAccessoryInspection(item.notes, item.quantity),
       ])));
     } catch (cause) {
@@ -535,14 +566,14 @@ export default function OutboundOrderDetail() {
   const passCount = Object.values(itemInspections).filter((item) => item.status === 'pass').length;
   const accessoryMissingCount = Object.values(accessoryInspections).filter((item) => item.status === 'missing').length;
   const accessoryMissingQuantity = accessoryItems.reduce((sum, item, index) => {
-    const key = String(item.orderHandoverItemId || item.accessoryId || index);
+    const key = accessoryInspectionKey(item, index);
     const inspection = accessoryInspections[key];
     if (inspection?.status !== 'missing' || inspection.availableQuantity === '') return sum;
     return sum + Math.max(0, Number(item.quantity || 1) - Number(inspection.availableQuantity));
   }, 0);
   const accessoryUninspectedCount = accessoryItems.filter((item, index) => {
     if (isRemovedAccessory(item)) return false;
-    const key = String(item.orderHandoverItemId || item.accessoryId || index);
+    const key = accessoryInspectionKey(item, index);
     return !accessoryInspections[key]?.status;
   }).length;
   const hasUnsubmittedWarehouseItems = (detail?.items || []).some((item) => {
@@ -868,7 +899,7 @@ export default function OutboundOrderDetail() {
         status: newStatus,
         items: buildItemsPayload(),
         accessoryItems: accessoryItems.filter((item) => !isRemovedAccessory(item)).map((item, index) => {
-          const key = String(item.orderHandoverItemId || item.accessoryId || index);
+          const key = accessoryInspectionKey(item, index);
           const inspection = accessoryInspections[key] || {};
           return {
             orderHandoverItemId: Number(item.orderHandoverItemId),
@@ -1081,7 +1112,7 @@ export default function OutboundOrderDetail() {
     }
 
     const invalidAccessoryQuantity = accessoryItems.find((item, index) => {
-      const key = String(item.orderHandoverItemId || item.accessoryId || index);
+      const key = accessoryInspectionKey(item, index);
       const inspection = accessoryInspections[key];
       if (inspection?.status !== 'missing') return false;
       const available = Number(inspection.availableQuantity);
@@ -1260,7 +1291,7 @@ export default function OutboundOrderDetail() {
               └──
             </span>
           </td>
-          <td role="cell" colSpan={hasReturnOrder ? 7 : 6} className="outbound-branch-content-cell">
+          <td role="cell" colSpan={(hasReturnOrder ? 9 : 8) - (showPurchasePrice ? 0 : 1)} className="outbound-branch-content-cell">
             <div className="outbound-branch-banner">
               <div className="outbound-branch-header">
                 <span className="outbound-branch-tag">
@@ -1527,9 +1558,11 @@ export default function OutboundOrderDetail() {
                       <tr role="row">
                         <th role="columnheader" scope="col" style={{ width: '50px' }}>STT</th>
                         <th role="columnheader" scope="col" className="outbound-serial-heading">Mã / Serial</th>
+                        <th role="columnheader" scope="col">Tên sản phẩm</th>
+                        <th role="columnheader" scope="col" style={{ width: '90px', textAlign: 'center' }}>Số lượng</th>
                         <th role="columnheader" scope="col">Tình trạng đàn</th>
                         <th role="columnheader" scope="col">Vị trí lấy hàng</th>
-                        <th role="columnheader" scope="col">Giá nhập</th>
+                        {showPurchasePrice && <th role="columnheader" scope="col">Giá nhập</th>}
                         {hasReturnOrder && <th role="columnheader" scope="col">Trạng thái đơn</th>}
                         <th role="columnheader" scope="col" style={{ width: isPickingMode ? '220px' : '200px' }}>
                           {inspectionColumn}
@@ -1581,9 +1614,6 @@ export default function OutboundOrderDetail() {
                                 <td role="cell" className="outbound-detail-item-index"><strong>{index + 1}</strong></td>
                                 <td role="cell" data-label="Serial" className="outbound-serial-cell outbound-detail-item-identity">
                                   <strong className="outbound-serial">{item.serialNumber || 'Chưa có serial'}</strong>
-                                  <div style={{ fontSize: '11px', color: '#667085', marginTop: '2px' }}>
-                                    {item.modelName || 'Chưa có Model'} - {item.makerName || 'Chưa có Maker'}
-                                  </div>
                                   {item.replacementHistory && item.replacementHistory.length > 0 && (
                                     <div style={{ marginTop: '4px' }}>
                                       <span className="sbm-badge sbm-badge-purple" style={{ fontSize: '10px', padding: '1px 6px' }}>
@@ -1592,6 +1622,13 @@ export default function OutboundOrderDetail() {
                                     </div>
                                   )}
                                 </td>
+                                <td role="cell" data-label="Tên sản phẩm">
+                                  <strong>{item.modelName || 'Chưa có Model'}</strong>
+                                  <div style={{ fontSize: '11px', color: '#667085', marginTop: '2px' }}>
+                                    {item.makerName || 'Chưa có thương hiệu'}
+                                  </div>
+                                </td>
+                                <td role="cell" data-label="Số lượng" style={{ textAlign: 'center', fontWeight: 700 }}>1</td>
                                 <td role="cell" data-label="Tình trạng đàn">
                                   {renderProductCondition(item)}
                                 </td>
@@ -1604,14 +1641,14 @@ export default function OutboundOrderDetail() {
                                     </button>
                                   ) : locationLabel}
                                 </td>
-                                <td role="cell" data-label="Giá nhập" className="outbound-detail-item-price">
+                                {showPurchasePrice && <td role="cell" data-label="Giá nhập" className="outbound-detail-item-price">
                                   {purchasePrice == null ? '—' : <strong>{formatPurchasePrice(purchasePrice)}</strong>}
                                   {repairCost > 0 && (
                                     <div style={{ color: '#b45309', fontSize: '12px', fontWeight: 600, marginTop: '3px' }}>
                                       + {formatPurchasePrice(repairCost)} sửa chữa
                                     </div>
                                   )}
-                                </td>
+                                </td>}
                                 {hasReturnOrder && <td role="cell" data-label="Trạng thái đơn">{formatStatus(detail.returnStatus)}</td>}
                                 <td role="cell" data-label={inspectionColumn} className="outbound-detail-item-wide">
                                   {isPickingMode ? (
@@ -1761,8 +1798,13 @@ export default function OutboundOrderDetail() {
                           );
                         })}
                         {groupAccessoryInspectionRows(accessoryItems, isPickingMode ? accessoryInspections : undefined).map((item, index) => {
-                          const inspectionKey = String(item.orderHandoverItemId || item.accessoryId || index);
+                          const inspectionKey = accessoryInspectionKey(item, index);
                           const inspection = (isPickingMode && item.pickingInspection) || item.readonlyInspection;
+                          const attachedInstrumentId = item.attachedInstrumentId || attachedInstrumentIdFromNotes(item.notes);
+                          const attachedInstrument = (detail.items || []).find(candidate => Number(candidate.instrumentId) === Number(attachedInstrumentId));
+                          const attachedInstrumentLabel = attachedInstrument
+                            ? `${attachedInstrument.modelName || 'Đàn'} · ${attachedInstrument.serialNumber || '—'}`
+                            : attachedInstrumentId ? `Đàn #${attachedInstrumentId}` : 'Chưa xác định';
                           const wasAccessoryInspectionSubmitted = item.pendingRows.length === 0;
                           const inspectionQuantity = isPickingMode && !wasAccessoryInspectionSubmitted ? item.pendingQuantity : item.quantity;
                           const changeGroupedInspection = (field, value) => setAccessoryInspections(previous => updateGroupedAccessoryInspection(previous, item, field, value));
@@ -1776,12 +1818,15 @@ export default function OutboundOrderDetail() {
                             <td role="cell" className="outbound-detail-item-index"><strong>{(detail.items?.length || 0) + index + 1}</strong></td>
                             <td role="cell" data-label="Mã phụ kiện" className="outbound-serial-cell outbound-detail-item-identity">
                               <strong className="outbound-serial">{item.accessoryCode || `PK-${item.accessoryId}`}</strong>
-                              <div style={{ fontSize: '11px', color: '#667085', marginTop: '2px' }}>
-                                {item.accessoryName || 'Phụ kiện'} · SL: {Number(item.quantity || 1)} {item.unit || ''}
+                            </td>
+                            <td role="cell" data-label="Tên sản phẩm">
+                              <strong>{item.accessoryName || 'Phụ kiện'}</strong>
+                              <div style={{ fontSize: '11px', color: '#6d28d9', marginTop: '4px', fontWeight: 600 }}>
+                                Đi kèm: {attachedInstrumentLabel}
                               </div>
-                              {isPickingMode && !isRemovedAccessory(item) && <div style={{ fontSize: '11px', color: '#667085', marginTop: '4px' }}>
-                                Đã kiểm: {item.quantity - item.pendingQuantity} · Cần kiểm thêm: {item.pendingQuantity} {item.unit || ''}
-                              </div>}
+                            </td>
+                            <td role="cell" data-label="Số lượng" style={{ textAlign: 'center', fontWeight: 700 }}>
+                              {Number(item.quantity || 1)} {item.unit || ''}
                             </td>
                             <td role="cell" data-label="Loại sản phẩm">
                               <span className="sbm-badge sbm-badge-blue" style={{ fontSize: '12px', fontWeight: 600 }}>
@@ -1789,7 +1834,7 @@ export default function OutboundOrderDetail() {
                               </span>
                             </td>
                             <td role="cell" data-label="Vị trí lấy hàng">Kho phụ kiện</td>
-                            <td role="cell" data-label="Giá nhập">—</td>
+                            {showPurchasePrice && <td role="cell" data-label="Giá nhập">—</td>}
                             {hasReturnOrder && <td role="cell" data-label="Trạng thái đơn">{formatStatus(detail.returnStatus)}</td>}
                             <td role="cell" data-label={inspectionColumn} className="outbound-detail-item-wide">
                               {isPickingMode ? (
@@ -1867,7 +1912,7 @@ export default function OutboundOrderDetail() {
                         </>
                       ) : (
                         <tr role="row">
-                          <td role="cell" colSpan={hasReturnOrder ? 8 : 7} className="outbound-empty">
+                          <td role="cell" colSpan={(hasReturnOrder ? 10 : 9) - (showPurchasePrice ? 0 : 1)} className="outbound-empty">
                             Không có sản phẩm trong đơn này.
                           </td>
                         </tr>

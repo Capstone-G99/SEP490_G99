@@ -220,7 +220,11 @@ public sealed class InvoiceReceivingController(PianoBeautyDbContext db, ISender 
         if (contract is null && !string.IsNullOrWhiteSpace(invoice.ContractNo))
         {
             var contractNo = invoice.ContractNo.Trim().ToLowerInvariant();
-            contract = await db.SalesContracts.FirstOrDefaultAsync(c => c.ContractNo.ToLower() == contractNo, ct);
+            contract = await db.SalesContracts
+                .Where(c => c.ContractNo.ToLower() == contractNo)
+                .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+                .ThenByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync(ct);
         }
         return contract;
     }

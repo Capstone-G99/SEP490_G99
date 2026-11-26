@@ -60,6 +60,10 @@ const isFinalInspectionStatus = (status) => {
 const hasFinalAccessoryInspection = (notes) =>
   /^\[OUTBOUND_PICKING:status=(pass|missing);available=\d+\]/i.test(String(notes || '').trim());
 
+const isNewInstrumentCondition = condition => [
+  'new', 'mới', 'đàn mới', 'new piano',
+].includes(String(condition || '').trim().toLowerCase());
+
 const STATUS_MAP = {
   Draft: { label: 'Bản nháp', class: 'draft' },
   PendingReview: { label: 'Chờ soạn hàng', class: 'assigned' },
@@ -96,10 +100,31 @@ const HANDOVER_STATUS_LIST = [
   { value: 'PENDING_DISPATCH', label: 'Chờ xuất' },
   { value: 'DISPATCHED', label: 'Đã xuất hàng' },
   { value: 'DELIVERING', label: 'Đang giao hàng' },
+  { value: 'RETURNING', label: 'Đang hoàn hàng' },
+  { value: 'PARTIALLY_RETURNED', label: 'Đã hoàn một phần' },
+  { value: 'FAILED', label: 'Thất bại' },
   { value: 'COMPLETED', label: 'Đã hoàn thành' },
   { value: 'RETURNED', label: 'Hoàn hàng' },
   { value: 'CANCELLED', label: 'Đã hủy' }
 ];
+
+const HANDOVER_STATUS_MAP = {
+  DRAFT: { label: 'Bản nháp', className: 'draft' },
+  PENDING: { label: 'Chờ soạn hàng', className: 'assigned' },
+  WAITING_PICKING: { label: 'Chờ soạn hàng', className: 'assigned' },
+  OUTBOUND_CREATED: { label: 'Chờ soạn hàng', className: 'assigned' },
+  PICKING: { label: 'Đang soạn hàng', className: 'picking' },
+  INSPECTED: { label: 'Đã kiểm hàng', className: 'inspected' },
+  PENDING_DISPATCH: { label: 'Chờ xuất', className: 'assigned' },
+  DISPATCHED: { label: 'Đã xuất hàng', className: 'picking' },
+  DELIVERING: { label: 'Đang giao hàng', className: 'picking' },
+  RETURNING: { label: 'Đang hoàn hàng', className: 'pending_review' },
+  PARTIALLY_RETURNED: { label: 'Đã hoàn một phần', className: 'completed' },
+  RETURNED: { label: 'Hoàn hàng', className: 'cancelled' },
+  FAILED: { label: 'Thất bại', className: 'cancelled' },
+  COMPLETED: { label: 'Đã hoàn thành', className: 'completed' },
+  CANCELLED: { label: 'Đã hủy', className: 'cancelled' },
+};
 
 export default function OutboundOrderManagement() {
   const navigate = useNavigate();
@@ -313,6 +338,7 @@ export default function OutboundOrderManagement() {
     try {
       const outboundOrders = await outboundOrderService.getOrders();
       const statusMap = {
+        Draft: 'DRAFT',
         PendingReview: 'WAITING_PICKING',
         Assigned: 'WAITING_PICKING',
         Picking: 'PICKING',
@@ -321,6 +347,8 @@ export default function OutboundOrderManagement() {
         Dispatched: 'DISPATCHED',
         Returning: 'RETURNING',
         Returned: 'RETURNED',
+        PartiallyReturned: 'PARTIALLY_RETURNED',
+        Failed: 'FAILED',
         Completed: 'COMPLETED',
         Cancelled: 'CANCELLED',
       };
@@ -363,9 +391,7 @@ export default function OutboundOrderManagement() {
         const summaries = await outboundOrderService.getOrders();
         const list = Array.isArray(summaries) ? summaries : [];
         const detailResults = await Promise.allSettled(list.map((order) =>
-          ['Assigned', 'Picking', 'Inspected'].includes(order.status) || !Array.isArray(order.repairTechnicianNames)
-            ? outboundOrderService.getById(order.outboundOrderId)
-            : Promise.resolve(null)
+          outboundOrderService.getById(order.outboundOrderId)
         ));
         const handoverSummaries = await orderHandoverService.getAll().catch(() => []);
         const handoverByOutboundId = new Map((Array.isArray(handoverSummaries) ? handoverSummaries : [])
@@ -382,6 +408,10 @@ export default function OutboundOrderManagement() {
         setOrders(list.map((order, index) => {
           const detailResult = detailResults[index];
           const outboundDetail = detailResult.status === 'fulfilled' ? detailResult.value : null;
+          const activeInstrumentItems = (outboundDetail?.items || []).filter(item => !item.removedFromHandover);
+          const inferredRequiresTechnician = activeInstrumentItems.length > 0
+            ? !activeInstrumentItems.every(item => isNewInstrumentCondition(item.condition))
+            : undefined;
           const names = (outboundDetail?.items || [])
             .map((item) => item.repairTechnicianName)
             .filter((name) => name && !/\(\s*sale\b/i.test(String(name)));
@@ -400,6 +430,9 @@ export default function OutboundOrderManagement() {
           return {
             ...order,
             status: effectiveStatus,
+            requiresTechnician: typeof inferredRequiresTechnician === 'boolean'
+              ? inferredRequiresTechnician
+              : order.requiresTechnician,
             repairTechnicianNames: names.length > 0
               ? [...new Set(names)]
               : (order.repairTechnicianNames || [])
@@ -686,7 +719,9 @@ export default function OutboundOrderManagement() {
   const formatDate = (value) => formatDateTime(value);
 
   const formatStatus = (status) => {
-    const config = STATUS_MAP[status] || { label: status, class: 'default' };
+    const rawStatus = String(status || '').trim();
+    const matchedKey = Object.keys(STATUS_MAP).find((key) => key.toLowerCase() === rawStatus.toLowerCase());
+    const config = STATUS_MAP[matchedKey] || { label: rawStatus || 'Chưa xác định', class: 'default' };
     return <span className={`outbound-status ${config.class}`}>{config.label}</span>;
   };
 
@@ -703,6 +738,21 @@ export default function OutboundOrderManagement() {
       default:
         return <span className="outbound-status default">{status}</span>;
     }
+  };
+
+  const formatHandoverStatus = (item) => {
+    const status = String(item?.status || '').trim().toUpperCase();
+    const config = HANDOVER_STATUS_MAP[status] || {
+      label: status || 'Chưa xác định',
+      className: 'default',
+    };
+    const showOrderCode = !['DRAFT', 'PENDING', 'WAITING_PICKING', 'OUTBOUND_CREATED', 'CANCELLED'].includes(status)
+      && item?.outboundOrderCode;
+    return (
+      <span className={`outbound-status ${config.className}`}>
+        {config.label}{showOrderCode ? ` (#${item.outboundOrderCode})` : ''}
+      </span>
+    );
   };
 
   const totalCount = activeTab === 'tasks' ? taskOrders.length : orders.length;
@@ -942,19 +992,11 @@ export default function OutboundOrderManagement() {
                 </div>
                 <div className="outbound-filter-field">
                   <label htmlFor={FROM_DATE_FILTER_ID}>{fromDateLabel}</label>
-                  {isMobile ? (
-                    <MobileDatePicker id={FROM_DATE_FILTER_ID} label={fromDateLabel} value={dateFrom} max={dateTo || undefined} onChange={setDateFrom} />
-                  ) : (
-                    <input id={FROM_DATE_FILTER_ID} type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} />
-                  )}
+                  <MobileDatePicker id={FROM_DATE_FILTER_ID} label={fromDateLabel} value={dateFrom} max={dateTo || undefined} onChange={setDateFrom} />
                 </div>
                 <div className="outbound-filter-field">
                   <label htmlFor={TO_DATE_FILTER_ID}>{toDateLabel}</label>
-                  {isMobile ? (
-                    <MobileDatePicker id={TO_DATE_FILTER_ID} label={toDateLabel} value={dateTo} min={dateFrom || undefined} onChange={setDateTo} />
-                  ) : (
-                    <input id={TO_DATE_FILTER_ID} type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} />
-                  )}
+                  <MobileDatePicker id={TO_DATE_FILTER_ID} label={toDateLabel} value={dateTo} min={dateFrom || undefined} onChange={setDateTo} />
                 </div>
                 <button type="button" className="outbound-clear-filter" onClick={clearFilters} disabled={!hasFilters}>
                   <FilterX size={17} /> Xóa lọc
@@ -1152,58 +1194,14 @@ export default function OutboundOrderManagement() {
                       </td>
                       <td role="cell" data-label="Ngày gửi">{formatDate(item.createdAt)}</td>
                       <td role="cell" data-label="Trạng thái">
-                        {item.status === 'PENDING' && (
-                          <span className="outbound-status assigned">Chờ soạn hàng</span>
-                        )}
-                        {(item.status === 'WAITING_PICKING' || item.status === 'OUTBOUND_CREATED') && (
-                          <span className="outbound-status assigned">
-                            Chờ soạn hàng
-                          </span>
-                        )}
-                        {item.status === 'PICKING' && (
-                          <span className="outbound-status picking">
-                            Đang soạn hàng {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
-                          </span>
-                        )}
-                        {item.status === 'INSPECTED' && (
-                          <span className="outbound-status inspected">
-                            Đã kiểm hàng {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
-                          </span>
-                        )}
-                        {item.status === 'PENDING_DISPATCH' && (
-                          <span className="outbound-status assigned">
-                            Chờ xuất {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
-                          </span>
-                        )}
-                        {item.status === 'DISPATCHED' && (
-                          <span className="outbound-status picking">
-                            Đã xuất hàng {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
-                          </span>
-                        )}
-                        {item.status === 'DELIVERING' && (
-                          <span className="outbound-status picking" style={{ background: '#eff6ff', color: '#1d4ed8', borderColor: '#bfdbfe' }}>
-                            Đang giao hàng {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
-                          </span>
-                        )}
-                        {item.status === 'COMPLETED' && (
-                          <span className="outbound-status completed">
-                            Đã hoàn thành {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
-                          </span>
-                        )}
-                        {item.status === 'RETURNED' && (
-                          <span className="outbound-status cancelled">
-                            Hoàn hàng {item.outboundOrderCode ? `(#${item.outboundOrderCode})` : ''}
-                          </span>
-                        )}
-                        {item.status === 'CANCELLED' && (
-                          <span className="outbound-status cancelled">Đã hủy</span>
-                        )}
+                        {formatHandoverStatus(item)}
                       </td>
                       <td role="cell" data-label="Thao tác">
                         <div className="outbound-row-actions">
                           <button
                             type="button"
                             title="Xem chi tiết đơn xuất hàng"
+                            aria-label={`Xem chi tiết đơn xuất hàng ${item.handoverCode || ''}`}
                             onClick={() => setSelectedHandover(item)}
                           >
                             <Eye size={16} />
@@ -1275,10 +1273,12 @@ export default function OutboundOrderManagement() {
                             <User size={13} />
                             Nhân viên kho: {item.assignedStaffName || 'Chưa phân công'}
                           </span>
-                          <span className="outbound-staff-badge">
-                            <Wrench size={13} />
-                            Kỹ thuật viên: {(item.repairTechnicianNames || []).join(', ') || 'Chưa phân công'}
-                          </span>
+                          {item.requiresTechnician !== false && (
+                            <span className="outbound-staff-badge">
+                              <Wrench size={13} />
+                              Kỹ thuật viên: {(item.repairTechnicianNames || []).join(', ') || 'Chưa phân công'}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td role="cell" className="outbound-issued-date" data-label="Ngày xuất">
@@ -1291,7 +1291,16 @@ export default function OutboundOrderManagement() {
                       <td role="cell" data-label="Thao tác" style={{ textAlign: 'right' }}>
                         <div className="outbound-row-actions" style={{ justifyContent: 'flex-end' }}>
                           {activeTab === 'tasks' ? (
-                            item.status === 'Cancelled' && Number(item.restockPendingCount) > 0 ? (
+                            item.status === 'Completed' ? (
+                            <button
+                              type="button"
+                              title="Xem chi tiết đơn đã hoàn thành"
+                              aria-label={`Xem chi tiết đơn đã hoàn thành ${item.orderCode || ''}`}
+                              onClick={() => navigate(`/outbound-orders/${item.outboundOrderId}?mode=view`)}
+                            >
+                              <Eye size={16} />
+                            </button>
+                            ) : item.status === 'Cancelled' && Number(item.restockPendingCount) > 0 ? (
                             <button
                               type="button"
                               className="action-btn primary-action"
@@ -1339,6 +1348,7 @@ export default function OutboundOrderManagement() {
                               <button
                                 type="button"
                                 title="Xem chi tiết"
+                                aria-label={`Xem chi tiết đơn ${item.orderCode || ''}`}
                                 onClick={() => navigate(`/outbound-orders/${item.outboundOrderId}?mode=view`)}
                               >
                                 <Eye size={16} />
@@ -1503,7 +1513,7 @@ export default function OutboundOrderManagement() {
           {/* Existing Part Detail Modal */}
           {partDetail && (
             <div className="outbound-modal-backdrop" onMouseDown={() => setPartDetail(null)}>
-              <section className="outbound-modal outbound-managed-modal" role="dialog" aria-modal="true" aria-label="Chi tiết phiếu xuất linh kiện" onMouseDown={(event) => event.stopPropagation()}>
+              <section className="outbound-modal outbound-managed-modal outbound-part-detail-modal" role="dialog" aria-modal="true" aria-label="Chi tiết phiếu xuất linh kiện" onMouseDown={(event) => event.stopPropagation()}>
                 <header>
                   <div>
                     <span>PHIẾU XUẤT KHO LINH KIỆN SỬA CHỮA</span>

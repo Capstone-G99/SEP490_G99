@@ -706,6 +706,16 @@ export default function SalesContractManagement({
   const handleProcessInvoiceImport = async (contract, file) => {
     if (!contract || !file) return;
 
+    const isPdfExtension = /\.pdf$/i.test(file.name || "");
+    const pdfSignature = await file.slice(0, 5).text().catch(() => "");
+    if (!isPdfExtension || pdfSignature !== "%PDF-") {
+      if (invoiceFileInputRef.current) invoiceFileInputRef.current.value = "";
+      const errorMessage = "Chỉ cho phép upload Commercial Invoice định dạng PDF hợp lệ (.pdf).";
+      notify("error", errorMessage, "Sai định dạng file Invoice");
+      await modal.alert(errorMessage, "Từ chối import Commercial Invoice", { variant: "error" });
+      return;
+    }
+
     // Validate format tên file Commercial Invoice bắt buộc: Commercial Invoice  <Số HĐ> (ví dụ: Commercial Invoice  EP-260925.pdf)
     // trong đó <Số HĐ> phải trùng với số hợp đồng của Sales Contract (contract.contractNo)
     const validation = validateInvoiceFileName(file.name, contract.contractNo);
@@ -724,16 +734,7 @@ export default function SalesContractManagement({
 
     setImportingContractId(contract.contractId);
     try {
-      let parsed;
-      const lower = file.name.toLowerCase();
-      if (lower.endsWith(".pdf") || file.type === "application/pdf") {
-        parsed = await invoiceService.parsePdf(file);
-      } else if (lower.endsWith(".csv") || lower.endsWith(".txt")) {
-        const text = await file.text();
-        parsed = invoiceService.parseCsv(text, file.name);
-      } else {
-        parsed = await invoiceService.parseExcel(file);
-      }
+      const parsed = await invoiceService.parsePdf(file);
 
       parsed.contractNo = contract.contractNo;
       parsed.contractId = contract.contractId;
@@ -1079,7 +1080,10 @@ export default function SalesContractManagement({
   const existingContractForImport = useMemo(() => {
     if (!importPreview?.contractNo) return null;
     const currentNo = importPreview.contractNo.trim().toLowerCase();
-    return contracts.find((c) => (c.contractNo || "").trim().toLowerCase() === currentNo) || null;
+    return contracts.find((c) =>
+      (c.contractNo || "").trim().toLowerCase() === currentNo
+      && String(c.status || "").trim().toLowerCase() !== "cancelled"
+    ) || null;
   }, [importPreview?.contractNo, contracts]);
 
   const isDuplicateContractNo = Boolean(existingContractForImport);
@@ -1751,6 +1755,16 @@ export default function SalesContractManagement({
   const handleFileSelected = async (file) => {
     if (!file) return;
 
+    const isPdfExtension = /\.pdf$/i.test(file.name || "");
+    const pdfSignature = await file.slice(0, 5).text().catch(() => "");
+    if (!isPdfExtension || pdfSignature !== "%PDF-") {
+      const errorMessage = "Chỉ cho phép upload file Sales Contract định dạng PDF hợp lệ (.pdf).";
+      setImportError(errorMessage);
+      notify("error", errorMessage, "Sai định dạng file");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
     // Validate format tên file hợp đồng bắt buộc: SALES CONTRACT  <Số HĐ> (ví dụ: SALES CONTRACT  EP-260707)
     const validation = validateContractFileName(file.name);
     if (!validation.isValid) {
@@ -1765,24 +1779,8 @@ export default function SalesContractManagement({
 
     setImportLoading(true);
     try {
-      let parsed;
-      const lowerName = file.name.toLowerCase();
-      if (lowerName.endsWith(".pdf") || file.type === "application/pdf") {
-        parsed = await salesContractService.parsePdf(file);
-        setOriginalContractPdf(file);
-      } else if (lowerName.endsWith(".json")) {
-        setOriginalContractPdf(null);
-        const text = await file.text();
-        parsed = JSON.parse(text);
-      } else if (lowerName.endsWith(".csv") || lowerName.endsWith(".tsv") || lowerName.endsWith(".txt")) {
-        setOriginalContractPdf(null);
-        const text = await file.text();
-        parsed = salesContractService.parseCsv(text, file.name);
-      } else {
-        // Excel (.xlsx, .xls)
-        setOriginalContractPdf(null);
-        parsed = await salesContractService.parseExcel(file);
-      }
+      const parsed = await salesContractService.parsePdf(file);
+      setOriginalContractPdf(file);
 
       // Tự động đồng bộ số hợp đồng trích xuất từ tên file nếu nội dung thiếu hoặc chưa có
       if (validation.contractNo && (!parsed.contractNo || parsed.contractNo.trim() === "")) {
@@ -1795,6 +1793,7 @@ export default function SalesContractManagement({
       const contractNoToCheck = (parsed.contractNo || validation.contractNo || "").trim();
       const existing = contracts.find(
         (c) => (c.contractNo || "").trim().toLowerCase() === contractNoToCheck.toLowerCase()
+          && String(c.status || "").trim().toLowerCase() !== "cancelled"
       );
 
       if (existing) {
@@ -1956,15 +1955,12 @@ export default function SalesContractManagement({
     }
 
     try {
-      setIsImportModalOpen(false);
       const contractToSave = {
         ...importPreview,
         contractNo: cleanNo,
         status: "Confirmed",
         shortageNotes: "",
       };
-      setImportPreview(null);
-
       // Tự động kiểm tra và lưu nhà cung cấp nếu chưa có trong hệ thống
       if (contractToSave.sellerName) {
         await ensureSupplierExists(contractToSave);
@@ -1972,8 +1968,10 @@ export default function SalesContractManagement({
 
       const saved = await salesContractService.save(contractToSave);
       if (originalContractPdf) {
-        await salesContractService.saveOriginalPdf(saved.contractNo, originalContractPdf);
+        await salesContractService.saveOriginalPdf(saved.contractId, originalContractPdf);
       }
+      setIsImportModalOpen(false);
+      setImportPreview(null);
       setOriginalContractPdf(null);
       setContracts(salesContractService.getAll());
       await loadContracts();
@@ -2304,7 +2302,7 @@ export default function SalesContractManagement({
         type="file"
         ref={invoiceFileInputRef}
         style={{ display: "none" }}
-        accept=".pdf, .xlsx, .xls, .csv, .txt"
+        accept="application/pdf,.pdf"
         onChange={async (e) => {
           const file = e.target.files?.[0];
           if (file && importTargetContract) {
@@ -2579,7 +2577,7 @@ export default function SalesContractManagement({
               setOriginalContractPdf(null);
               setIsImportModalOpen(true);
             }}
-            title="Tải lên file Excel, CSV hoặc JSON hợp đồng ngoại thương"
+            title="Tải lên file PDF Sales Contract"
           >
             <Upload size={16} /> Import File Sales Contract
           </button>
@@ -2922,7 +2920,7 @@ export default function SalesContractManagement({
                                 disabled={cancelDisabled}
                                 style={
                                   cancelDisabled
-                                    ? { opacity: 0.35, cursor: "not-allowed", color: "#94a3b8" }
+                                    ? { opacity: 0.7, cursor: "not-allowed", color: "#94a3b8", backgroundColor: "#f1f5f9", borderColor: "#cbd5e1" }
                                     : { color: "#dc2626", cursor: "pointer" }
                                 }
                                 onClick={() => handleCancelContract(contract)}
@@ -2999,7 +2997,7 @@ export default function SalesContractManagement({
                     type="file"
                     ref={fileInputRef}
                     style={{ display: "none" }}
-                    accept=".pdf, .xlsx, .xls, .csv, .tsv, .json"
+                    accept="application/pdf,.pdf"
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
                         handleFileSelected(e.target.files[0]);
@@ -3022,7 +3020,7 @@ export default function SalesContractManagement({
                       <Upload size={28} />
                     </div>
                     <h4>Kéo thả file hợp đồng vào đây, hoặc click để chọn file</h4>
-                    <p>Hỗ trợ định dạng: <b style={{ color: "#dc2626" }}>.pdf (PDF Hợp đồng gốc)</b>, <b>.xlsx, .xls (Excel)</b>, <b>.csv</b>, <b>.json</b></p>
+                    <p>Chỉ hỗ trợ định dạng: <b style={{ color: "#dc2626" }}>.pdf (PDF Hợp đồng gốc)</b></p>
                     
                     <div style={{
                       margin: "8px 0 10px",

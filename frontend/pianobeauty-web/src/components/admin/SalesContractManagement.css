@@ -673,6 +673,37 @@
   justify-content: flex-end;
 }
 
+/* Desktop only: keep every contract action on one horizontal row. */
+@media (min-width: 1025px) {
+  .sc-table.sc-contract-overview-table {
+    min-width: 1450px;
+    table-layout: auto;
+  }
+  .sc-contract-overview-table th:nth-child(7),
+  .sc-contract-overview-table .sc-contract-cell-status {
+    width: 210px;
+    min-width: 210px;
+  }
+  .sc-contract-overview-table th:nth-child(8),
+  .sc-contract-overview-table .sc-contract-cell-actions {
+    width: 1%;
+    min-width: 330px;
+  }
+  .sc-contract-overview-table .sc-actions-cell {
+    flex-flow: row nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    width: max-content;
+    min-width: max-content;
+    margin-left: auto;
+  }
+  .sc-contract-overview-table .sc-actions-cell > button {
+    flex: 0 0 auto;
+    max-width: none;
+    white-space: nowrap !important;
+  }
+}
+
 .sc-btn-icon {
   background: none;
   border: 1px solid #e2e8f0;
@@ -695,6 +726,12 @@
 .sc-btn-icon.view:hover { color: #4f46e5; border-color: #6366f1; background: #eef2ff; }
 .sc-btn-icon.create-po:hover { color: #059669; border-color: #10b981; background: #ecfdf5; }
 .sc-btn-icon.delete:hover { color: #dc2626; border-color: #f87171; background: #fef2f2; }
+.sc-btn-icon.delete:disabled {
+  color: #94a3b8;
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.08);
+}
 
 /* Modal Styles */
 .sc-modal-backdrop {
