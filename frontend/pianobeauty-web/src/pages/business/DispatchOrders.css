@@ -542,6 +542,96 @@
   border-bottom: 1px solid #f1f5f9;
 }
 
+.dispatch-card-collapse-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 34px;
+  padding: 0;
+  border: 1px solid #d8dee9;
+  border-radius: 9px;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+  transition: background-color .2s ease, border-color .2s ease, color .2s ease;
+}
+
+.dispatch-card-collapse-btn:hover {
+  border-color: #a78bfa;
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+
+.dispatch-card-collapse-btn:focus-visible {
+  outline: 2px solid #8b5cf6;
+  outline-offset: 2px;
+}
+
+.dispatch-card-collapsible.is-collapsed {
+  display: none;
+}
+
+.dispatch-assign-repair-modal .sc-mobile-status-filter {
+  flex: none;
+}
+
+.dispatch-assign-repair-modal .dispatch-technician-select-trigger {
+  min-height: 42px;
+  padding: 9px 12px;
+  border-color: #cbd5e1;
+  border-radius: 9px;
+  background: #fff;
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.dispatch-assign-repair-modal .dispatch-technician-select-trigger:hover {
+  border-color: #a78bfa;
+  background: #fafaff;
+}
+
+.dispatch-assign-repair-modal .dispatch-technician-select-trigger[aria-expanded="true"] {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px rgb(124 58 237 / 12%);
+}
+
+.dispatch-assign-repair-modal .sc-mobile-status-menu {
+  z-index: 80;
+  padding: 6px;
+  border-color: #ddd6fe;
+  border-radius: 10px;
+  box-shadow: 0 14px 32px rgb(30 41 59 / 18%);
+}
+
+.dispatch-assign-repair-modal .sc-mobile-status-option {
+  min-height: 42px;
+  margin: 2px 0;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #334155;
+  font-size: 13px;
+}
+
+.dispatch-assign-repair-modal .sc-mobile-status-option.is-active {
+  border-color: #ede9fe;
+  background: #f5f3ff;
+  color: #5b21b6;
+}
+
+.dispatch-assign-repair-modal .sc-mobile-status-option[aria-selected="true"] {
+  border-color: #c4b5fd;
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.dispatch-card-readable:has(.dispatch-card-collapsible.is-collapsed) .dispatch-card-header {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .dispatch-card-title-group {
   display: flex;
   align-items: center;
@@ -1096,6 +1186,133 @@
   margin: 4px 0;
   font-size: 13.5px;
   color: #1e293b;
+}
+
+.dispatch-sale-repair-request {
+  margin: 14px 0;
+  overflow: hidden;
+  border: 1px solid #ddd6fe;
+  border-left: 4px solid #7c3aed;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 3px 12px rgb(76 29 149 / 6%);
+}
+
+.dispatch-sale-repair-request-header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 15px;
+  border-bottom: 1px solid #ede9fe;
+  background: linear-gradient(135deg, #faf5ff 0%, #f5f3ff 100%);
+}
+
+.dispatch-sale-repair-request-icon {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 36px;
+  border: 1px solid #ddd6fe;
+  border-radius: 10px;
+  background: #fff;
+  color: #7c3aed;
+}
+
+.dispatch-sale-repair-request-header > div {
+  min-width: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dispatch-sale-repair-request-eyebrow {
+  color: #7c3aed;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+
+.dispatch-sale-repair-request-header strong {
+  color: #172033;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.dispatch-sale-repair-request-status {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border: 1px solid #fed7aa;
+  border-radius: 999px;
+  background: #fff7ed;
+  color: #c2410c;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dispatch-sale-repair-request-status.status-approved {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.dispatch-sale-repair-request-status:not(.status-requested):not(.status-approved) {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.dispatch-sale-repair-request-body {
+  padding: 14px 15px;
+}
+
+.dispatch-sale-repair-request-body > span:first-child {
+  display: block;
+  margin-bottom: 5px;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.dispatch-sale-repair-request-body > p {
+  margin: 0;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.dispatch-sale-repair-request-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #e2e8f0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.dispatch-sale-repair-request-meta svg {
+  flex-shrink: 0;
+  color: #7c3aed;
+}
+
+.dispatch-sale-repair-request-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 15px 14px;
+}
+
+@media (max-width: 640px) {
+  .dispatch-sale-repair-request-header { align-items: flex-start; flex-wrap: wrap; }
+  .dispatch-sale-repair-request-status { margin-left: 47px; }
+  .dispatch-sale-repair-request-actions .dispatch-action-btn { width: 100%; justify-content: center; }
 }
 
 .picking-slip-badge {
@@ -2498,13 +2715,23 @@
 
 .part-selection-form {
   display: grid;
-  grid-template-columns: 2fr 1fr 1.5fr auto;
+  grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr) auto;
   gap: 12px;
   align-items: flex-end;
   background: #f8fafc;
   padding: 14px 16px;
   border-radius: 10px;
   border: 1px solid #e2e8f0;
+}
+
+.part-selection-form .part-selection-note {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.part-selection-form .part-selection-note input {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .part-preview-box {
@@ -2585,15 +2812,39 @@
   cursor: not-allowed;
 }
 
-.part-stepper-input {
+.part-stepper-control .part-stepper-input {
   width: 55px;
   height: 100%;
-  border: none;
+  min-height: 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent;
+  box-shadow: none !important;
   text-align: center;
   font-weight: 700;
   font-size: 14px;
   color: #0f172a;
   outline: none;
+}
+
+.part-stepper-control .part-stepper-input:focus,
+.part-stepper-control .part-stepper-input:focus-visible {
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none;
+}
+
+.part-stepper-control .part-stepper-input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.part-stepper-control .part-stepper-input[type="number"]::-webkit-inner-spin-button,
+.part-stepper-control .part-stepper-input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .part-quick-notes {

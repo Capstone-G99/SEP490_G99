@@ -253,19 +253,18 @@ export const inventoryAuditService = {
 
     const updatedPianos = [];
     const updateErrors = [];
+    const affectedIds = new Set([...damagedList, ...lostList].map((item) => Number(item.instrumentId)));
+    const instrumentResult = await instrumentService.getAll({ page: 1, pageSize: 500 }).catch(() => ({ items: [] }));
+    const instrumentsById = new Map((instrumentResult?.items || instrumentResult || [])
+      .filter((instrument) => affectedIds.has(Number(instrument.instrumentId)))
+      .map((instrument) => [Number(instrument.instrumentId), instrument]));
 
     // 1. Process damaged instruments:
     // If original condition was "New" (đàn mới), switch to "Used" (đàn cũ) and status "Chưa sửa chữa"
     for (const item of damagedList) {
       const instId = item.instrumentId;
       try {
-        // Fetch current instrument from API or use snapshot
-        let currentInst = null;
-        try {
-          currentInst = await instrumentService.getById(instId);
-        } catch {
-          currentInst = item.rawItem;
-        }
+        const currentInst = instrumentsById.get(Number(instId)) || item.rawItem;
 
         if (currentInst) {
           const isOrigNew = String(currentInst.condition || '').toLowerCase() === 'new' ||
@@ -312,12 +311,7 @@ export const inventoryAuditService = {
     for (const item of lostList) {
       const instId = item.instrumentId;
       try {
-        let currentInst = null;
-        try {
-          currentInst = await instrumentService.getById(instId);
-        } catch {
-          currentInst = item.rawItem;
-        }
+        const currentInst = instrumentsById.get(Number(instId)) || item.rawItem;
 
         if (currentInst) {
           const updatedStatus = 'Bị mất';

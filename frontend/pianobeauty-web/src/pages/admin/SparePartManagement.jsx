@@ -1,4 +1,5 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
+import { UnifiedTableLoading } from '../../components/common/UnifiedLoading';
 import React, { Fragment, useEffect, useMemo, useState } from "react";
 import {
   PackageOpen,
@@ -628,11 +629,7 @@ export default function SparePartManagement() {
                   </thead>
                   <tbody role="rowgroup">
                     {loading ? (
-                      <tr role="row">
-                        <td role="cell" colSpan="9" className="spm-loading-row">
-                          <RefreshCw size={16} className="spm-spin" /> Đang tải dữ liệu...
-                        </td>
-                      </tr>
+                      <UnifiedTableLoading colSpan={9} message="Đang tải dữ liệu linh kiện kho..." />
                     ) : pagedItems.length === 0 ? (
                       <tr role="row">
                         <td role="cell" colSpan="9" className="spm-empty">

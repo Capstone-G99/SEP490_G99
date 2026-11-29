@@ -868,6 +868,13 @@
 .im-location-picker-trigger span { flex: 1; }
 .im-filter-section .md-filter-autocomplete { width: 100%; min-width: 0; }
 .im-filter-section .md-filter-input { box-sizing: border-box; text-overflow: ellipsis; }
+.im-filter-section .im-select {
+  height: 38px;
+  padding: 0 36px 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
 .im-filter-section .md-filter-clear,
 .im-filter-section .md-filter-toggle { top: 50%; transform: translateY(-50%); }
 .im-filter-section .md-filter-options {

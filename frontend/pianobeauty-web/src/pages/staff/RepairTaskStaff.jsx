@@ -29,16 +29,18 @@ import {
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
 import MobileSelect from "../../components/common/MobileSelect";
+import UnifiedLoading from "../../components/common/UnifiedLoading";
 import repairService from "../../api/repairService";
 import outboundOrderService from "../../api/outboundOrderService";
 import instrumentService from "../../api/instrumentService";
 import sparePartService from "../../api/sparePartService";
+import sparePartPurchaseService from "../../api/sparePartPurchaseService";
 import repairOutboundService from "../../api/repairOutboundService";
 import { notificationService } from "../../services/notificationService";
 import modal from "../../services/modalService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
 import { getCurrentUser } from "../../api/authService";
-import { parsePickingSlip, autoAllocateContainers, serverPickingSlip, issueMaterialsPayload, findMatchingMaterial } from "../../utils/repairPickingHelper";
+import { parsePickingSlip, autoAllocateContainers, serverPickingSlip, issueMaterialsPayload, findMatchingMaterial, formatLocationFull } from "../../utils/repairPickingHelper";
 import { apiErrorMessage } from "../../api/apiError";
 import { formatDateTime } from "../../utils/dateUtils";
 import { isRepairOverdue, useRepairClock } from '../../utils/repairDeadline';
@@ -441,6 +443,11 @@ export default function RepairTaskStaff() {
           partCode: p.partCode || '',
           quantity: Number(p.quantity) || 1,
           unitCost: p.unitCost || 0,
+          locationId: p.locationId ?? null,
+          locationName: p.locationName || '',
+          locationCode: p.locationCode || '',
+          containerName: p.containerName || p.containerCode || '',
+          allocations: Array.isArray(p.allocations) ? p.allocations : undefined,
           note: p.note || ''
         })),
         noPartsNeeded: Boolean(noPartsNeeded)
@@ -472,9 +479,7 @@ export default function RepairTaskStaff() {
       );
       setShowIssuePartsModal(false);
       await loadOnSiteTasks();
-      await sparePartService.getAll()
-        .then(data => setSparePartsDb(Array.isArray(data) ? data : (data?.items || [])))
-        .catch(console.error);
+      await refreshMaterialStock().catch(console.error);
     } catch (err) {
       await modal.alert(businessError(err, "Không thể tạo phiếu xuất kho linh kiện."), "Lỗi", { variant: "danger" });
     } finally {
@@ -820,8 +825,17 @@ export default function RepairTaskStaff() {
   }, [allPickingSlips, selectedRoundFilter]);
 
   const refreshMaterialStock = async () => {
-    const [parts, locations] = await Promise.all([sparePartService.getAll(), warehouseLocationService.getAll({ locationType: 'SPARE_PART' })]);
-    setSparePartsDb(Array.isArray(parts) ? parts : (parts?.items || []));
+    const [parts, locations, lots] = await Promise.all([
+      sparePartService.getAll(),
+      warehouseLocationService.getAll({ locationType: 'SPARE_PART' }),
+      sparePartPurchaseService.getLots().catch(() => []),
+    ]);
+    const partList = Array.isArray(parts) ? parts : (parts?.items || []);
+    const lotList = Array.isArray(lots) ? lots : (lots?.items || []);
+    setSparePartsDb(partList.map(part => ({
+      ...part,
+      lots: lotList.filter(lot => String(lot.sparePartId) === String(part.sparePartId)),
+    })));
     setMaterialLocations(Array.isArray(locations) ? locations : (locations?.items || []));
   };
 
@@ -1016,13 +1030,36 @@ export default function RepairTaskStaff() {
     const rejectionReasons = [...notes.matchAll(/\[Owner từ chối báo cáo không thể sửa\]:\s*([^\r\n]+)/gi)]
       .map((match) => match[1]?.trim())
       .filter(Boolean);
-    const firstSystemMarker = notes.search(/\[(?:KẾT LUẬN KIỂM ĐỊNH|Owner từ chối|Owner đã duyệt|Lý do hủy đơn|Hủy khi|Hủy đơn)/i);
+    const followUpRequests = [...notes.matchAll(/\[(?:Owner từ chối báo cáo không thể sửa|Yêu cầu sửa lại)\]:\s*([^\r\n]+)/gi)]
+      .map((match) => match[1]?.trim())
+      .filter(Boolean);
+    const firstSystemMarker = notes.search(/\[(?:KẾT LUẬN KIỂM ĐỊNH|Owner từ chối|Owner đã duyệt|Yêu cầu sửa lại|Lý do hủy đơn|Hủy khi|Hủy đơn)/i);
     const initialRequest = (firstSystemMarker >= 0 ? notes.slice(0, firstSystemMarker) : notes).trim();
-    return { initialRequest, rejectionReasons };
+    return { initialRequest, rejectionReasons, followUpRequests };
   }, [cleanStaffNotes]);
 
-  const currentInspectionRequest = inspectionRequestHistory.rejectionReasons.at(-1)
+  const currentInspectionRequest = inspectionRequestHistory.followUpRequests.at(-1)
     || inspectionRequestHistory.initialRequest;
+
+  const getInspectionRequestForDetail = (detail, index) => {
+    const requestFromHistory = index === 0
+      ? inspectionRequestHistory.initialRequest
+      : inspectionRequestHistory.followUpRequests[index - 1];
+    if (requestFromHistory) return requestFromHistory;
+
+    const storedNote = String(detail?.notes || "").trim();
+    if (storedNote) {
+      // Older records appended the Owner's request for the next inspection to
+      // the previous report. Only the content before that marker belongs to
+      // the current report round.
+      const ownRoundNote = storedNote
+        .split(/\s*\[Owner từ chối(?: báo cáo không thể sửa)?(?:\s*-\s*Yêu cầu kiểm định lại)?\]\s*:/i)[0]
+        .trim();
+      if (ownRoundNote) return ownRoundNote;
+    }
+
+    return "";
+  };
 
   const submitReport = async () => {
     if (submitting) return;
@@ -1710,11 +1747,7 @@ export default function RepairTaskStaff() {
                 }}>
                 {taskCategory === 'WORKSHOP' ? (
                   <>
-                    {loading && (
-                      <div style={{ textAlign: "center", padding: "30px", color: "#64748b", fontSize: "13px" }}>
-                        Đang tải danh sách nhiệm vụ...
-                      </div>
-                    )}
+                    {loading && <UnifiedLoading compact message="Đang tải danh sách nhiệm vụ..." />}
                     {!loading && filteredTasks.length === 0 && (statusFilter !== 'RETURN_INSPECTION' && filteredReturnInspectionTasks.length === 0) && (
                       <div style={{ textAlign: "center", padding: "40px 20px", color: "#94a3b8", fontSize: "13px" }}>
                         <Package size={32} style={{ margin: "0 auto 8px", opacity: 0.5 }} />
@@ -2395,9 +2428,7 @@ export default function RepairTaskStaff() {
                               || d.status === 'COMPLETED'
                               || (isCurrentActive && details.status === 'PENDING_REVIEW')
                               || (isCurrentActive && details.status === 'UNREPAIRABLE');
-                            const inspectionRequest = i === 0
-                              ? (inspectionRequestHistory.initialRequest || d.notes || '')
-                              : (inspectionRequestHistory.rejectionReasons[i - 1] || d.notes || '');
+                            const inspectionRequest = getInspectionRequestForDetail(d, i);
 
                             return (
                               <div
@@ -2440,7 +2471,9 @@ export default function RepairTaskStaff() {
                                 </div>
                                 {inspectionRequest && (
                                   <div style={{ marginBottom: '8px', padding: '8px 10px', borderRadius: '6px', background: '#fffbeb', border: '1px solid #fde68a', color: '#475569', fontSize: '12px', lineHeight: '1.5', whiteSpace: 'pre-wrap' }}>
-                                    <strong style={{ color: '#92400e' }}>Yêu cầu kiểm định / Ghi chú ban đầu:</strong>{' '}
+                                    <strong style={{ color: '#92400e' }}>
+                                      {i === 0 ? 'Yêu cầu kiểm định ban đầu:' : 'Yêu cầu sửa lại của Owner:'}
+                                    </strong>{' '}
                                     {inspectionRequest}
                                   </div>
                                 )}
@@ -2542,6 +2575,53 @@ export default function RepairTaskStaff() {
                   })();
                   const hasSurplusParts = surplusPartsList.length > 0;
                   const isSurplusReturned = Boolean(repair.sparePartsReturned);
+                  const onSiteMaterialRows = (repair.issuedParts || []).map(issuedPart => {
+                    const usage = (repair.parts || []).find(part =>
+                      String(part.sparePartId) === String(issuedPart.sparePartId));
+                    const issuedQuantity = Number(usage?.issuedQuantity ?? issuedPart.quantity) || 0;
+                    const usedQuantity = usage?.usedQuantity == null ? null : Number(usage.usedQuantity) || 0;
+                    const surplusQuantity = usage?.surplusQuantity == null
+                      ? (usedQuantity == null ? null : Math.max(0, issuedQuantity - usedQuantity))
+                      : Number(usage.surplusQuantity) || 0;
+                    const dbPart = (sparePartsDb || []).find(sp => String(sp.sparePartId) === String(issuedPart.sparePartId));
+                    const firstAlloc = Array.isArray(issuedPart.allocations) ? issuedPart.allocations[0] : null;
+                    const dbLots = Array.isArray(dbPart?.lots) ? dbPart.lots : [];
+                    const lotMatch = (firstAlloc?.lotId != null
+                      ? dbLots.find(l => String(l.sparePartLotId ?? l.lotId) === String(firstAlloc.lotId))
+                      : null) || dbLots[0] || null;
+                    const locId = firstAlloc?.locationId ?? lotMatch?.locationId ?? dbPart?.locationId;
+                    const locObj = locId != null ? (pickingLocations || []).find(l => String(l.locationId) === String(locId)) : null;
+                    const allocationLocations = Array.isArray(issuedPart.allocations)
+                      ? [...new Set(issuedPart.allocations.map(allocation => {
+                        const allocationLoc = allocation.locationId != null
+                          ? (pickingLocations || []).find(location => String(location.locationId) === String(allocation.locationId))
+                          : null;
+                        return allocation.locationName || allocation.locationCode || formatLocationFull(allocationLoc);
+                      }).filter(Boolean))]
+                      : [];
+                    const resolvedLocationName = issuedPart.locationName
+                      || firstAlloc?.locationName
+                      || allocationLocations.join(' · ')
+                      || formatLocationFull(locObj)
+                      || dbPart?.locationName
+                      || '';
+                    const resolvedLocationCode = issuedPart.locationCode
+                      || firstAlloc?.locationCode
+                      || locObj?.locationCode
+                      || dbPart?.locationCode
+                      || '';
+                    return {
+                      ...issuedPart,
+                      containerName: issuedPart.containerName || issuedPart.containerCode || firstAlloc?.containerName || lotMatch?.containerName || dbPart?.containerName || '',
+                      locationName: resolvedLocationName,
+                      locationCode: resolvedLocationCode,
+                      containerRemainingQuantity: issuedPart.containerRemainingQuantity ?? lotMatch?.remainingQuantity ?? null,
+                      issuedQuantity,
+                      usedQuantity,
+                      surplusQuantity,
+                      returnedQuantity: isSurplusReturned && surplusQuantity != null ? surplusQuantity : 0,
+                    };
+                  });
 
                   return (
                     <div className="onsite-workspace" style={{ padding: '4px' }}>
@@ -2714,6 +2794,84 @@ export default function RepairTaskStaff() {
                         </div>
                       </div>
 
+                      {/* Phiếu xuất kho linh kiện được đặt cuối phần chi tiết công việc. */}
+                      {false && hasIssuedSlip && (
+                        <section className="onsite-material-ledger" aria-label="Phiếu xuất kho và đối soát linh kiện sửa chữa tận nơi">
+                          <header className="onsite-material-ledger-header">
+                            <div className="onsite-material-ledger-title">
+                              <span><Package size={17} /></span>
+                              <div>
+                                <h3>Phiếu xuất kho linh kiện</h3>
+                                <p>Đối soát số lượng mang theo, thực dùng và hoàn lại kho.</p>
+                              </div>
+                            </div>
+                            <div className="onsite-material-slip-meta">
+                              <strong>{repair.pickingSlipCode || `XK-LK-DSP-${selectedOnSiteTask.outboundOrderId}`}</strong>
+                              {repair.issuedAt && <span>Xuất lúc {formatDateTime(repair.issuedAt)}</span>}
+                            </div>
+                          </header>
+
+                          {repair.noPartsNeeded ? (
+                            <div className="onsite-material-empty">
+                              <Wrench size={18} /> Sửa chữa cơ học/cân chỉnh, không xuất linh kiện mang theo.
+                            </div>
+                          ) : onSiteMaterialRows.length > 0 ? (
+                            <div className="onsite-material-table-wrap">
+                              <table className="onsite-material-table">
+                                <thead>
+                                  <tr>
+                                    <th>STT</th>
+                                    <th>Linh kiện</th>
+                                    <th>Thùng &amp; vị trí kho</th>
+                                    <th>Đã nhận</th>
+                                    <th>Thực dùng</th>
+                                    <th>Hoàn dư</th>
+                                    <th>Đối chiếu</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {onSiteMaterialRows.map((part, index) => (
+                                    <tr key={part.sparePartId}>
+                                      <td data-label="STT" className="onsite-material-index">{index + 1}</td>
+                                      <td data-label="Linh kiện">
+                                        <strong>{part.partName}</strong>
+                                        <span className="onsite-material-part-code">📦 {part.partCode || 'Chưa có mã'}</span>
+                                        {Number(part.unitCost) > 0 && (
+                                          <span className="onsite-material-unit-cost">PO · {Number(part.unitCost).toLocaleString('vi-VN')} đ</span>
+                                        )}
+                                      </td>
+                                      <td data-label="Thùng & vị trí kho">
+                                        <span className="onsite-material-container">📦 {part.containerName || part.containerCode || 'Chưa xác định thùng'}</span>
+                                        <span className="onsite-material-location">⌖ {part.locationName || part.locationCode || 'Chưa xác định vị trí'}</span>
+                                        {part.containerRemainingQuantity != null && (
+                                          <small>Tồn trong thùng: <b>{part.containerRemainingQuantity} cái</b></small>
+                                        )}
+                                      </td>
+                                      <td data-label="Đã nhận"><span className="onsite-qty-badge received">{part.issuedQuantity} cái</span></td>
+                                      <td data-label="Thực dùng">{part.usedQuantity == null
+                                        ? <span className="onsite-material-pending">Chưa báo cáo</span>
+                                        : <span className="onsite-qty-badge used">✓ {part.usedQuantity} cái</span>}</td>
+                                      <td data-label="Hoàn dư">
+                                        <span className={`onsite-qty-badge returned ${!isSurplusReturned && Number(part.surplusQuantity) > 0 ? 'pending' : ''}`}>
+                                          ↩ {part.returnedQuantity} cái
+                                        </span>
+                                      </td>
+                                      <td data-label="Đối chiếu" className="onsite-material-reconcile">
+                                        {part.usedQuantity == null || !Number(part.unitCost)
+                                          ? '—'
+                                          : `${(Number(part.usedQuantity) * Number(part.unitCost)).toLocaleString('vi-VN')} đ`}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <div className="onsite-material-empty">Chưa có chi tiết linh kiện trong phiếu xuất kho.</div>
+                          )}
+                        </section>
+                      )}
+
                       {/* Customer & Task Details Grid */}
                       <div className="onsite-customer-details">
                         <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
@@ -2762,8 +2920,10 @@ export default function RepairTaskStaff() {
                                   <td data-label="Mã đàn / Serial" style={{ padding: '8px 12px' }}><span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{item.serialNumber || `ID #${item.instrumentId}`}</span></td>
                                   <td data-label="Thương hiệu & Model" style={{ padding: '8px 12px' }}><strong>{item.brandName}</strong> {item.modelName}</td>
                                   <td data-label="Tình trạng" style={{ padding: '8px 12px' }}>
-                                    <span style={{ fontSize: '12px', padding: '2px 8px', borderRadius: '4px', background: '#f1f5f9', color: '#334155' }}>
-                                      {item.condition || 'Đàn đang giao'}
+                                    <span className={`repair-onsite-condition ${String(item.condition || '').trim().toLowerCase() === 'repaired' ? 'repaired' : ''}`}>
+                                      {String(item.condition || '').trim().toLowerCase() === 'repaired'
+                                        ? 'Đã sửa chữa'
+                                        : item.condition || 'Đàn đang giao'}
                                     </span>
                                   </td>
                                 </tr>
@@ -2772,6 +2932,71 @@ export default function RepairTaskStaff() {
                           </table>
                         </div>
                       </div>}
+
+                      {hasIssuedSlip && (
+                        <section className="onsite-material-ledger" aria-label="Phiếu xuất kho và đối soát linh kiện sửa chữa tận nơi">
+                          <header className="onsite-material-ledger-header">
+                            <div className="onsite-material-ledger-title">
+                              <span><Package size={17} /></span>
+                              <div>
+                                <h3>Phiếu xuất kho linh kiện</h3>
+                                <p>Đối soát số lượng mang theo, thực dùng và hoàn lại kho.</p>
+                              </div>
+                            </div>
+                            <div className="onsite-material-slip-meta">
+                              <strong>{repair.pickingSlipCode || `XK-LK-DSP-${selectedOnSiteTask.outboundOrderId}`}</strong>
+                              {repair.issuedAt && <span>Xuất lúc {formatDateTime(repair.issuedAt)}</span>}
+                            </div>
+                          </header>
+
+                          {repair.noPartsNeeded ? (
+                            <div className="onsite-material-empty">
+                              <Wrench size={18} /> Sửa chữa cơ học/cân chỉnh, không xuất linh kiện mang theo.
+                            </div>
+                          ) : onSiteMaterialRows.length > 0 ? (
+                            <div className="onsite-material-table-wrap">
+                              <table className="onsite-material-table">
+                                <thead>
+                                  <tr>
+                                    <th>STT</th>
+                                    <th>Linh kiện</th>
+                                    <th>Thùng &amp; vị trí kho</th>
+                                    <th>Đã nhận</th>
+                                    <th>Thực dùng</th>
+                                    <th>Hoàn dư</th>
+                                    <th>Đối chiếu</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {onSiteMaterialRows.map((part, index) => (
+                                    <tr key={part.sparePartId}>
+                                      <td data-label="STT" className="onsite-material-index">{index + 1}</td>
+                                      <td data-label="Linh kiện">
+                                        <strong>{part.partName}</strong>
+                                        <span className="onsite-material-part-code">📦 {part.partCode || 'Chưa có mã'}</span>
+                                        {Number(part.unitCost) > 0 && <span className="onsite-material-unit-cost">PO · {Number(part.unitCost).toLocaleString('vi-VN')} đ</span>}
+                                      </td>
+                                      <td data-label="Thùng & vị trí kho">
+                                        <span className="onsite-material-container">📦 {part.containerName || part.containerCode || 'Chưa xác định thùng'}</span>
+                                        <span className="onsite-material-location">⌖ {part.locationName || part.locationCode || 'Chưa xác định vị trí'}</span>
+                                        {part.containerRemainingQuantity != null && <small>Tồn trong thùng: <b>{part.containerRemainingQuantity} cái</b></small>}
+                                      </td>
+                                      <td data-label="Đã nhận"><span className="onsite-qty-badge received">{part.issuedQuantity} cái</span></td>
+                                      <td data-label="Thực dùng">{part.usedQuantity == null ? <span className="onsite-material-pending">Chưa báo cáo</span> : <span className="onsite-qty-badge used">✓ {part.usedQuantity} cái</span>}</td>
+                                      <td data-label="Hoàn dư"><span className={`onsite-qty-badge returned ${!isSurplusReturned && Number(part.surplusQuantity) > 0 ? 'pending' : ''}`}>↩ {part.returnedQuantity} cái</span></td>
+                                      <td data-label="Đối chiếu" className="onsite-material-reconcile">
+                                        {part.usedQuantity == null || !Number(part.unitCost) ? '—' : `${(Number(part.usedQuantity) * Number(part.unitCost)).toLocaleString('vi-VN')} đ`}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <div className="onsite-material-empty">Chưa có chi tiết linh kiện trong phiếu xuất kho.</div>
+                          )}
+                        </section>
+                      )}
 
                     </div>
                   );

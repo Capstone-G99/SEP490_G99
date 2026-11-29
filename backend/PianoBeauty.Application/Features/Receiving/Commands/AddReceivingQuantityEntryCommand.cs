@@ -176,15 +176,20 @@ public sealed class AddReceivingQuantityEntryCommandHandler
                     $"Số serial '{string.Join(", ", duplicates)}' bị trùng lặp trong danh sách sản phẩm nhập", 400);
             }
 
-            foreach (var serial in serials.Distinct(StringComparer.OrdinalIgnoreCase))
+            var distinctSerials = serials.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var existingInventorySerials = await _uow.Instruments.FindExistingSerialNumbersAsync(
+                distinctSerials, cancellationToken: cancellationToken);
+            var existingReceivingSerials = await _uow.ReceivingInstruments.FindExistingSerialNumbersAsync(
+                distinctSerials, cancellationToken: cancellationToken);
+            foreach (var serial in distinctSerials)
             {
-                if (await _uow.Instruments.ExistsBySerialNumberAsync(serial, null, cancellationToken))
+                if (existingInventorySerials.Contains(serial))
                 {
                     return Result<ReceivingRecordDto>.Failure(
                         $"Số serial '{serial}' đã tồn tại trong kho hàng (database)", 409);
                 }
 
-                if (await _uow.ReceivingInstruments.ExistsSerialAsync(serial, null, cancellationToken))
+                if (existingReceivingSerials.Contains(serial))
                 {
                     return Result<ReceivingRecordDto>.Failure(
                         $"Số serial '{serial}' đã tồn tại trong phiếu nhập kho khác hoặc container khác", 409);

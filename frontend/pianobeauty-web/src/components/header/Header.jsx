@@ -42,6 +42,7 @@ export function Header() {
     let inFlight = false;
     let queued = false;
     let debounce;
+    let lastRefreshAt = 0;
     setNotificationsReady(false);
     const loadTasks = async () => {
       const role = String(user?.role || user?.roleCode || user?.roleName || "").trim().toUpperCase();
@@ -50,13 +51,17 @@ export function Header() {
       const isWarehouseStaffAccount = ["WAREHOUSE_STAFF", "STAFF"].includes(role)
         || role.includes("WAREHOUSE") || role.includes("KHO");
       const isOwnerAccount = ["BUSINESS_OWNER", "OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER"].includes(role);
+      let outboundOrdersRequest;
+      let dispatchOrdersRequest;
+      const getOutboundOrdersOnce = () => (outboundOrdersRequest ??= outboundOrderService.getOrders());
+      const getDispatchOrdersOnce = () => (dispatchOrdersRequest ??= businessGet('dispatch-orders'));
 
       // Assignment notifications must be reconstructed from server-backed orders.
       // notificationService uses browser-local storage, so a notification created
       // in the Owner's browser cannot by itself reach the assignee's browser.
       const syncOutboundAssignments = async () => {
         if (!isWarehouseStaffAccount || userId == null) return;
-        const orders = await outboundOrderService.getOrders();
+        const orders = await getOutboundOrdersOnce();
         for (const order of Array.isArray(orders) ? orders : []) {
           if (String(order.assignedTo) !== String(userId)) continue;
           if (!["Assigned", "Picking", "Inspected"].includes(String(order.status || ""))) continue;
@@ -289,7 +294,7 @@ export function Header() {
       const syncOrderHandovers = async () => {
         const isSaleAccount = ["SALE_STAFF", "SALE"].includes(role);
         if (!isOwnerAccount && !isSaleAccount && !isWarehouseStaffAccount) return;
-        const outboundOrders = await outboundOrderService.getOrders();
+        const outboundOrders = await getOutboundOrdersOnce();
         const outboundById = new Map((Array.isArray(outboundOrders) ? outboundOrders : [])
           .map((order) => [String(order.outboundOrderId), order]));
         const handovers = (Array.isArray(outboundOrders) ? outboundOrders : []).map((order) => ({
@@ -352,7 +357,7 @@ export function Header() {
       const syncAfterSales = async () => {
         if (!isOwnerAccount && !isWarehouseStaffAccount && !isRepairTechnicianAccount) return;
         const parse = value => { try { return typeof value === 'string' ? JSON.parse(value) : value; } catch { return null; } };
-        const orders = await businessGet('dispatch-orders');
+        const orders = await getDispatchOrdersOnce();
         for (const order of Array.isArray(orders) ? orders : []) {
           const returned = parse(order.directReturn); const repair = parse(order.onSiteRepair);
           const ownerRequest = isOwnerAccount && returned?.status === 'ArrivedAtWarehouse';
@@ -368,8 +373,12 @@ export function Header() {
       };
       const orderRequestKey = (returned, repair) => `${returned?.status || ''}_${repair?.status || ''}`;
       const results = await Promise.allSettled([
-        warehouseTransferService.syncWithBackend(),
-        inventoryAuditService.syncWithBackend(),
+        (isWarehouseStaffAccount || isOwnerAccount)
+          ? warehouseTransferService.syncWithBackend()
+          : Promise.resolve(),
+        (isWarehouseStaffAccount || isOwnerAccount)
+          ? inventoryAuditService.syncWithBackend()
+          : Promise.resolve(),
         syncRepairOrders(),
         syncOrderHandovers(),
         syncOutboundAssignments(),
@@ -381,7 +390,10 @@ export function Header() {
       if (disposed) return;
       if (inFlight) { queued = true; return; }
       inFlight = true;
-      try { await loadTasks(); }
+      try {
+        await loadTasks();
+        lastRefreshAt = Date.now();
+      }
       finally {
         inFlight = false;
         if (!disposed) {
@@ -392,17 +404,20 @@ export function Header() {
       }
     };
     const scheduleRefresh = () => { clearTimeout(debounce); debounce = setTimeout(refreshTasks, 250); };
+    const refreshAfterFocus = () => {
+      if (Date.now() - lastRefreshAt >= 30000) scheduleRefresh();
+    };
     const unsubscribeRealtime = subscribeNotificationChanges(scheduleRefresh);
     refreshTasks();
-    const interval = setInterval(() => { if (document.visibilityState !== 'hidden') refreshTasks(); }, 15000);
-    window.addEventListener("focus", scheduleRefresh);
+    const interval = setInterval(() => { if (document.visibilityState !== 'hidden') refreshTasks(); }, 120000);
+    window.addEventListener("focus", refreshAfterFocus);
     window.addEventListener("online", scheduleRefresh);
     return () => {
       disposed = true;
       unsubscribeRealtime();
       clearTimeout(debounce);
       clearInterval(interval);
-      window.removeEventListener("focus", scheduleRefresh);
+      window.removeEventListener("focus", refreshAfterFocus);
       window.removeEventListener("online", scheduleRefresh);
     };
   }, [user?.userId, user?.id, user?.role, user?.roleCode, user?.roleName, user?.username]);

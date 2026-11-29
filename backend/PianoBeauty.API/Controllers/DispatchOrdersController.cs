@@ -182,29 +182,83 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 if (lots.Sum(l => (long)l.RemainingQuantity) > part.StockQuantity) return Conflict("Tồn kho linh kiện và tồn theo lô chưa khớp. Vui lòng kiểm tra lại kho.");
                 plan.Add((part, (int)quantity.Value, row, lots));
             }
+            var locIds = plan.SelectMany(p => p.Lots.Select(l => l.LocationId)).Concat(plan.Select(p => p.Part.LocationId))
+                .Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToList();
+            var locMap = locIds.Count == 0
+                ? new Dictionary<long, WarehouseLocation>()
+                : await db.WarehouseLocations.AsNoTracking().Where(l => locIds.Contains(l.LocationId))
+                    .ToDictionaryAsync(l => l.LocationId, ct);
+
             foreach (var (part, quantity, row, lots) in plan)
             {
                 var remaining = quantity; var allocations = new JsonArray(); decimal cost = 0;
+                string? firstContainer = null; string? firstLocationCode = null; string? firstLocationName = null;
                 foreach (var lot in lots)
                 {
                     var take = Math.Min(remaining, lot.RemainingQuantity); if (take == 0) break;
                     lot.RemainingQuantity -= take; lot.Revision++; remaining -= take; cost += take * lot.UnitCost;
-                    allocations.Add(new JsonObject { ["lotId"] = lot.SparePartLotId, ["quantity"] = take, ["unitCost"] = lot.UnitCost, ["locationId"] = lot.LocationId });
+                    var loc = lot.LocationId.HasValue ? locMap.GetValueOrDefault(lot.LocationId.Value) : null;
+                    firstContainer ??= lot.ContainerName;
+                    firstLocationCode ??= loc?.LocationCode;
+                    firstLocationName ??= loc?.LocationName;
+                    allocations.Add(new JsonObject {
+                        ["lotId"] = lot.SparePartLotId, ["quantity"] = take, ["unitCost"] = lot.UnitCost,
+                        ["locationId"] = lot.LocationId, ["containerName"] = lot.ContainerName,
+                        ["locationCode"] = loc?.LocationCode, ["locationName"] = loc?.LocationName
+                    });
                 }
                 if (remaining > 0)
                 {
                     cost += remaining * part.UnitPrice;
-                    allocations.Add(new JsonObject { ["lotId"] = null, ["quantity"] = remaining, ["unitCost"] = part.UnitPrice, ["locationId"] = part.LocationId });
+                    var loc = part.LocationId.HasValue ? locMap.GetValueOrDefault(part.LocationId.Value) : null;
+                    firstLocationCode ??= loc?.LocationCode;
+                    firstLocationName ??= loc?.LocationName;
+                    allocations.Add(new JsonObject {
+                        ["lotId"] = null, ["quantity"] = remaining, ["unitCost"] = part.UnitPrice,
+                        ["locationId"] = part.LocationId, ["containerName"] = (string?)null,
+                        ["locationCode"] = loc?.LocationCode, ["locationName"] = loc?.LocationName
+                    });
                 }
                 var before = part.StockQuantity; part.StockQuantity -= quantity; part.UpdatedAt = DateTime.UtcNow;
                 row["partName"] = part.PartName; row["partCode"] = part.PartCode; row["unitCost"] = cost / quantity;
+                if (!string.IsNullOrWhiteSpace(firstContainer)) row["containerName"] = firstContainer;
+                if (!string.IsNullOrWhiteSpace(firstLocationCode)) row["locationCode"] = firstLocationCode;
+                if (!string.IsNullOrWhiteSpace(firstLocationName)) row["locationName"] = firstLocationName;
                 row["allocations"] = allocations;
                 db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "SparePart", EntityId = part.SparePartId,
                     Action = "OnSiteIssue", BeforeValue = $"stock={before}", AfterValue = $"stock={part.StockQuantity}; quantity={quantity}; dispatch={dispatch.DispatchOrderId}", PerformedBy = actor.UserId!.Value });
             }
+            var slipCode = $"XK-LK-DSP-{dispatch.OutboundOrderId}";
             repair["issuedParts"] = parts.DeepClone(); repair["stockIssued"] = true;
             repair["issuedAt"] = DateTime.UtcNow; repair["issuedByUserId"] = actor.UserId!.Value;
-            repair["pickingSlipCode"] = $"XK-LK-DSP-{dispatch.OutboundOrderId}";
+            repair["pickingSlipCode"] = slipCode;
+
+            if (!noParts && plan.Count > 0 && !await db.SparePartNotes.AnyAsync(n => n.Title == slipCode, ct))
+            {
+                var nowNote = DateTime.UtcNow;
+                var note = new SparePartNote
+                {
+                    Title = slipCode,
+                    Description = $"Phiếu xuất linh kiện sửa chữa tận nơi cho đơn {dispatch.OutboundOrder.OrderCode} (DSP-{dispatch.DispatchOrderId})",
+                    Status = "Converted",
+                    CreatedBy = actor.UserId!.Value,
+                    CreatedAt = nowNote,
+                    UpdatedAt = nowNote,
+                };
+                foreach (var (part, quantity, row, _) in plan)
+                {
+                    note.Items.Add(new SparePartNoteItem
+                    {
+                        SparePartId = part.SparePartId,
+                        PartNameSnapshot = part.PartName,
+                        UnitSnapshot = part.Unit,
+                        RecommendedQuantity = quantity,
+                        EstimatedUnitPrice = row["unitCost"]?.GetValue<decimal>() ?? part.UnitPrice,
+                        Note = $"Xuất kho sửa chữa tận nơi {slipCode}"
+                    });
+                }
+                db.SparePartNotes.Add(note);
+            }
         }
         else if (wasIssued)
         {

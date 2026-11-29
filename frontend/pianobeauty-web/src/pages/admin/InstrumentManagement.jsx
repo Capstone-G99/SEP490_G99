@@ -1,4 +1,5 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
@@ -16,7 +17,6 @@ import axiosClient from "../../api/axiosClient";
 import { apiErrorMessage } from "../../api/apiError";
 import { getInstrumentStatusLabel, toInstrumentView } from "../../api/instrumentAdapter";
 import CatalogFilterInput from "../../components/common/CatalogFilterInput";
-import MobileSelect from "../../components/common/MobileSelect";
 import SellingPriceEditor from "../../components/instruments/SellingPriceEditor";
 import InstrumentSellingPriceDialog from "../../components/instruments/InstrumentSellingPriceDialog";
 import { Header } from "../../components/header/Header";
@@ -87,13 +87,6 @@ const CONDITION_CONFIG = {
     color: "#64748b",
   },
 };
-
-const MOBILE_FORM_VIEWPORT = "(max-width: 768px)";
-const FORM_STATUS_ID = "im-form-status";
-const FORM_STATUS_OPTIONS = [
-  "CÓ SẴN", "CHỜ SỬA CHỮA", "ĐANG SỬA CHỮA", "ĐÃ SỬA CHỮA",
-  "CHỜ XUẤT", "ĐANG XUẤT", "CHỜ THANH LÝ", "ĐANG LƯU KHO",
-].map((value) => ({ value, label: value }));
 
 const DEFAULT_FILTER_STATUSES = ["Available", "Out-for-repair", "Under-repair", "Repaired", "Reserved", "Dispatching", "PendingDisposal", "Lost"];
 
@@ -305,12 +298,25 @@ const REPAIR_ORDER_STATUS_MAP = {
   CANCELLED: "Đã hủy"
 };
 
+const isSoldInstrument = (item) => {
+  const status = String(item?.raw?.status || item?.status || '').trim().toLowerCase();
+  return ['sold', 'đã bán', 'đã xuất'].includes(status);
+};
+
+const isMissingInstrument = (item) => {
+  const status = String(item?.raw?.status || item?.status || '').trim().toLowerCase();
+  return ['lost', 'bị mất', 'không tìm thấy'].includes(status);
+};
+
 const getInstrumentAge = (item) => {
   const receivedValue = item?.raw?.receivedDate || item?.raw?.receivedAt || item?.raw?.createdAt;
   if (!receivedValue) return null;
   const receivedDate = new Date(receivedValue);
   if (Number.isNaN(receivedDate.getTime())) return null;
-  const days = Math.max(0, Math.floor((Date.now() - receivedDate.getTime()) / 86400000));
+  const soldValue = item?.raw?.soldAt || item?.raw?.dispatchedAt || item?.raw?.updatedAt || item?.updatedAt;
+  const soldDate = isSoldInstrument(item) && soldValue ? new Date(soldValue) : null;
+  const endTime = soldDate && !Number.isNaN(soldDate.getTime()) ? soldDate.getTime() : Date.now();
+  const days = Math.max(0, Math.floor((endTime - receivedDate.getTime()) / 86400000));
   if (days >= 365) return { label: `${Math.floor(days / 365)} năm`, days, receivedDate };
   if (days >= 30) return { label: `${Math.floor(days / 30)} tháng`, days, receivedDate };
   return { label: `${days} ngày`, days, receivedDate };
@@ -342,11 +348,14 @@ export default function InstrumentManagement() {
 
   const [data, setData] = useState([]);
   const [catalogs, setCatalogs] = useState({ brands: [], models: [], locations: [] });
+  const catalogsRef = useRef({ brands: [], models: [], locations: [] });
+  const catalogsPromiseRef = useRef(null);
   const [total, setTotal] = useState(0);
   const [conditionTotals, setConditionTotals] = useState(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(false);
+  const hasLoadedDataRef = useRef(false);
   const loadRequestId = useRef(0);
   const summaryRequestId = useRef(0);
   const [error, setError] = useState("");
@@ -376,6 +385,26 @@ export default function InstrumentManagement() {
   const [selectedLiquidationLocationId, setSelectedLiquidationLocationId] = useState("");
   const [liquidationNotes, setLiquidationNotes] = useState("");
   const [isMovingToShowroom, setIsMovingToShowroom] = useState(false);
+
+  const loadCatalogs = () => {
+    const cached = catalogsRef.current;
+    if (cached.brands.length || cached.models.length || cached.locations.length) return Promise.resolve(cached);
+    if (catalogsPromiseRef.current) return catalogsPromiseRef.current;
+
+    catalogsPromiseRef.current = Promise.all([
+      brandService.getAll(),
+      instrumentModelService.getAll(),
+      warehouseLocationService.getOptions(),
+    ]).then(([brands, models, locations]) => {
+      const nextCatalogs = { brands, models, locations };
+      catalogsRef.current = nextCatalogs;
+      setCatalogs(nextCatalogs);
+      return nextCatalogs;
+    }).finally(() => {
+      catalogsPromiseRef.current = null;
+    });
+    return catalogsPromiseRef.current;
+  };
 
   const modelFilterOptions = useMemo(() => catalogs.models.map((model) => {
     const brand = catalogs.brands.find((entry) => entry.brandId === model.brandId)?.brandName;
@@ -487,7 +516,20 @@ export default function InstrumentManagement() {
         try { channel.close(); } catch {}
       }
     };
-  }, [page]);
+  // Re-register the external refresh handlers whenever the active criteria change.
+  // Otherwise the focus/visibility callbacks keep the filters captured when the
+  // current page was first opened and can reload an unfiltered list on tab return.
+  }, [
+    page,
+    pageSize,
+    filterBrandId,
+    filterTypeId,
+    filterModelId,
+    filterStatus,
+    filterAge,
+    filterCondition,
+    filterLocation,
+  ]);
   const [locationModalItem, setLocationModalItem] = useState(null);
   const [locationHistoryModalItem, setLocationHistoryModalItem] = useState(null);
   const [locationHistoryList, setLocationHistoryList] = useState({ apiTransactions: [], localHistory: [] });
@@ -675,12 +717,15 @@ export default function InstrumentManagement() {
     return "—";
   };
 
+  const historyDisplayItem = locationHistoryModalItem || (isSoldInstrument(locationModalItem) ? locationModalItem : null);
   const locationHistoryTimeline = locationHistoryLoading ? [] : buildInstrumentLocationTimeline(
-    locationHistoryModalItem, locationHistoryList, catalogs.locations, getInstrumentContractNo(locationHistoryModalItem),
+    historyDisplayItem, locationHistoryList, catalogs.locations, getInstrumentContractNo(historyDisplayItem),
   );
 
   const formatItemLocationLabel = (item) => {
     if (!item) return "Chưa xếp";
+    if (isSoldInstrument(item)) return "Đã rời kho";
+    if (isMissingInstrument(item)) return "Không xác định";
     const locId = item.locationId || item.raw?.locationId;
     const loc = item.locationObj || catalogs.locations.find((l) => Number(l.locationId) === Number(locId));
     if (!loc) return item.location || "Chưa xếp";
@@ -699,7 +744,6 @@ export default function InstrumentManagement() {
   const toggleCondition = (key) => setCollapsedConditions((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
-  const [isMobileForm, setIsMobileForm] = useState(() => window.matchMedia(MOBILE_FORM_VIEWPORT).matches);
   const [editingItem, setEditingItem] = useState(null);
 
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -715,16 +759,6 @@ export default function InstrumentManagement() {
   const [locationPickerPurpose, setLocationPickerPurpose] = useState("form");
   const [selectedLocationZone, setSelectedLocationZone] = useState("");
   const [selectedLocationAisle, setSelectedLocationAisle] = useState("");
-
-  useEffect(() => {
-    const media = window.matchMedia(MOBILE_FORM_VIEWPORT);
-    const update = () => setIsMobileForm(media.matches);
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-
-  const formStatus = formData.status || "CÓ SẴN";
-  const changeFormStatus = (status) => setFormData((current) => ({ ...current, status }));
 
   useEffect(() => {
     if (!isLocationPickerOpen || locationPickerPurpose !== "liquidation") return undefined;
@@ -787,9 +821,6 @@ export default function InstrumentManagement() {
     const requestId = ++loadRequestId.current;
     setLoading(true);
     setError("");
-    try {
-      await warehouseTransferService.syncWithBackend().catch(() => {});
-    } catch {}
     const brandIdVal = overrides.brandId !== undefined ? overrides.brandId : filterBrandId;
     const typeIdVal = overrides.typeId !== undefined ? overrides.typeId : filterTypeId;
     const modelIdVal = overrides.modelId !== undefined ? overrides.modelId : filterModelId;
@@ -798,7 +829,7 @@ export default function InstrumentManagement() {
     const ageVal = overrides.age !== undefined ? overrides.age : filterAgeRef.current;
     const locationFilter = overrides.location !== undefined ? overrides.location : filterLocation;
     try {
-      const [result, brands, models, locations, availableAges] = await Promise.all([
+      const [result, nextCatalogs] = await Promise.all([
         instrumentService.getAll({
           page: targetPage,
           pageSize,
@@ -813,18 +844,13 @@ export default function InstrumentManagement() {
           locationZone: locationFilter?.locationZone,
           locationAisle: locationFilter?.locationAisle,
         }),
-        brandService.getAll(),
-        instrumentModelService.getAll(),
-        warehouseLocationService.getOptions(),
-        instrumentService.getAgeOptions(),
+        loadCatalogs(),
       ]);
       if (requestId !== loadRequestId.current) return;
-      const nextCatalogs = { brands, models, locations };
-      setCatalogs(nextCatalogs);
-      setAgeOptions(availableAges);
       setData(result.items.map((item) => toInstrumentView(item, nextCatalogs)));
       setTotal(result.total);
       setPage(result.page);
+      hasLoadedDataRef.current = true;
     } catch (cause) {
       if (requestId === loadRequestId.current) setError(apiErrorMessage(cause));
     } finally {
@@ -834,9 +860,16 @@ export default function InstrumentManagement() {
 
   useEffect(() => {
     if (role && !isOwner) return undefined;
-    const timer = setTimeout(() => loadData(1, searchRef.current), 350);
+    const timer = setTimeout(() => loadData(1, searchRef.current), hasLoadedDataRef.current ? 350 : 0);
     return () => clearTimeout(timer);
   }, [role, isOwner, search, filterAge, pageSize]);
+
+  useEffect(() => {
+    if (role && !isOwner) return undefined;
+    instrumentService.getAgeOptions().then(setAgeOptions).catch(() => setAgeOptions([]));
+    warehouseTransferService.syncWithBackend().catch(() => {});
+    return undefined;
+  }, [role, isOwner]);
 
   const loadConditionTotals = async () => {
     const requestId = ++summaryRequestId.current;
@@ -979,16 +1012,7 @@ export default function InstrumentManagement() {
       if (editingItem) {
         await instrumentService.update(editingItem.instrumentId, {
           ...payload,
-          status: { 
-            "CÓ SẴN": "Available", 
-            "ĐANG LƯU KHO": "Reserved", 
-            "CHỜ XUẤT": "Reserved", 
-            "ĐANG XUẤT": "Dispatching",
-            "CHỜ SỬA CHỮA": "Out-for-repair", 
-            "CHƯA SỬA CHỮA": "Out-for-repair",
-            "ĐANG SỬA CHỮA": "Under-repair",
-            "ĐÃ SỬA CHỮA": "Repaired"
-          }[formData.status] || formData.raw?.status || "Available",
+          status: editingItem.raw?.status || "Available",
           color: formData.raw?.color || null,
           size: formData.raw?.size || null,
         });
@@ -1164,10 +1188,12 @@ export default function InstrumentManagement() {
       return <span className="im-status im-status-pending-outbound">CHỜ XUẤT</span>;
     } else if (status === "ĐANG XUẤT") {
       return <span className="im-status im-status-dispatching">ĐANG XUẤT</span>;
+    } else if (status === "Sold" || status === "ĐÃ BÁN" || status === "ĐÃ XUẤT") {
+      return <span className="im-status im-status-storage">ĐÃ XUẤT</span>;
     } else if (status === "CHỜ THANH LÝ" || status === "PendingDisposal" || status === "Chờ thanh lý") {
       return <span className="im-status im-status-disposal">CHỜ THANH LÝ</span>;
-    } else if (status === "BỊ MẤT" || status === "Lost" || status === "Bị mất") {
-      return <span className="im-status im-status-lost">BỊ MẤT</span>;
+    } else if (status === "KHÔNG TÌM THẤY" || status === "Không tìm thấy" || status === "BỊ MẤT" || status === "Lost" || status === "Bị mất") {
+      return <span className="im-status im-status-lost">KHÔNG TÌM THẤY</span>;
     }
     return <span className="im-status im-status-storage">{status}</span>;
   }
@@ -1398,21 +1424,17 @@ export default function InstrumentManagement() {
                 </div>
                 <div className="im-filter-item">
                   <label htmlFor="im-filter-age">TUỔI ĐÀN</label>
-                  <select
+                  <CatalogFilterInput
                     id="im-filter-age"
-                    className="im-select"
-                    aria-label="Tìm theo tuổi đàn"
+                    label="Tuổi đàn"
+                    placeholder="Tất cả tuổi đàn"
                     value={filterAge}
-                    onChange={(event) => {
-                      filterAgeRef.current = event.target.value;
-                      setFilterAge(event.target.value);
+                    options={ageOptions}
+                    onChange={(age) => {
+                      filterAgeRef.current = age;
+                      setFilterAge(age);
                     }}
-                  >
-                    <option value="">Tất cả tuổi đàn</option>
-                    {ageOptions.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <InstrumentLocationFilter
                   locations={catalogs.locations}
@@ -1458,7 +1480,7 @@ export default function InstrumentManagement() {
 
             <div className="im-groups-container">
               {error && <p className="login-error" role="alert">{error}</p>}
-              {loading && <p>Đang tải danh mục nhạc cụ...</p>}
+              {loading && <UnifiedLoading message="Đang tải danh mục nhạc cụ..." />}
 
               {!loading && groupedInstruments.length === 0 && (
                 <div className="im-empty-state">
@@ -1560,7 +1582,13 @@ export default function InstrumentManagement() {
                                               <button
                                                 type="button"
                                                 className="im-location-badge im-location-btn"
-                                                onClick={() => setLocationModalItem(item)}
+                                                onClick={() => {
+                                                  setLocationModalItem(item);
+                                                  if (isSoldInstrument(item)) {
+                                                    void handleOpenLocationHistory(item);
+                                                    setLocationHistoryModalItem(null);
+                                                  }
+                                                }}
                                                 title="Nhấn để xem chi tiết vị trí lưu kho"
                                               >
                                                 <MapPin size={12} />
@@ -1591,8 +1619,9 @@ export default function InstrumentManagement() {
                                                   title="Xem chi tiết"
                                                 >
                                                   <Eye size={16} />
-                                                  <span className="im-action-label" aria-hidden="true">Chi tiết</span>
+                                                  {!isSoldInstrument(item) && !isMissingInstrument(item) && <span className="im-action-label" aria-hidden="true">Chi tiết</span>}
                                                 </button>
+                                                {!isSoldInstrument(item) && !isMissingInstrument(item) && <>
                                                 <button
                                                   onClick={() => handleEditClick(item)}
                                                   className="im-icon-btn im-edit-btn"
@@ -1645,6 +1674,7 @@ export default function InstrumentManagement() {
                                                     <span className="im-action-label" aria-hidden="true">Chuyển thanh lý</span>
                                                   </button>
                                                 )}
+                                                </>}
                                               </div>
                                             </td>
                                           </tr>
@@ -1945,19 +1975,6 @@ export default function InstrumentManagement() {
                     </button>
                   </div>
                 )}
-                <div className="im-form-group im-form-status">
-                  <label htmlFor={FORM_STATUS_ID}>Trạng thái</label>
-                  {isMobileForm ? (
-                    <MobileSelect id={FORM_STATUS_ID} label="Trạng thái" value={formStatus} onChange={changeFormStatus} options={FORM_STATUS_OPTIONS} />
-                  ) : (
-                    <div className="im-select-wrapper">
-                      <select id={FORM_STATUS_ID} value={formStatus} onChange={(event) => changeFormStatus(event.target.value)} className="im-select">
-                        {FORM_STATUS_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                      </select>
-                      <ChevronDown className="im-select-icon" size={14} />
-                    </div>
-                  )}
-                </div>
               </div>
               {error && <p className="login-error" role="alert">{error}</p>}
             </div>
@@ -2154,7 +2171,7 @@ export default function InstrumentManagement() {
             if (e.target === e.currentTarget) setLocationModalItem(null);
           }}
         >
-          <div className="im-modal im-location-detail-modal" role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
+          <div className={`im-modal im-location-detail-modal${isSoldInstrument(locationModalItem) ? ' im-location-history-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
             <div className="im-modal-header">
               <h3 id="location-modal-title" className="im-modal-title">
                 <MapPin size={20} className="im-text-primary" />
@@ -2196,6 +2213,71 @@ export default function InstrumentManagement() {
 
               {/* Thông tin vị trí lưu kho */}
               {(() => {
+                if (isSoldInstrument(locationModalItem)) {
+                  return (
+                    <div className="im-loc-history-timeline-wrap">
+                      <div className="im-loc-history-header-bar">
+                        <span className="im-loc-history-title">
+                          <Clock size={16} /> Dòng thời gian thay đổi vị trí
+                          {!locationHistoryLoading && ` (${locationHistoryTimeline.length} mốc)`}
+                        </span>
+                      </div>
+                      <div className="im-loc-history-timeline">
+                        {locationHistoryLoading && <p role="status">Đang tải lịch sử vị trí…</p>}
+                        {!locationHistoryLoading && locationHistoryTimeline.length === 0 && <p>Chưa có lịch sử vị trí.</p>}
+                        {locationHistoryTimeline.map((event, index, events) => (
+                          <div key={event.id || index} className={'im-loc-history-node' + (event.isCurrent ? ' current' : '')}>
+                            <div className="im-loc-history-marker">
+                              {event.isCurrent ? (
+                                <span className="im-marker-dot active" title="Vị trí cuối trước khi xuất">
+                                  <MapPin size={14} />
+                                </span>
+                              ) : event.type === 'RECEIVING' ? (
+                                <span className="im-marker-dot receiving" title="Nhập kho ban đầu">
+                                  <CheckCircle2 size={13} />
+                                </span>
+                              ) : (
+                                <span className="im-marker-dot transfer" title="Điều chuyển">
+                                  <History size={13} />
+                                </span>
+                              )}
+                              {index < events.length - 1 && <div className="im-marker-line" />}
+                            </div>
+                            <div className="im-loc-history-card">
+                              <div className="im-loc-history-card-header">
+                                <span className={'im-loc-history-type-badge ' + (event.isCurrent ? 'badge-current' : (event.type === 'RECEIVING' ? 'badge-receiving' : 'badge-transfer'))}>
+                                  {event.typeLabel || (event.isCurrent ? 'Vị trí cuối trước khi xuất' : 'Điều chuyển')}
+                                </span>
+                                <span className="im-loc-history-time">
+                                  <Clock size={12} />
+                                  {event.date instanceof Date && !Number.isNaN(event.date.getTime())
+                                    ? event.date.toLocaleDateString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })
+                                    : '—'}
+                                </span>
+                              </div>
+                              <div className="im-loc-history-route">
+                                <div className="im-route-box from">
+                                  <span className="im-route-label">Từ vị trí:</span>
+                                  <strong className="im-route-text">{event.from || 'Chưa xác định'}</strong>
+                                </div>
+                                <div className="im-route-arrow"><ArrowRight size={16} /></div>
+                                <div className={'im-route-box to' + (event.isCurrent ? ' active-destination' : '')}>
+                                  <span className="im-route-label">{event.isCurrent ? 'Vị trí cuối trước khi xuất:' : 'Đến vị trí:'}</span>
+                                  <strong className="im-route-text">{event.to || 'Đã rời kho'}</strong>
+                                </div>
+                              </div>
+                              <div className="im-loc-history-meta">
+                                <span className="im-meta-actor">Người thực hiện: <strong>{event.performedBy || 'Hệ thống'}</strong></span>
+                                {event.notes && <span className="im-meta-notes">Ghi chú: <em>{event.notes}</em></span>}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                }
+
                 const locId = locationModalItem.locationId || locationModalItem.raw?.locationId;
                 const loc = locationModalItem.locationObj || catalogs.locations.find((l) => Number(l.locationId) === Number(locId));
 
@@ -2213,28 +2295,33 @@ export default function InstrumentManagement() {
                 }
 
                 if (!loc) {
+                  const isMissing = isMissingInstrument(locationModalItem);
                   return (
                     <div className="im-loc-empty-state">
                       <div className="im-loc-empty-icon">
                         <AlertTriangle size={36} color="#f59e0b" />
                       </div>
-                      <h4>Chưa Xếp Vị Trí Lưu Kho</h4>
+                      <h4>{isMissing ? "Không Xác Định Vị Trí Lưu Kho" : "Chưa Xếp Vị Trí Lưu Kho"}</h4>
                       <p>
-                        Cây đàn này hiện đang ở trạng thái chưa được xếp vào bất kỳ ô vị trí nào trong kho.
+                        {isMissing
+                          ? "Cây đàn này không được tìm thấy trong lần kiểm kê gần nhất nên vị trí lưu kho hiện tại không xác định."
+                          : "Cây đàn này hiện đang ở trạng thái chưa được xếp vào bất kỳ ô vị trí nào trong kho."}
                       </p>
-                      <button
-                        type="button"
-                        className="im-btn im-btn-primary"
-                        style={{ marginTop: "12px" }}
-                        onClick={() => {
-                          const itemToEdit = locationModalItem;
-                          setLocationModalItem(null);
-                          handleEditClick(itemToEdit);
-                        }}
-                      >
-                        <Pencil size={15} style={{ marginRight: "6px" }} />
-                        Xếp vị trí ngay
-                      </button>
+                      {!isMissing && (
+                        <button
+                          type="button"
+                          className="im-btn im-btn-primary"
+                          style={{ marginTop: "12px" }}
+                          onClick={() => {
+                            const itemToEdit = locationModalItem;
+                            setLocationModalItem(null);
+                            handleEditClick(itemToEdit);
+                          }}
+                        >
+                          <Pencil size={15} style={{ marginRight: "6px" }} />
+                          Xếp vị trí ngay
+                        </button>
+                      )}
                     </div>
                   );
                 }
@@ -2321,7 +2408,7 @@ export default function InstrumentManagement() {
 
                 return (
                   <>
-                    <button
+                    {!isSoldInstrument(locationModalItem) && <button
                       type="button"
                       className="im-btn im-btn-primary"
                       onClick={() => handleOpenLocationHistory(locationModalItem)}
@@ -2329,7 +2416,7 @@ export default function InstrumentManagement() {
                     >
                       <History size={15} style={{ marginRight: "6px" }} />
                       Lịch sử vị trí lưu kho
-                    </button>
+                    </button>}
                     <button
                       type="button"
                       className="im-btn im-btn-outline"
@@ -2469,20 +2556,22 @@ export default function InstrumentManagement() {
             </div>
 
             <div className="im-modal-footer">
-              <button
-                type="button"
-                className="im-btn im-btn-primary"
-                onClick={() => {
-                  const itemToEdit = locationHistoryModalItem;
-                  setLocationHistoryModalItem(null);
-                  setLocationModalItem(null);
-                  handleEditClick(itemToEdit);
-                }}
-                title="Chỉnh sửa vị trí lưu kho mới"
-              >
-                <Pencil size={14} style={{ marginRight: "6px" }} />
-                Chuyển vị trí mới
-              </button>
+              {!isMissingInstrument(locationHistoryModalItem) && (
+                <button
+                  type="button"
+                  className="im-btn im-btn-primary"
+                  onClick={() => {
+                    const itemToEdit = locationHistoryModalItem;
+                    setLocationHistoryModalItem(null);
+                    setLocationModalItem(null);
+                    handleEditClick(itemToEdit);
+                  }}
+                  title="Chỉnh sửa vị trí lưu kho mới"
+                >
+                  <Pencil size={14} style={{ marginRight: "6px" }} />
+                  Chuyển vị trí mới
+                </button>
+              )}
               <button
                 type="button"
                 className="im-btn im-btn-outline"

@@ -43,6 +43,18 @@ public sealed class RepairPartRepository : IRepairPartRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<RepairPart>> GetByRepairOrderIdsAsync(
+        IReadOnlyCollection<long> repairOrderIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (repairOrderIds.Count == 0) return [];
+        return await BuildPartQuery(asNoTracking: true)
+            .Where(part => repairOrderIds.Contains(part.RepairDetail.RepairOrderId))
+            .OrderBy(part => part.CreatedAt)
+            .ThenBy(part => part.RepairPartId)
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<RepairPart?> GetByIdAsync(
         long repairPartId,
         CancellationToken cancellationToken = default)

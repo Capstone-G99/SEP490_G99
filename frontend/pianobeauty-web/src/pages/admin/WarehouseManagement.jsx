@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Boxes, PackageCheck, PackageSearch, RefreshCw, Search, Warehouse, Wrench } from "lucide-react";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
+import { UnifiedTableLoading } from "../../components/common/UnifiedLoading";
 import { apiErrorMessage } from "../../api/apiError";
 import instrumentService from "../../api/instrumentService";
 import { instrumentModelService, instrumentTypeService, warehouseService } from "../../api/masterDataService";
@@ -111,7 +112,7 @@ export default function WarehouseManagement() {
                 <thead><tr><th>Loại nhạc cụ</th><th>Model</th><th>Tổng hiện có</th><th>Có thể xuất</th><th>Đã giữ chỗ</th><th>Đang sửa chữa</th></tr></thead>
                 <tbody>
                   {loading ? (
-                    <tr><td colSpan="6" className="wm-empty"><RefreshCw size={23} className="wm-spin" />Đang tải dữ liệu...</td></tr>
+                    <UnifiedTableLoading colSpan={6} message="Đang tải dữ liệu kho..." />
                   ) : visibleRows.length === 0 ? (
                     <tr><td colSpan="6" className="wm-empty"><PackageSearch size={30} />Không tìm thấy Model phù hợp.</td></tr>
                   ) : visibleRows.map((row) => (

@@ -7,6 +7,7 @@ import { apiErrorMessage } from '../../api/apiError';
 import { formatCalendarDate, formatDateTime as formatDate } from '../../utils/dateUtils';
 import modal from '../../services/modalService';
 import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
+import { UnifiedTableLoading } from '../../components/common/UnifiedLoading';
 import { getHandoverCancellationReason, getHandoverSaleNotes } from '../../utils/handoverCancellation';
 import { handoverDetailAccessories } from '../../utils/handoverDetailItems';
 import { buildOutboundReadyForDispatchNotification } from '../../services/handoverNotificationRules';
@@ -317,9 +318,7 @@ export default function HandoverDetailModal({
               </thead>
               <tbody>
                 {loading ? (
-                  <tr>
-                    <td colSpan="6" className="outbound-empty">Đang tải danh sách sản phẩm...</td>
-                  </tr>
+                  <UnifiedTableLoading colSpan={6} message="Đang tải danh sách sản phẩm..." />
                 ) : activeItems.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="outbound-empty">Chưa có sản phẩm xuất hàng.</td>

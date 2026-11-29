@@ -30,6 +30,9 @@ public interface IReceivingRecordRepository
     Task<ReceivingRecord?> GetByIdWithDetailsAsync(
         long receivingRecordId,
         CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ReceivingRecord>> GetByIdsWithDetailsAsync(
+        IReadOnlyCollection<long> receivingRecordIds,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Generates a unique business code <c>RCV-yyyyMMdd-NNNN</c> by counting records created on the given UTC date.</summary>
     Task<int> CountForDateAsync(DateOnly utcDate, CancellationToken cancellationToken = default);

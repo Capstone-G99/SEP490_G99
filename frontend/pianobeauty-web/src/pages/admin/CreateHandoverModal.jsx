@@ -356,7 +356,10 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
           const currentInstruments = [];
           activeHandoverItems.filter(item => item.instrumentId).forEach(item => {
             const fromInventory = (insts || []).find(inst => Number(inst.instrumentId) === Number(item.instrumentId));
-            const instrument = fromInventory || {
+            const instrument = fromInventory ? {
+              ...fromInventory,
+              sellingPrice: fromInventory.sellingPrice ?? item.salePrice ?? null,
+            } : {
               instrumentId: item.instrumentId,
               inventoryNumber: item.inventoryNumber,
               serialNumber: item.serialNumber,
@@ -365,6 +368,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               locationName: item.locationName,
               modelName: item.modelName,
               brandName: item.brandName,
+              sellingPrice: item.salePrice ?? null,
             };
             currentInstruments.push(instrument);
             instrumentSelections.set(Number(item.instrumentId), {
@@ -373,7 +377,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               notes: item.notes || '',
             });
           });
-          setStockInstruments([...currentInstruments, ...deduped].filter(item => item.sellingPrice != null).filter((item, index, list) =>
+          setStockInstruments([...currentInstruments, ...deduped].filter((item, index, list) =>
             list.findIndex(candidate => Number(candidate.instrumentId) === Number(item.instrumentId)) === index));
           setSelectedItems(instrumentSelections);
 
@@ -440,6 +444,18 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
     return status === 'lost' || status === 'bị mất';
   };
 
+  const isUnrepairableInstrument = (instrument) => {
+    const condition = String(instrument?.condition || '').trim().toLowerCase();
+    const status = String(instrument?.status || instrument?.instrumentStatus || '').trim().toLowerCase();
+    return condition === 'unrepairable'
+      || condition === 'không thể sửa chữa'
+      || ['pendingdisposal', 'pendingdisposaltransfer', 'chờ thanh lý', 'chờ điều chuyển thanh lý'].includes(status);
+  };
+
+  const instrumentConditionTag = (instrument) => isUnrepairableInstrument(instrument)
+    ? { label: 'Không thể sửa chữa', className: 'unrepairable' }
+    : conditionTag(instrument?.condition);
+
   const getLocationDisplay = (item) => {
     const loc = locations.find((l) => Number(l.locationId) === Number(item.locationId));
     return loc?.locationName || item.locationName || 'Chưa xếp ô kệ';
@@ -460,7 +476,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
     let countUnrepairable = 0;
 
     stockInstruments.forEach((i) => {
-      const cond = isLostInstrument(i) ? 'unrepairable' : conditionTag(i.condition).className;
+      const cond = isLostInstrument(i) ? 'unrepairable' : instrumentConditionTag(i).className;
       if (cond === 'new') countNew += 1;
       else if (cond === 'repaired') countRepaired += 1;
       else if (cond === 'unrepairable') countUnrepairable += 1;
@@ -482,7 +498,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
       const model = models.find((m) => Number(m.modelId) === Number(item.modelId));
       const brand = getBrandName(item.modelId);
       const loc = locations.find((l) => Number(l.locationId) === Number(item.locationId));
-      const cond = conditionTag(item.condition);
+      const cond = instrumentConditionTag(item);
       const filterCondition = isLostInstrument(item) ? 'unrepairable' : cond.className;
 
       // Filter by condition
@@ -1243,7 +1259,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                       const isUnavailable = unavailableItems.has(item.instrumentId);
                       const isDisabled = isLost || isHeld || isUnavailable || selectionBusy || submitting;
                       const model = models.find((m) => Number(m.modelId) === Number(item.modelId));
-                      const cond = conditionTag(item.condition);
+                      const cond = instrumentConditionTag(item);
 
                       return (
                         <div

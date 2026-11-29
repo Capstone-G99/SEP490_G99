@@ -124,6 +124,15 @@ export default function OutboundOrderCreate() {
         };
 
         let exportableInstruments = (data.items || []).filter(isAllowedExportStatus);
+        let completeInstrumentListPromise;
+        const findMissingInstruments = async (ids) => {
+          if (!ids.length) return [];
+          completeInstrumentListPromise ??= instrumentService.getAll({ page: 1, pageSize: 500 })
+            .then((result) => Array.isArray(result) ? result : (result?.items || []))
+            .catch(() => []);
+          const idSet = new Set(ids.map(Number));
+          return (await completeInstrumentListPromise).filter((item) => idSet.has(Number(item.instrumentId)));
+        };
 
         let loadedHandover = null;
         if (handoverId) {
@@ -146,11 +155,7 @@ export default function OutboundOrderCreate() {
           const existingIds = new Set(exportableInstruments.map(i => i.instrumentId));
           const missingIds = currentItemIds.filter(id => !existingIds.has(id));
           if (missingIds.length > 0) {
-            const currentInstruments = await Promise.all(
-              missingIds.map(id => instrumentService.getById(id).catch(() => null))
-            );
-            const validCurrentInstruments = currentInstruments.filter(i => i !== null);
-            exportableInstruments = [...exportableInstruments, ...validCurrentInstruments];
+            exportableInstruments = [...exportableInstruments, ...await findMissingInstruments(missingIds)];
           }
         }
 
@@ -159,11 +164,7 @@ export default function OutboundOrderCreate() {
           const existingIds = new Set(exportableInstruments.map(i => i.instrumentId));
           const missingIds = handoverItemIds.filter(id => !existingIds.has(id));
           if (missingIds.length > 0) {
-            const missingInstruments = await Promise.all(
-              missingIds.map(id => instrumentService.getById(id).catch(() => null))
-            );
-            const validMissing = missingInstruments.filter(i => i !== null);
-            exportableInstruments = [...exportableInstruments, ...validMissing];
+            exportableInstruments = [...exportableInstruments, ...await findMissingInstruments(missingIds)];
           }
         }
 

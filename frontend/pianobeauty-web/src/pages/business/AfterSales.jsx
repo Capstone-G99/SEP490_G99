@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowLeft, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
 import BusinessLayout from './BusinessLayout';
 import MobileSelect from '../../components/common/MobileSelect';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import { currentRole, useBusinessLoad } from './businessHooks';
 import { businessGet, businessPost, businessDate } from '../../api/businessService';
 import userService from '../../api/userService';
@@ -341,7 +342,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     return <section className="after-sales-embedded" aria-label={title}>
       <div className="after-sales-heading"><h2>{title}</h2><button type="button" onClick={state.load} disabled={state.busy}>Làm mới</button></div>
       {state.error && <p role="alert" className="business-error">{state.error}</p>}
-      {state.busy && <p role="status">Đang tải nhiệm vụ…</p>}
+      {state.busy && <UnifiedLoading compact message="Đang tải nhiệm vụ..." />}
       <fieldset disabled={state.busy} className="business-body">{content}</fieldset>
     </section>;
   }

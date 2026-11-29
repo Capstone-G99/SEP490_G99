@@ -94,6 +94,29 @@ public sealed class ReceivingInstrumentRepository : IReceivingInstrumentReposito
         return await query.AnyAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlySet<string>> FindExistingSerialNumbersAsync(
+        IEnumerable<string> serialNumbers,
+        IEnumerable<long>? excludeInstrumentIds = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = serialNumbers.Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim().ToUpper())
+            .Distinct()
+            .ToList();
+        if (normalized.Count == 0) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var query = _context.ReceivingInstruments.AsNoTracking()
+            .Where(instrument => instrument.SerialNumber != null
+                && normalized.Contains(instrument.SerialNumber.Trim().ToUpper())
+                && instrument.ReceivingRecord != null
+                && instrument.ReceivingRecord.Status != "Cancelled");
+        var excludeList = excludeInstrumentIds?.ToList();
+        if (excludeList?.Count > 0)
+            query = query.Where(instrument => !excludeList.Contains(instrument.ReceivingInstrumentId));
+        var existing = await query.Select(instrument => instrument.SerialNumber!).ToListAsync(cancellationToken);
+        return existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
     public Task<bool> ModelExistsAsync(
         long modelId,
         CancellationToken cancellationToken = default)

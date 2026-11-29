@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import {
   Truck,
   Phone,
@@ -18,6 +19,7 @@ import {
   PackageCheck,
   Search,
   ChevronDown,
+  ChevronUp,
   Package,
   CreditCard,
   Edit3,
@@ -33,6 +35,7 @@ import { isEmptyInstrumentLocation, isLiquidationStorageLocation } from '../../u
 import userService from '../../api/userService';
 import sparePartService from '../../api/sparePartService';
 import repairOutboundService from '../../api/repairOutboundService';
+import repairService from '../../api/repairService';
 import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
 import { downloadDispatchInvoice } from '../../api/dispatchInvoiceService';
@@ -1033,6 +1036,14 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
 
   if (!isOpen) return null;
 
+  const technicianOptions = [
+    { value: '', label: 'Chọn KTV phụ trách' },
+    ...technicianUsers.map(user => ({
+      value: String(user.userId || user.id),
+      label: `${user.fullName || user.username} (Số lượng đang sửa chữa: ${user.activeRepairCount || 0})`,
+    })),
+  ];
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
@@ -1092,10 +1103,14 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
 
             {request && <div className="dispatch-form-group">
               <label htmlFor="onsite-technician">KTV phụ trách <span className="req">*</span></label>
-              <select id="onsite-technician" required value={selectedStaffId} onChange={event => setSelectedStaffId(event.target.value)}>
-                <option value="">— Chọn KTV —</option>
-                {technicianUsers.map(user => <option key={user.userId || user.id} value={user.userId || user.id}>{user.fullName || user.username}</option>)}
-              </select>
+              <MobileSelect
+                id="onsite-technician"
+                label="KTV phụ trách"
+                value={String(selectedStaffId)}
+                onChange={setSelectedStaffId}
+                options={technicianOptions}
+                triggerClassName="dispatch-technician-select-trigger"
+              />
             </div>}
             <fieldset className="dispatch-form-group assign-repair-instruments" disabled={saving || Boolean(request)}>
               <legend>Chọn đàn cần sửa <span className="req">*</span>
@@ -1228,7 +1243,11 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
           partCode: selectedPartObj.partCode || selectedPartObj.code || '',
           category: selectedPartObj.category || 'Linh kiện',
           stockQuantity: selectedPartObj.stockQuantity != null ? selectedPartObj.stockQuantity : null,
+          locationId: selectedPartObj.locationId ?? null,
           locationName: selectedPartObj.locationName || selectedPartObj.locationCode || 'Kho phụ tùng',
+          locationCode: selectedPartObj.locationCode || '',
+          containerName: selectedPartObj.containerName || selectedPartObj.containerCode || '',
+          allocations: Array.isArray(selectedPartObj.allocations) ? selectedPartObj.allocations : undefined,
           quantity: qty,
           unitCost: selectedPartObj.purchasePrice || selectedPartObj.unitCost || selectedPartObj.unitPrice || 0,
           unit: selectedPartObj.unit || 'cái',
@@ -1464,7 +1483,7 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
                   </div>
 
                   {/* Ghi chú mang theo */}
-                  <div className="dispatch-form-group" style={{ margin: 0 }}>
+                  <div className="dispatch-form-group part-selection-note" style={{ margin: 0 }}>
                     <label style={{ fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
                       Ghi chú dự phòng
                     </label>
@@ -2393,6 +2412,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   const isSale = ['SALE_STAFF', 'SALE'].includes(userRole);
   const pendingDispatch = order.status === 'PendingDispatch';
   const effectiveTechnicians = technicianUsers || warehouseStaffUsers || [];
+  const [isCollapsed, setIsCollapsed] = useState(false);
   // Modals state
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
   const [exportingReceipt, setExportingReceipt] = useState(false);
@@ -2747,9 +2767,24 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
               {deliveryLabels[order.status] || order.status}
             </span>
           )}
+          <button
+            type="button"
+            className="dispatch-card-collapse-btn"
+            title={isCollapsed ? 'Mở rộng đơn giao hàng' : 'Thu gọn đơn giao hàng'}
+            aria-label={isCollapsed ? 'Mở rộng đơn giao hàng' : 'Thu gọn đơn giao hàng'}
+            aria-expanded={!isCollapsed}
+            aria-controls={`dispatch-card-body-${order.dispatchOrderId}`}
+            onClick={() => setIsCollapsed(value => !value)}
+          >
+            {isCollapsed ? <ChevronDown size={17} /> : <ChevronUp size={17} />}
+          </button>
         </div>
       </div>
 
+      <div
+        id={`dispatch-card-body-${order.dispatchOrderId}`}
+        className={`dispatch-card-collapsible${isCollapsed ? ' is-collapsed' : ''}`}
+      >
       <section className="dispatch-order-overview" aria-label="Thông tin chính của đơn hàng">
         <div className="dispatch-overview-customer">
           <span className="dispatch-overview-label">Khách hàng</span>
@@ -2869,14 +2904,34 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
       </details>
 
       {/* Banner Sửa chữa tận nơi của Repair Technician */}
-      {isSale && onSiteRepair && <section className="repair-approved-summary" aria-label="Yêu cầu sửa chữa của khách">
-        <strong>Yêu cầu sửa chữa: {onSiteRepair.issueDescription || 'Đã ghi nhận yêu cầu'}</strong>
-        <p>{onSiteRepair.status === 'Requested' ? 'Chờ Sales phân công KTV.'
-          : onSiteRepair.status === 'Approved' ? `Đã có kết quả: ${onSiteRepair.repairResult === 'Repaired' ? 'Đã sửa chữa' : 'Không thể sửa chữa'}.`
-            : `KTV phụ trách: ${onSiteRepair.staffName || 'Đang xử lý'}.`}</p>
-        {onSiteRepair.status === 'Requested' && <button type="button" className="dispatch-action-btn primary" onClick={() => setShowAssignRepairModal(true)}>
-          <Wrench size={16} /> Giao KTV sửa chữa
-        </button>}
+      {isSale && onSiteRepair && <section className="dispatch-sale-repair-request" aria-label="Yêu cầu sửa chữa của khách">
+        <div className="dispatch-sale-repair-request-header">
+          <span className="dispatch-sale-repair-request-icon"><Wrench size={18} /></span>
+          <div>
+            <span className="dispatch-sale-repair-request-eyebrow">Sửa chữa tận nơi</span>
+            <strong>Yêu cầu sửa chữa của khách</strong>
+          </div>
+          <span className={`dispatch-sale-repair-request-status status-${String(onSiteRepair.status || '').toLowerCase()}`}>
+            {onSiteRepair.status === 'Requested' ? 'Chờ phân công KTV'
+              : onSiteRepair.status === 'Approved' ? 'Đã có kết quả'
+                : 'Đang xử lý'}
+          </span>
+        </div>
+        <div className="dispatch-sale-repair-request-body">
+          <span>Mô tả sự cố / yêu cầu</span>
+          <p>{onSiteRepair.issueDescription || 'Đã ghi nhận yêu cầu sửa chữa.'}</p>
+          <div className="dispatch-sale-repair-request-meta">
+            <Wrench size={14} />
+            <span>{onSiteRepair.status === 'Requested' ? 'Chưa phân công kỹ thuật viên.'
+              : onSiteRepair.status === 'Approved' ? `Kết quả: ${onSiteRepair.repairResult === 'Repaired' ? 'Đã sửa chữa' : 'Không thể sửa chữa'}.`
+                : `KTV phụ trách: ${onSiteRepair.staffName || 'Đang cập nhật'}.`}</span>
+          </div>
+        </div>
+        {onSiteRepair.status === 'Requested' && <div className="dispatch-sale-repair-request-actions">
+          <button type="button" className="dispatch-action-btn primary" onClick={() => setShowAssignRepairModal(true)}>
+            <Wrench size={16} /> Giao KTV sửa chữa
+          </button>
+        </div>}
       </section>}
       {!isSale && onSiteRepair && (
         <details open={!['Approved', 'Cancelled'].includes(onSiteRepair.status) || (onSiteRepair.hasSurplusParts && !onSiteRepair.sparePartsReturned)} className={`dispatch-repair-banner dispatch-workflow-details repair-status-${onSiteRepair.status?.toLowerCase()} ${onSiteRepair.repairResult === 'Unrepairable' ? 'unrepairable' : ''}`}>
@@ -3312,6 +3367,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
           </span>
         </div>
       )}
+      </div>
 
       {/* Modals */}
       <DeliveryInfoModal
@@ -3424,32 +3480,43 @@ export default function DispatchOrders({ embedded = false }) {
   const userRole = currentRole();
 
   const state = useBusinessLoad(async () => {
-    // The order list is the only data required to decide whether this page has
-    // anything to render. Do not keep an empty page waiting for four unrelated
-    // master-data endpoints (one slow endpoint previously kept busy=true forever).
     const orders = await businessGet('dispatch-orders');
     const orderList = Array.isArray(orders) ? orders : [];
-    if (orderList.length === 0) {
-      return { orders: [], locations: [], users: [], spareParts: [], handovers: [] };
-    }
+    return { orders: orderList, locations: [], users: [], spareParts: [], handovers: [], repairOrders: [] };
+  });
 
-    const [locations, users, spareParts, handovers] = await Promise.all([
+  useEffect(() => {
+    if (!state.data?.orders?.length) return undefined;
+    let active = true;
+    Promise.all([
       warehouseLocationService.getOptions().catch(() => []),
       userService.getEveryUser().catch(() => ({ items: [] })),
       sparePartService.getAll().catch(() => []),
-      orderHandoverService.getAll().catch(() => ({ items: [] }))
-    ]);
+      orderHandoverService.getAll().catch(() => ({ items: [] })),
+      repairService.getOrders().catch(() => [])
+    ]).then(([locations, users, spareParts, handovers, repairOrders]) => {
+      if (!active) return;
+      state.setData((current) => ({
+        ...current,
+        locations: Array.isArray(locations) ? locations : (locations?.items || []),
+        users: users?.items || (Array.isArray(users) ? users : []),
+        spareParts: Array.isArray(spareParts) ? spareParts : (spareParts?.items || []),
+        handovers: Array.isArray(handovers) ? handovers : (handovers?.items || []),
+        repairOrders: Array.isArray(repairOrders) ? repairOrders : (repairOrders?.items || []),
+      }));
+    });
+    return () => { active = false; };
+  }, [state.data?.orders, state.setData]);
 
-    const handoverList = Array.isArray(handovers) ? handovers : (handovers?.items || []);
-
-    return {
-      orders: orderList,
-      locations: Array.isArray(locations) ? locations : (locations?.items || []),
-      users: users?.items || (Array.isArray(users) ? users : []),
-      spareParts: Array.isArray(spareParts) ? spareParts : (spareParts?.items || []),
-      handovers: handoverList
-    };
-  });
+  const activeRepairCountByTechnician = useMemo(() => {
+    const terminalStatuses = new Set(['COMPLETED', 'CANCELLED', 'UNREPAIRABLE', 'REJECTED', 'NOT_FOUND']);
+    return (state.data?.repairOrders || []).reduce((counts, repairOrder) => {
+      if (terminalStatuses.has(String(repairOrder.status || '').trim().toUpperCase())) return counts;
+      const technicianId = String(repairOrder.technicianId || '');
+      if (technicianId) counts[technicianId] = (counts[technicianId] || 0) + 1;
+      return counts;
+    }, {});
+  }, [state.data?.repairOrders]);
 
   // Lọc danh sách Kỹ thuật viên sửa chữa (Repair Technician)
   const technicianUsers = useMemo(() => {
@@ -3461,9 +3528,13 @@ export default function DispatchOrders({ embedded = false }) {
       if (roleName.includes('repair') || roleName.includes('sửa chữa') || roleName.includes('kỹ thuật')) return true;
       return false;
     });
-    if (list.length > 0) return list;
-    return (state.data?.users || []).filter(u => u.isActive !== false && ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'WAREHOUSE_STAFF', 'STAFF'].includes(String(u.roleCode || '').toUpperCase()));
-  }, [state.data?.users]);
+    const technicians = list.length > 0 ? list : (state.data?.users || []).filter(u => u.isActive !== false
+      && ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'WAREHOUSE_STAFF', 'STAFF'].includes(String(u.roleCode || '').toUpperCase()));
+    return technicians.map(user => ({
+      ...user,
+      activeRepairCount: activeRepairCountByTechnician[String(user.userId || user.id)] || 0,
+    }));
+  }, [state.data?.users, activeRepairCountByTechnician]);
 
   const orders = state.data?.orders || [];
   const hasPendingAutoCompletion = orders.some(order => order.status === 'Delivering' && order.customerReceivedAt);
@@ -3626,7 +3697,7 @@ export default function DispatchOrders({ embedded = false }) {
         </div>
       </div>
 
-      {state.busy && <p role="status" style={{ padding: '24px 0', textAlign: 'center', color: '#667085' }}>Đang tải dữ liệu đơn đang xuất...</p>}
+      {state.busy && <UnifiedLoading message="Đang tải dữ liệu đơn đang xuất..." />}
       {state.error && <p role="alert" className="business-error">{state.error}</p>}
 
       {!visible.length && !state.busy && (

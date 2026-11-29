@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
 import MobileSelect from '../../components/common/MobileSelect';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import {
   Wrench,
   Plus,
@@ -14,6 +15,8 @@ import {
   RotateCcw,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Clock,
   AlertTriangle,
   CheckCircle2,
@@ -85,6 +88,7 @@ const technicianName = repair => repair.technicianName || repair.technicianUsern
 
 function RepairGroupCard({ group, now, onChanged, onShowHistory, renderStatus }) {
   const [showDeadlineActions, setShowDeadlineActions] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const { allRepairs, visibleRepairs } = group;
   const first = allRepairs[0];
   const hasOutbound = first.sourceHandoverCode || first.sourceOutboundOrderId;
@@ -100,6 +104,7 @@ function RepairGroupCard({ group, now, onChanged, onShowHistory, renderStatus })
   const completed = allRepairs.filter(repair => repair.status === 'COMPLETED').length;
   const earliest = allRepairs.reduce((oldest, repair) => Date.parse(repair.createdAt) < Date.parse(oldest.createdAt) ? repair : oldest, first);
   const headingId = `repair-group-${first.repairOrderId}`;
+  const contentId = `${headingId}-content`;
 
   return (
     <article className="repair-order-group" aria-labelledby={headingId}>
@@ -120,6 +125,17 @@ function RepairGroupCard({ group, now, onChanged, onShowHistory, renderStatus })
               Xem đơn xuất <ExternalLink size={14} aria-hidden="true" />
             </Link>
           )}
+          <button
+            type="button"
+            className="repair-group-collapse-button"
+            aria-expanded={!isCollapsed}
+            aria-controls={contentId}
+            onClick={() => setIsCollapsed(current => !current)}
+          >
+            {isCollapsed
+              ? <><ChevronDown size={15} aria-hidden="true" /> Mở rộng</>
+              : <><ChevronUp size={15} aria-hidden="true" /> Thu gọn</>}
+          </button>
         </div>
         <dl className="repair-order-group-meta">
           <div><dt>KTV phụ trách</dt><dd>{assigned.join(', ')}</dd></div>
@@ -136,6 +152,7 @@ function RepairGroupCard({ group, now, onChanged, onShowHistory, renderStatus })
         )}
       </header>
 
+      <div id={contentId} hidden={isCollapsed}>
       {visibleRepairs.length < allRepairs.length && (
         <p className="repair-order-filtered-count">Đang hiển thị {visibleRepairs.length}/{allRepairs.length} nhạc cụ theo bộ lọc</p>
       )}
@@ -178,6 +195,7 @@ function RepairGroupCard({ group, now, onChanged, onShowHistory, renderStatus })
             })}
           </tbody>
         </table>
+      </div>
       </div>
     </article>
   );
@@ -310,7 +328,7 @@ export default function RepairManagement() {
 
   const formatRepairStatus = (repair) => (
     <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6 }}>
-      {repair.isSourceCancelled && repair.status !== 'CANCELLED' && formatStatusPill('CANCELLED')}
+      {repair.isSourceCancelled && !['CANCELLED', 'UNREPAIRABLE'].includes(repair.status) && formatStatusPill('CANCELLED')}
       {formatStatusPill(getRepairDisplayStatus(repair))}
       {repair.isSourceCancelled && repair.canContinueAfterCancellation
         && !['COMPLETED', 'CANCELLED', 'UNREPAIRABLE'].includes(repair.status) && (
@@ -519,8 +537,7 @@ export default function RepairManagement() {
 
             <div className="repair-order-groups">
               {repairsLoading ? (
-                <div className="repair-empty" role="status"><RefreshCw size={28} className="spin" aria-hidden="true" />
-                  <p>Đang tải danh sách đơn sửa chữa…</p></div>
+                <UnifiedLoading message="Đang tải danh sách đơn sửa chữa..." />
               ) : pagedRepairGroups.length === 0 ? (
                 !repairsError && <div className="repair-empty"><PackageOpen size={36} aria-hidden="true" />
                   <p>Không tìm thấy đơn sửa chữa phù hợp.</p></div>

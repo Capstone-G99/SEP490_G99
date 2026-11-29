@@ -43,6 +43,7 @@ const ownerSupplierBatchChildren = [
   },
   { label: "Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
   { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
+  { label: "Xử lý sau bán hàng", path: "/after-sales" },
 ];
 
 const warehouseStaffSupplierBatchChildren = [
@@ -84,7 +85,6 @@ const taskOutboundOrderChildren = [
 
 const ownerRepairChildren = [
   { label: "Quản lý đơn sửa chữa", path: "/repair" },
-  { label: "Xử lý sau bán hàng", path: "/after-sales" },
 ];
 
 const technicianRepairChildren = [
@@ -529,7 +529,9 @@ function Sidebar() {
       "pb_notification_updated",
       checkUncompletedRepairTasks,
     );
-    const intervalId = setInterval(checkUncompletedRepairTasks, 30000);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== "hidden") checkUncompletedRepairTasks();
+    }, 120000);
 
     return () => {
       isMounted = false;
@@ -544,7 +546,7 @@ function Sidebar() {
       );
       clearInterval(intervalId);
     };
-  }, [location.pathname]);
+  }, []);
 
   // Đếm nhiệm vụ xuất kho & bàn giao chưa hoàn thành
   const [uncompletedOutboundCount, setUncompletedOutboundCount] = useState(0);
@@ -667,7 +669,9 @@ function Sidebar() {
       "pb_notification_updated",
       checkUncompletedOutbound,
     );
-    const intervalId = setInterval(checkUncompletedOutbound, 30000);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== "hidden") checkUncompletedOutbound();
+    }, 120000);
 
     return () => {
       isMounted = false;
@@ -682,7 +686,7 @@ function Sidebar() {
       );
       clearInterval(intervalId);
     };
-  }, [location.pathname]);
+  }, []);
 
   // Đếm nhiệm vụ nhập kho chưa hoàn thành
   const [uncompletedReceivingCount, setUncompletedReceivingCount] = useState(0);
@@ -735,7 +739,9 @@ function Sidebar() {
       "pb_notification_updated",
       checkUncompletedReceiving,
     );
-    const intervalId = setInterval(checkUncompletedReceiving, 30000);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== "hidden") checkUncompletedReceiving();
+    }, 120000);
 
     return () => {
       isMounted = false;
@@ -750,7 +756,7 @@ function Sidebar() {
       );
       clearInterval(intervalId);
     };
-  }, [location.pathname]);
+  }, []);
 
   // Đếm yêu cầu admin chưa hoàn thành
   const [uncompletedAdminCount, setUncompletedAdminCount] = useState(0);
@@ -792,7 +798,9 @@ function Sidebar() {
     window.addEventListener("storage", checkAdminTasks);
     window.addEventListener("password-reset-updated", checkAdminTasks);
     window.addEventListener("pb_notification_updated", checkAdminTasks);
-    const intervalId = setInterval(checkAdminTasks, 30000);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== "hidden") checkAdminTasks();
+    }, 120000);
 
     return () => {
       isMounted = false;
@@ -801,7 +809,7 @@ function Sidebar() {
       window.removeEventListener("pb_notification_updated", checkAdminTasks);
       clearInterval(intervalId);
     };
-  }, [location.pathname]);
+  }, []);
 
   useEffect(() => {
     const updateTransferCount = () => {
@@ -957,10 +965,13 @@ function Sidebar() {
                       className={`sidebar-link sidebar-parent-link ${isParentActive ? "active" : ""}`}
                       onClick={() => {
                         if (item.path === "/supplier-batch-management") {
+                          const nextOpen = !isOpen;
                           setExpandedSubmenus((prev) => ({
                             ...prev,
-                            [item.path]: true,
+                            [item.path]: nextOpen,
                           }));
+                          if (!nextOpen || isParentActive) return;
+
                           if (typeof window !== "undefined") {
                             window.dispatchEvent(
                               new CustomEvent("sbm-tab-switch", {

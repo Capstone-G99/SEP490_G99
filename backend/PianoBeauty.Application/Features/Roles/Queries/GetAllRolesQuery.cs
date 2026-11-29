@@ -22,13 +22,10 @@ public sealed class GetAllRolesQueryHandler
         CancellationToken cancellationToken)
     {
         var roles = await _roleRepository.GetAllAsync(cancellationToken);
-        var roleDtos = new List<RoleDetailDto>(roles.Count);
-
-        foreach (var role in roles)
-        {
-            var userCount = await _roleRepository.CountUsersAsync(role.RoleId, cancellationToken);
-            roleDtos.Add(RoleMappings.ToDetailDto(role, userCount));
-        }
+        var userCounts = await _roleRepository.CountUsersByRoleAsync(cancellationToken);
+        var roleDtos = roles
+            .Select(role => RoleMappings.ToDetailDto(role, userCounts.GetValueOrDefault(role.RoleId)))
+            .ToList();
 
         return Result<IReadOnlyList<RoleDetailDto>>.Success(roleDtos);
     }

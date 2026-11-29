@@ -49,6 +49,8 @@ import "../inventory/InventoryAuditResponsive.css";
 import "./InventoryTaskWorkbench.css";
 
 const MOBILE_LOCATION_VIEWPORT = "(max-width: 768px)";
+const normalizeWorkspaceSearch = value => String(value || "")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim();
 
 function InspectionLocationSelect({ id, label, value, options, onChange, isMobile, emptyLabel }) {
   const disabled = options.length === 0;
@@ -150,6 +152,8 @@ export default function InventoryTaskStaff() {
   const [deadlineClock, setDeadlineClock] = useState(Date.now());
   const [syncError, setSyncError] = useState("");
   const [activeLocationId, setActiveLocationId] = useState("");
+  const [workspaceSearch, setWorkspaceSearch] = useState("");
+  useEffect(() => setWorkspaceSearch(""), [selectedTaskId]);
   const [showTaskList, setShowTaskList] = useState(false);
   const [isMobileLocation, setIsMobileLocation] = useState(() => window.matchMedia(MOBILE_LOCATION_VIEWPORT).matches);
   useEffect(() => {
@@ -552,10 +556,8 @@ export default function InventoryTaskStaff() {
   // Handlers for instrument inspection
   const setInstrumentCondition = (instId, status) => {
     if (isReadOnly) return;
-    const instItem = (selectedTask?.items || []).find((it) => String(it.instrumentId || it.id) === String(instId));
-    const isNew = String(instItem?.condition || "").toLowerCase() === "new" || String(instItem?.condition || "").toLowerCase().includes("mới");
-    // Đàn cũ không có trường hợp bị hỏng
-    const safeStatus = (!isNew && status === "damaged") ? "normal" : status;
+    // Kiểm kê vị trí đàn không cho phép ghi nhận trạng thái hư hỏng.
+    const safeStatus = status === "damaged" ? "normal" : status;
 
     setInstrumentResults((prev) => ({
       ...prev,
@@ -673,7 +675,10 @@ export default function InventoryTaskStaff() {
     && progress.completedChecks === progress.totalChecks;
   // The task supplies the selectable locations; the catalog only fills in their labels.
   const locationGroups = useMemo(() => groupInspectionLocations(groupedLocations, liveLocations), [groupedLocations, liveLocations]);
-  const orderedLocations = locationGroups.flatMap(group => group.aisles.flatMap(aisle => aisle.locations));
+  const orderedLocations = useMemo(
+    () => locationGroups.flatMap(group => group.aisles.flatMap(aisle => aisle.locations)),
+    [locationGroups],
+  );
   const activeLocation = orderedLocations.find(loc => String(loc.locationId) === String(activeLocationId)) || orderedLocations[0];
   const activeZone = locationGroups.find(group => group.aisles.some(aisle =>
     aisle.locations.some(loc => String(loc.locationId) === String(activeLocation?.locationId))));
@@ -682,6 +687,24 @@ export default function InventoryTaskStaff() {
   const activeLocationIndex = orderedLocations.indexOf(activeLocation);
   const nextIncompleteLocation = orderedLocations.find(loc => !progress.byLocation[String(loc.locationId)]?.isComplete
     && String(loc.locationId) !== String(activeLocation?.locationId));
+
+  useEffect(() => {
+    const query = normalizeWorkspaceSearch(workspaceSearch);
+    if (!query) return;
+
+    const matchingLocation = orderedLocations.find((location) => {
+      const items = [
+        ...(location.instrumentItems || []),
+        ...(location.accessoryItems || []),
+        ...(location.containerItems || []),
+      ];
+      return items.some(item => normalizeWorkspaceSearch(JSON.stringify(item)).includes(query));
+    });
+
+    if (matchingLocation && String(matchingLocation.locationId) !== String(activeLocationId)) {
+      setActiveLocationId(String(matchingLocation.locationId));
+    }
+  }, [activeLocationId, orderedLocations, workspaceSearch]);
 
   const handleRequestExtension = async () => {
     if (!selectedTask || isReadOnly || pendingExtension || isRequestingExtension) return;
@@ -1181,11 +1204,29 @@ export default function InventoryTaskStaff() {
                     </div>
                   </section>
 
+                  <div className="inventory-workspace-search" role="search">
+                    <Search size={17} aria-hidden="true" />
+                    <input
+                      type="search"
+                      aria-label="Tìm trong toàn bộ nhiệm vụ kiểm kê"
+                      placeholder="Tìm serial, model, maker, mã thùng, linh kiện hoặc phụ kiện..."
+                      value={workspaceSearch}
+                      onChange={event => setWorkspaceSearch(event.target.value)}
+                    />
+                    {workspaceSearch && <button type="button" onClick={() => setWorkspaceSearch("")} aria-label="Xóa nội dung tìm kiếm"><X size={15} /></button>}
+                  </div>
+
                   {/* Keep inspection state for every location while showing one work area. */}
                   <div className="inspection-locations-container" ref={inspectionAreaRef}>
                     {(activeLocation ? [activeLocation] : []).map((loc) => {
                       const isInstLoc = loc.locationType === "INSTRUMENT";
                       const isAccLoc = loc.locationType === "ACCESSORY" || (loc.accessoryItems && loc.accessoryItems.length > 0);
+                      const workspaceQuery = normalizeWorkspaceSearch(workspaceSearch);
+                      const matchesWorkspaceSearch = item => !workspaceQuery
+                        || normalizeWorkspaceSearch(JSON.stringify(item)).includes(workspaceQuery);
+                      const visibleInstrumentItems = loc.instrumentItems.filter(matchesWorkspaceSearch);
+                      const visibleAccessoryItems = loc.accessoryItems.filter(matchesWorkspaceSearch);
+                      const visibleContainerItems = loc.containerItems.filter(matchesWorkspaceSearch);
 
                       return (
                         <div key={loc.locationId} className={`loc-inspection-card type-${loc.locationType}`}>
@@ -1269,19 +1310,17 @@ export default function InventoryTaskStaff() {
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {loc.instrumentItems.length === 0 ? (
+                                  {visibleInstrumentItems.length === 0 ? (
                                     <tr>
                                       <td colSpan={4} className="text-muted text-center py-3">
-                                        Không có cây đàn nào tại vị trí này.
+                                        {workspaceQuery ? "Không tìm thấy đàn phù hợp." : "Không có cây đàn nào tại vị trí này."}
                                       </td>
                                     </tr>
                                   ) : (
-                                    loc.instrumentItems.map((inst) => {
+                                    visibleInstrumentItems.map((inst) => {
                                       const key = inst.instrumentId || inst.id;
                                       const res = instrumentResults[key] || { conditionStatus: "", note: "" };
                                       const isNew = String(inst.condition || "").toLowerCase() === "new" || String(inst.condition || "").toLowerCase().includes("mới");
-                                      // Đàn cũ không có trường hợp bị hỏng
-                                      const isDamaged = isNew && res.conditionStatus === "damaged";
                                       const details = getInspectionInstrumentDetails(inst);
                                       const isMisplaced = res.conditionStatus === "wrong_location" || res.conditionStatus === "lost";
                                       const isNormal = res.conditionStatus === "normal";
@@ -1289,7 +1328,7 @@ export default function InventoryTaskStaff() {
 
                                       return (
                                         <Fragment key={key}><tr
-                                          className={`inst-row ${isDamaged ? "row-damaged" : ""} ${isMisplaced ? "row-misplaced" : ""} ${isUnselected ? "row-unselected" : ""}`}
+                                          className={`inst-row ${isMisplaced ? "row-misplaced" : ""} ${isUnselected ? "row-unselected" : ""}`}
                                         >
                                           <td data-label="Đàn cần kiểm tra">
                                             <div className="inst-name-cell">
@@ -1317,19 +1356,6 @@ export default function InventoryTaskStaff() {
                                                 <CheckCircle2 size={16} aria-hidden="true" /> Đúng vị trí
                                               </button>
 
-                                              {/* Chỉ đàn mới mới có trường hợp bị hỏng */}
-                                              {isNew && (
-                                                <button
-                                                  type="button"
-                                                  disabled={isReadOnly}
-                                                  aria-pressed={isDamaged}
-                                                  className={`cond-btn btn-damaged ${isDamaged ? "active" : ""}`}
-                                                  onClick={() => setInstrumentCondition(key, "damaged")}
-                                                >
-                                                  <AlertTriangle size={16} aria-hidden="true" /> Bị hỏng
-                                                </button>
-                                              )}
-
                                               <button
                                                 type="button"
                                                 disabled={isReadOnly}
@@ -1343,13 +1369,6 @@ export default function InventoryTaskStaff() {
 
                                             {isUnselected && !isReadOnly && (
                                               <div className="unselected-hint">Chưa chọn tình trạng *</div>
-                                            )}
-
-                                            {/* Damage notice for New Piano */}
-                                            {isDamaged && isNew && (
-                                              <div className="inst-inline-alert alert-new-damaged">
-                                                <strong>Đàn mới bị hỏng:</strong> Khi Manager duyệt sẽ tự động chuyển thành <em>Đàn cũ (Chưa sửa chữa)</em>.
-                                              </div>
                                             )}
 
                                           </td>
@@ -1394,14 +1413,14 @@ export default function InventoryTaskStaff() {
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {loc.accessoryItems.length === 0 ? (
+                                  {visibleAccessoryItems.length === 0 ? (
                                     <tr>
                                       <td colSpan={5} className="text-muted text-center py-3">
-                                        Không có mặt hàng phụ kiện nào tại vị trí này.
+                                        {workspaceQuery ? "Không tìm thấy phụ kiện phù hợp." : "Không có mặt hàng phụ kiện nào tại vị trí này."}
                                       </td>
                                     </tr>
                                   ) : (
-                                    loc.accessoryItems.map((acc, idx) => {
+                                    visibleAccessoryItems.map((acc, idx) => {
                                       const key = acc.accessoryId || acc.id || idx;
                                       const aRes = containerResults[key] || {
                                         status: "",
@@ -1478,14 +1497,14 @@ export default function InventoryTaskStaff() {
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {loc.containerItems.length === 0 ? (
+                                  {visibleContainerItems.length === 0 ? (
                                     <tr>
                                       <td colSpan={5} className="text-muted text-center py-3">
-                                        Không có thùng linh kiện nào tại vị trí này.
+                                        {workspaceQuery ? "Không tìm thấy thùng linh kiện phù hợp." : "Không có thùng linh kiện nào tại vị trí này."}
                                       </td>
                                     </tr>
                                   ) : (
-                                    loc.containerItems.map((c) => {
+                                    visibleContainerItems.map((c) => {
                                       const key = c.containerId;
                                       const cRes = containerResults[key] || {
                                         status: "",

@@ -25,6 +25,6 @@ export function useBusinessLoad(loader, deps = []) {
       setBusy(false);
     }
   };
-  return { data, error, busy, load, run };
+  return { data, setData, error, busy, load, run };
 }
 

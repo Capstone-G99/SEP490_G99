@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { getCurrentUser } from '../../api/authService';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import {
   AlertCircle,
   AlertTriangle,
@@ -21,7 +22,6 @@ import { businessGet } from '../../api/businessService';
 import { warehouseLocationService } from '../../api/masterDataService';
 import { isOwner } from '../business/businessHooks';
 import outboundOrderService from '../../api/outboundOrderService';
-import instrumentService from '../../api/instrumentService';
 import accessoryService from '../../api/accessoryService';
 import orderHandoverService from '../../api/orderHandoverService';
 import repairService from '../../api/repairService';
@@ -97,13 +97,13 @@ const STATUS_MAP = {
 
 const REPAIR_STATUS_CONFIG = {
   NOT_FOUND: { label: 'Không tìm thấy', badgeClass: 'sbm-badge-red' },
-  PENDING: { label: 'Chờ KTV sửa chữa (PENDING)', badgeClass: 'sbm-badge-orange' },
-  INSPECTING: { label: 'Đang kiểm định (INSPECTING)', badgeClass: 'sbm-badge-blue' },
+  PENDING: { label: 'Chờ KTV sửa chữa', badgeClass: 'sbm-badge-orange' },
+  INSPECTING: { label: 'Đang kiểm định', badgeClass: 'sbm-badge-blue' },
   PENDING_REVIEW: { label: 'Chờ duyệt phương án (PENDING_REVIEW)', badgeClass: 'sbm-badge-orange' },
   REJECTED: { label: 'Từ chối sửa chữa (REJECTED)', badgeClass: 'sbm-badge-red' },
   APPROVED: { label: 'Đã duyệt (Chờ linh kiện)', badgeClass: 'sbm-badge-purple' },
   IN_PROGRESS: { label: 'Đang sửa chữa (IN_PROGRESS)', badgeClass: 'sbm-badge-blue' },
-  PENDING_QA: { label: 'Chờ QC kiểm định (PENDING_QA)', badgeClass: 'sbm-badge-purple' },
+  PENDING_QA: { label: 'Chờ QC kiểm định', badgeClass: 'sbm-badge-purple' },
   COMPLETED: { label: '✓ Đạt (Đã sửa chữa hoàn tất)', badgeClass: 'sbm-badge-green' },
   CANCELLED: { label: 'Đã hủy sửa chữa (CANCELLED)', badgeClass: 'sbm-badge-red' },
 };
@@ -334,6 +334,7 @@ export default function OutboundOrderDetail() {
   const currentRole = (currentUser?.role || currentUser?.roleCode || '').trim().toUpperCase();
   const isStaff = currentRole === 'STAFF' || currentRole === 'WAREHOUSE_STAFF' || currentRole === 'REPAIR_TECHNICIAN';
   const isWarehouseAccount = currentRole === 'STAFF' || currentRole === 'WAREHOUSE_STAFF';
+  const isSaleStaff = currentRole === 'SALE_STAFF' || currentRole === 'SALE';
   const showPurchasePrice = !isWarehouseAccount;
   const canManage = isOwner() || currentRole === 'MANAGER' || currentRole === 'WAREHOUSE_MANAGER';
   const modeParam = searchParams.get('mode');
@@ -414,30 +415,7 @@ export default function OutboundOrderDetail() {
           attachedInstrumentId: item.attachedInstrumentId || attachedInstrumentIdFromNotes(item.notes),
         };
       };
-      const itemsMissingProductInfo = (data.items || []).filter((item) => !item.modelName || !item.makerName);
       let enrichedData = data;
-      if (itemsMissingProductInfo.length > 0) {
-        const instrumentIds = [...new Set(itemsMissingProductInfo.map((item) => item.instrumentId).filter(Boolean))];
-        const instrumentResults = await Promise.allSettled(instrumentIds.map((id) => instrumentService.getById(id)));
-        const instrumentInfo = new Map();
-        instrumentResults.forEach((result, index) => {
-          if (result.status === 'fulfilled') instrumentInfo.set(String(instrumentIds[index]), result.value);
-        });
-        const enrichItem = (item) => {
-          const instrument = instrumentInfo.get(String(item.instrumentId));
-          return {
-            ...item,
-            modelName: item.modelName || instrument?.modelName || instrument?.model?.modelName,
-            makerName: item.makerName || instrument?.brandName || instrument?.model?.brand?.brandName,
-            replacementHistory: (item.replacementHistory || []).map(enrichItem),
-          };
-        };
-        enrichedData = {
-          ...data,
-          items: (data.items || []).map(enrichItem),
-          allItems: (data.allItems || []).map(enrichItem),
-        };
-      }
       const linkedHandover = (Array.isArray(handovers) ? handovers : []).find((handover) =>
         Number(handover.outboundOrderId) === Number(data.outboundOrderId)
         || handover.outboundOrderCode === data.orderCode
@@ -1477,11 +1455,7 @@ export default function OutboundOrderDetail() {
             </div>
           )}
 
-          {loading && (
-            <section className="outbound-detail-page-card outbound-detail-state">
-              Đang tải chi tiết đơn xuất kho...
-            </section>
-          )}
+          {loading && <section className="outbound-detail-page-card outbound-detail-state"><UnifiedLoading message="Đang tải chi tiết đơn xuất kho..." /></section>}
 
           {!loading && detail && (
             <>
@@ -1679,7 +1653,7 @@ export default function OutboundOrderDetail() {
                                           Đã có báo cáo kèm linh kiện — không thể đổi trạng thái
                                         </small>
                                       )}
-                                      {usesRepairOptions && !isWarehouseAccount && item.repairOrderId && (
+                                      {usesRepairOptions && !isWarehouseAccount && !isSaleStaff && item.repairOrderId && (
                                         <button
                                           type="button"
                                           className="outbound-repair-badge-link"
@@ -1707,7 +1681,7 @@ export default function OutboundOrderDetail() {
                                           <span className={`sbm-badge ${REPAIR_STATUS_CONFIG[item.repairStatus]?.badgeClass || 'sbm-badge-orange'}`} style={{ fontSize: '12px', fontWeight: 600 }}>
                                             {REPAIR_STATUS_CONFIG[item.repairStatus]?.label || item.repairStatus}
                                           </span>
-                                          {!isWarehouseAccount && item.repairOrderId && (
+                                          {!isWarehouseAccount && !isSaleStaff && item.repairOrderId && (
                                             <div style={{ marginTop: '4px' }}>
                                               <button
                                                 type="button"

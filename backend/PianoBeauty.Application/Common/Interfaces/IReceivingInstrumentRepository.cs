@@ -37,6 +37,10 @@ public interface IReceivingInstrumentRepository
         string serialNumber,
         IEnumerable<long>? excludeInstrumentIds = null,
         CancellationToken cancellationToken = default);
+    Task<IReadOnlySet<string>> FindExistingSerialNumbersAsync(
+        IEnumerable<string> serialNumbers,
+        IEnumerable<long>? excludeInstrumentIds = null,
+        CancellationToken cancellationToken = default);
 
     Task<bool> ModelExistsAsync(long modelId, CancellationToken cancellationToken = default);
 

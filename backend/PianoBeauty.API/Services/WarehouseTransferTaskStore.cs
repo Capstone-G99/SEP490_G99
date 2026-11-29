@@ -15,6 +15,17 @@ public sealed class WarehouseTransferTaskStore(PianoBeautyDbContext db, IWebHost
     private readonly string legacyPath = Path.Combine(environment.ContentRootPath, "App_Data", "warehouse-transfer-tasks.json");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    public async Task<T> ReadAsync<T>(Func<List<WarehouseTransferTask>, Task<T>> action, CancellationToken ct = default)
+    {
+        var record = await db.OperationalStates.AsNoTracking().SingleOrDefaultAsync(x => x.StateKey == StateKey, ct);
+        var tasks = record is not null
+            ? JsonSerializer.Deserialize<List<WarehouseTransferTask>>(record.PayloadJson, Json) ?? []
+            : File.Exists(legacyPath)
+                ? JsonSerializer.Deserialize<List<WarehouseTransferTask>>(await File.ReadAllTextAsync(legacyPath, ct), Json) ?? []
+                : [];
+        return await action(tasks);
+    }
+
     public async Task<T> Access<T>(Func<List<WarehouseTransferTask>, Task<T>> action, bool save = false,
         bool atomic = false, CancellationToken ct = default)
     {

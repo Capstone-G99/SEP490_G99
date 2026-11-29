@@ -417,14 +417,14 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
 const documentOwner=()=>window.document;
 
 function FloorLocationPin({ bounds: { x, y, width, height }, label }) {
+  const markerRadius = Math.max(2.5, Math.min(5, width * 0.22, height * 0.22));
+  const centerX = x + width / 2;
+  const centerY = y + height / 2;
   return <g className="wfp-location-pin" role="img" aria-label={`Vị trí đã ghim: ${label}`}>
     <title>{label}</title>
     <rect x={x} y={y} width={width} height={height} rx="2" fill="#fecaca" fillOpacity=".55" stroke="#dc2626" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-    <g transform={`translate(${x + width / 2}, ${y + height / 2})`}>
-      <path d="M0 0 C-4 -7 -14 -15 -14 -25 A14 14 0 0 1 14 -25 C14 -15 4 -7 0 0Z"
-        fill="#dc2626" stroke="#fff" strokeWidth="2" />
-      <circle cy="-25" r="5" fill="#fff" />
-    </g>
+    <circle cx={centerX} cy={centerY} r={markerRadius} fill="#dc2626" stroke="#fff" strokeWidth="1.25" vectorEffect="non-scaling-stroke" />
+    <circle cx={centerX} cy={centerY} r={markerRadius * 0.34} fill="#fff" />
   </g>;
 }
 

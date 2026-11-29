@@ -1,4 +1,5 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
+import { UnifiedTableLoading } from '../../components/common/UnifiedLoading';
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage.js";
@@ -687,14 +688,7 @@ export default function SupplierManagement() {
                   </thead>
                   <tbody>
                     {loading ? (
-                      <tr className="supplier-state-row">
-                        <td colSpan={9}>
-                          <div className="supplier-loading-wrap">
-                            <RefreshCw size={26} className="sup-spin-icon" style={{ color: "#7c3aed" }} />
-                            <span>Đang nạp dữ liệu nhà cung cấp...</span>
-                          </div>
-                        </td>
-                      </tr>
+                      <UnifiedTableLoading colSpan={9} message="Đang nạp dữ liệu nhà cung cấp..." />
                     ) : paginatedSuppliers.length === 0 ? (
                       <tr className="supplier-state-row">
                         <td colSpan={9}>

@@ -45,9 +45,22 @@ public class InstrumentRepository : IInstrumentRepository
             .FirstOrDefaultAsync(i => i.SerialNumber == serialNumber);
     }
 
+    public async Task<IReadOnlyList<Instrument>> GetByIdsAsync(
+        IReadOnlyCollection<long> ids,
+        CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0) return [];
+        var instruments = await _context.Instruments
+            .Where(instrument => ids.Contains(instrument.InstrumentId))
+            .ToListAsync(cancellationToken);
+        await InstrumentSellingPrices.ApplyAsync(_context, instruments, cancellationToken);
+        return instruments;
+    }
+
     public async Task<IReadOnlyList<Instrument>> GetAllAsync()
     {
         var instruments = await _context.Instruments
+            .AsNoTracking()
             .Include(i => i.InstrumentType)
             .Include(i => i.Model)
             .ThenInclude(m => m.Brand)
@@ -137,6 +150,26 @@ public class InstrumentRepository : IInstrumentRepository
             query = query.Where(i => i.InstrumentId != excludeId.Value);
         }
         return await query.AnyAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlySet<string>> FindExistingSerialNumbersAsync(
+        IEnumerable<string> serialNumbers,
+        IReadOnlyCollection<long>? excludeIds = null,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = serialNumbers.Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim().ToUpper())
+            .Distinct()
+            .ToList();
+        if (normalized.Count == 0) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var query = _context.Instruments.AsNoTracking()
+            .Where(instrument => instrument.SerialNumber != null
+                && normalized.Contains(instrument.SerialNumber.Trim().ToUpper()));
+        if (excludeIds?.Count > 0)
+            query = query.Where(instrument => !excludeIds.Contains(instrument.InstrumentId));
+        var existing = await query.Select(instrument => instrument.SerialNumber!).ToListAsync(cancellationToken);
+        return existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     public async Task<int> CountAsync(CancellationToken cancellationToken = default)

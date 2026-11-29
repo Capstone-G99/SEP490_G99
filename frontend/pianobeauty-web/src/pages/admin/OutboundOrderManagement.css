@@ -3079,3 +3079,9 @@
     padding: 0 12px 12px;
   }
 }
+.outbound-detail-content .sbm-badge.sbm-badge-orange {
+  background-color: #ffedd5;
+  color: #c2410c;
+  border: 1px solid #fdba74;
+}
+

@@ -16,6 +16,23 @@ namespace PianoBeauty.Application.Features.Receiving.Queries;
 /// the latest inspection verdict.
 /// </summary>
 public record GetReceivingRecordByIdQuery(long Id) : IRequest<Result<ReceivingRecordDto>>;
+public record GetReceivingRecordsByIdsQuery(IReadOnlyCollection<long> Ids) : IRequest<Result<IReadOnlyList<ReceivingRecordDto>>>;
+
+public sealed class GetReceivingRecordsByIdsQueryHandler(IReceivingRecordRepository receivingRecords)
+    : IRequestHandler<GetReceivingRecordsByIdsQuery, Result<IReadOnlyList<ReceivingRecordDto>>>
+{
+    public async Task<Result<IReadOnlyList<ReceivingRecordDto>>> Handle(
+        GetReceivingRecordsByIdsQuery request, CancellationToken cancellationToken)
+    {
+        var records = await receivingRecords.GetByIdsWithDetailsAsync(request.Ids.Distinct().ToList(), cancellationToken);
+        var result = records.Select(record => GetReceivingRecordByIdQueryHandler.MapToDto(
+            record,
+            record.Inspections.OrderByDescending(item => item.InspectionDate)
+                .ThenByDescending(item => item.ReceivingInspectionId)
+                .FirstOrDefault())).ToList();
+        return Result<IReadOnlyList<ReceivingRecordDto>>.Success(result);
+    }
+}
 
 public class GetReceivingRecordByIdQueryHandler
     : IRequestHandler<GetReceivingRecordByIdQuery, Result<ReceivingRecordDto>>

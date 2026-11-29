@@ -1745,10 +1745,14 @@ export default function SupplierBatchManagement() {
       setLocations(safeLocs);
 
       const safeBatches = Array.isArray(nextBatches) ? nextBatches : (nextBatches?.items || []);
-      const details = await Promise.all(safeBatches.map((batch) => batchService.getById(batch.batchId).catch(() => batch)));
-
       const receivingItems = Array.isArray(nextReceivingResult?.items) ? nextReceivingResult.items : (Array.isArray(nextReceivingResult) ? nextReceivingResult : []);
-      const loadedReceivingRecords = await Promise.all(receivingItems.map((record) => receivingService.getById(record.receivingRecordId).catch(() => record)));
+      const receivingDetails = await receivingService.getManyByIds(
+        receivingItems.map((record) => record.receivingRecordId).filter((id) => Number(id) < 1000000000000)
+      ).catch(() => []);
+      const receivingDetailsById = new Map(receivingDetails.map((record) => [String(record.receivingRecordId), record]));
+      const loadedReceivingRecords = receivingItems.map((record) =>
+        receivingDetailsById.get(String(record.receivingRecordId)) || record
+      );
       const cachedInvoices = invoiceService.getAll();
       const cachedSellerNames = new Map(cachedInvoices.map((invoice) => [normalize(invoice.invoiceNo), invoice.sellerName?.trim()]));
       const needsInvoiceSuppliers = loadedReceivingRecords.some((record) =>
@@ -1971,7 +1975,6 @@ export default function SupplierBatchManagement() {
       setSpareParts(safeSpareParts);
       setPurchaseAccessories(nextAccessoriesRes == null ? null : warehouseAccessories);
       setBatches(safeBatches);
-      setBatchDetails(Object.fromEntries(details.filter(Boolean).map((detail) => [detail.batchId, detail])));
 
       // Load active warehouse locations
       try {
@@ -2204,7 +2207,7 @@ export default function SupplierBatchManagement() {
     if (existingReceiving) {
       // Đã có phiếu nhập thật cho hóa đơn này → đi thẳng tới màn hình phiếu nhập.
       setIsInvoiceReceivingModalOpen(false);
-      navigate(`/supplier-batch-management/receiving/${existingReceiving.receivingRecordId}`);
+      navigate(`/supplier-batch-management?tab=receiving&receivingId=${encodeURIComponent(existingReceiving.receivingRecordId)}`);
       return;
     }
 
@@ -2381,7 +2384,6 @@ export default function SupplierBatchManagement() {
       setIsInvoiceReceivingModalOpen(false);
       navigate("/supplier-batch-management?tab=invoices", { replace: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isInvoiceReceivingPage, invoiceForReceiving, location.search]);
 
   const handleExitInvoiceReceiving = (targetTab = "invoices") => {
@@ -2767,7 +2769,7 @@ export default function SupplierBatchManagement() {
         setReceivingDateFilter("");
         setCurrentPage(1);
       }
-      navigate(`/supplier-batch-management/receiving/${serverReceivingId}`);
+      navigate(`/supplier-batch-management?tab=receiving&receivingId=${encodeURIComponent(serverReceivingId)}`, { replace: true });
     } catch (err) {
       console.error("Error creating receiving record:", err);
       // apiErrorMessage bóc lỗi từ body backend ({ error: { message } }) để hiện
@@ -2790,7 +2792,7 @@ export default function SupplierBatchManagement() {
       );
       if (existingSummary) {
         setIsReceivingModalOpen(false);
-        navigate(`/supplier-batch-management/receiving/${existingSummary.receivingRecordId}`);
+        navigate(`/supplier-batch-management?tab=receiving&receivingId=${encodeURIComponent(existingSummary.receivingRecordId)}`);
         return;
       }
 
@@ -2813,7 +2815,7 @@ export default function SupplierBatchManagement() {
       setReceivingForm({ receivedDate: "", notes: "", warehouseId: "", technicianId: "" });
       await loadData();
       setActiveTab("receiving");
-      navigate(`/supplier-batch-management/receiving/${createdRecord.receivingRecordId}`);
+      navigate(`/supplier-batch-management?tab=receiving&receivingId=${encodeURIComponent(createdRecord.receivingRecordId)}`);
     } catch (cause) {
       setError(apiErrorMessage(cause));
     }
@@ -3265,7 +3267,7 @@ export default function SupplierBatchManagement() {
                 </button>
               )}
               {hasReceivingRecord && receivingRecord && (
-                <button type="button" className="sbm-btn sbm-btn-primary sbm-table-btn" onClick={(e) => { e.stopPropagation(); navigate(`/supplier-batch-management/receiving/${receivingRecord.receivingRecordId}`); }}>
+                <button type="button" className="sbm-btn sbm-btn-primary sbm-table-btn" onClick={(e) => { e.stopPropagation(); navigate(`/supplier-batch-management?tab=receiving&receivingId=${encodeURIComponent(receivingRecord.receivingRecordId)}`); }}>
                   Xem phiếu nhập
                 </button>
               )}

@@ -51,6 +51,15 @@ public sealed class ReceivingController : ControllerBase
     }
 
     /// <summary>UC-56 — full receiving record aggregate including lines and the latest inspection.</summary>
+    [HttpGet("details")]
+    [ProducesResponseType(typeof(IReadOnlyList<ReceivingRecordDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetDetails([FromQuery] long[] ids, CancellationToken ct)
+    {
+        if (ids.Length > 100) return BadRequest(new { error = new { code = ErrorCode, message = "Tá»‘i Ä‘a 100 phiáº¿u má»—i láº§n táº£i." } });
+        var result = await _mediator.Send(new GetReceivingRecordsByIdsQuery(ids), ct);
+        return result.IsSuccess ? Ok(result.Data) : Failure(result.StatusCode, result.Error);
+    }
+
     [HttpGet("{id:long}")]
     [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

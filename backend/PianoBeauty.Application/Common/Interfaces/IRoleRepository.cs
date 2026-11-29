@@ -12,5 +12,6 @@ public interface IRoleRepository
     Task<bool> ExistsByCodeAsync(string roleCode, long? excludeRoleId = null, CancellationToken cancellationToken = default);
     Task<bool> ExistsByNameAsync(string roleName, long? excludeRoleId = null, CancellationToken cancellationToken = default);
     Task<int> CountUsersAsync(long roleId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyDictionary<long, int>> CountUsersByRoleAsync(CancellationToken cancellationToken = default);
     Task ReplacePermissionsAsync(long roleId, IReadOnlyCollection<long> permissionIds, CancellationToken cancellationToken = default);
 }

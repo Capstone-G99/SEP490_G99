@@ -64,8 +64,23 @@ const repairOutboundService = {
   cleanAndDeduplicate(list = [], materials = []) {
     if (!Array.isArray(list)) return [];
 
-    // 1. Chuẩn hóa từng bản ghi trong list
-    const normalizedList = list.filter(o => o && o.repairOrderId).map(o => {
+    // 1. Tách riêng phiếu sửa chữa tận nơi (isDispatchRepair) để không bị gộp nhầm với đơn sửa chữa tại kho
+    const dispatchMap = new Map();
+    const workshopRaw = [];
+    list.forEach((o) => {
+      if (!o) return;
+      const isDispatch = Boolean(o.isDispatchRepair) || (typeof o.outboundOrderId === 'string' && o.outboundOrderId.startsWith('XK-LK-DSP-'));
+      if (isDispatch) {
+        const key = String(o.outboundOrderIdRef || o.dispatchOrderId || o.outboundOrderId);
+        const existing = dispatchMap.get(key);
+        dispatchMap.set(key, existing ? { ...existing, ...o, isDispatchRepair: true } : { ...o, isDispatchRepair: true });
+      } else if (o.repairOrderId) {
+        workshopRaw.push(o);
+      }
+    });
+
+    // 2. Chuẩn hóa từng bản ghi sửa chữa tại kho trong list
+    const normalizedList = workshopRaw.map(o => {
       let detailId = o.repairDetailId != null ? Number(o.repairDetailId) : null;
       
       // Nếu chưa có detailId, thử trích xuất từ outboundOrderId (e.g. XK-LK-1-D2)
@@ -96,7 +111,7 @@ const repairOutboundService = {
       orderMap.get(rId).push(item);
     });
 
-    const cleaned = [];
+    const cleaned = [...dispatchMap.values()];
 
     for (const [repairOrderId, orderItems] of orderMap.entries()) {
       // Lấy các allocations thuộc về repairOrderId này từ materials backend (nếu có)

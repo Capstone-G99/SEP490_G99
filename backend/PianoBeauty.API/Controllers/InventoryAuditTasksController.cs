@@ -55,13 +55,13 @@ public sealed class InventoryAuditTasksController(InventoryAuditStore store, Pia
     }
 
     [HttpGet]
-    public Task<IActionResult> GetAll() => store.Access<IActionResult>(state =>
+    public Task<IActionResult> GetAll(CancellationToken ct) => store.ReadAsync<IActionResult>(state =>
     {
         var tasks = state.Tasks.Where(t => IsOwner || Assigned(t)).OrderByDescending(t => Text(t, "createdAt")).ToList();
         tasks.ForEach(StampOverdue);
         var ids = tasks.Select(t => Text(t, "id")).ToHashSet();
         return Task.FromResult<IActionResult>(Ok(new { tasks, reports = state.Reports.Where(r => ids.Contains(Text(r, "taskId"))).ToList() }));
-    });
+    }, ct);
 
     private async Task<JsonObject?> BuildTask(JsonObject input, bool importing, CancellationToken ct)
     {

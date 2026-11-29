@@ -8,10 +8,11 @@ const eventLabels = {
   REPAIRWORKSPACEOUT: "Rời khu sửa chữa",
   REPAIRLIQUIDATIONTRANSFER: "Chuyển vào khu thanh lý",
   PICKINGCOMPLETED: "Đã soạn hàng",
+  OUTBOUND: "Đã xuất kho",
   RESTOCKED: "Đã xếp lại vào kho",
   ADJUSTMENT: "Điều chỉnh tồn kho",
   AUDITLOCATIONCORRECTION: "Đối chiếu vị trí sau kiểm kê",
-  AUDITLOCATIONUNCONFIRMED: "Chưa xác định vị trí sau kiểm kê",
+  AUDITLOCATIONUNCONFIRMED: "Không xác định vị trí sau kiểm kê",
 };
 
 const dateOf = value => value ? new Date(value) : new Date(NaN);
@@ -94,7 +95,7 @@ export function buildInstrumentLocationTimeline(item, history, locations, contra
       from: receipt && fromId == null && !fromCode
         ? container
         : locationLabel(fromId, fromCode, transaction.fromLocationLabel || paired?.fromLocationLabel),
-      to: kind === "AUDITLOCATIONUNCONFIRMED" ? "Chưa xác định vị trí" : kind === "PICKINGCOMPLETED" ? "Soạn hàng" : kind === "REPAIRWORKSPACEOUT" && toId == null
+      to: kind === "AUDITLOCATIONUNCONFIRMED" ? "Không xác định" : kind === "PICKINGCOMPLETED" ? "Soạn hàng" : kind === "OUTBOUND" ? "Đã rời kho" : kind === "REPAIRWORKSPACEOUT" && toId == null
         ? "Chưa xếp vị trí"
         : showroomTransfer ? "Showroom" : locationLabel(toId, transaction.toLocationCode, transaction.toLocationLabel, kind === "REPAIRLIQUIDATIONTRANSFER"),
       performedBy: showroomTransfer ? "Owner" : exitRepair?.technicianName?.trim() || exitRepair?.technicianUsername

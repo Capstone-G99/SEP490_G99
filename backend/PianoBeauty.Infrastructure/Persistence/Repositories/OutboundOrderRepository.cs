@@ -16,6 +16,20 @@ public sealed class OutboundOrderRepository : IOutboundOrderRepository
             .Include(x => x.AssignedStaff).Where(x => x.Status != "Deleted")
             .OrderByDescending(x => x.CreatedAt).ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<OutboundOrder>> GetByRepairOrderIdsAsync(
+        IReadOnlyCollection<long> repairOrderIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (repairOrderIds.Count == 0) return Array.Empty<OutboundOrder>();
+
+        return await _context.OutboundOrders.AsNoTracking()
+            .Where(order => order.Status != "Deleted"
+                && order.Items.Any(item => item.RepairOrderId.HasValue
+                    && repairOrderIds.Contains(item.RepairOrderId.Value)))
+            .Include(order => order.Items)
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<OutboundOrder?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
         _context.OutboundOrders.Include(x => x.DispatchOrder).Include(x => x.AssignedStaff).Include(x => x.Creator)
             .Include(x => x.Items).ThenInclude(x => x.Instrument).ThenInclude(x => x.Model).ThenInclude(x => x.Brand)

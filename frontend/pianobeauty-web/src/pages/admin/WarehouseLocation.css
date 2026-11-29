@@ -3855,6 +3855,15 @@
   scroll-margin-block: 100px;
 }
 
+.warehouse-location-page.is-read-only .wl-sp-add-btn,
+.warehouse-location-page.is-read-only .wl-btn-danger,
+.warehouse-location-page.is-read-only .wl-piano-slot-empty-slot,
+.warehouse-location-page.is-read-only .wl-cell-context-menu,
+.warehouse-location-page.is-read-only .wl-bulk-actions,
+.warehouse-location-page.is-read-only .wl-zone-actions button {
+  display: none !important;
+}
+
 @media (max-width: 768px) {
   .warehouse-location-page .personnel-main { height: 100dvh; scrollbar-gutter: auto; }
   .warehouse-location-page .personnel-content { padding: 16px 12px; }

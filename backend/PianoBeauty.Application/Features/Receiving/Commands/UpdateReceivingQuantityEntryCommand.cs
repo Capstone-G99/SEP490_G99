@@ -130,15 +130,20 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
 
             var excludeIds = currentEntryInstruments.Select(i => i.ReceivingInstrumentId).ToList();
 
-            foreach (var serial in serials.Distinct(StringComparer.OrdinalIgnoreCase))
+            var distinctSerials = serials.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var existingInventorySerials = await _uow.Instruments.FindExistingSerialNumbersAsync(
+                distinctSerials, cancellationToken: cancellationToken);
+            var existingReceivingSerials = await _uow.ReceivingInstruments.FindExistingSerialNumbersAsync(
+                distinctSerials, excludeIds, cancellationToken);
+            foreach (var serial in distinctSerials)
             {
-                if (await _uow.Instruments.ExistsBySerialNumberAsync(serial, null, cancellationToken))
+                if (existingInventorySerials.Contains(serial))
                 {
                     return Result<ReceivingRecordDto>.Failure(
                         $"Số serial '{serial}' đã tồn tại trong kho hàng (database)", 409);
                 }
 
-                if (await _uow.ReceivingInstruments.ExistsSerialAsync(serial, excludeIds, cancellationToken))
+                if (existingReceivingSerials.Contains(serial))
                 {
                     return Result<ReceivingRecordDto>.Failure(
                         $"Số serial '{serial}' đã tồn tại trong phiếu nhập kho khác hoặc container khác", 409);

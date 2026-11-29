@@ -13,12 +13,20 @@ public sealed class OutboundPickingRecovery(PianoBeautyDbContext db, ILogger? lo
                 && !order.Items.Any(item => item.WasIssued) && order.Items.Any(item => item.Notes != null
                 && item.Notes.Contains("[REMOVED_FROM_HANDOVER]")))
             .ToListAsync(ct);
+        var repairIds = orders.SelectMany(order => order.Items)
+            .Where(item => item.RepairOrderId.HasValue)
+            .Select(item => item.RepairOrderId!.Value)
+            .Distinct()
+            .ToList();
+        var repairsById = await db.RepairOrders
+            .Where(repair => repairIds.Contains(repair.RepairOrderId))
+            .ToDictionaryAsync(repair => repair.RepairOrderId, ct);
         var count = 0;
         foreach (var order in orders)
         {
             var ids = order.Items.Where(item => item.RepairOrderId.HasValue)
                 .Select(item => item.RepairOrderId!.Value).Distinct().ToList();
-            var repairs = await db.RepairOrders.Where(repair => ids.Contains(repair.RepairOrderId)).ToListAsync(ct);
+            var repairs = ids.Select(id => repairsById.GetValueOrDefault(id)).OfType<PianoBeauty.Domain.Entities.RepairOrder>().ToList();
             if (!OutboundRepairReadiness.IsReady(order, repairs)) continue;
             order.Status = "Picking";
             order.UpdatedAt = DateTime.UtcNow;

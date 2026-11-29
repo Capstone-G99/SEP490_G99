@@ -53,6 +53,7 @@ builder.Services.AddDbContext<PianoBeautyDbContext>(options =>
         new MySqlServerVersion(new Version(8, 0, 0)),
         mysqlOptions =>
         {
+            mysqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
             mysqlOptions.EnableRetryOnFailure(
                 maxRetryCount: 5,
                 maxRetryDelay: TimeSpan.FromSeconds(10),
@@ -92,6 +93,10 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
     });
 builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+});
 
 // ============================================================
 // JWT Authentication
@@ -196,7 +201,8 @@ builder.Services.AddCors(options =>
     {
         policy.AllowAnyOrigin()
               .AllowAnyMethod()
-              .AllowAnyHeader();
+              .AllowAnyHeader()
+              .SetPreflightMaxAge(TimeSpan.FromHours(1));
     });
 });
 
@@ -225,9 +231,12 @@ using (var schemaScope = app.Services.CreateScope())
     var recoveredPicking = await new OutboundPickingRecovery(schemaDb, app.Logger).RunAsync();
     if (recoveredPicking > 0)
         app.Logger.LogInformation("Released {Count} outbound orders blocked by removed repairs", recoveredPicking);
+    var recoveredInspectionAssignments = await new OutboundInspectionTechnicianRecovery(schemaDb, app.Logger).RunAsync();
+    if (recoveredInspectionAssignments > 0)
+        app.Logger.LogInformation("Recovered {Count} outbound inspection technician assignments", recoveredInspectionAssignments);
 }
 
-// Seed only local development data. Production/staging data must be managed separately.
+// Prepare development-only compatibility schemas without automatically inserting demo data.
 if (app.Environment.IsDevelopment())
 {
     using (var scope = app.Services.CreateScope())
@@ -240,7 +249,6 @@ if (app.Environment.IsDevelopment())
             await db.Database.ExecuteSqlRawAsync(OperationalStateSchema.CreateSql);
         }
     }
-    await DevelopmentDataSeeder.SeedAsync(app.Services);
     using var auditScope = app.Services.CreateScope();
     await new InventoryAuditStockUpdater(auditScope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>())
         .ReconcileApproved(auditScope.ServiceProvider.GetRequiredService<InventoryAuditStore>(), app.Logger);
@@ -271,6 +279,7 @@ if (app.Configuration["ASPNETCORE_HTTPS_PORT"] is not null
 // ============================================================
 app.UseMiddleware<PianoBeauty.API.Middleware.GlobalExceptionMiddleware>();
 
+app.UseResponseCompression();
 app.UseCors("AllowAllDev");
 
 app.UseAuthentication();

@@ -1,4 +1,5 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage.js";
@@ -513,7 +514,7 @@ export default function PersonnelPage() {
             })}
           </section>
           {loadError && <p className="personnel-form-error" role="alert">{loadError}</p>}
-          {loading && <p>Đang tải người dùng...</p>}
+          {loading && <UnifiedLoading message="Đang tải danh sách người dùng..." />}
 
           <section className="personnel-filters">
             <div className="personnel-filter-row personnel-filter-top">

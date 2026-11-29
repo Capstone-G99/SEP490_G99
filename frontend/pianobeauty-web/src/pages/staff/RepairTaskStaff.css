@@ -903,6 +903,88 @@
   background: #f8fafc;
 }
 
+.onsite-material-ledger {
+  margin: 0 0 20px;
+  overflow: hidden;
+  border: 1px solid #dbe3ee;
+  border-left: 4px solid #2563eb;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.onsite-material-ledger-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 15px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.onsite-material-ledger-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.onsite-material-ledger-title > span { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 34px; border-radius: 9px; background: #dbeafe; color: #2563eb; }
+.onsite-material-ledger-title h3 { margin: 0; color: #0f172a; font-size: 14px; }
+.onsite-material-ledger-title p { margin: 3px 0 0; color: #64748b; font-size: 12px; }
+.onsite-material-slip-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; text-align: right; }
+.onsite-material-slip-meta strong { color: #1d4ed8; font-size: 13px; }
+.onsite-material-slip-meta span { color: #64748b; font-size: 11px; }
+.onsite-material-table-wrap { overflow-x: auto; }
+.onsite-material-table { width: 100%; border-collapse: collapse; color: #334155; font-size: 12px; }
+.onsite-material-table th { padding: 9px 12px; background: #f8fafc; color: #64748b; font-size: 10px; font-weight: 750; letter-spacing: .03em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.onsite-material-table td { padding: 10px 12px; border-top: 1px solid #eef2f7; }
+.onsite-material-table th:nth-child(1),
+.onsite-material-table td:nth-child(1),
+.onsite-material-table th:nth-child(n + 4),
+.onsite-material-table td:nth-child(n + 4) { text-align: center; }
+.onsite-material-table code { padding: 2px 6px; border-radius: 5px; background: #eff6ff; color: #1d4ed8; font-size: 11px; }
+.onsite-material-index { width: 44px; color: #94a3b8; font-weight: 700; }
+.onsite-material-part-code,
+.onsite-material-unit-cost,
+.onsite-material-container,
+.onsite-material-location,
+.onsite-material-table td small { display: block; width: fit-content; margin-top: 5px; }
+.onsite-material-part-code,
+.onsite-material-container { padding: 3px 7px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; color: #475569; font-size: 10px; font-weight: 700; }
+.onsite-material-unit-cost { color: #64748b; font-size: 10px; }
+.onsite-material-location { color: #4f46e5; font-size: 11px; font-weight: 650; }
+.onsite-material-table td small { color: #64748b; font-size: 10px; }
+.onsite-qty-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; padding: 5px 9px; border: 1px solid transparent; border-radius: 7px; font-weight: 750; white-space: nowrap; }
+.onsite-qty-badge.received { border-color: #cbd5e1; background: #f1f5f9; color: #475569; }
+.onsite-qty-badge.used { border-color: #bfdbfe; background: #eff6ff; color: #2563eb; }
+.onsite-qty-badge.returned { border-color: #a7f3d0; background: #ecfdf5; color: #047857; }
+.onsite-qty-badge.returned.pending { border-color: #fde68a; background: #fffbeb; color: #b45309; }
+.onsite-material-reconcile { color: #1e293b; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.onsite-material-status { display: inline-flex; padding: 4px 8px; border-radius: 999px; font-size: 10px; font-weight: 750; white-space: nowrap; }
+.onsite-material-status.neutral { background: #f1f5f9; color: #475569; }
+.onsite-material-status.success { background: #dcfce7; color: #15803d; }
+.onsite-material-status.warning { background: #fef3c7; color: #b45309; }
+.onsite-material-pending { color: #64748b; font-style: italic; }
+.onsite-material-empty { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 72px; padding: 14px; color: #64748b; font-size: 12px; text-align: center; }
+
+.repair-onsite-condition {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.repair-onsite-condition.repaired {
+  border: 1px solid #a7f3d0;
+  background: #dcfce7;
+  color: #047857;
+}
+
+@media (max-width: 720px) {
+  .onsite-material-ledger-header { align-items: flex-start; flex-direction: column; }
+  .onsite-material-slip-meta { align-items: flex-start; text-align: left; padding-left: 44px; }
+}
+
 /* Empty State */
 .repair-task-empty-state {
   display: flex;

@@ -34,6 +34,19 @@ public sealed class GetOutboundOrdersQueryHandler
     public static bool IsRepairTechnician(User? user) =>
         user?.Role?.RoleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN";
 
+    private static string EffectiveStatus(OutboundOrder order)
+    {
+        if (order.Status is not ("Picking" or "Inspected")) return order.Status;
+        var instrumentsComplete = order.Items.Where(IsActiveItem).All(item =>
+            item.Status?.Trim().ToLowerInvariant() is "pass" or "unrepairable" or "missing" or "lost" or "damaged" or "scratched");
+        var accessoriesComplete = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData)
+            .Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
+            .All(item => item.Notes != null && System.Text.RegularExpressions.Regex.IsMatch(item.Notes,
+                @"^\[OUTBOUND_PICKING:status=(pass|missing);available=\d+\]",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        return instrumentsComplete && accessoriesComplete ? "Inspected" : "Picking";
+    }
+
     public async Task<Result<IReadOnlyList<OutboundOrderSummaryDto>>> Handle(GetOutboundOrdersQuery request, CancellationToken cancellationToken)
     {
         var orders = await _repository.GetAllAsync(cancellationToken);
@@ -54,7 +67,7 @@ public sealed class GetOutboundOrdersQueryHandler
             .FirstOrDefault(),
         SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
-        Status = order.Status,
+        Status = EffectiveStatus(order),
         ReturnStatus = GetReturnStatus(order),
         ItemCount = order.Items.Count(IsActiveItem),
         CreatedBy = order.CreatedBy,
@@ -148,10 +161,9 @@ public sealed class GetOutboundOrderByIdQueryHandler
         // are now the source of truth for Sale and warehouse workflows.
         OrderHandover? handover = null;
         var repairOrderIds = repairOrders.Select(x => x.RepairOrderId).ToHashSet();
-        var repairParts = new List<RepairPart>();
-        if (_repairPartRepository != null)
-            foreach (var repairOrderId in repairOrderIds)
-                repairParts.AddRange(await _repairPartRepository.GetAllAsync(repairOrderId: repairOrderId, cancellationToken: cancellationToken));
+        var repairParts = _repairPartRepository == null
+            ? []
+            : (await _repairPartRepository.GetByRepairOrderIdsAsync(repairOrderIds, cancellationToken)).ToList();
 
         var allDtos = order.Items.Select(item =>
         {

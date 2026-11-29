@@ -91,6 +91,14 @@ export const receivingService = {
       throw err;
     }
   },
+  async getManyByIds(ids) {
+    if (!ids.length) return [];
+    const { data } = await axiosClient.get(`${API_ENDPOINTS.receivingRecords}/details`, {
+      params: { ids },
+      paramsSerializer: { indexes: null },
+    });
+    return Array.isArray(data) ? data : [];
+  },
   async create(payload) {
     const { data } = await axiosClient.post(API_ENDPOINTS.receivingRecords, payload);
     return data;

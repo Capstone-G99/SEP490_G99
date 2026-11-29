@@ -310,6 +310,38 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 return Result<OutboundOrderSummaryDto>.Failure("Kỹ thuật viên sửa chữa được chỉ định không hợp lệ", 400);
         }
 
+        // A Sale edit may replace an instrument without sending TechnicianId again.
+        // Keep the inspection with the technician already responsible for this
+        // outbound order; never assign the newly-created repair task to the Sale actor.
+        long? inspectionTechnicianId = targetTechnician?.UserId;
+        if (!inspectionTechnicianId.HasValue)
+        {
+            var technicianSourceItems = itemsToRemove
+                .Concat(order.Items.Where(item => !itemsToRemove.Contains(item)))
+                .Where(item => item.RepairOrderId.HasValue)
+                .ToList();
+            foreach (var sourceItem in technicianSourceItems)
+            {
+                var sourceRepair = await _uow.RepairOrders.GetByIdAsync(sourceItem.RepairOrderId!.Value, cancellationToken);
+                if (sourceRepair?.TechnicianId is not > 0) continue;
+                var sourceTechnician = _users == null
+                    ? null
+                    : await _users.GetByIdAsync(sourceRepair.TechnicianId, cancellationToken);
+                if (_users != null && sourceTechnician?.Role?.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                    continue;
+                inspectionTechnicianId = sourceRepair.TechnicianId;
+                break;
+            }
+        }
+        if (!inspectionTechnicianId.HasValue
+            && order.AssignedStaff?.Role?.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+            inspectionTechnicianId = order.AssignedTo;
+
+        var addedInstrumentNeedsInspection = instrumentsToAdd.Any(instrument =>
+            InventoryLifecycle.NormalizeCondition(instrument.Condition) is "Used" or "Repaired");
+        if (addedInstrumentNeedsInspection && !inspectionTechnicianId.HasValue)
+            return Result<OutboundOrderSummaryDto>.Failure("Cần chỉ định kỹ thuật viên kiểm định cho đàn thay thế", 409);
+
         if (string.Equals(newStatus, "Picking", StringComparison.OrdinalIgnoreCase) && _currentUser?.UserId != null && _users != null)
         {
             if (currentActor?.Role?.RoleCode is ("WAREHOUSE_STAFF" or "STAFF"))
@@ -487,7 +519,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                         var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
                         {
                             InstrumentId = instrument.InstrumentId,
-                            TechnicianId = targetTechnician?.UserId ?? (order.AssignedStaff?.Role?.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN") ? (order.AssignedTo ?? actor) : actor),
+                            TechnicianId = inspectionTechnicianId!.Value,
                             Status = "PENDING",
                             Notes = $"Kiểm định chuẩn bị xuất kho cho đơn {order.OrderCode}.",
                             CreatedAt = now,
@@ -548,8 +580,8 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                         || PianoBeauty.Domain.Entities.RepairOrder.ClosedStatuses.Contains(existingRo.Status)
                         || existingRo.IsUnassigned())
                     {
-                        long techId = targetTechnician?.UserId
-                            ?? (order.AssignedStaff?.Role?.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN") ? (order.AssignedTo ?? actor) : actor);
+                        long techId = inspectionTechnicianId
+                            ?? throw new InvalidOperationException("No inspection technician is available for the outbound order.");
 
                         var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
                         {

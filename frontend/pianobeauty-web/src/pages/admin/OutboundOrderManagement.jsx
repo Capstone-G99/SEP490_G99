@@ -1,4 +1,5 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
+import { UnifiedTableLoading } from '../../components/common/UnifiedLoading';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -29,7 +30,11 @@ import outboundOrderService from '../../api/outboundOrderService';
 import repairOutboundService from '../../api/repairOutboundService';
 import repairService from '../../api/repairService';
 import orderHandoverService from '../../api/orderHandoverService';
-import { buildHandoverCancelledForOwnerNotification, buildHandoverCancelledNotification } from '../../services/handoverNotificationRules';
+import {
+  buildHandoverCancelledForOwnerNotification,
+  buildHandoverCancelledNotification,
+  buildOutboundReadyForDispatchNotification,
+} from '../../services/handoverNotificationRules';
 import { notificationService } from '../../services/notificationService';
 import modal from '../../services/modalService';
 import { getCurrentUser } from '../../api/authService';
@@ -60,7 +65,7 @@ const isFinalInspectionStatus = (status) => {
 const hasFinalAccessoryInspection = (notes) =>
   /^\[OUTBOUND_PICKING:status=(pass|missing);available=\d+\]/i.test(String(notes || '').trim());
 
-const isNewInstrumentCondition = condition => [
+export const isNewInstrumentCondition = condition => [
   'new', 'mới', 'đàn mới', 'new piano',
 ].includes(String(condition || '').trim().toLowerCase());
 
@@ -161,6 +166,7 @@ export default function OutboundOrderManagement() {
   const [technicianNamesByRepair, setTechnicianNamesByRepair] = useState(() => new Map());
   const [handovers, setHandovers] = useState([]);
   const [handoverLoading, setHandoverLoading] = useState(false);
+  const [exportingHandoverId, setExportingHandoverId] = useState(null);
   const [selectedHandover, setSelectedHandover] = useState(null);
   const [showCreateHandoverModal, setShowCreateHandoverModal] = useState(false);
   const [editingHandover, setEditingHandover] = useState(null);
@@ -231,13 +237,19 @@ export default function OutboundOrderManagement() {
     if (partDetail.status === 'CANCELLED_PART_RETURNED') {
       return (partDetail.items || []).reduce((s, p) => s + (Number(p.quantity) || 0), 0);
     }
+    if (partDetail.isDispatchRepair) {
+      return (partDetail.items || []).reduce((s, p) => s + (Number(p.returnedQuantity) || 0), 0);
+    }
     return partDetailMaterials.reduce((s, m) => s + (Number(m.returnedQuantity) || 0), 0);
   }, [partDetail, partDetailMaterials]);
 
   const loadPartOrders = useCallback(async () => {
     let localList = repairOutboundService.getAll();
     try {
-      const mats = await businessGet('business-inventory/repair-materials');
+      const [mats, onSiteSlips] = await Promise.all([
+        businessGet('business-inventory/repair-materials'),
+        businessGet('business-inventory/on-site-repair-materials').catch(() => []),
+      ]);
       if (Array.isArray(mats)) {
         setAllRepairMaterials(mats);
 
@@ -315,6 +327,21 @@ export default function OutboundOrderManagement() {
           }
         }
 
+        if (Array.isArray(onSiteSlips) && onSiteSlips.length > 0) {
+          onSiteSlips.forEach((slip) => {
+            const idx = localList.findIndex((record) =>
+              record.isDispatchRepair
+              && (String(record.outboundOrderId) === String(slip.outboundOrderId)
+                || (slip.outboundOrderIdRef && Number(record.outboundOrderIdRef) === Number(slip.outboundOrderIdRef)))
+            );
+            if (idx >= 0) {
+              localList[idx] = { ...localList[idx], ...slip, isDispatchRepair: true };
+            } else {
+              localList.push({ ...slip, isDispatchRepair: true });
+            }
+          });
+        }
+
         localList = repairOutboundService.cleanAndDeduplicate(localList, mats);
         repairOutboundService.saveAll(localList);
       }
@@ -323,6 +350,7 @@ export default function OutboundOrderManagement() {
       localList = repairOutboundService.cleanAndDeduplicate(localList, []);
       repairOutboundService.saveAll(localList);
     }
+
     setPartOrders(localList);
     setPartDetail((current) => {
       if (!current) return current;
@@ -390,55 +418,7 @@ export default function OutboundOrderManagement() {
       } else {
         const summaries = await outboundOrderService.getOrders();
         const list = Array.isArray(summaries) ? summaries : [];
-        const detailResults = await Promise.allSettled(list.map((order) =>
-          outboundOrderService.getById(order.outboundOrderId)
-        ));
-        const handoverSummaries = await orderHandoverService.getAll().catch(() => []);
-        const handoverByOutboundId = new Map((Array.isArray(handoverSummaries) ? handoverSummaries : [])
-          .filter((handover) => handover.outboundOrderId)
-          .map((handover) => [String(handover.outboundOrderId), handover]));
-        const accessoryDetailResults = await Promise.allSettled(list.map((order) => {
-          if (!['Assigned', 'Picking', 'Inspected'].includes(order.status)) return Promise.resolve(null);
-          const handover = handoverByOutboundId.get(String(order.outboundOrderId));
-          return handover?.orderHandoverId
-            ? orderHandoverService.getById(handover.orderHandoverId)
-            : Promise.resolve(null);
-        }));
-
-        setOrders(list.map((order, index) => {
-          const detailResult = detailResults[index];
-          const outboundDetail = detailResult.status === 'fulfilled' ? detailResult.value : null;
-          const activeInstrumentItems = (outboundDetail?.items || []).filter(item => !item.removedFromHandover);
-          const inferredRequiresTechnician = activeInstrumentItems.length > 0
-            ? !activeInstrumentItems.every(item => isNewInstrumentCondition(item.condition))
-            : undefined;
-          const names = (outboundDetail?.items || [])
-            .map((item) => item.repairTechnicianName)
-            .filter((name) => name && !/\(\s*sale\b/i.test(String(name)));
-          let effectiveStatus = order.returnStatus || order.status;
-          // Assigned means the order is waiting for Manager assignment. Only
-          // orders that have actually entered Picking may derive their display
-          // status from submitted picking results.
-          if (['Picking', 'Inspected'].includes(order.status) && outboundDetail) {
-            const instrumentsComplete = (outboundDetail.items || []).every((item) => isFinalInspectionStatus(item.status));
-            const accessoryResult = accessoryDetailResults[index];
-            const handoverDetail = accessoryResult.status === 'fulfilled' ? accessoryResult.value : null;
-            const accessoryItems = (handoverDetail?.items || []).filter((item) => item.itemType === 'ACCESSORY' || item.accessoryId);
-            const accessoriesComplete = accessoryItems.every((item) => hasFinalAccessoryInspection(item.notes));
-            effectiveStatus = instrumentsComplete && accessoriesComplete ? 'Inspected' : 'Picking';
-          }
-          return {
-            ...order,
-            status: effectiveStatus,
-            requiresTechnician: typeof inferredRequiresTechnician === 'boolean'
-              ? inferredRequiresTechnician
-              : order.requiresTechnician,
-            repairTechnicianNames: names.length > 0
-              ? [...new Set(names)]
-              : (order.repairTechnicianNames || [])
-                .filter((name) => name && !/\(\s*sale\b/i.test(String(name))),
-          };
-        }));
+        setOrders(list);
       }
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể tải danh sách phiếu xuất kho.'));
@@ -575,6 +555,39 @@ export default function OutboundOrderManagement() {
       await Promise.all([loadHandovers(), loadOrders()]);
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể hủy đơn xuất hàng.'));
+    }
+  };
+
+  const handleExportHandover = async (handover) => {
+    if (!handover?.orderHandoverId || exportingHandoverId != null) return;
+
+    const confirmed = await modal.confirm({
+      title: 'Xuất hàng',
+      message: `Xác nhận xuất các sản phẩm đạt của đơn ${handover.handoverCode}? Hệ thống sẽ tạo đơn chờ giao hàng.`,
+      confirmText: 'Xuất hàng',
+      variant: 'primary',
+    });
+    if (!confirmed) return;
+
+    setExportingHandoverId(handover.orderHandoverId);
+    setError('');
+    try {
+      await orderHandoverService.finalize(handover.orderHandoverId);
+      const notification = buildOutboundReadyForDispatchNotification({
+        outboundOrderId: handover.outboundOrderId,
+        orderCode: handover.outboundOrderCode || handover.handoverCode,
+        status: 'PendingDispatch',
+        updatedAt: new Date().toISOString(),
+      });
+      if (notification) notificationService.add(notification);
+      await Promise.all([loadHandovers(), loadOrders()]);
+      await modal.alert('Đã xuất hàng và tạo đơn chờ giao thành công.', 'Thành công', { variant: 'success' });
+    } catch (cause) {
+      const message = apiErrorMessage(cause, cause?.message || 'Không thể xuất hàng.');
+      setError(message);
+      await modal.alert(message, 'Không thể xuất hàng', { variant: 'danger' });
+    } finally {
+      setExportingHandoverId(null);
     }
   };
 
@@ -746,11 +759,9 @@ export default function OutboundOrderManagement() {
       label: status || 'Chưa xác định',
       className: 'default',
     };
-    const showOrderCode = !['DRAFT', 'PENDING', 'WAITING_PICKING', 'OUTBOUND_CREATED', 'CANCELLED'].includes(status)
-      && item?.outboundOrderCode;
     return (
       <span className={`outbound-status ${config.className}`}>
-        {config.label}{showOrderCode ? ` (#${item.outboundOrderCode})` : ''}
+        {config.label}
       </span>
     );
   };
@@ -1052,13 +1063,7 @@ export default function OutboundOrderManagement() {
                   )}
                 </thead>
                 <tbody role="rowgroup">
-                  {loading && (
-                    <tr role="row">
-                      <td role="cell" colSpan={activeTab === 'handovers' ? 9 : 8} className="outbound-empty">
-                        Đang tải dữ liệu...
-                      </td>
-                    </tr>
-                  )}
+                  {loading && <UnifiedTableLoading colSpan={activeTab === 'handovers' ? 9 : 8} message="Đang tải dữ liệu xuất kho..." />}
                   {!loading && items.length === 0 && (
                     <tr role="row">
                       <td role="cell" colSpan={activeTab === 'handovers' ? 9 : 8} className="outbound-empty">
@@ -1109,7 +1114,9 @@ export default function OutboundOrderManagement() {
                           );
                           const totalReturned = item.status === 'CANCELLED_PART_RETURNED'
                             ? (item.items?.reduce((sum, p) => sum + (p.quantity || 1), 0) || 0)
-                            : orderMats.reduce((sum, m) => sum + (Number(m.returnedQuantity) || 0), 0);
+                            : item.isDispatchRepair
+                              ? (item.items || []).reduce((sum, part) => sum + (Number(part.returnedQuantity) || 0), 0)
+                              : orderMats.reduce((sum, m) => sum + (Number(m.returnedQuantity) || 0), 0);
                           return (
                             <div>
                               <strong>{item.items?.length || 0} loại ({item.items?.reduce((sum, p) => sum + (p.quantity || 1), 0) || 0} cái)</strong>
@@ -1134,9 +1141,11 @@ export default function OutboundOrderManagement() {
                           </button>
                           <button
                             type="button"
-                            title={`Xem đơn sửa chữa #${item.repairOrderId}`}
+                            title={item.isDispatchRepair ? 'Xem yêu cầu sửa chữa tận nơi' : `Xem đơn sửa chữa #${item.repairOrderId}`}
                             style={{ color: '#7c3aed' }}
-                            onClick={() => navigate(`/repair/${item.repairOrderId}`)}
+                            onClick={() => navigate(item.isDispatchRepair
+                              ? `/outbound-orders?tab=dispatch&orderId=${item.outboundOrderIdRef}`
+                              : `/repair/${item.repairOrderId}`)}
                           >
                             <Wrench size={16} />
                           </button>
@@ -1206,6 +1215,17 @@ export default function OutboundOrderManagement() {
                           >
                             <Eye size={16} />
                           </button>
+                          {isSaleStaff && item.status === 'INSPECTED' && (
+                            <button
+                              type="button"
+                              title={exportingHandoverId === item.orderHandoverId ? 'Đang xuất hàng...' : 'Xuất hàng'}
+                              aria-label={`Xuất hàng đơn ${item.handoverCode || ''}`}
+                              disabled={exportingHandoverId != null}
+                              onClick={() => handleExportHandover(item)}
+                            >
+                              <Truck size={16} />
+                            </button>
+                          )}
                           {isSaleStaff && ['PENDING', 'WAITING_PICKING', 'OUTBOUND_CREATED', 'PICKING', 'INSPECTED', 'PENDING_DISPATCH'].includes(item.status) && (
                             <button
                               type="button"
@@ -1291,11 +1311,11 @@ export default function OutboundOrderManagement() {
                       <td role="cell" data-label="Thao tác" style={{ textAlign: 'right' }}>
                         <div className="outbound-row-actions" style={{ justifyContent: 'flex-end' }}>
                           {activeTab === 'tasks' ? (
-                            item.status === 'Completed' ? (
+                            ['Inspected', 'PendingDispatch', 'Dispatched', 'Completed'].includes(item.status) ? (
                             <button
                               type="button"
-                              title="Xem chi tiết đơn đã hoàn thành"
-                              aria-label={`Xem chi tiết đơn đã hoàn thành ${item.orderCode || ''}`}
+                              title="Xem chi tiết đơn xuất"
+                              aria-label={`Xem chi tiết đơn xuất ${item.orderCode || ''}`}
                               onClick={() => navigate(`/outbound-orders/${item.outboundOrderId}?mode=view`)}
                             >
                               <Eye size={16} />

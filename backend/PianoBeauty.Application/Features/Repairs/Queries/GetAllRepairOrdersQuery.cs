@@ -43,7 +43,8 @@ public sealed class GetAllRepairOrdersQueryHandler
         var reportTypes = await _repairDetailRepository.GetLatestTypesAsync(
             orders.Where(order => order.Status is "APPROVED" or "PENDING_REVIEW")
                 .Select(order => order.RepairOrderId).ToArray(), cancellationToken);
-        var outboundOrders = await _outboundOrderRepository.GetAllAsync(cancellationToken);
+        var outboundOrders = await _outboundOrderRepository.GetByRepairOrderIdsAsync(
+            orders.Select(order => order.RepairOrderId).ToArray(), cancellationToken);
         // The legacy handover tables were removed. Keep the historical matching
         // fallback empty and resolve current work only from outbound order items.
         var handovers = Array.Empty<PianoBeauty.Domain.Entities.OrderHandover>();
