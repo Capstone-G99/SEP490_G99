@@ -45,7 +45,9 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             return Result<OutboundOrderSummaryDto>.Failure("Mã phiếu xuất đã tồn tại", 409);
 
         if (order.Status is "Dispatched" or "Completed" or "Failed" or "Cancelled"
-            || (order.DispatchOrder is not null && order.Status != "PendingDispatch"))
+            || (order.DispatchOrder is not null
+                && !(order.Status == "Inspected" && order.DispatchOrder.Status == "PendingDispatch")
+                && order.Status != "PendingDispatch"))
             return Result<OutboundOrderSummaryDto>.Failure("Đơn đã kết thúc; không thể chỉnh sửa luồng kho", 409);
         var oldStatus = order.Status;
         var newStatus = request.Dto.Status.Trim().ToLowerInvariant() switch
@@ -798,17 +800,17 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
 
             if (newStatus == "Completed")
             {
-                // The warehouse export confirmation is the single dispatch action.
-                // Delivery tracking starts immediately; the sales dispatch screen
-                // must not require a second "Xuất hàng" confirmation.
-                order.Status = "Dispatched";
-                order.DispatchOrder = new PianoBeauty.Domain.Entities.DispatchOrder
+                // Sale has only closed the inspected handover. Create a pending
+                // dispatch record; delivery starts later from Dispatch Management.
+                order.Status = "PendingDispatch";
+                order.DispatchOrder ??= new PianoBeauty.Domain.Entities.DispatchOrder
                 {
                     OutboundOrder = order, OutboundOrderId = order.OutboundOrderId,
-                    Status = "Delivering", DispatchedAt = now,
                     CreatedAt = now, UpdatedAt = now
                 };
-
+                order.DispatchOrder.Status = "PendingDispatch";
+                order.DispatchOrder.DispatchedAt = null;
+                order.DispatchOrder.UpdatedAt = now;
             }
             await _uow.OutboundOrders.UpdateAsync(order, ct);
             await _uow.SaveChangesAsync(ct);

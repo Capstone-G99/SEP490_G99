@@ -1803,13 +1803,14 @@ export default function SupplierBatchManagement() {
         });
       } catch {}
 
-      // Reconstruct completed receiving records directly from invoiceService (without localStorage)
+      // Build the display model for every completed invoice receipt, including receipts
+      // that already exist in the receiving API.  The API detail is the source of truth
+      // for the receipt workflow, but it does not expose the materialised invoice items
+      // needed by the final stock-detail screen.  Previously those existing receipts
+      // were filtered out here and consequently fell back to the obsolete quantity-
+      // comparison view after stock-in.
       const invoiceReceivingRecords = linkedInvoices
         .filter((inv) => (inv.status === "Completed" || inv.receivingCode || inv.receivingRecordId))
-        .filter((inv) => !fullReceivingRecords.some((record) => record && (
-          String(record.receivingRecordId) === String(inv.receivingRecordId)
-          || (record.invoiceNo && String(record.invoiceNo) === String(inv.invoiceNo))
-        )))
         .map((inv) => {
           let parsedReceiving = null;
           if (inv.receivingRecordJson) {
@@ -1909,7 +1910,9 @@ export default function SupplierBatchManagement() {
 
           return {
             ...(parsedReceiving || {}),
-            receivingRecordId: parsedReceiving?.receivingRecordId || inv.receivingRecordId || Date.now(),
+            // Prefer the persisted server id so navigation always opens this enriched
+            // record rather than a stale id stored in an older invoice snapshot.
+            receivingRecordId: inv.receivingRecordId || parsedReceiving?.receivingRecordId || Date.now(),
             receivingCode: inv.receivingCode || parsedReceiving?.receivingCode || `REC-${inv.invoiceNo}`,
             batchId: inv.invoiceId,
             batchCode: inv.contractNo || inv.invoiceNo,
@@ -5555,7 +5558,7 @@ export default function SupplierBatchManagement() {
                         <input
                           type="number"
                           min="0"
-                          step="1000"
+                          step="1"
                           placeholder="0"
                           className="sbm-input"
                           style={{ padding: "4px 8px", fontSize: "12px", width: "100%", color: "#166534", fontWeight: 600 }}

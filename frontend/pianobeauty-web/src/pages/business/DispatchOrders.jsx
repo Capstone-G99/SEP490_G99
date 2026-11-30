@@ -96,7 +96,7 @@ function OrderCompletionCountdown({ deadline, blockedReason, completed }) {
 }
 
 // 1. Modal thông tin giao nhận hàng trước khi chuyển sang Đang giao
-function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCode }) {
+function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, exportMode = false }) {
   const [carrierName, setCarrierName] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
@@ -156,20 +156,12 @@ function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCod
       <div className="dispatch-modal dispatch-delivery-modal" onClick={(e) => e.stopPropagation()}>
         <div className="dispatch-modal-header">
           <h3>
-            <Truck size={20} /> Tạo đơn xuất hàng
+            <Truck size={20} /> {exportMode ? 'Xác nhận thông tin xuất hàng' : 'Thông tin giao hàng'}
           </h3>
           <button type="button" className="dispatch-modal-close" aria-label="Đóng thông tin giao hàng" onClick={onClose}><X size={18} /></button>
         </div>
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
-            {handoverCode && (
-              <div className="dispatch-handover-autofill-banner">
-                <Sparkles size={16} />
-                <span>
-                  Thông tin người mua đã được <strong>tự động điền từ Biên bản bàn giao #{handoverCode}</strong>. Bạn có thể kiểm tra và chỉnh sửa nếu cần.
-                </span>
-              </div>
-            )}
             <p className="dispatch-modal-hint">
               Vui lòng kiểm tra thông tin khách hàng và giao hàng trước khi cập nhật đơn sang <strong>Đang giao</strong>.
             </p>
@@ -268,7 +260,7 @@ function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCod
           <div className="dispatch-modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>Hủy</button>
             <button type="submit" className="btn-primary">
-              <CheckCircle2 size={16} /> Tạo đơn & Chuyển Đang giao
+              <CheckCircle2 size={16} /> {exportMode ? 'Xác nhận & Xuất hàng' : 'Lưu thông tin'}
             </button>
           </div>
         </form>
@@ -2417,6 +2409,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   const [isCollapsed, setIsCollapsed] = useState(false);
   // Modals state
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
+  const [deliveryModalMode, setDeliveryModalMode] = useState('edit');
   const [exportingReceipt, setExportingReceipt] = useState(false);
   const [exportingInvoice, setExportingInvoice] = useState(false);
   const [showCustomerReceivedModal, setShowCustomerReceivedModal] = useState(false);
@@ -2610,9 +2603,10 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   };
 
   const handleDeliverySubmit = async (confirmedDeliveryInfo) => {
+    const serializedDeliveryInfo = JSON.stringify({ ...deliveryInfo, ...confirmedDeliveryInfo });
     const saved = await onUpdate(order, {
-      status: 'Delivering',
-      deliveryInfo: JSON.stringify({ ...deliveryInfo, ...confirmedDeliveryInfo })
+      ...(deliveryModalMode === 'export' ? { status: 'Delivering' } : {}),
+      deliveryInfo: serializedDeliveryInfo
     });
     if (saved) setShowDeliveryModal(false);
     return saved;
@@ -2822,7 +2816,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                   className="delivery-edit-btn"
                   disabled={!pendingDispatch}
                   title={pendingDispatch ? 'Sửa thông tin giao hàng' : 'Thông tin giao hàng đã được chốt khi tạo đơn xuất'}
-                  onClick={() => setShowDeliveryModal(true)}
+                  onClick={() => { setDeliveryModalMode('edit'); setShowDeliveryModal(true); }}
                 >
                   <Edit3 size={14} /> Sửa thông tin giao hàng
                 </button>
@@ -2880,7 +2874,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                   <td><span className="serial-badge">{i.serialNumber || 'Chưa có serial'}</span></td>
                   <td><span className="brand-model-text"><strong>{i.brandName}</strong> · {i.modelName}</span></td>
                   <td><span className="table-condition-pill">{conditionLabel(i.condition)}</span></td>
-                  <td><span className="table-status-pill">{pendingDispatch ? deliveryLabels.PendingDispatch : inventoryStatusLabel(i.instrumentStatus)}</span></td>
+                  <td><span className="table-status-pill">Đã xuất</span></td>
                   <td>
                     {i.returnedToWarehouse ? <span className="return-eligible-tag true">Đã nhận lại vào kho</span> : i.canReturn && isReturnWindowOpen ? (
                       <span className="return-eligible-tag true">Được nhận hoàn</span>
@@ -2897,8 +2891,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                   <td><span className="serial-badge">{item.accessoryCode || `PK-${item.accessoryId}`}</span></td>
                   <td><span className="brand-model-text"><strong>{item.accessoryName || 'Phụ kiện'}</strong> · SL: {item.quantity} {item.unit || 'Cái'}</span></td>
                   <td><span className="table-condition-pill">Phụ kiện</span></td>
-                  <td><span className="table-status-pill">{pendingDispatch ? deliveryLabels.PendingDispatch
-                    : Number(item.returnedQuantity) > 0 ? `Đã nhập lại ${item.returnedQuantity}/${item.quantity}` : 'Đã xuất'}</span></td>
+                  <td><span className="table-status-pill">Đã xuất</span></td>
                   <td><span className="return-eligible-tag false">Theo số đàn nhận hoàn</span></td>
                 </tr>
               ))}
@@ -3249,17 +3242,28 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         />
       )}
       <div className="dispatch-order-actions">
+        {isSale && order.status === 'PendingDispatch' && (
+          <button
+            type="button"
+            className="dispatch-btn primary"
+            disabled={Boolean(order.exporting)}
+            onClick={() => { setDeliveryModalMode('export'); setShowDeliveryModal(true); }}
+            title="Xác nhận xuất hàng khỏi kho và bắt đầu giao hàng"
+          >
+            <Truck size={16} /> Xuất hàng
+          </button>
+        )}
         {isSale && ['Delivering', 'Delivered', 'Returning', 'Returned'].includes(order.status) && order.dispatchedAt && (
           <button type="button" className="dispatch-btn secondary export-file-button export-file-blue" onClick={handleExportInvoice} disabled={exportingInvoice}>
             <FileText size={16} /> {exportingInvoice ? 'Đang tạo file Excel…' : 'Xuất file Invoice'}
           </button>
         )}
-        {isSale && ['PendingDispatch', 'Delivering', 'Delivered', 'Returning', 'Returned'].includes(order.status) && (
+        {isSale && ['Delivering', 'Delivered', 'Returning', 'Returned'].includes(order.status) && (
           <button type="button" className="dispatch-btn secondary export-file-button export-file-green" onClick={handleExportReceipt} disabled={exportingReceipt}>
             <FileText size={16} /> {exportingReceipt ? 'Đang tạo Excel…' : 'Xuất phiếu xuất kho'}
           </button>
         )}
-        {['PendingDispatch', 'Delivering'].includes(order.status) && !customerHasReceived && (
+        {order.status === 'Delivering' && !customerHasReceived && (
           <button
             type="button"
             className="dispatch-btn success"
@@ -3369,7 +3373,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         onClose={() => setShowDeliveryModal(false)}
         onSubmit={handleDeliverySubmit}
         initialData={deliveryInfo}
-        handoverCode={deliveryInfo?.handoverCode || handover?.handoverCode || order.handoverInfo?.handoverCode}
+        exportMode={deliveryModalMode === 'export'}
       />
 
       <CustomerReceivedModal

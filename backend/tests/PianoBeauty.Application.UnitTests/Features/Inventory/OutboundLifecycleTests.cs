@@ -152,10 +152,10 @@ public class OutboundLifecycleTests
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(Complete(), default);
 
         result.IsSuccess.Should().BeTrue();
-        order.Status.Should().Be("Dispatched");
+        order.Status.Should().Be("PendingDispatch");
         order.DispatchOrder.Should().NotBeNull();
-        order.DispatchOrder!.Status.Should().Be("Delivering");
-        order.DispatchOrder.DispatchedAt.Should().NotBeNull();
+        order.DispatchOrder!.Status.Should().Be("PendingDispatch");
+        order.DispatchOrder.DispatchedAt.Should().BeNull();
         order.DispatchOrder.PaymentStatus.Should().Be("Unpaid");
         order.SalesChannel.Should().Be(salesChannel);
         order.Items.Should().OnlyContain(i => i.SalePrice == price);
@@ -206,7 +206,7 @@ public class OutboundLifecycleTests
     {
         var order = Order("pass", "missing"); orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(Complete("completed"), default);
-        result.IsSuccess.Should().BeTrue(); order.Status.Should().Be("Dispatched");
+        result.IsSuccess.Should().BeTrue(); order.Status.Should().Be("PendingDispatch");
         var missing = order.Items.Last(); missing.Instrument.Status.Should().Be("Lost"); missing.Instrument.LocationId.Should().BeNull(); missing.WasIssued.Should().BeFalse();
         order.Items.Count(i => i.WasIssued).Should().Be(1);
     }
@@ -317,7 +317,11 @@ public class OutboundLifecycleTests
 
         result.StatusCode.Should().Be(expectedCode);
         if (expectedCode == 409) order.Status.Should().Be("Picking");
-        else order.Status.Should().Be("Inspected");
+        else
+        {
+            order.Status.Should().Be("Inspected");
+            order.DispatchOrder.Should().BeNull();
+        }
     }
 
     [Theory]

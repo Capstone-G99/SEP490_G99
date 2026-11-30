@@ -582,9 +582,9 @@ export default function OutboundOrderManagement() {
     if (!handover?.orderHandoverId || exportingHandoverId != null) return;
 
     const confirmed = await modal.confirm({
-      title: 'Xuất hàng',
-      message: `Xác nhận xuất các sản phẩm đạt của đơn ${handover.handoverCode}? Hệ thống sẽ tạo đơn chờ giao hàng.`,
-      confirmText: 'Xuất hàng',
+      title: 'Chốt xuất hàng',
+      message: `Xác nhận chốt các sản phẩm đạt của đơn ${handover.handoverCode}? Hệ thống sẽ tạo đơn chờ xuất hàng.`,
+      confirmText: 'Chốt xuất hàng',
       variant: 'primary',
     });
     if (!confirmed) return;
@@ -601,7 +601,7 @@ export default function OutboundOrderManagement() {
       });
       if (notification) notificationService.add(notification);
       await Promise.all([loadHandovers(), loadOrders()]);
-      await modal.alert('Đã xuất hàng và tạo đơn chờ giao thành công.', 'Thành công', { variant: 'success' });
+      await modal.alert('Đã chốt đơn và chuyển trạng thái sang Chờ xuất.', 'Thành công', { variant: 'success' });
     } catch (cause) {
       const message = apiErrorMessage(cause, cause?.message || 'Không thể xuất hàng.');
       setError(message);

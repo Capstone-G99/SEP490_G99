@@ -189,13 +189,13 @@ export default function HandoverDetailModal({
     if (!detail?.orderHandoverId || !canExport) {
       const message = 'Đơn chưa sẵn sàng xuất hàng. Vui lòng tải lại chi tiết và kiểm tra kết quả kiểm hàng.';
       setError(message);
-      await modal.alert(message, 'Không thể xuất hàng', { variant: 'danger' });
+      await modal.alert(message, 'Không thể chốt xuất hàng', { variant: 'danger' });
       return;
     }
     const confirmed = await modal.confirm({
-      title: 'Xuất hàng',
-      message: `Xác nhận xuất các sản phẩm đạt của đơn ${detail.handoverCode}? Hệ thống sẽ tạo đơn chờ giao hàng.`,
-      confirmText: 'Xuất hàng',
+      title: 'Chốt xuất hàng',
+      message: `Xác nhận chốt các sản phẩm đạt của đơn ${detail.handoverCode}? Hệ thống sẽ tạo đơn chờ xuất hàng.`,
+      confirmText: 'Chốt xuất hàng',
       variant: 'primary',
     });
     if (!confirmed) return;
@@ -206,16 +206,16 @@ export default function HandoverDetailModal({
       await orderHandoverService.finalize(detail.orderHandoverId);
       const notification = buildOutboundReadyForDispatchNotification({
         outboundOrderId: detail.outboundOrderId, orderCode: detail.outboundOrderCode || detail.handoverCode,
-        status: 'Dispatched', updatedAt: new Date().toISOString(),
+        status: 'PendingDispatch', updatedAt: new Date().toISOString(),
       });
       if (notification) notificationService.add(notification);
-      setDetail((previous) => ({ ...previous, status: 'DISPATCHED' }));
+      setDetail((previous) => ({ ...previous, status: 'PENDINGDISPATCH' }));
       await onUpdated?.();
-      await modal.alert('Đã xuất hàng và chuyển đơn sang trạng thái đang giao.', 'Thành công', { variant: 'success' });
+      await modal.alert('Đã chốt đơn và tạo đơn chờ xuất hàng.', 'Thành công', { variant: 'success' });
     } catch (cause) {
       const message = apiErrorMessage(cause, cause?.message || 'Không thể xuất hàng.');
       setError(message);
-      await modal.alert(message, 'Không thể xuất hàng', { variant: 'danger' });
+      await modal.alert(message, 'Không thể chốt xuất hàng', { variant: 'danger' });
     } finally {
       setSubmittingOutbound(false);
     }
@@ -312,7 +312,7 @@ export default function HandoverDetailModal({
                   <th>Serial</th>
                   <th>Tên sản phẩm</th>
                   <th style={{ width: '90px', textAlign: 'center' }}>Số lượng</th>
-                  <th>Tình trạng của đàn</th>
+                  <th>Phân loại</th>
                   <th>Tình trạng kiểm hàng</th>
                 </tr>
               </thead>
@@ -395,7 +395,7 @@ export default function HandoverDetailModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {isSaleStaff && canExport && (
               <button type="button" className="outbound-button primary outbound-btn-success" onClick={handleExport} disabled={loading || submittingOutbound}>
-                <Truck size={16} /> {submittingOutbound ? 'Đang xuất hàng...' : 'Xuất hàng'}
+                <Truck size={16} /> {submittingOutbound ? 'Đang chốt...' : 'Chốt xuất hàng'}
               </button>
             )}
             <button type="button" className="outbound-button secondary" onClick={onClose}>

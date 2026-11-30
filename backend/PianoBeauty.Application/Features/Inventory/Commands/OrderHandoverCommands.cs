@@ -234,16 +234,8 @@ public sealed class FinalizeOrderHandoverCommandHandler : IRequestHandler<Finali
         if (outbound == null) return Result<bool>.Failure("Không tìm thấy phiếu xuất kho", 404);
         if (outbound.Status == "PendingDispatch" && outbound.DispatchOrder != null)
         {
-            // Migrate orders finalized by the former two-step flow. Finalizing
-            // warehouse export now also means the delivery has started.
-            var now = DateTime.UtcNow;
-            outbound.Status = "Dispatched";
-            outbound.UpdatedAt = now;
-            outbound.DispatchOrder.Status = "Delivering";
-            outbound.DispatchOrder.DispatchedAt ??= now;
-            outbound.DispatchOrder.UpdatedAt = now;
-            await _uow.OutboundOrders.UpdateAsync(outbound, cancellationToken);
-            await _uow.SaveChangesAsync(cancellationToken);
+            // Chốt xuất hàng is idempotent. Starting delivery is a separate
+            // action from the pending dispatch screen.
             return Result<bool>.Success(true);
         }
         if (outbound.Status is "Dispatched" or "Completed")

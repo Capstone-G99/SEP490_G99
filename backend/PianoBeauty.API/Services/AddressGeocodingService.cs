@@ -12,6 +12,7 @@ public sealed class AddressGeocodingService : IDisposable
     private readonly IHttpClientFactory clients;
     private readonly Uri baseUri;
     private readonly string countryCode;
+    private readonly TimeSpan minimumRequestInterval;
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 256 });
     private readonly SemaphoreSlim gate = new(1, 1);
     private DateTime nextRequestAt;
@@ -23,6 +24,8 @@ public sealed class AddressGeocodingService : IDisposable
         if (baseUri.Scheme != Uri.UriSchemeHttps && !baseUri.IsLoopback)
             throw new InvalidOperationException("Geocoding requires HTTPS or a local service.");
         countryCode = configuration["Geocoding:CountryCode"] ?? "VN";
+        var configuredInterval = configuration.GetValue<int?>("Geocoding:MinimumRequestIntervalMs") ?? 150;
+        minimumRequestInterval = TimeSpan.FromMilliseconds(Math.Clamp(configuredInterval, 0, 5000));
     }
 
     public Task<AddressSuggestion[]> SearchAsync(string query, CancellationToken ct)
@@ -35,8 +38,11 @@ public sealed class AddressGeocodingService : IDisposable
     public Task<AddressSuggestion[]> ReverseAsync(double latitude, double longitude, CancellationToken ct)
         => FetchAsync(QueryHelpers.AddQueryString("reverse", new Dictionary<string, string?>
         {
-            ["lat"] = latitude.ToString("F6", CultureInfo.InvariantCulture),
-            ["lon"] = longitude.ToString("F6", CultureInfo.InvariantCulture), ["limit"] = "1",
+            // Nearby points resolve to the same street address. Four decimals (roughly
+            // 10 metres in Viet Nam) makes the cache useful while the exact coordinates
+            // selected by the user are still retained and saved by the client.
+            ["lat"] = latitude.ToString("F4", CultureInfo.InvariantCulture),
+            ["lon"] = longitude.ToString("F4", CultureInfo.InvariantCulture), ["limit"] = "1",
         }), ct);
 
     private async Task<AddressSuggestion[]> FetchAsync(string path, CancellationToken ct)
@@ -48,7 +54,7 @@ public sealed class AddressGeocodingService : IDisposable
             if (cache.TryGetValue<AddressSuggestion[]>(path, out cached)) return cached!;
             var delay = nextRequestAt - DateTime.UtcNow;
             if (delay > TimeSpan.Zero) await Task.Delay(delay, ct);
-            nextRequestAt = DateTime.UtcNow.AddSeconds(1);
+            nextRequestAt = DateTime.UtcNow.Add(minimumRequestInterval);
             using var response = await clients.CreateClient("AddressGeocoding").GetAsync(new Uri(baseUri, path), ct);
             response.EnsureSuccessStatusCode();
             await using var stream = await response.Content.ReadAsStreamAsync(ct);

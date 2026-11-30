@@ -36,9 +36,6 @@ public sealed class GetOutboundOrdersQueryHandler
 
     private static string EffectiveStatus(OutboundOrder order)
     {
-        // Legacy records created by the former two-step flow already have a
-        // dispatch order, so warehouse export has in fact completed.
-        if (order.Status == "PendingDispatch" && order.DispatchOrder != null) return "Dispatched";
         if (order.Status is not ("Picking" or "Inspected")) return order.Status;
         var instrumentsComplete = order.Items.Where(IsActiveItem).All(item =>
             item.Status?.Trim().ToLowerInvariant() is "pass" or "unrepairable" or "missing" or "lost" or "damaged" or "scratched");
@@ -270,7 +267,7 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 .FirstOrDefault(),
             SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
-        Status = order.Status == "PendingDispatch" && order.DispatchOrder != null ? "Dispatched" : order.Status,
+        Status = order.Status,
         ReturnStatus = GetOutboundOrdersQueryHandler.GetReturnStatus(order),
             ItemCount = activeDtos.Count,
             CreatedBy = order.CreatedBy,
