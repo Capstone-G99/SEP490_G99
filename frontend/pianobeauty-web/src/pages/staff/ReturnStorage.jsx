@@ -9,7 +9,7 @@ export default function ReturnStorage() {
   if (!['WAREHOUSE_STAFF', 'STAFF'].includes(currentRole())) {
     return <BusinessLayout title="Cất hàng hoàn vào kho" state={emptyState}>
       <p role="alert">Trang này dành cho nhân viên kho được phân công cất hàng hoàn.</p>
-      <Link to="/after-sales">Theo dõi tại Xử lý sau bán hàng</Link>
+      <Link to="/customer-returns">Theo dõi tại Xử lý sau bán hàng</Link>
     </BusinessLayout>;
   }
   return <AfterSales />;

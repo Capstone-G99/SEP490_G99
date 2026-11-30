@@ -36,6 +36,9 @@ public sealed class GetOutboundOrdersQueryHandler
 
     private static string EffectiveStatus(OutboundOrder order)
     {
+        // Legacy records created by the former two-step flow already have a
+        // dispatch order, so warehouse export has in fact completed.
+        if (order.Status == "PendingDispatch" && order.DispatchOrder != null) return "Dispatched";
         if (order.Status is not ("Picking" or "Inspected")) return order.Status;
         var instrumentsComplete = order.Items.Where(IsActiveItem).All(item =>
             item.Status?.Trim().ToLowerInvariant() is "pass" or "unrepairable" or "missing" or "lost" or "damaged" or "scratched");
@@ -89,7 +92,7 @@ public sealed class GetOutboundOrdersQueryHandler
             .ToList(),
         RequiresTechnician = order.Items
             .Where(IsActiveItem)
-            .Any(item => InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) != "New"),
+            .Any(item => InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument?.Condition) != "New"),
         RestockPendingCount = order.Items.Count(item =>
             string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
             || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
@@ -267,7 +270,7 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 .FirstOrDefault(),
             SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
-        Status = order.Status,
+        Status = order.Status == "PendingDispatch" && order.DispatchOrder != null ? "Dispatched" : order.Status,
         ReturnStatus = GetOutboundOrdersQueryHandler.GetReturnStatus(order),
             ItemCount = activeDtos.Count,
             CreatedBy = order.CreatedBy,
@@ -292,7 +295,7 @@ public sealed class GetOutboundOrderByIdQueryHandler
             RequiresTechnician = order.Items
                 .Where(item => !item.ReplacedByItemId.HasValue
                     && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
-                .Any(item => InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) != "New"),
+                .Any(item => InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument?.Condition) != "New"),
             RestockPendingCount = order.Items.Count(item =>
                 string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
                 || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)

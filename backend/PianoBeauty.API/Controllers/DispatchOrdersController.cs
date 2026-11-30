@@ -475,9 +475,14 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
     private object View(DispatchOrder d, OrderHandover? handover = null, Dictionary<long, decimal>? repairCosts = null) => new
     {
         d.DispatchOrderId, DispatchCode = $"DSP-{d.OutboundOrderId:D6}", d.OutboundOrderId,
-        d.OutboundOrder.OrderCode, OutboundStatus = d.OutboundOrder.Status, d.Status, d.PaymentStatus,
+        d.OutboundOrder.OrderCode,
+        OutboundStatus = d.OutboundOrder.Status == "PendingDispatch" ? "Dispatched" : d.OutboundOrder.Status,
+        Status = d.Status == "PendingDispatch" ? "Delivering" : d.Status,
+        d.PaymentStatus,
         PaymentConfirmed = d.PaymentStatus != "Unpaid" || ExtractSection(d.OutboundOrder.WorkflowData, "PAYMENT_CONFIRMED") == "true",
-        d.DepositAmount, d.Revision, d.CreatedAt, d.UpdatedAt, d.DispatchedAt, d.DeliveredAt, d.ReturnedAt,
+        d.DepositAmount, d.Revision, d.CreatedAt, d.UpdatedAt,
+        DispatchedAt = d.DispatchedAt ?? (d.Status == "PendingDispatch" ? d.UpdatedAt : null),
+        d.DeliveredAt, d.ReturnedAt,
         d.ReturnReceivingRecordId, ReturnReceivingCode = d.ReturnReceivingRecord?.ReceivingCode,
         DeliveryInfo = ExtractSection(d.OutboundOrder.WorkflowData, "DELIVERY_INFO"),
         CustomerReceivedAt = DispatchOrderCompletionPolicy.CustomerReceivedAt(d.OutboundOrder.WorkflowData),

@@ -36,7 +36,6 @@ import Accounting from "./pages/business/Accounting";
 import DispatchOrders from "./pages/business/DispatchOrders";
 import AfterSales from "./pages/business/AfterSales";
 import ReturnStorage from "./pages/staff/ReturnStorage";
-import CustomerReturns from "./pages/business/CustomerReturns";
 import SparePartManagement from "./pages/admin/SparePartManagement";
 import AccessoryManagement from "./pages/admin/AccessoryManagement";
 import PermissionManagement from "./pages/admin/PermissionManagement";
@@ -121,8 +120,7 @@ export default function App() {
           <Route path="/warehouse-management/parts/catalog" element={<SparePartManagement />} />
           <Route path="/accounting" element={<Accounting />} />
           <Route path="/employee-salaries" element={<Navigate to="/personnel-management" replace />} />
-          <Route path="/customer-returns" element={<CustomerReturns />} />
-          <Route path="/after-sales" element={<AfterSalesEntry />} />
+          <Route path="/customer-returns" element={<AfterSalesEntry />} />
           <Route path="/staff/return-storage" element={<ReturnStorage />} />
           <Route path="/repair-materials" element={<Navigate to="/repair" replace />} />
           <Route path="/instrument-assessments" element={<Navigate to="/repair" replace />} />

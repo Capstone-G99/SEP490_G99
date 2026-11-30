@@ -68,7 +68,7 @@ export default function CustomerReturns() {
   return <BusinessLayout title="Nhập lại hàng hoàn" state={state} className="after-sales-layout return-receiving-layout" hideRefresh>
     <div className="return-receiving-guide"><PackageCheck size={24} /><div><strong>Sổ theo dõi hàng hoàn nhận vào kho</strong>
       <p>Tra cứu đàn đã nhận hoàn, ngày nhận, vị trí và phiếu nhập kho tại đây.</p>
-      <p><Info size={14} /> Phân công KTV, Staff và xác nhận cất hàng thực hiện tại <Link to="/after-sales">Xử lý sau bán hàng</Link>.</p>
+      <p><Info size={14} /> Phân công KTV, Staff và xác nhận cất hàng thực hiện tại <Link to="/customer-returns">Xử lý sau bán hàng</Link>.</p>
     </div></div>
     {!allowed ? <p role="alert">Bạn không có quyền xem sổ hàng hoàn.</p> : <>
       <div className="after-sales-filters" role="search" aria-label="Lọc hàng nhập hoàn">

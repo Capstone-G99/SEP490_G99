@@ -42,10 +42,10 @@ public class SalesContractsController : ControllerBase
             .FirstOrDefaultAsync();
     }
 
-    private string GetOriginalPdfPath(long contractId)
+    private string GetOriginalPdfPath(long contractId, bool createDirectory = false)
     {
         var directory = Path.Combine(_environment.ContentRootPath, "App_Data", "sales-contract-pdfs");
-        Directory.CreateDirectory(directory);
+        if (createDirectory) Directory.CreateDirectory(directory);
         return Path.Combine(directory, $"{contractId}.pdf");
     }
 
@@ -107,9 +107,26 @@ public class SalesContractsController : ControllerBase
             return BadRequest(new { error = new { code = "INVALID_FILE_TYPE", message = "Chỉ chấp nhận file PDF" } });
         }
 
-        var filePath = GetOriginalPdfPath(contract.ContractId);
-        await using var output = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        await file.CopyToAsync(output);
+        await using var buffer = new MemoryStream((int)Math.Min(file.Length, int.MaxValue));
+        await file.CopyToAsync(buffer);
+        var content = buffer.ToArray();
+        if (content.Length < 5 || content[0] != (byte)'%' || content[1] != (byte)'P'
+            || content[2] != (byte)'D' || content[3] != (byte)'F' || content[4] != (byte)'-')
+        {
+            return BadRequest(new { error = new { code = "INVALID_PDF", message = "Ná»™i dung file khÃ´ng pháº£i PDF há»£p lá»‡" } });
+        }
+
+        var stored = await _dbContext.SalesContractOriginalPdfs.FindAsync(contract.ContractId);
+        if (stored == null)
+        {
+            stored = new SalesContractOriginalPdf { ContractId = contract.ContractId };
+            _dbContext.SalesContractOriginalPdfs.Add(stored);
+        }
+        stored.FileName = Path.GetFileName(file.FileName ?? $"{contract.ContractNo}.pdf");
+        stored.ContentType = "application/pdf";
+        stored.Content = content;
+        stored.UpdatedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync();
 
         return Ok(new
         {
@@ -129,6 +146,14 @@ public class SalesContractsController : ControllerBase
             return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hợp đồng" } });
         }
 
+        var stored = await _dbContext.SalesContractOriginalPdfs.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.ContractId == contract.ContractId);
+        if (stored != null)
+        {
+            return File(stored.Content, stored.ContentType, stored.FileName, enableRangeProcessing: true);
+        }
+
+        // Compatibility for files uploaded before durable database storage was added.
         var filePath = GetOriginalPdfPath(contract.ContractId);
         if (!System.IO.File.Exists(filePath))
         {

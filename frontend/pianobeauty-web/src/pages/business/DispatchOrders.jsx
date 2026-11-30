@@ -329,6 +329,8 @@ function CustomerReceivedModal({ isOpen, onClose, onSubmit }) {
 }
 
 const attachedInstrumentIdFromAccessory = accessory => {
+  const linkedId = Number(accessory?.attachedInstrumentId);
+  if (Number.isFinite(linkedId) && linkedId > 0) return linkedId;
   const match = String(accessory?.notes || '').match(/\[ATTACHED_TO_INSTRUMENT:(\d+)\]/i);
   return match ? Number(match[1]) : null;
 };
@@ -2589,7 +2591,9 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         businessGet('dispatch-orders'), outboundOrderService.getById(order.outboundOrderId),
       ]);
       const latest = (Array.isArray(orders) ? orders : []).find(item => Number(item.dispatchOrderId) === Number(order.dispatchOrderId));
-      if (!latest || latest.status !== 'PendingDispatch') throw new Error('Đơn không còn ở trạng thái chờ giao. Vui lòng tải lại trang.');
+      if (!latest || !['PendingDispatch', 'Delivering', 'Delivered', 'Returning', 'Returned'].includes(latest.status)) {
+        throw new Error('Đơn không còn ở trạng thái cho phép xuất phiếu kho. Vui lòng tải lại trang.');
+      }
       let latestDelivery = {};
       try { latestDelivery = typeof latest.deliveryInfo === 'string' ? JSON.parse(latest.deliveryInfo) : latest.deliveryInfo || {}; } catch { /* Use the order's recipient details. */ }
       const bytes = serializeDispatchReceipt(buildDispatchReceiptWorkbook(latest, outbound, [], latestDelivery));
@@ -3184,7 +3188,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
 
           {/* Action buttons */}
           <div className="repair-banner-actions">
-            {!isSale && directReturn.status === 'RepairAssigned' && <Link className="dispatch-action-btn primary" to={`/after-sales?orderId=${order.outboundOrderId}`}>Theo dõi sửa chữa và cất hàng</Link>}
+            {!isSale && directReturn.status === 'RepairAssigned' && <Link className="dispatch-action-btn primary" to={`/customer-returns?orderId=${order.outboundOrderId}`}>Theo dõi sửa chữa và cất hàng</Link>}
             {directReturn.status === 'Completed' && order.status === 'Returned' && canAssignRepair
               && getReturnAccessories(order, directReturn).length > 0 && (
               <button type="button" className="dispatch-action-btn primary" onClick={() => setShowReceiveReturnModal(true)}>
@@ -3250,22 +3254,12 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
             <FileText size={16} /> {exportingInvoice ? 'Đang tạo file Excel…' : 'Xuất file Invoice'}
           </button>
         )}
-        {pendingDispatch && isSale && (
+        {isSale && ['PendingDispatch', 'Delivering', 'Delivered', 'Returning', 'Returned'].includes(order.status) && (
           <button type="button" className="dispatch-btn secondary export-file-button export-file-green" onClick={handleExportReceipt} disabled={exportingReceipt}>
             <FileText size={16} /> {exportingReceipt ? 'Đang tạo Excel…' : 'Xuất phiếu xuất kho'}
           </button>
         )}
-        {order.status === 'PendingDispatch' && (
-          <button
-            className="dispatch-btn primary"
-            title="Tạo đơn xuất hàng"
-            onClick={() => setShowDeliveryModal(true)}
-          >
-            <Truck size={16} /> Xuất hàng
-          </button>
-        )}
-
-        {order.status === 'Delivering' && !customerHasReceived && (
+        {['PendingDispatch', 'Delivering'].includes(order.status) && !customerHasReceived && (
           <button
             type="button"
             className="dispatch-btn success"
@@ -3383,6 +3377,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         onClose={() => setShowCustomerReceivedModal(false)}
         onSubmit={async () => {
           const saved = await onUpdate(order, {
+            ...(order.status === 'PendingDispatch' ? { status: 'Delivering' } : {}),
             deliveryInfo: JSON.stringify({
               ...deliveryInfo,
               customerReceivedAt: new Date().toISOString()
@@ -3723,7 +3718,7 @@ export default function DispatchOrders({ embedded = false }) {
               if (changes.confirmReturnArrival) return state.run(async () => {
                 await businessPost(`dispatch-orders/${item.dispatchOrderId}/return-arrived`, { revision: item.revision });
                 notificationService.add({ type: 'RETURN_ARRIVED', role: 'OWNER', title: 'Đơn hoàn đã về đến kho',
-                  desc: `Đơn ${item.orderCode} chờ phân công KTV và Staff.`, data: { url: '/after-sales' } });
+                  desc: `Đơn ${item.orderCode} chờ phân công KTV và Staff.`, data: { url: '/customer-returns' } });
               });
               if (changes.cancelReturn) {
                 return state.run(async () => {

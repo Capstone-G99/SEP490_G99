@@ -209,7 +209,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
   const content = <>
     {selectedOrderId && !embedded && <Link
       className="after-sales-back-link"
-      to={staff ? '/outbound-orders?tab=tasks' : '/after-sales'}
+      to={staff ? '/outbound-orders?tab=tasks' : '/customer-returns'}
     >
       <ArrowLeft size={17} aria-hidden="true" /> Quay lại trang danh sách
     </Link>}
@@ -235,7 +235,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
           options={[{ value: '', label: 'Tất cả người phụ trách' }, ...peopleOptions.map(person => ({ value: String(person.id), label: person.name }))]} />
       </div>
       <div className="after-sales-results" role="status" aria-live="polite">Hiển thị <strong>{filteredOrders.length}</strong> / {orders.length} đơn{selectedOrderId && <span> · Đang xem đơn được chọn</span>}
-        {selectedOrderId && !embedded && <Link to={staff ? '/staff/return-storage' : '/after-sales'}>{staff ? 'Xem tất cả nhiệm vụ' : 'Xem tất cả đơn'} <ArrowRight size={12} /></Link>}
+        {selectedOrderId && !embedded && <Link to={staff ? '/staff/return-storage' : '/customer-returns'}>{staff ? 'Xem tất cả nhiệm vụ' : 'Xem tất cả đơn'} <ArrowRight size={12} /></Link>}
       </div>
     </div>}
     {!owner && !staff ? <p>Bạn không có quyền truy cập màn hình này.</p> : <div className="after-sales-list">

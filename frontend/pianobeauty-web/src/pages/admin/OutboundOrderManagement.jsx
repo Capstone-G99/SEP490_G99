@@ -90,9 +90,11 @@ const ORDER_STATUS_LIST = [
   'Completed', 'Returning', 'PartiallyReturned', 'Returned', 'Failed', 'Cancelled',
 ].map((value) => ({ value, label: STATUS_MAP[value].label }));
 
+const effectiveOrderStatus = order => order?.returnStatus || order?.status;
+
 const PART_STATUS_LIST = [
   { value: 'WAITING_TECHNICIAN_PICKUP', label: 'Chờ repair technician nhận hàng' },
-  { value: 'TECHNICIAN_PICKED', label: 'Repair technician đã lấy hàng' },
+  { value: 'TECHNICIAN_PICKED', label: 'Kỹ thuật viên đã lấy hàng' },
   { value: 'CANCELLED_PART_WASTED', label: 'Hủy sửa chữa và hao hụt linh kiện' },
   { value: 'CANCELLED_PART_RETURNED', label: 'Hủy đơn sửa chữa và hoàn hàng' }
 ];
@@ -286,7 +288,7 @@ export default function OutboundOrderManagement() {
               instrumentSerial: `#${orderId}`,
               approvedBy: 'Manager',
               status: 'TECHNICIAN_PICKED',
-              statusLabel: 'Repair technician đã lấy hàng',
+              statusLabel: 'Kỹ thuật viên đã lấy hàng',
               items: allocs.map(a => ({
                 partName: a.partName,
                 partCode: a.partCode || '',
@@ -320,7 +322,7 @@ export default function OutboundOrderManagement() {
               return {
                 ...record,
                 status: 'TECHNICIAN_PICKED',
-                statusLabel: 'Repair technician đã lấy hàng',
+                statusLabel: 'Kỹ thuật viên đã lấy hàng',
                 pickedAt: record.pickedAt || firstAlloc.createdAt || new Date().toISOString(),
               };
             });
@@ -392,7 +394,7 @@ export default function OutboundOrderManagement() {
         saleStaffName: order.createdByName || 'Sale Staff',
         salesChannel: order.salesChannel || 'Retail',
         expectedDeliveryDate: order.expectedDeliveryDate,
-        status: statusMap[order.status] || order.status,
+        status: statusMap[effectiveOrderStatus(order)] || effectiveOrderStatus(order),
         instrumentCount: Number(order.itemCount || 0),
         accessoryCount: 0,
         itemCount: Number(order.itemCount || 0),
@@ -418,7 +420,25 @@ export default function OutboundOrderManagement() {
       } else {
         const summaries = await outboundOrderService.getOrders();
         const list = Array.isArray(summaries) ? summaries : [];
-        setOrders(list);
+        const enriched = await Promise.all(list.map(async (summary) => {
+          try {
+            const orderDetail = await outboundOrderService.getById(summary.outboundOrderId);
+            const activeInstruments = (orderDetail?.items || []).filter((item) => !item.removedFromHandover
+              && !String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]'));
+            const requiresTechnician = activeInstruments.length > 0
+              ? activeInstruments.some((item) => !isNewInstrumentCondition(item.condition))
+              : summary.requiresTechnician === true;
+            return {
+              ...summary,
+              requiresTechnician,
+              assignedStaffName: orderDetail?.assignedStaffName || summary.assignedStaffName,
+              repairTechnicianNames: orderDetail?.repairTechnicianNames || summary.repairTechnicianNames || [],
+            };
+          } catch {
+            return summary;
+          }
+        }));
+        setOrders(enriched);
       }
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể tải danh sách phiếu xuất kho.'));
@@ -621,7 +641,7 @@ export default function OutboundOrderManagement() {
     const matchesKeyword = !keyword || String(item.orderCode || '').toLowerCase().includes(keyword)
       || String(item.assignedStaffName || '').toLowerCase().includes(keyword)
       || (item.repairTechnicianNames || []).some((name) => String(name).toLowerCase().includes(keyword));
-    const matchesStatus = !statusFilter || item.status === statusFilter;
+    const matchesStatus = !statusFilter || effectiveOrderStatus(item) === statusFilter;
     const outboundTime = item.issuedAt ? new Date(item.issuedAt).getTime() : null;
     const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
     const toTime = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
@@ -743,7 +763,7 @@ export default function OutboundOrderManagement() {
       case 'WAITING_TECHNICIAN_PICKUP':
         return <span className="outbound-status waiting_technician_pickup">Chờ repair technician nhận hàng</span>;
       case 'TECHNICIAN_PICKED':
-        return <span className="outbound-status technician_picked">Repair technician đã lấy hàng</span>;
+        return <span className="outbound-status technician_picked">Kỹ thuật viên đã lấy hàng</span>;
       case 'CANCELLED_PART_WASTED':
         return <span className="outbound-status cancelled_part_wasted">Hủy sửa chữa và hao hụt linh kiện</span>;
       case 'CANCELLED_PART_RETURNED':
@@ -1293,19 +1313,21 @@ export default function OutboundOrderManagement() {
                             <User size={13} />
                             Nhân viên kho: {item.assignedStaffName || 'Chưa phân công'}
                           </span>
-                          {item.requiresTechnician !== false && (
-                            <span className="outbound-staff-badge">
-                              <Wrench size={13} />
-                              Kỹ thuật viên: {(item.repairTechnicianNames || []).join(', ') || 'Chưa phân công'}
-                            </span>
-                          )}
+                          <span className="outbound-staff-badge">
+                            <Wrench size={13} />
+                            Kỹ thuật viên: {(() => {
+                              const technicianNames = (item.repairTechnicianNames || []).filter(Boolean);
+                              const requiresTechnician = item.requiresTechnician === true || technicianNames.length > 0;
+                              return requiresTechnician ? technicianNames.join(', ') || 'Chưa phân công' : '-';
+                            })()}
+                          </span>
                         </div>
                       </td>
                       <td role="cell" className="outbound-issued-date" data-label="Ngày xuất">
                         {item.issuedAt ? formatDate(item.issuedAt) : '—'}
                       </td>
                       <td role="cell" data-label="Trạng thái">
-                        {formatStatus(item.status)}
+                        {formatStatus(effectiveOrderStatus(item))}
                       </td>
                       <td role="cell" data-label="Ngày tạo">{formatDate(item.createdAt)}</td>
                       <td role="cell" data-label="Thao tác" style={{ textAlign: 'right' }}>
@@ -1611,7 +1633,7 @@ export default function OutboundOrderManagement() {
 
                 {partDetail.status === 'TECHNICIAN_PICKED' && (
                   <div className="outbound-part-alert picked">
-                    <strong>✓ Repair technician đã lấy hàng:</strong> Kỹ thuật viên đã nhận linh kiện tại kho và bắt đầu quy trình sửa chữa nhạc cụ.
+                    <strong>✓ Kỹ thuật viên đã lấy hàng:</strong> Kỹ thuật viên đã nhận linh kiện tại kho và bắt đầu quy trình sửa chữa nhạc cụ.
                   </div>
                 )}
 

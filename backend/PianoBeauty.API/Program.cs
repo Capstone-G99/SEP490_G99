@@ -223,6 +223,7 @@ using (var schemaScope = app.Services.CreateScope())
     await InstrumentSellingPriceSchema.EnsureAsync(schemaDb);
     await OutboundOrderWorkflowDataSchema.EnsureAsync(schemaDb);
     await OutboundOrderPaymentSchema.EnsureAsync(schemaDb);
+    await schemaDb.Database.ExecuteSqlRawAsync(SalesContractOriginalPdfSchema.CreateSql);
     var recoveredRepairs = await new DetachedRepairRecovery(schemaDb,
         schemaScope.ServiceProvider.GetRequiredService<PianoBeauty.Application.Common.Interfaces.IRepairPartRepository>())
         .RunAsync();

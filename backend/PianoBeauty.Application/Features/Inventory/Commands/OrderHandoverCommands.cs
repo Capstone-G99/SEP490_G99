@@ -232,7 +232,21 @@ public sealed class FinalizeOrderHandoverCommandHandler : IRequestHandler<Finali
 
         var outbound = await _uow.OutboundOrders.GetByIdAsync(handover.OutboundOrderId.Value, cancellationToken);
         if (outbound == null) return Result<bool>.Failure("Không tìm thấy phiếu xuất kho", 404);
-        if (outbound.Status is "PendingDispatch" or "Dispatched" or "Completed")
+        if (outbound.Status == "PendingDispatch" && outbound.DispatchOrder != null)
+        {
+            // Migrate orders finalized by the former two-step flow. Finalizing
+            // warehouse export now also means the delivery has started.
+            var now = DateTime.UtcNow;
+            outbound.Status = "Dispatched";
+            outbound.UpdatedAt = now;
+            outbound.DispatchOrder.Status = "Delivering";
+            outbound.DispatchOrder.DispatchedAt ??= now;
+            outbound.DispatchOrder.UpdatedAt = now;
+            await _uow.OutboundOrders.UpdateAsync(outbound, cancellationToken);
+            await _uow.SaveChangesAsync(cancellationToken);
+            return Result<bool>.Success(true);
+        }
+        if (outbound.Status is "Dispatched" or "Completed")
             return Result<bool>.Success(true);
         if (outbound.Status is not ("Assigned" or "Picking" or "Inspected"))
             return Result<bool>.Failure("Phiếu xuất chưa sẵn sàng để chốt", 409);

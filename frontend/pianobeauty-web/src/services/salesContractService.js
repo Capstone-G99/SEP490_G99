@@ -160,7 +160,9 @@ export const salesContractService = {
         source: "server",
       };
     } catch (error) {
-      if (error?.response?.status !== 404) throw error;
+      const status = error?.response?.status;
+      if (status && status !== 404 && status < 500) throw error;
+      console.warn("Could not load original PDF from server; trying browser storage:", error?.message);
     }
 
     // Contracts imported before server-side storage was added can still use

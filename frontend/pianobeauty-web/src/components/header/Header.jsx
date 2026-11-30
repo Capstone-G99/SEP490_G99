@@ -368,7 +368,7 @@ export function Header() {
             type: 'AFTER_SALES_TASK', role, targetUserId: userId,
             title: ownerRequest ? 'Yêu cầu sau bán hàng chờ phân công' : storageTask ? 'Nhiệm vụ cất hàng hoàn sau sửa' : 'Nhiệm vụ sửa tại nhà khách',
             desc: `Đơn ${order.orderCode}: ${ownerRequest ? 'Owner cần phân công người phụ trách.' : storageTask ? 'Chờ KTV sửa xong để xác nhận cất hàng.' : 'Sales đã phân công bạn sửa chữa.'}`,
-            data: { url: onsiteTask ? '/staff/repair-tasks?type=onsite' : storageTask ? '/staff/return-storage' : '/after-sales' } });
+            data: { url: onsiteTask ? '/staff/repair-tasks?type=onsite' : storageTask ? '/staff/return-storage' : '/customer-returns' } });
         }
       };
       const orderRequestKey = (returned, repair) => `${returned?.status || ''}_${repair?.status || ''}`;
@@ -515,7 +515,7 @@ export function Header() {
     if (n.type === 'AFTER_SALES_TASK' || n.type === 'AFTER_SALES_ASSIGNED' || n.type === 'RETURN_ARRIVED' || n.type === 'AFTER_SALES_REPAIR_REQUESTED') {
       notificationService.markAsRead(n.id);
       setShowNotifications(false);
-      navigate(n.data?.url || '/after-sales');
+      navigate(n.data?.url || '/customer-returns');
       return;
     }
     notificationService.markAsRead(n.id);

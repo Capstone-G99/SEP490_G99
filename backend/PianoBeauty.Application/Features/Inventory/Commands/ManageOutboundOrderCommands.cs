@@ -402,11 +402,14 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             if (request.Dto.AccessoryItems is { Count: > 0 })
             {
                 var accessoryPlan = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData).ToList();
+                var updatedAccessoryItems = new HashSet<OutboundAccessoryItemDto>();
                 foreach (var accessoryDto in request.Dto.AccessoryItems)
                 {
-                    var accessoryItem = accessoryPlan.FirstOrDefault(i =>
-                        i.AccessoryId == accessoryDto.OrderHandoverItemId);
+                    var accessoryItem = accessoryPlan.FirstOrDefault(item =>
+                        !updatedAccessoryItems.Contains(item)
+                        && item.AccessoryId == accessoryDto.OrderHandoverItemId);
                     if (accessoryItem == null) continue;
+                    updatedAccessoryItems.Add(accessoryItem);
 
                     var status = accessoryDto.Status?.Trim().ToLowerInvariant();
                     if (status is not ("pass" or "missing")) continue;
@@ -417,9 +420,14 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
 
                     var available = status == "pass" ? accessoryItem.Quantity : accessoryDto.AvailableQuantity!.Value;
                     var marker = $"[OUTBOUND_PICKING:status={status};available={available}]";
-                    accessoryItem.Notes = string.IsNullOrWhiteSpace(accessoryDto.Notes)
-                        ? marker
-                        : $"{marker}\n{accessoryDto.Notes.Trim()}";
+                    var attachment = System.Text.RegularExpressions.Regex.Match(accessoryItem.Notes ?? string.Empty,
+                        @"\[ATTACHED_TO_INSTRUMENT:\d+\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    accessoryItem.Notes = string.Join("\n", new[]
+                    {
+                        marker,
+                        attachment.Success ? attachment.Value : null,
+                        string.IsNullOrWhiteSpace(accessoryDto.Notes) ? null : accessoryDto.Notes.Trim()
+                    }.Where(value => !string.IsNullOrWhiteSpace(value)));
                 }
                 order.WorkflowData = UpdateOutboundOrderCommandHandler.UpsertWorkflowSection(order.WorkflowData, "ACCESSORY_ITEMS",
                     JsonSerializer.Serialize(accessoryPlan, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
@@ -790,10 +798,14 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
 
             if (newStatus == "Completed")
             {
-                order.Status = "PendingDispatch";
+                // The warehouse export confirmation is the single dispatch action.
+                // Delivery tracking starts immediately; the sales dispatch screen
+                // must not require a second "Xuất hàng" confirmation.
+                order.Status = "Dispatched";
                 order.DispatchOrder = new PianoBeauty.Domain.Entities.DispatchOrder
                 {
                     OutboundOrder = order, OutboundOrderId = order.OutboundOrderId,
+                    Status = "Delivering", DispatchedAt = now,
                     CreatedAt = now, UpdatedAt = now
                 };
 

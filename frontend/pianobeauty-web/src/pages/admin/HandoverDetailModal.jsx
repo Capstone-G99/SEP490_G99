@@ -127,10 +127,10 @@ export default function HandoverDetailModal({
   const formatHandoverStatus = (status) => {
     switch (status) {
       case 'PENDING':
-        return <span className="outbound-status assigned">Chờ soạn hàng</span>;
+        return <span className="outbound-status assigned">Chưa soạn hàng</span>;
       case 'WAITING_PICKING':
       case 'OUTBOUND_CREATED':
-        return <span className="outbound-status assigned">Chờ soạn hàng</span>;
+        return <span className="outbound-status assigned">Chưa soạn hàng</span>;
       case 'PICKING':
         return <span className="outbound-status picking">Đang soạn hàng</span>;
       case 'INSPECTED':
@@ -168,7 +168,7 @@ export default function HandoverDetailModal({
     if (String(detail?.status || '').toUpperCase() === 'PICKING') {
       return <span className="sbm-badge sbm-badge-gray">Đang soạn hàng</span>;
     }
-    return <span className="sbm-badge sbm-badge-gray">Chưa kiểm tra</span>;
+    return <span className="sbm-badge sbm-badge-gray">Chưa soạn hàng</span>;
   };
 
   if (!handoverSummary) return null;
@@ -206,12 +206,12 @@ export default function HandoverDetailModal({
       await orderHandoverService.finalize(detail.orderHandoverId);
       const notification = buildOutboundReadyForDispatchNotification({
         outboundOrderId: detail.outboundOrderId, orderCode: detail.outboundOrderCode || detail.handoverCode,
-        status: 'PendingDispatch', updatedAt: new Date().toISOString(),
+        status: 'Dispatched', updatedAt: new Date().toISOString(),
       });
       if (notification) notificationService.add(notification);
-      setDetail((previous) => ({ ...previous, status: 'PENDING_DISPATCH' }));
+      setDetail((previous) => ({ ...previous, status: 'DISPATCHED' }));
       await onUpdated?.();
-      await modal.alert('Đã xuất hàng và tạo đơn chờ giao thành công.', 'Thành công', { variant: 'success' });
+      await modal.alert('Đã xuất hàng và chuyển đơn sang trạng thái đang giao.', 'Thành công', { variant: 'success' });
     } catch (cause) {
       const message = apiErrorMessage(cause, cause?.message || 'Không thể xuất hàng.');
       setError(message);

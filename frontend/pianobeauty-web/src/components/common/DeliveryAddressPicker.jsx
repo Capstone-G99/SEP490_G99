@@ -8,6 +8,7 @@ import './DeliveryAddressPicker.css';
 
 const DEFAULT_CENTER = [10.7769, 106.7009];
 const ADDRESS_SEARCH_DELAY_MS = 220;
+const REVERSE_GEOCODING_TIMEOUT_MS = 10000;
 const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
 const cancelled = error => error?.code === 'ERR_CANCELED' || error?.name === 'AbortError';
@@ -50,13 +51,25 @@ function AddressMapDialog({ address, location, onConfirm, onClose }) {
     const current = ++generation.current;
     requestRef.current?.abort();
     const controller = new AbortController(); requestRef.current = controller;
-    setPoint(next); setDraftAddress(''); setError(''); setBusy(true); placeMarker(next);
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REVERSE_GEOCODING_TIMEOUT_MS);
+    // Keep the address already entered. Reverse geocoding is a convenience
+    // and must not block saving a valid manually entered delivery address.
+    setPoint(next); setError(''); setBusy(true); placeMarker(next);
     try {
       const result = await addressService.reverse(next.latitude, next.longitude, controller.signal);
       if (current === generation.current) setDraftAddress(result.label);
     } catch (cause) {
-      if (current === generation.current && !cancelled(cause)) setError('Chưa lấy được địa chỉ tại ghim. Bạn có thể nhập địa chỉ bên dưới rồi xác nhận.');
-    } finally { if (current === generation.current) setBusy(false); }
+      if (current === generation.current && (timedOut || !cancelled(cause))) {
+        setError('Dịch vụ tìm địa chỉ chưa phản hồi. Hãy nhập địa chỉ ở ô phía trên; tọa độ ghim vẫn được giữ để xác nhận.');
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (current === generation.current) setBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -160,7 +173,7 @@ function AddressMapDialog({ address, location, onConfirm, onClose }) {
     </div>
     <footer className="delivery-map-footer">
       <button type="button" onClick={onClose}>Hủy</button>
-      <button type="button" className="primary" disabled={!ready || busy || !validPoint(point) || !draftAddress.trim()}
+      <button type="button" className="primary" disabled={!ready || !validPoint(point) || !draftAddress.trim()}
         onClick={() => onConfirm({ address: composeDeliveryAddress(draftAddress, addressDetails), latitude: point.latitude, longitude: point.longitude,
           geocodedAddress: draftAddress.trim(), addressDetails: addressDetails.trim() || null })}>Xác nhận địa chỉ</button>
     </footer>

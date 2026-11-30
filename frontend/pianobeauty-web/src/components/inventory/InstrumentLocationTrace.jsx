@@ -65,7 +65,7 @@ export default function InstrumentLocationTrace({ instrument, location, trace, l
       <input type="checkbox" checked={enabled} onChange={event => {
         setQueries({}); setOpenSearch(null);
         onChange?.(event.target.checked ? { enabled: true, outcome: 'pending', steps: [{
-          locationId: location.locationId, locationLabel: traceLocationLabel(location), observation: '',
+          locationId: location.locationId, locationLabel: traceLocationLabel(location), observation: 'instrument',
         }] } : undefined);
       }} />
       Có đàn khác đang để nhầm tại vị trí này
@@ -77,6 +77,7 @@ export default function InstrumentLocationTrace({ instrument, location, trace, l
       {error && <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}><RefreshCw size={14} /> Thử lại</button></p>}
       <ol className="ilt-steps">
         {(trace.steps || []).map((step, index) => {
+          const observation = index === 0 ? 'instrument' : step.observation;
           const query = String(queries[index] || '').toLocaleLowerCase('vi-VN').trim();
           const priorIds = new Set(trace.steps.slice(0, index).map(item => String(item.observedInstrumentId)));
           const options = catalog.filter(item => !priorIds.has(String(item.instrumentId))
@@ -96,13 +97,15 @@ export default function InstrumentLocationTrace({ instrument, location, trace, l
               </div>
             </> : <strong>{index + 1}. {step.locationLabel || 'Vị trí chưa có tên'}</strong>}
             {!readOnly && <>
-                <label htmlFor={`${id}-observation-${index}`}>Thực tế tại vị trí này</label>
-                <select id={`${id}-observation-${index}`} value={step.observation || ''} onChange={event => chooseObservation(index, event.target.value)}>
-                  <option value="">Chọn kết quả kiểm tra</option>
-                  <option value="instrument">Có đàn tại vị trí này</option>
-                  <option value="empty">Ô trống, không có đàn</option>
-                </select>
-                {step.observation === 'instrument' && <>
+                {index > 0 && <>
+                  <label htmlFor={`${id}-observation-${index}`}>Thực tế tại vị trí này</label>
+                  <select id={`${id}-observation-${index}`} value={step.observation || ''} onChange={event => chooseObservation(index, event.target.value)}>
+                    <option value="">Chọn kết quả kiểm tra</option>
+                    <option value="instrument">Có đàn tại vị trí này</option>
+                    <option value="empty">Ô trống, không có đàn</option>
+                  </select>
+                </>}
+                {observation === 'instrument' && <>
                   <div className="ilt-autocomplete">
                     <label className="ilt-search"><Search size={15} aria-hidden="true" />
                       <input type="search" role="combobox" aria-autocomplete="list" aria-expanded={suggestionsOpen}

@@ -46,6 +46,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<DispatchOrder> DispatchOrders => Set<DispatchOrder>();
         public DbSet<OutboundOrderItem> OutboundOrderItems { get; set; } = null!;
         public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
+        public DbSet<SalesContractOriginalPdf> SalesContractOriginalPdfs => Set<SalesContractOriginalPdf>();
         public DbSet<CommercialInvoice> CommercialInvoices => Set<CommercialInvoice>();
         public DbSet<Accessory> Accessories => Set<Accessory>();
         public DbSet<SparePartPurchaseReceipt> SparePartPurchaseReceipts => Set<SparePartPurchaseReceipt>();
@@ -64,6 +65,7 @@ namespace PianoBeauty.Infrastructure.Persistence
             OperationalStateSchema.Configure(modelBuilder);
             InventoryAuditTaskSchema.Configure(modelBuilder);
             WarehouseFloorPlanSchema.Configure(modelBuilder);
+            SalesContractOriginalPdfSchema.Configure(modelBuilder);
 
             modelBuilder.Entity<SalesContract>(entity =>
             {
