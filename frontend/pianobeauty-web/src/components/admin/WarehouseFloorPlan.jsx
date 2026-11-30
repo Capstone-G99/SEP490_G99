@@ -432,6 +432,60 @@ export default function WarehouseFloorPlan({ locations, activeTab, occupancy, on
   const [document,setDocument]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[editing,setEditing]=useState(false);
   const [mapLocations, setMapLocations] = useState([]);
   const [isViewZoomed,setIsViewZoomed]=useState(startAtLocation);
+  const [viewScale,setViewScale]=useState(1);
+  const [isViewDragging,setIsViewDragging]=useState(false);
+  const viewScrollRef=useRef(null);
+  const viewDragRef=useRef(null);
+  const suppressViewClickRef=useRef(false);
+  const handleViewWheel=event=>{
+    event.preventDefault();
+    const container=viewScrollRef.current;
+    if(!container)return;
+    const rect=container.getBoundingClientRect();
+    const pointerX=event.clientX-rect.left,pointerY=event.clientY-rect.top;
+    const ratioX=(container.scrollLeft+pointerX)/Math.max(1,container.scrollWidth);
+    const ratioY=(container.scrollTop+pointerY)/Math.max(1,container.scrollHeight);
+    const factor=event.deltaY<0?1.15:1/1.15;
+    const next=Math.min(4,Math.max(.75,Number((viewScale*factor).toFixed(3))));
+    if(next===viewScale)return;
+    setViewScale(next);
+    requestAnimationFrame(()=>{
+      container.scrollLeft=ratioX*container.scrollWidth-pointerX;
+      container.scrollTop=ratioY*container.scrollHeight-pointerY;
+    });
+  };
+  const handleViewPointerDown=event=>{
+    if(event.button!==0)return;
+    const container=viewScrollRef.current;
+    if(!container)return;
+    viewDragRef.current={pointerId:event.pointerId,x:event.clientX,y:event.clientY,scrollLeft:container.scrollLeft,scrollTop:container.scrollTop,moved:false};
+    container.setPointerCapture?.(event.pointerId);
+  };
+  const handleViewPointerMove=event=>{
+    const drag=viewDragRef.current,container=viewScrollRef.current;
+    if(!drag||!container||drag.pointerId!==event.pointerId)return;
+    const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+    if(!drag.moved&&Math.hypot(dx,dy)<4)return;
+    drag.moved=true;
+    suppressViewClickRef.current=true;
+    setIsViewDragging(true);
+    event.preventDefault();
+    container.scrollLeft=drag.scrollLeft-dx;
+    container.scrollTop=drag.scrollTop-dy;
+  };
+  const finishViewDrag=event=>{
+    const drag=viewDragRef.current,container=viewScrollRef.current;
+    if(!drag||drag.pointerId!==event.pointerId)return;
+    if(container?.hasPointerCapture?.(event.pointerId))container.releasePointerCapture(event.pointerId);
+    viewDragRef.current=null;
+    setIsViewDragging(false);
+    if(drag.moved)setTimeout(()=>{suppressViewClickRef.current=false;},0);
+  };
+  const handleViewClickCapture=event=>{
+    if(!suppressViewClickRef.current)return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const load=async()=>{
     setLoading(true);
     setError('');
@@ -470,14 +524,17 @@ export default function WarehouseFloorPlan({ locations, activeTab, occupancy, on
     {error ? <p className="wfp-error" role="alert">{error} <button type="button" onClick={load}>Thử lại</button></p> : loading ? <p className="wfp-empty" role="status">Đang tải mặt bằng…</p> : <>
       {!document.revision ? <div className="wfp-empty"><Pentagon size={28}/><h3>Chưa cấu hình mặt bằng kho</h3>{!targetLocation && <><p>Mở cấu hình để vẽ đường chia, gắn tag và bố trí dãy theo kho thực tế.</p><button type="button" onClick={()=>setEditing(true)}>Mở khung vẽ trắng</button></>}</div> : <>
         {targetLocation ? <div className="wfp-focus-controls">
-          {marker ? <button type="button" aria-controls="wfp-saved-view" onClick={()=>setIsViewZoomed(value=>!value)}>
+          {marker ? <button type="button" aria-controls="wfp-saved-view" onClick={()=>{setViewScale(1);setIsViewZoomed(value=>!value);}}>
             {isViewZoomed ? <ZoomOut size={16}/> : <ZoomIn size={16}/>} {isViewZoomed ? 'Xem toàn bộ kho' : 'Về vị trí đã ghim'}
           </button> : <p role="status">Vị trí này chưa có trên sơ đồ kho đã lưu.</p>}
         </div> : <div className="wfp-mobile-view-controls">
-          <button type="button" aria-pressed={isViewZoomed} aria-controls="wfp-saved-view" onClick={()=>setIsViewZoomed(value=>!value)}>{isViewZoomed?<ZoomOut size={16}/>:<ZoomIn size={16}/>} {isViewZoomed?'Vừa màn hình':'Phóng to sơ đồ'}</button>
+          <button type="button" aria-pressed={isViewZoomed} aria-controls="wfp-saved-view" onClick={()=>{setViewScale(1);setIsViewZoomed(value=>!value);}}>{isViewZoomed?<ZoomOut size={16}/>:<ZoomIn size={16}/>} {isViewZoomed?'Vừa màn hình':'Phóng to sơ đồ'}</button>
           {isViewZoomed && <span>Vuốt trong sơ đồ để xem các khu vực.</span>}
         </div>}
-        <div id="wfp-saved-view" className={`wfp-view-scroll${!targetLocation && isViewZoomed?' is-zoomed':''}`}><svg className="wfp-view" viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} style={{aspectRatio:`${view.width}/${view.height}`}} role="group" aria-label="Mặt bằng kho đã lưu">
+        <div ref={viewScrollRef} id="wfp-saved-view" className={`wfp-view-scroll${!targetLocation && isViewZoomed?' is-zoomed':''}${isViewDragging?' is-dragging':''}`}
+          onWheel={handleViewWheel} onPointerDown={handleViewPointerDown} onPointerMove={handleViewPointerMove}
+          onPointerUp={finishViewDrag} onPointerCancel={finishViewDrag} onClickCapture={handleViewClickCapture}
+          title="Lăn chuột để thu phóng; giữ chuột trái và kéo để di chuyển sơ đồ"><svg className="wfp-view" viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} style={{aspectRatio:`${view.width}/${view.height}`,width:`${viewScale*100}%`}} role="group" aria-label="Mặt bằng kho đã lưu">
           <defs><pattern id="wfp-view-grid" width={current.gridSize} height={current.gridSize} patternUnits="userSpaceOnUse"><path d={`M ${current.gridSize} 0 L 0 0 0 ${current.gridSize}`} fill="none" stroke="#cbd5e1" strokeWidth=".7"/></pattern></defs>
           <rect width={current.width} height={current.height} fill="white"/>{current.showGrid && <rect width={current.width} height={current.height} fill="url(#wfp-view-grid)" pointerEvents="none"/>}
           <Drawing document={current} activeTab={activeTab} locations={visibleLocations} occupancy={visibleOccupancy} onPick={onSelectRow}/>

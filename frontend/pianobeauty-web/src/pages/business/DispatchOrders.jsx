@@ -2486,58 +2486,32 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
 
   // Parse Direct Return
   const directReturn = useMemo(() => {
-    let res = null;
-    if (order.directReturn) {
-      try {
-        res = typeof order.directReturn === 'string' ? JSON.parse(order.directReturn) : order.directReturn;
-      } catch {
-        res = null;
-      }
+    if (!order.directReturn) return null;
+    try {
+      return typeof order.directReturn === 'string' ? JSON.parse(order.directReturn) : order.directReturn;
+    } catch {
+      return null;
     }
-    if (!res) {
-      const saved = localStorage.getItem(`pb_dispatch_return_${order.dispatchOrderId}`);
-      if (saved) {
-        try { res = JSON.parse(saved); } catch {}
-      }
-    }
-    return res;
   }, [order.directReturn, order.dispatchOrderId]);
-
-  useEffect(() => {
-    if (directReturn) {
-      try {
-        localStorage.setItem(`pb_dispatch_return_${order.dispatchOrderId}`, JSON.stringify(directReturn));
-      } catch {}
-    }
-  }, [directReturn, order.dispatchOrderId]);
 
   // Parse On-Site Repair
   const onSiteRepair = useMemo(() => {
-    let res = null;
-    if (order.onSiteRepair) {
-      try {
-        res = typeof order.onSiteRepair === 'string' ? JSON.parse(order.onSiteRepair) : order.onSiteRepair;
-      } catch {
-        res = null;
-      }
+    if (!order.onSiteRepair) return null;
+    try {
+      return typeof order.onSiteRepair === 'string' ? JSON.parse(order.onSiteRepair) : order.onSiteRepair;
+    } catch {
+      return null;
     }
-    if (!res) {
-      const saved = localStorage.getItem(`pb_dispatch_repair_${order.dispatchOrderId}`);
-      if (saved) {
-        try { res = JSON.parse(saved); } catch {}
-      }
-    }
-    return res;
   }, [order.onSiteRepair, order.dispatchOrderId]);
 
-  // Synchronize local mirror
+  // Workflow state comes exclusively from the backend. Remove legacy browser
+  // mirrors so reused dispatch IDs cannot inherit another order's history.
   useEffect(() => {
-    if (onSiteRepair) {
-      try {
-        localStorage.setItem(`pb_dispatch_repair_${order.dispatchOrderId}`, JSON.stringify(onSiteRepair));
-      } catch {}
-    }
-  }, [onSiteRepair, order.dispatchOrderId]);
+    try {
+      localStorage.removeItem(`pb_dispatch_return_${order.dispatchOrderId}`);
+      localStorage.removeItem(`pb_dispatch_repair_${order.dispatchOrderId}`);
+    } catch {}
+  }, [order.dispatchOrderId]);
 
   // Kiểm tra đơn hàng có đang trong quá trình sửa chữa tận nơi hay không
   const isRepairInProgress = Boolean(

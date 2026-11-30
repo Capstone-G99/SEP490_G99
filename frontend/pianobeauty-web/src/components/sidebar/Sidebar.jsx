@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NavLink, useNavigate, useLocation } from "react-router-dom";
+import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
 import { getCurrentUser, logout } from "../../api/authService";
 import { AUTH_USER_CHANGED_EVENT } from "../../api/authStorage";
 import inventoryAuditService, {
@@ -1099,7 +1099,7 @@ function Sidebar() {
                           const hasChildUncompleted = childUncompletedCount > 0;
 
                           return (
-                            <NavLink
+                            <Link
                               key={child.path}
                               to={child.path}
                               onClick={(e) => {
@@ -1132,7 +1132,7 @@ function Sidebar() {
                                   title={`Có ${childUncompletedCount} nhiệm vụ chưa hoàn thành`}
                                 />
                               )}
-                            </NavLink>
+                            </Link>
                           );
                         })}
                       </div>
