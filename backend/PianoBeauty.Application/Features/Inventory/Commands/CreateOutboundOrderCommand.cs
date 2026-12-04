@@ -37,10 +37,12 @@ public sealed class CreateOutboundOrderCommandHandler
             return Result<OutboundOrderSummaryDto>.Failure("Mã phiếu xuất đã tồn tại", 409);
 
         var ids = request.Dto.InstrumentIds.Distinct().ToArray();
-        var instruments = new List<Instrument>();
+        var instrumentsById = (await _uow.Instruments.GetByIdsAsync(ids, cancellationToken))
+            .ToDictionary(instrument => instrument.InstrumentId);
+        var instruments = new List<Instrument>(ids.Length);
         foreach (var id in ids)
         {
-            var instrument = await _uow.Instruments.GetByIdAsync(id);
+            instrumentsById.TryGetValue(id, out var instrument);
             if (instrument is null) return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
             if (!InventoryLifecycle.CanIssue(instrument))
                 return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để giao nhặt hàng", 409);

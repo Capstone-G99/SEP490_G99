@@ -182,29 +182,85 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 if (lots.Sum(l => (long)l.RemainingQuantity) > part.StockQuantity) return Conflict("Tồn kho linh kiện và tồn theo lô chưa khớp. Vui lòng kiểm tra lại kho.");
                 plan.Add((part, (int)quantity.Value, row, lots));
             }
+            var locIds = plan.SelectMany(p => p.Lots.Select(l => l.LocationId)).Concat(plan.Select(p => p.Part.LocationId))
+                .Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToList();
+            var locMap = locIds.Count == 0
+                ? new Dictionary<long, WarehouseLocation>()
+                : await db.WarehouseLocations.AsNoTracking().Where(l => locIds.Contains(l.LocationId))
+                    .ToDictionaryAsync(l => l.LocationId, ct);
+
             foreach (var (part, quantity, row, lots) in plan)
             {
                 var remaining = quantity; var allocations = new JsonArray(); decimal cost = 0;
+                string? firstContainer = null; string? firstLocationCode = null; string? firstLocationName = null;
                 foreach (var lot in lots)
                 {
                     var take = Math.Min(remaining, lot.RemainingQuantity); if (take == 0) break;
                     lot.RemainingQuantity -= take; lot.Revision++; remaining -= take; cost += take * lot.UnitCost;
-                    allocations.Add(new JsonObject { ["lotId"] = lot.SparePartLotId, ["quantity"] = take, ["unitCost"] = lot.UnitCost, ["locationId"] = lot.LocationId });
+                    var loc = lot.LocationId.HasValue ? locMap.GetValueOrDefault(lot.LocationId.Value) : null;
+                    firstContainer ??= lot.ContainerName;
+                    firstLocationCode ??= loc?.LocationCode;
+                    firstLocationName ??= loc?.LocationName;
+                    allocations.Add(new JsonObject {
+                        ["lotId"] = lot.SparePartLotId, ["quantity"] = take, ["unitCost"] = lot.UnitCost,
+                        ["locationId"] = lot.LocationId, ["containerName"] = lot.ContainerName,
+                        ["locationCode"] = loc?.LocationCode, ["locationName"] = loc?.LocationName
+                    });
                 }
                 if (remaining > 0)
                 {
                     cost += remaining * part.UnitPrice;
-                    allocations.Add(new JsonObject { ["lotId"] = null, ["quantity"] = remaining, ["unitCost"] = part.UnitPrice, ["locationId"] = part.LocationId });
+                    var loc = part.LocationId.HasValue ? locMap.GetValueOrDefault(part.LocationId.Value) : null;
+                    firstLocationCode ??= loc?.LocationCode;
+                    firstLocationName ??= loc?.LocationName;
+                    allocations.Add(new JsonObject {
+                        ["lotId"] = null, ["quantity"] = remaining, ["unitCost"] = part.UnitPrice,
+                        ["locationId"] = part.LocationId, ["containerName"] = (string?)null,
+                        ["locationCode"] = loc?.LocationCode, ["locationName"] = loc?.LocationName
+                    });
                 }
                 var before = part.StockQuantity; part.StockQuantity -= quantity; part.UpdatedAt = DateTime.UtcNow;
                 row["partName"] = part.PartName; row["partCode"] = part.PartCode; row["unitCost"] = cost / quantity;
+                if (!string.IsNullOrWhiteSpace(firstContainer)) row["containerName"] = firstContainer;
+                if (!string.IsNullOrWhiteSpace(firstLocationCode)) row["locationCode"] = firstLocationCode;
+                if (!string.IsNullOrWhiteSpace(firstLocationName)) row["locationName"] = firstLocationName;
                 row["allocations"] = allocations;
                 db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "SparePart", EntityId = part.SparePartId,
                     Action = "OnSiteIssue", BeforeValue = $"stock={before}", AfterValue = $"stock={part.StockQuantity}; quantity={quantity}; dispatch={dispatch.DispatchOrderId}", PerformedBy = actor.UserId!.Value });
             }
+            var history = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "ON_SITE_REPAIR_HISTORY");
+            var previousCount = (history?["requests"] as JsonArray)?.Count ?? 0;
+            var slipCode = $"XK-LK-DSP-{dispatch.OutboundOrderId}" + (previousCount > 0 ? $"-{previousCount + 1}" : "");
             repair["issuedParts"] = parts.DeepClone(); repair["stockIssued"] = true;
             repair["issuedAt"] = DateTime.UtcNow; repair["issuedByUserId"] = actor.UserId!.Value;
-            repair["pickingSlipCode"] = $"XK-LK-DSP-{dispatch.OutboundOrderId}";
+            repair["pickingSlipCode"] = slipCode;
+
+            if (!noParts && plan.Count > 0 && !await db.SparePartNotes.AnyAsync(n => n.Title == slipCode, ct))
+            {
+                var nowNote = DateTime.UtcNow;
+                var note = new SparePartNote
+                {
+                    Title = slipCode,
+                    Description = $"Phiếu xuất linh kiện sửa chữa tận nơi cho đơn {dispatch.OutboundOrder.OrderCode} (DSP-{dispatch.DispatchOrderId})",
+                    Status = "Converted",
+                    CreatedBy = actor.UserId!.Value,
+                    CreatedAt = nowNote,
+                    UpdatedAt = nowNote,
+                };
+                foreach (var (part, quantity, row, _) in plan)
+                {
+                    note.Items.Add(new SparePartNoteItem
+                    {
+                        SparePartId = part.SparePartId,
+                        PartNameSnapshot = part.PartName,
+                        UnitSnapshot = part.Unit,
+                        RecommendedQuantity = quantity,
+                        EstimatedUnitPrice = row["unitCost"]?.GetValue<decimal>() ?? part.UnitPrice,
+                        Note = $"Xuất kho sửa chữa tận nơi {slipCode}"
+                    });
+                }
+                db.SparePartNotes.Add(note);
+            }
         }
         else if (wasIssued)
         {
@@ -423,9 +479,14 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
     private object View(DispatchOrder d, OrderHandover? handover = null, Dictionary<long, decimal>? repairCosts = null) => new
     {
         d.DispatchOrderId, DispatchCode = $"DSP-{d.OutboundOrderId:D6}", d.OutboundOrderId,
-        d.OutboundOrder.OrderCode, OutboundStatus = d.OutboundOrder.Status, d.Status, d.PaymentStatus,
+        d.OutboundOrder.OrderCode,
+        OutboundStatus = d.OutboundOrder.Status,
+        d.Status,
+        d.PaymentStatus,
         PaymentConfirmed = d.PaymentStatus != "Unpaid" || ExtractSection(d.OutboundOrder.WorkflowData, "PAYMENT_CONFIRMED") == "true",
-        d.DepositAmount, d.Revision, d.CreatedAt, d.UpdatedAt, d.DispatchedAt, d.DeliveredAt, d.ReturnedAt,
+        d.DepositAmount, d.Revision, d.CreatedAt, d.UpdatedAt,
+        d.DispatchedAt,
+        d.DeliveredAt, d.ReturnedAt,
         d.ReturnReceivingRecordId, ReturnReceivingCode = d.ReturnReceivingRecord?.ReceivingCode,
         DeliveryInfo = ExtractSection(d.OutboundOrder.WorkflowData, "DELIVERY_INFO"),
         CustomerReceivedAt = DispatchOrderCompletionPolicy.CustomerReceivedAt(d.OutboundOrder.WorkflowData),
@@ -444,6 +505,8 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             SaleStaffName = handover.SaleStaff != null ? (handover.SaleStaff.FullName ?? handover.SaleStaff.Username) : null
         },
         OnSiteRepair = ExtractSection(d.OutboundOrder.WorkflowData, "ON_SITE_REPAIR"),
+        OnSiteRepairHistory = DispatchOrderCompletionPolicy.ReadSection(d.OutboundOrder.WorkflowData, "ON_SITE_REPAIR_HISTORY")?["requests"]?.DeepClone(),
+        WarrantyRequests = DispatchOrderCompletionPolicy.ReadSection(d.OutboundOrder.WorkflowData, "WARRANTY")?["requests"]?.DeepClone(),
         DirectReturn = ExtractSection(d.OutboundOrder.WorkflowData, "DIRECT_RETURN"),
         Accessories = handover?.Items
             .Where(i => i.AccessoryId.HasValue
@@ -455,6 +518,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 AccessoryCode = i.Accessory != null ? i.Accessory.AccessoryCode : $"PK-{i.AccessoryId}",
                 AccessoryName = i.Accessory != null ? i.Accessory.AccessoryName : "Phụ kiện",
                 Unit = i.Accessory != null ? i.Accessory.Unit : "Cái",
+                Notes = i.Notes,
                 ReturnedToStock = i.Notes?.Contains("[CUSTOMER_RETURN_RESTOCKED]", StringComparison.Ordinal) == true
                     || i.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) == true,
                 Quantity = DispatchAccessoryQuantity(i),
@@ -473,6 +537,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             BrandName = i.Instrument.Model.Brand.BrandName, ModelName = i.Instrument.Model.ModelName,
             Condition = i.IssuedCondition ?? i.Instrument.Condition, CurrentCondition = i.Instrument.Condition,
             InstrumentStatus = i.Instrument.Status, i.SalePrice, i.FromLocationId,
+            i.Instrument.WarrantyExpirationDate,
             PurchasePrice = i.Instrument.PurchasePrice,
             PriorRepairCost = repairCosts != null && repairCosts.TryGetValue(i.InstrumentId, out var cost) ? cost : 0m,
             ReturnedToWarehouse = i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) == true,
@@ -486,7 +551,8 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
     [HttpGet]
     public async Task<IActionResult> GetAll(CancellationToken ct)
     {
-        var dispatches = await Query().AsNoTracking().OrderByDescending(d => d.CreatedAt).ToListAsync(ct);
+        var dispatches = await Query().AsNoTracking()
+            .OrderByDescending(d => d.CreatedAt).ToListAsync(ct);
 
         var instrumentIds = dispatches.SelectMany(d => d.OutboundOrder.Items).Select(i => i.InstrumentId).Distinct().ToList();
         var repairCostMap = instrumentIds.ToDictionary(id => id, _ => 0m);
@@ -578,6 +644,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 || (dispatch.Status == "Delivered" && nextStatus == "Returning")
                 || (dispatch.Status == "Returned" && nextStatus == "Returning" && storedReturn?["status"]?.ToString() == "Completed"
                     && storedReturn?["isPartial"]?.ToString() == "true")
+                || (nextStatus == "Delivered" && DispatchOrderCompletionPolicy.CanCompletePartialReturn(dispatch))
                 || (dispatch.Status == "Returning" && nextStatus is "Returned")
                 || (input.CancelReturn && dispatch.Status == "Returning" && nextStatus is "Delivering" or "Delivered")))
             { failure = Conflict("Trạng thái đơn giao hàng không được chuyển theo thứ tự yêu cầu."); return; }
@@ -611,9 +678,9 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 requestedReturn["instrumentIds"] = new JsonArray(selected.Select(id => (JsonNode?)JsonValue.Create(id!.Value)).ToArray());
                 requestedReturn["isPartial"] = selected.Count < shipped.Count;
                 if (requestedReturn["isPartial"]!.GetValue<bool>()) requestedReturn["refund"] = false;
-                // Each returned piano carries one unit of every accessory type.
-                // Accessory sale rows are stored in the OutboundOrder workflow now;
-                // use AccessoryId as the stable row key for the return workflow.
+                // Only return accessories explicitly attached to one of the selected
+                // pianos. Legacy/unlinked accessory rows must never be inferred from
+                // the number of returned pianos.
                 var accessoryPlan = new JsonArray();
                 JsonArray accessoryRows;
                 try
@@ -621,17 +688,28 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                     accessoryRows = JsonNode.Parse(ExtractSection(dispatch.OutboundOrder.WorkflowData, "ACCESSORY_ITEMS") ?? "[]") as JsonArray ?? [];
                 }
                 catch (System.Text.Json.JsonException) { accessoryRows = []; }
+                var selectedInstrumentIds = selected.Where(id => id.HasValue).Select(id => id!.Value).ToHashSet();
+                var attachedAccessoryQuantities = new Dictionary<long, int>();
                 foreach (var row in accessoryRows.OfType<JsonObject>())
                 {
                     var accessoryId = JsonInteger(row["accessoryId"]);
                     var soldQuantity = JsonInteger(row["quantity"]) ?? 0;
-                    var take = Math.Min(selected.Count, Math.Max(0, (int)soldQuantity));
-                    if (!accessoryId.HasValue || take <= 0) continue;
+                    var notes = row["notes"]?.ToString() ?? string.Empty;
+                    var link = System.Text.RegularExpressions.Regex.Match(notes,
+                        @"\[ATTACHED_TO_INSTRUMENT:(\d+)\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (!accessoryId.HasValue || soldQuantity <= 0 || !link.Success
+                        || !long.TryParse(link.Groups[1].Value, out var attachedInstrumentId)
+                        || !selectedInstrumentIds.Contains(attachedInstrumentId)) continue;
+                    attachedAccessoryQuantities[accessoryId.Value] = attachedAccessoryQuantities.GetValueOrDefault(accessoryId.Value)
+                        + checked((int)soldQuantity);
+                }
+                foreach (var (accessoryId, quantity) in attachedAccessoryQuantities)
+                {
                     accessoryPlan.Add(new JsonObject
                     {
-                        ["orderHandoverItemId"] = accessoryId.Value,
-                        ["accessoryId"] = accessoryId.Value,
-                        ["quantity"] = take
+                        ["orderHandoverItemId"] = accessoryId,
+                        ["accessoryId"] = accessoryId,
+                        ["quantity"] = quantity
                     });
                 }
                 requestedReturn["accessoryItems"] = accessoryPlan;
@@ -801,35 +879,68 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 if (repairData["status"]?.ToString() == "Assigned")
                 {
                     if (!new[] { "SALE_STAFF", "SALE" }.Any(User.IsInRole)) { failure = Forbid(); return; }
-                    if (oldRepair?["status"]?.ToString() != "Requested") { failure = Conflict("Chưa có yêu cầu sửa chữa chờ phân công."); return; }
+                    var assigningExisting = oldRepair?["status"]?.ToString() == "Requested";
+                    if (dispatch.Status is not ("Delivering" or "Delivered") || !DispatchOrderCompletionPolicy.CanRequestReturn(order.WorkflowData, DateTime.UtcNow)
+                        || existingReturn?["status"]?.ToString() is "ReturnRequested" or "ArrivedAtWarehouse" or "RepairAssigned"
+                        || !assigningExisting && oldRepair != null && oldRepair["status"]?.ToString() is not ("Cancelled" or "Approved")
+                        || !assigningExisting && oldRepair?["status"]?.ToString() == "Approved" && (oldRepair["repairResult"]?.ToString() == "Unrepairable"
+                            || oldRepair["hasSurplusParts"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) == true
+                                && oldRepair["sparePartsReturned"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) != true))
+                    { failure = Conflict("Đơn đã hết thời hạn 7 ngày hoặc đang có yêu cầu xử lý."); return; }
                     var technicianId = JsonInteger(repairData["staffId"]);
                     var assignedTechnician = await db.Users.Include(u => u.Role).SingleOrDefaultAsync(u => u.UserId == technicianId, ct);
                     if (assignedTechnician?.IsActive != true || assignedTechnician.Role.RoleCode is not ("TECHNICIAN" or "REPAIR_TECHNICIAN"))
                     { failure = BadRequest("Chọn KTV đang hoạt động."); return; }
                     repairData["staffName"] = assignedTechnician.FullName; repairData["assignedAt"] = DateTime.UtcNow;
-                    if (oldRepair["instrumentIds"] is not JsonArray requestIds || repairData["instrumentIds"] is not JsonArray assignedIds
+                    if (assigningExisting && (oldRepair!["instrumentIds"] is not JsonArray requestIds || repairData["instrumentIds"] is not JsonArray assignedIds
                         || !requestIds.Select(n => n!.ToString()).Order().SequenceEqual(assignedIds.Select(n => n!.ToString()).Order()))
-                    { failure = Conflict("Phân công phải giữ nguyên các đàn Sales đã yêu cầu sửa."); return; }
+                    ) { failure = Conflict("Phân công phải giữ nguyên các đàn Sales đã yêu cầu sửa."); return; }
                     if (repairData["instrumentIds"] is not JsonArray selected || selected.Count == 0
                         || selected.Any(n => n is not JsonValue value || !value.TryGetValue<long>(out var instrumentId)
-                            || !issued.Any(i => i.InstrumentId == instrumentId))
+                            || !issued.Any(i => i.InstrumentId == instrumentId && i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) != true))
                         || selected.Select(n => n!.ToString()).Distinct().Count() != selected.Count)
                     { failure = BadRequest("Chọn ít nhất một đàn hợp lệ trong đơn xuất để giao sửa chữa."); return; }
+                    if (assigningExisting)
+                    {
+                        repairData = oldRepair!.DeepClone().AsObject();
+                        repairData["status"] = "Assigned"; repairData["staffId"] = technicianId;
+                        repairData["staffName"] = assignedTechnician.FullName; repairData["assignedAt"] = DateTime.UtcNow;
+                    }
+                    else
+                    {
+                        if (string.IsNullOrWhiteSpace(repairData["issueDescription"]?.ToString())) { failure = BadRequest("Nhập mô tả sự cố."); return; }
+                        repairData = new JsonObject {
+                            ["status"] = "Assigned", ["staffId"] = technicianId, ["staffName"] = assignedTechnician.FullName,
+                            ["assignedAt"] = DateTime.UtcNow, ["requestedAt"] = DateTime.UtcNow, ["requestedByUserId"] = actor.UserId.Value,
+                            ["issueDescription"] = repairData["issueDescription"]?.ToString().Trim(),
+                            ["instrumentIds"] = selected.DeepClone(), ["deadline"] = repairData["deadline"]?.DeepClone(), ["notes"] = repairData["notes"]?.DeepClone()
+                        };
+                    }
                 }
                 else if (repairData["status"]?.ToString() == "Requested")
                 {
                     if (!new[] { "SALE_STAFF", "SALE" }.Any(User.IsInRole)) { failure = Forbid(); return; }
-                    if (dispatch.Status is not ("Delivering" or "Delivered") || DispatchOrderCompletionPolicy.CustomerReceivedAt(order.WorkflowData) == null
+                    if (dispatch.Status is not ("Delivering" or "Delivered") || !DispatchOrderCompletionPolicy.CanRequestReturn(order.WorkflowData, DateTime.UtcNow)
                         || existingReturn?["status"]?.ToString() is "ReturnRequested" or "ArrivedAtWarehouse" or "RepairAssigned"
-                        || oldRepair != null && oldRepair["status"]?.ToString() != "Cancelled")
-                    { failure = Conflict("Đơn chưa được khách nhận hoặc đang có yêu cầu xử lý."); return; }
+                        || oldRepair != null && oldRepair["status"]?.ToString() is not ("Cancelled" or "Approved")
+                        || oldRepair?["status"]?.ToString() == "Approved" && (oldRepair["repairResult"]?.ToString() == "Unrepairable"
+                            || oldRepair["hasSurplusParts"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) == true
+                                && oldRepair["sparePartsReturned"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) != true))
+                    { failure = Conflict("Đơn đã hết thời hạn 7 ngày hoặc đang có yêu cầu xử lý."); return; }
                     if (string.IsNullOrWhiteSpace(repairData["issueDescription"]?.ToString())
                         || repairData["instrumentIds"] is not JsonArray selection || selection.Count == 0
-                        || selection.Any(n => !issued.Any(i => i.InstrumentId == JsonInteger(n)))
+                        || selection.Any(n => !issued.Any(i => i.InstrumentId == JsonInteger(n)
+                            && i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) != true))
                         || selection.Select(n => JsonInteger(n)).Distinct().Count() != selection.Count)
                     { failure = BadRequest("Chọn đàn và nhập mô tả sự cố."); return; }
                     repairData.Remove("staffId"); repairData.Remove("staffName"); repairData.Remove("assignedAt");
                     repairData["requestedAt"] = DateTime.UtcNow; repairData["requestedByUserId"] = actor.UserId.Value;
+                }
+                else if (repairData["status"]?.ToString() == "Approved" && oldRepair?["status"]?.ToString() == "Assigned")
+                {
+                    if (!new[] { "REPAIR_TECHNICIAN", "TECHNICIAN" }.Any(User.IsInRole)
+                        || oldRepair["staffId"]?.ToString() != actor.UserId.Value.ToString())
+                    { failure = Forbid(); return; }
                 }
                 else if (oldRepair?["instrumentIds"] is JsonArray originalSelection)
                 {
@@ -845,9 +956,26 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             var previousOnsite = DispatchOrderCompletionPolicy.ReadSection(order.WorkflowData, "ON_SITE_REPAIR");
             var reviewedOnsite = onSiteRepairUpdate == null ? null
                 : DispatchOrderCompletionPolicy.ReadSection($"[ON_SITE_REPAIR:{onSiteRepairUpdate}:ON_SITE_REPAIR]", "ON_SITE_REPAIR");
+            var technicianStoresFailedOnsiteRepair = input.OnSiteRepair != null
+                && new[] { "REPAIR_TECHNICIAN", "TECHNICIAN" }.Any(User.IsInRole)
+                && previousOnsite?["status"]?.ToString() == "Assigned"
+                && previousOnsite["staffId"]?.ToString() == actor.UserId.Value.ToString()
+                && reviewedOnsite?["status"]?.ToString() == "Approved"
+                && reviewedOnsite["repairResult"]?.ToString() == "Unrepairable";
+            if (technicianStoresFailedOnsiteRepair)
+            {
+                // The assigned technician has the piano physically with them after the
+                // failed on-site repair, so completing their report also receives it.
+                // No separate Owner assignment/approval is required for warehouse storage.
+                nextStatus = "Returned";
+                var technicianLocation = await db.WarehouseLocations.AsNoTracking()
+                    .SingleOrDefaultAsync(location => location.LocationId == input.ReturnLocationId, ct);
+                if (technicianLocation == null || !technicianLocation.IsActive || !IsLiquidationLocation(technicianLocation))
+                { failure = BadRequest("KTV phải chọn vị trí đàn đang hoạt động trong khu thanh lý để cất đàn."); return; }
+            }
             var approvedOnsiteFailure = input.OnSiteRepair != null
-                && new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(User.IsInRole)
-                && previousOnsite?["status"]?.ToString() == "Reported" && previousOnsite["repairResult"]?.ToString() == "Unrepairable"
+                && (technicianStoresFailedOnsiteRepair || new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(User.IsInRole))
+                && previousOnsite?["status"]?.ToString() is "Assigned" or "Reported"
                 && reviewedOnsite?["status"]?.ToString() == "Approved" && reviewedOnsite["repairResult"]?.ToString() == "Unrepairable";
             if (nextStatus == "Returned" && dispatch.Status is "Delivering" or "Returning" && !input.ReceiveIntoLiquidation
                 && !approvedOnsiteFailure && returning.Any(i => InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) == "New"))
@@ -1062,12 +1190,13 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 }
                 dispatch.DispatchedAt = now;
             }
-            if (nextStatus == "Delivered" && dispatch.Status == "Delivering")
+            if (nextStatus == "Delivered" && (dispatch.Status == "Delivering" || DispatchOrderCompletionPolicy.CanCompletePartialReturn(dispatch)))
             {
                 dispatch.DeliveredAt = now; order.DeliveredAt = now;
                 foreach (var item in issued.Where(i => i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) != true))
                 {
                     item.Instrument.Status = InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument.Condition) == "Unrepairable" ? "Scrapped" : "Sold";
+                    item.Instrument.WarrantyExpirationDate = DispatchOrderCompletionPolicy.WarrantyExpirationDate(now);
                     item.Instrument.UpdatedAt = now;
                 }
             }
@@ -1079,7 +1208,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 var isDirectRepairable = directReturnJson?.Contains("\"isRepairable\":true") == true
                     || directReturnJson?.Contains("\"isRepairable\": true") == true;
 
-                var isUnrepairable = input.ReceiveIntoLiquidation || isDirectReturnMismatch
+                var isUnrepairable = input.ReceiveIntoLiquidation || isDirectReturnMismatch || approvedOnsiteFailure
                     || (!isDirectRepairable && (string.Equals(input.ReturnCondition, "Unrepairable", StringComparison.OrdinalIgnoreCase)
                     || input.OnSiteRepair?.Contains("\"status\":\"Unrepairable\"") == true
                     || ExtractSection(order.WorkflowData, "ON_SITE_REPAIR")?.Contains("\"status\":\"Unrepairable\"") == true));
@@ -1200,6 +1329,14 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
                 var repairData = JsonNode.Parse(onSiteRepairUpdate!)!.AsObject();
                 failure = await UpdateOnSiteStockAsync(dispatch, repairData, input.IssueOnSiteParts, ct);
                 if (failure != null) return;
+                var previousRepair = DispatchOrderCompletionPolicy.ReadSection(order.WorkflowData, "ON_SITE_REPAIR");
+                if (repairData["status"]?.ToString() is "Requested" or "Assigned" && previousRepair?["status"]?.ToString() == "Approved")
+                {
+                    var history = DispatchOrderCompletionPolicy.ReadSection(order.WorkflowData, "ON_SITE_REPAIR_HISTORY") ?? new JsonObject { ["requests"] = new JsonArray() };
+                    if (history["requests"] is not JsonArray requests) { failure = Conflict("Lịch sử sửa chữa không hợp lệ."); return; }
+                    requests.Add(previousRepair.DeepClone());
+                    order.WorkflowData = UpsertSection(order.WorkflowData, "ON_SITE_REPAIR_HISTORY", history.ToJsonString());
+                }
                 onSiteRepairUpdate = repairData.ToJsonString();
                 order.WorkflowData = UpsertSection(order.WorkflowData, "ON_SITE_REPAIR", onSiteRepairUpdate!);
             }

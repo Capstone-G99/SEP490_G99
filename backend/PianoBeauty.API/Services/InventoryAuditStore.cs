@@ -13,6 +13,18 @@ public sealed class InventoryAuditStore(PianoBeautyDbContext db)
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    public async Task<T> ReadAsync<T>(Func<InventoryAuditState, Task<T>> action, CancellationToken ct = default)
+    {
+        var stored = await db.InventoryAuditTasks.AsNoTracking().ToListAsync(ct);
+        var state = new InventoryAuditState();
+        foreach (var row in stored)
+        {
+            state.Tasks.Add(JsonNode.Parse(row.TaskJson)!.AsObject());
+            state.Reports.AddRange(JsonSerializer.Deserialize<List<JsonObject>>(row.ReportsJson, Json) ?? []);
+        }
+        return await action(state);
+    }
+
     public async Task<T> Access<T>(Func<InventoryAuditState, Task<T>> action, bool save = false)
     {
         await Gate.WaitAsync();

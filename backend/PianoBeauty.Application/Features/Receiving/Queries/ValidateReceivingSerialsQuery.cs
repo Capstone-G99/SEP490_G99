@@ -90,11 +90,14 @@ public class ValidateReceivingSerialsQueryHandler
 
         // 3. Kiểm tra từng số serial xem đã tồn tại trong database chưa
         var distinctSerials = cleanSerials.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var existingInventorySerials = await _uow.Instruments.FindExistingSerialNumbersAsync(
+            distinctSerials, cancellationToken: cancellationToken);
+        var existingReceivingSerials = await _uow.ReceivingInstruments.FindExistingSerialNumbersAsync(
+            distinctSerials, excludeInstrumentIds, cancellationToken);
         foreach (var serial in distinctSerials)
         {
             // Kiểm tra trong bảng Instruments (kho đàn)
-            var existsInInstruments = await _uow.Instruments.ExistsBySerialNumberAsync(
-                serial, null, cancellationToken);
+            var existsInInstruments = existingInventorySerials.Contains(serial);
 
             if (existsInInstruments)
             {
@@ -104,8 +107,7 @@ public class ValidateReceivingSerialsQueryHandler
             }
 
             // Kiểm tra trong bảng ReceivingInstruments (các phiếu nhập kho)
-            var existsInReceiving = await _uow.ReceivingInstruments.ExistsSerialAsync(
-                serial, excludeInstrumentIds, cancellationToken);
+            var existsInReceiving = existingReceivingSerials.Contains(serial);
 
             if (existsInReceiving)
             {

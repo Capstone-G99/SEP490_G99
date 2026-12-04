@@ -78,6 +78,19 @@ public sealed class PermissionsController : ControllerBase
             : StatusCode(result.StatusCode, Error(result.Error, "PERMISSION_ERROR"));
     }
 
+    [HttpPatch("groups/{groupCode}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> AssignGroup(
+        string groupCode,
+        [FromBody] AssignPermissionGroupDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new AssignPermissionGroupCommand(groupCode, dto), cancellationToken);
+        return result.IsSuccess
+            ? NoContent()
+            : StatusCode(result.StatusCode, Error(result.Error, "PERMISSION_GROUP_ERROR"));
+    }
+
     private static object Error(string? message, string code)
     {
         return new { error = new { code, message } };

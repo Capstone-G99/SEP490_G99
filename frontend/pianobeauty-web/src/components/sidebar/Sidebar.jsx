@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NavLink, useNavigate, useLocation } from "react-router-dom";
+import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
 import { getCurrentUser, logout } from "../../api/authService";
+import { AUTH_USER_CHANGED_EVENT } from "../../api/authStorage";
 import inventoryAuditService, {
   isAuditTaskAssignedToUser,
 } from "../../api/inventoryAuditService";
@@ -29,6 +30,7 @@ import {
   Truck,
   Building2,
   ArrowLeftRight,
+  ShieldCheck,
 } from "lucide-react";
 
 import "./Sidebar.css";
@@ -41,6 +43,7 @@ const ownerSupplierBatchChildren = [
   },
   { label: "Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
   { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
+  { label: "Xử lý sau bán hàng", path: "/after-sales" },
 ];
 
 const warehouseStaffSupplierBatchChildren = [
@@ -82,7 +85,6 @@ const taskOutboundOrderChildren = [
 
 const ownerRepairChildren = [
   { label: "Quản lý đơn sửa chữa", path: "/repair" },
-  { label: "Xử lý sau bán hàng", path: "/after-sales" },
 ];
 
 const technicianRepairChildren = [
@@ -99,6 +101,8 @@ const staffInventoryAuditChildren = [
 
 const userManagementChildren = [
   { label: "Danh sách người dùng", path: "/personnel-management" },
+  { label: "Vai trò và phân quyền", path: "/role-permissions", icon: ShieldCheck },
+  { label: "Quyền trong nhóm", path: "/permission-groups", icon: ShieldCheck },
   { label: "Yêu cầu đặt lại mật khẩu", path: "/password-reset-requests" },
 ];
 
@@ -114,6 +118,20 @@ const adminUserManagementItem = {
   defaultPath: "/personnel-management",
   icon: Users,
   children: userManagementChildren,
+};
+
+const adminInboundManagementItem = {
+  label: "Quản lý nhập hàng",
+  path: "/supplier-batch-management",
+  defaultPath: "/supplier-batch-management?tab=contracts",
+  icon: Package,
+  children: [
+    {
+      label: "Sales Contract",
+      path: "/supplier-batch-management?tab=contracts",
+      requiredPermission: "sales-contract.read",
+    },
+  ],
 };
 
 const ownerWarehouseManagementItem = {
@@ -176,7 +194,7 @@ const menuByRole = {
   ],
 
   // Admin quản trị hệ thống: Quản lý người dùng DÀNH CHO ADMIN
-  ADMIN: [adminUserManagementItem],
+  ADMIN: [adminUserManagementItem, adminInboundManagementItem],
 
   // Manager quản lý nghiệp vụ kho: KHÔNG có quyền truy cập các danh mục quản lý của Owner/Admin
   MANAGER: [arrangementManagementItem],
@@ -240,9 +258,19 @@ menuByRole.SALE_STAFF = [
 function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
-  const user = getCurrentUser();
+  const [user, setUser] = useState(() => getCurrentUser());
   const role = (user?.roleCode || user?.role || "").trim().toUpperCase();
   const isStaff = ["STAFF", "WAREHOUSE_STAFF"].includes(role);
+
+  useEffect(() => {
+    const syncUser = event => setUser(event.type === AUTH_USER_CHANGED_EVENT ? event.detail : getCurrentUser());
+    window.addEventListener(AUTH_USER_CHANGED_EVENT, syncUser);
+    window.addEventListener("storage", syncUser);
+    return () => {
+      window.removeEventListener(AUTH_USER_CHANGED_EVENT, syncUser);
+      window.removeEventListener("storage", syncUser);
+    };
+  }, []);
 
   const [isCollapsed, setIsCollapsed] = useState(() => {
     if (typeof window !== "undefined" && window.innerWidth <= 768) return true;
@@ -502,7 +530,9 @@ function Sidebar() {
       "pb_notification_updated",
       checkUncompletedRepairTasks,
     );
-    const intervalId = setInterval(checkUncompletedRepairTasks, 30000);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== "hidden") checkUncompletedRepairTasks();
+    }, 120000);
 
     return () => {
       isMounted = false;
@@ -517,7 +547,7 @@ function Sidebar() {
       );
       clearInterval(intervalId);
     };
-  }, [location.pathname]);
+  }, []);
 
   // Đếm nhiệm vụ xuất kho & bàn giao chưa hoàn thành
   const [uncompletedOutboundCount, setUncompletedOutboundCount] = useState(0);
@@ -640,7 +670,9 @@ function Sidebar() {
       "pb_notification_updated",
       checkUncompletedOutbound,
     );
-    const intervalId = setInterval(checkUncompletedOutbound, 30000);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== "hidden") checkUncompletedOutbound();
+    }, 120000);
 
     return () => {
       isMounted = false;
@@ -655,7 +687,7 @@ function Sidebar() {
       );
       clearInterval(intervalId);
     };
-  }, [location.pathname]);
+  }, []);
 
   // Đếm nhiệm vụ nhập kho chưa hoàn thành
   const [uncompletedReceivingCount, setUncompletedReceivingCount] = useState(0);
@@ -708,7 +740,9 @@ function Sidebar() {
       "pb_notification_updated",
       checkUncompletedReceiving,
     );
-    const intervalId = setInterval(checkUncompletedReceiving, 30000);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== "hidden") checkUncompletedReceiving();
+    }, 120000);
 
     return () => {
       isMounted = false;
@@ -723,7 +757,7 @@ function Sidebar() {
       );
       clearInterval(intervalId);
     };
-  }, [location.pathname]);
+  }, []);
 
   // Đếm yêu cầu admin chưa hoàn thành
   const [uncompletedAdminCount, setUncompletedAdminCount] = useState(0);
@@ -765,7 +799,9 @@ function Sidebar() {
     window.addEventListener("storage", checkAdminTasks);
     window.addEventListener("password-reset-updated", checkAdminTasks);
     window.addEventListener("pb_notification_updated", checkAdminTasks);
-    const intervalId = setInterval(checkAdminTasks, 30000);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== "hidden") checkAdminTasks();
+    }, 120000);
 
     return () => {
       isMounted = false;
@@ -774,7 +810,7 @@ function Sidebar() {
       window.removeEventListener("pb_notification_updated", checkAdminTasks);
       clearInterval(intervalId);
     };
-  }, [location.pathname]);
+  }, []);
 
   useEffect(() => {
     const updateTransferCount = () => {
@@ -863,7 +899,16 @@ function Sidebar() {
   // Menu dành cho user hiện tại
 
   // Nếu role không hợp lệ thì không hiển thị menu
-  const menuItems = menuByRole[role] || [];
+  const grantedPermissions = new Set(user?.permissions || []);
+  const filterMenuByPermissions = (items) => items.flatMap((item) => {
+    if (item.requiredPermission && !grantedPermissions.has(item.requiredPermission)) return [];
+    if (!item.children?.length) return [item];
+    const children = item.children.filter(
+      (child) => !child.requiredPermission || grantedPermissions.has(child.requiredPermission),
+    );
+    return children.length ? [{ ...item, children }] : [];
+  });
+  const menuItems = filterMenuByPermissions(menuByRole[role] || []);
 
   const handleLogout = () => {
     logout();
@@ -921,10 +966,13 @@ function Sidebar() {
                       className={`sidebar-link sidebar-parent-link ${isParentActive ? "active" : ""}`}
                       onClick={() => {
                         if (item.path === "/supplier-batch-management") {
+                          const nextOpen = !isOpen;
                           setExpandedSubmenus((prev) => ({
                             ...prev,
-                            [item.path]: true,
+                            [item.path]: nextOpen,
                           }));
+                          if (!nextOpen || isParentActive) return;
+
                           if (typeof window !== "undefined") {
                             window.dispatchEvent(
                               new CustomEvent("sbm-tab-switch", {
@@ -1053,7 +1101,7 @@ function Sidebar() {
                           const hasChildUncompleted = childUncompletedCount > 0;
 
                           return (
-                            <NavLink
+                            <Link
                               key={child.path}
                               to={child.path}
                               onClick={(e) => {
@@ -1086,7 +1134,7 @@ function Sidebar() {
                                   title={`Có ${childUncompletedCount} nhiệm vụ chưa hoàn thành`}
                                 />
                               )}
-                            </NavLink>
+                            </Link>
                           );
                         })}
                       </div>

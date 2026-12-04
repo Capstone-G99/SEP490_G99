@@ -1,4 +1,5 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
+import { UnifiedTableLoading } from '../../components/common/UnifiedLoading';
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Package,
@@ -529,12 +530,7 @@ export default function AccessoryManagement() {
                 </thead>
                 <tbody role="rowgroup">
                   {loading ? (
-                    <tr role="row" className="am-state-row">
-                      <td role="cell" colSpan={8} className="am-empty-state">
-                        <RefreshCw size={24} className="spm-spin am-empty-icon" />
-                        <div role="status">Đang tải dữ liệu phụ kiện kho...</div>
-                      </td>
-                    </tr>
+                    <UnifiedTableLoading colSpan={8} message="Đang tải dữ liệu phụ kiện kho..." />
                   ) : pagedItems.length === 0 ? (
                     <tr role="row" className="am-state-row">
                       <td role="cell" colSpan={8} className="am-empty-state">

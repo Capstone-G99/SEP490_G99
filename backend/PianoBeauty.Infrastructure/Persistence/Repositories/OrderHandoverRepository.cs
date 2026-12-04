@@ -18,11 +18,20 @@ public sealed class OrderHandoverRepository(PianoBeautyDbContext context) : IOrd
 
     private async Task<OrderHandover> ProjectAsync(OutboundOrder order, CancellationToken ct)
     {
-        var delivery = OrderHandoverDeliveryInfo.Read(order.WorkflowData);
         var accessoryPlan = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData);
         var ids = accessoryPlan.Select(item => item.AccessoryId).Distinct().ToList();
-        var accessories = await context.Accessories.AsNoTracking().Where(item => ids.Contains(item.AccessoryId))
-            .ToDictionaryAsync(item => item.AccessoryId, ct);
+        var accessories = ids.Count == 0
+            ? new Dictionary<long, Accessory>()
+            : await context.Accessories.AsNoTracking().Where(item => ids.Contains(item.AccessoryId))
+                .ToDictionaryAsync(item => item.AccessoryId, ct);
+        return Project(order, accessories, accessoryPlan);
+    }
+
+    private static OrderHandover Project(OutboundOrder order, IReadOnlyDictionary<long, Accessory> accessories,
+        IReadOnlyList<OutboundAccessoryItemDto>? accessoryPlan = null)
+    {
+        var delivery = OrderHandoverDeliveryInfo.Read(order.WorkflowData);
+        accessoryPlan ??= GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData);
         var result = new OrderHandover
         {
             OrderHandoverId = order.OutboundOrderId, HandoverCode = order.OrderCode,
@@ -65,8 +74,15 @@ public sealed class OrderHandoverRepository(PianoBeautyDbContext context) : IOrd
                 || order.Creator.Username.ToLower().Contains(term));
         }
         var orders = await query.OrderByDescending(order => order.CreatedAt).ToListAsync(cancellationToken);
-        var result = new List<OrderHandover>();
-        foreach (var order in orders) result.Add(await ProjectAsync(order, cancellationToken));
+        var plans = orders.Select(order => GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData)).ToList();
+        var allAccessoryIds = plans.SelectMany(plan => plan.Select(item => item.AccessoryId)).Distinct().ToList();
+        var accessories = allAccessoryIds.Count == 0
+            ? new Dictionary<long, Accessory>()
+            : await context.Accessories.AsNoTracking().Where(item => allAccessoryIds.Contains(item.AccessoryId))
+                .ToDictionaryAsync(item => item.AccessoryId, cancellationToken);
+        var result = new List<OrderHandover>(orders.Count);
+        for (var i = 0; i < orders.Count; i++)
+            result.Add(Project(orders[i], accessories, plans[i]));
         if (!string.IsNullOrWhiteSpace(status))
         {
             var requested = status.Trim().ToUpperInvariant();

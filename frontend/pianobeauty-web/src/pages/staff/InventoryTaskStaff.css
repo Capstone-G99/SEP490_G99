@@ -786,6 +786,51 @@
   background: #ffffff;
 }
 
+.inventory-workspace-search {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px 0 13px;
+  border: 1px solid var(--stocktake-border);
+  border-radius: 10px;
+  background: #ffffff;
+  color: #64748b;
+}
+
+.inventory-workspace-search input {
+  min-width: 0;
+  flex: 1;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13px;
+}
+
+.inventory-workspace-search input::-webkit-search-cancel-button {
+  display: none;
+  appearance: none;
+}
+
+.inventory-workspace-search button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #64748b;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.inventory-workspace-search button:hover { background: #f1f5f9; color: #334155; }
+
 .staff-section-heading {
   display: flex;
   flex-wrap: wrap;
@@ -857,6 +902,13 @@
 .stocktake-staff select:focus-visible,
 .stocktake-staff input:focus-visible,
 .stocktake-staff textarea:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+.stocktake-staff .inventory-workspace-search input:focus,
+.stocktake-staff .inventory-workspace-search input:focus-visible {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
 
 @media (max-width: 1200px) {
   .stocktake-staff .staff-workspace-layout { grid-template-columns: minmax(0, 1fr); }

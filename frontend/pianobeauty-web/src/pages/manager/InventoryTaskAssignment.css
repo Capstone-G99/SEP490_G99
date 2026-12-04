@@ -489,20 +489,29 @@
 }
 
 /* BADGES */
-.audit-badge {
-  display: inline-block;
+.stocktake-manager .audit-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 4px 10px;
   border-radius: 20px;
   font-size: 11.5px;
   font-weight: 700;
   white-space: nowrap;
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
 }
 
-.badge-pending { background: #f1f5f9; color: #475569; }
-.badge-progress { background: #eff6ff; color: #2563eb; }
-.badge-submitted { background: #fff7ed; color: #ea580c; border: 1px solid #fed7aa; }
-.badge-approved { background: #ecfdf5; color: #059669; }
-.badge-rejected { background: #fef2f2; color: #dc2626; }
+.stocktake-manager .audit-badge.badge-pending { background-color: #f1f5f9; color: #475569; border-color: #cbd5e1; }
+.stocktake-manager .audit-badge.badge-progress { background-color: #dbeafe; color: #1d4ed8; border-color: #93c5fd; }
+.stocktake-manager .audit-badge.badge-submitted { background-color: #ffedd5; color: #c2410c; border-color: #fdba74; }
+.stocktake-manager .audit-badge.badge-approved { background-color: #dcfce7; color: #047857; border-color: #86efac; }
+.stocktake-manager .audit-badge.badge-rejected {
+  background-color: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
 
 .findings-badges {
   display: flex;
@@ -523,6 +532,7 @@
 .badge-damaged { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
 .badge-lost { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 .badge-matched { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+.stocktake-manager .finding-badge.finding-pending { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
 
 .row-actions {
   display: flex;

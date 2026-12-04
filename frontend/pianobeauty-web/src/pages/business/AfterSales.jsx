@@ -1,9 +1,10 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useEffect, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
+import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowLeft, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
 import BusinessLayout from './BusinessLayout';
 import MobileSelect from '../../components/common/MobileSelect';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import { currentRole, useBusinessLoad } from './businessHooks';
 import { businessGet, businessPost, businessDate } from '../../api/businessService';
 import userService from '../../api/userService';
@@ -213,6 +214,12 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     { label: 'Chờ cất hàng', value: orders.filter(order => requestsFor(order).some(row => getStage(row.request, row.type) === 'storage')).length, filter: 'storage', icon: PackageCheck, tone: 'green' },
   ];
   const content = <>
+    {selectedOrderId && !embedded && <Link
+      className="after-sales-back-link"
+      to={staff ? '/outbound-orders?tab=tasks' : '/after-sales'}
+    >
+      <ArrowLeft size={17} aria-hidden="true" /> Quay lại trang danh sách
+    </Link>}
     <div className="after-sales-intro"><span className="after-sales-eyebrow">QUẢN LÝ SAU BÁN HÀNG</span>
       <p>{staff ? 'Theo dõi kết quả sửa chữa và xác nhận vị trí cất cho các đơn hàng hoàn được giao.' : 'Tiếp nhận yêu cầu, phân công người phụ trách và theo dõi kết quả xử lý tập trung.'}</p>
     </div>
@@ -235,7 +242,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
           options={[{ value: '', label: 'Tất cả người phụ trách' }, ...peopleOptions.map(person => ({ value: String(person.id), label: person.name }))]} />
       </div>
       <div className="after-sales-results" role="status" aria-live="polite">Hiển thị <strong>{filteredOrders.length}</strong> / {orders.length} đơn{selectedOrderId && <span> · Đang xem đơn được chọn</span>}
-        {selectedOrderId && !embedded && <Link to={staff ? '/staff/return-storage' : '/after-sales'}>{staff ? 'Xem tất cả nhiệm vụ' : 'Xem tất cả đơn'} <ArrowRight size={12} /></Link>}
+        {selectedOrderId && !embedded && <Link to={staff ? '/staff/return-storage' : '/customer-returns'}>{staff ? 'Xem tất cả nhiệm vụ' : 'Xem tất cả đơn'} <ArrowRight size={12} /></Link>}
       </div>
     </div>}
     {!owner && !staff ? <p>Bạn không có quyền truy cập màn hình này.</p> : <div className="after-sales-list">
@@ -342,7 +349,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     return <section className="after-sales-embedded" aria-label={title}>
       <div className="after-sales-heading"><h2>{title}</h2><button type="button" onClick={state.load} disabled={state.busy}>Làm mới</button></div>
       {state.error && <p role="alert" className="business-error">{state.error}</p>}
-      {state.busy && <p role="status">Đang tải nhiệm vụ…</p>}
+      {state.busy && <UnifiedLoading compact message="Đang tải nhiệm vụ..." />}
       <fieldset disabled={state.busy} className="business-body">{content}</fieldset>
     </section>;
   }

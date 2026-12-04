@@ -15,18 +15,12 @@ public sealed class ReceivingQuantityEntryConfiguration : IEntityTypeConfigurati
         builder.ToTable(t => t.HasCheckConstraint("CK_ReceivingQuantityEntries_Quantity", "Quantity > 0"));
 
         builder.HasIndex(e => e.ReceivingRecordId);
-        builder.HasIndex(e => e.BatchItemId);
         builder.HasIndex(e => e.LocationId);
-        builder.HasIndex(e => new { e.ReceivingRecordId, e.BatchItemId });
 
         builder.HasOne(e => e.ReceivingRecord)
             .WithMany(r => r.QuantityEntries)
             .HasForeignKey(e => e.ReceivingRecordId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.HasOne(e => e.BatchItem)
-            .WithMany()
-            .HasForeignKey(e => e.BatchItemId)
-            .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(e => e.InstrumentType)
             .WithMany()
             .HasForeignKey(e => e.InstrumentTypeId)

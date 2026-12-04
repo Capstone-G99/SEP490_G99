@@ -1,6 +1,7 @@
 import RepairReviewWarning from "../business/RepairReviewWarning";
 import RepairHistoryModal from "../../components/repairs/RepairHistoryModal";
 import RepairDeadlinePanel from "../../components/repairs/RepairDeadlinePanel";
+import UnifiedLoading from "../../components/common/UnifiedLoading";
 import { useRepairClock } from "../../utils/repairDeadline";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -125,6 +126,7 @@ export default function RepairDetail() {
   const [repairMaterials, setRepairMaterials] = useState([]);
   const [pickingSlip, setPickingSlip] = useState(null);
   const [selectedRoundFilter, setSelectedRoundFilter] = useState('ALL');
+  const [isReportSectionCollapsed, setIsReportSectionCollapsed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -397,13 +399,36 @@ export default function RepairDetail() {
 
   const inspectionRequestHistory = useMemo(() => {
     const notes = cleanOrderNotes || "";
-    const firstSystemMarker = notes.search(/\[(?:KẾT LUẬN KIỂM ĐỊNH|Owner từ chối|Owner đã duyệt|Lý do hủy đơn|Hủy khi|Hủy đơn)/i);
+    const firstSystemMarker = notes.search(/\[(?:KẾT LUẬN KIỂM ĐỊNH|Owner từ chối|Owner đã duyệt|Yêu cầu sửa lại|Lý do hủy đơn|Hủy khi|Hủy đơn)/i);
     const initialRequest = (firstSystemMarker >= 0 ? notes.slice(0, firstSystemMarker) : notes).trim();
     const rejectionReasons = [...notes.matchAll(/\[Owner từ chối báo cáo không thể sửa\]:\s*([^\r\n]+)/gi)]
       .map((match) => match[1]?.trim())
       .filter(Boolean);
-    return { initialRequest, rejectionReasons };
+    const followUpRequests = [...notes.matchAll(/\[(?:Owner từ chối báo cáo không thể sửa|Yêu cầu sửa lại)\]:\s*([^\r\n]+)/gi)]
+      .map((match) => match[1]?.trim())
+      .filter(Boolean);
+    return { initialRequest, rejectionReasons, followUpRequests };
   }, [cleanOrderNotes]);
+
+  const getInspectionRequestForDetail = (detail, index) => {
+    const requestFromHistory = index === 0
+      ? inspectionRequestHistory.initialRequest
+      : inspectionRequestHistory.followUpRequests[index - 1];
+    if (requestFromHistory) return requestFromHistory;
+
+    const storedNote = String(detail?.notes || "").trim();
+    const isGeneratedTechnicianNote = /^(?:Kết luận kiểm định|Báo cáo kiểm định)/i.test(storedNote);
+    if (storedNote && !isGeneratedTechnicianNote) {
+      // Dữ liệu cũ có thể chứa thêm yêu cầu của Owner dành cho đợt kế tiếp.
+      // Phần đứng trước marker mới thực sự thuộc về đợt đang hiển thị.
+      const ownRoundRequest = storedNote
+        .split(/\s*\[Owner từ chối(?: báo cáo không thể sửa)?(?:\s*-\s*Yêu cầu kiểm định lại)?\]\s*:/i)[0]
+        .trim();
+      if (ownRoundRequest) return ownRoundRequest;
+    }
+
+    return "";
+  };
 
   const activeParts = useMemo(() => {
     if (!activeDetail) return parts;
@@ -1260,7 +1285,7 @@ export default function RepairDetail() {
             <ArrowLeft size={17} /> Quay lại
           </button>
 
-          {loading && <div className="repair-detail-state">Đang tải chi tiết sửa chữa...</div>}
+          {loading && <UnifiedLoading message="Đang tải chi tiết sửa chữa..." />}
           {error && <div className="repair-detail-state repair-detail-state-error" role="alert">{error}</div>}
 
 
@@ -1426,13 +1451,26 @@ export default function RepairDetail() {
               <section className="repair-detail-section repair-report-section" id="repair-reports" aria-labelledby="repair-reports-title">
                 <div className="repair-section-heading">
                   <div><span className="repair-section-number">01</span><div><h2 id="repair-reports-title">Báo cáo &amp; hạng mục sửa chữa</h2><p>Nội dung kiểm định, đề xuất bổ sung và kết quả xử lý theo từng đợt.</p></div></div>
-                  <span>{order.details?.length || 0} hạng mục</span>
+                  <div className="repair-section-heading-actions">
+                    <span className="repair-section-count">{order.details?.length || 0} hạng mục</span>
+                    <button
+                      type="button"
+                      className="repair-section-collapse-btn"
+                      aria-expanded={!isReportSectionCollapsed}
+                      aria-controls="repair-reports-content"
+                      aria-label={isReportSectionCollapsed ? "Mở rộng báo cáo" : "Thu gọn báo cáo"}
+                      title={isReportSectionCollapsed ? "Mở rộng" : "Thu gọn"}
+                      onClick={() => setIsReportSectionCollapsed(current => !current)}
+                    >
+                      <ChevronDown className={isReportSectionCollapsed ? "" : "is-expanded"} size={15} />
+                    </button>
+                  </div>
                 </div>
 
-                {!order.details?.length ? (
+                {!isReportSectionCollapsed && (!order.details?.length ? (
                   <div className="repair-empty-state">Chưa có hạng mục sửa chữa nào được cập nhật.</div>
                 ) : (
-                  <div className="repair-work-list">
+                  <div className="repair-work-list" id="repair-reports-content">
                     {order.details.map((detail, index) => {
                       const detailParts = partsByDetail[String(detail.repairDetailId)] || [];
                       const isActiveDetail = activeDetail && detail.repairDetailId === activeDetail.repairDetailId;
@@ -1448,9 +1486,7 @@ export default function RepairDetail() {
                         || (!isActiveDetail && detail.status === 'PENDING')
                         || (isActiveDetail && order.status === 'PENDING_REVIEW')
                         || (isLatestReport && order.status === 'UNREPAIRABLE');
-                      const requestNote = index === 0
-                        ? (inspectionRequestHistory.initialRequest || detail.notes || '')
-                        : (inspectionRequestHistory.rejectionReasons[index - 1] || order.details[index - 1]?.notes || '');
+                      const requestNote = getInspectionRequestForDetail(detail, index);
                       const materialsIssued = detail.status === 'APPROVED' && (
                         repairMaterials.some(material => Number(material.repairDetailId) === Number(detail.repairDetailId))
                         || (isLatestReport && order.isMaterialsIssued && detailParts.some(part => part.sparePartId != null))
@@ -1463,7 +1499,7 @@ export default function RepairDetail() {
                           : materialsIssued ? 'Đã xuất LK' : (STATUS_LABELS[reportStatus] || reportStatus);
                       return (
                         <article className={`repair-work-card ${isLatestReport ? 'is-latest' : 'is-historical'}`} key={detail.repairDetailId}>
-                          <div className="repair-work-index">{index + 1}</div>
+                          <div className="repair-work-index">Đợt {index + 1}</div>
                           <div className="repair-work-content">
                             <div className="repair-work-header">
                               <div>
@@ -1483,18 +1519,25 @@ export default function RepairDetail() {
                                     ✓ Lần trước
                                   </span>
                                 )}
-                                <h3>{detail.description}</h3>
+                                <div className="repair-work-report-time">
+                                  <CalendarDays size={13} aria-hidden="true" />
+                                  <span>Thời gian báo cáo: {formatDate(detail.createdAt || detail.updatedAt)}</span>
+                                </div>
                               </div>
                               <span className={`repair-work-status repair-work-status-${materialsIssued && !alreadyInspected ? 'issued' : reportStatus?.toLowerCase()}`}>
                                 {displayedDetailStatus}
                               </span>
                             </div>
                             {requestNote && (
-                              <div className="repair-work-note">
-                                <strong>Yêu cầu kiểm định / Ghi chú ban đầu:</strong> {requestNote}
+                              <div className="repair-report-message repair-report-message-owner">
+                                <strong>{index === 0 ? "Yêu cầu kiểm định ban đầu" : "Yêu cầu sửa lại của Owner"}</strong>
+                                <p>{requestNote}</p>
                               </div>
                             )}
-                            {detail.notes && detail.notes !== requestNote && <p className="repair-work-note">{detail.notes}</p>}
+                            <div className="repair-report-message repair-report-message-technician">
+                              <strong>Báo cáo của KTV</strong>
+                              <p>{detail.description || "Chưa có nội dung báo cáo."}</p>
+                            </div>
                             <div className="repair-work-parts">
                               <strong><Package size={15} /> Phụ tùng sử dụng ({detailParts.length})</strong>
                               {detailParts.length ? detailParts.map((part) => {
@@ -1504,16 +1547,11 @@ export default function RepairDetail() {
                                 const partTotal = matchingLines.length > 0
                                   ? matchingLines.reduce((s, l) => s + Number(l.totalCost || 0), 0)
                                   : Number(part.totalCost) || 0;
-                                const activeLines = matchingLines.filter(l => Number(l.quantity) > 0);
-                                const totalReturned = matchingLines.reduce((s, l) => s + Number(l.returnedQuantity || 0), 0);
                                 let formulaText = "";
-                                if (activeLines.length > 0) {
-                                  formulaText = activeLines.map(l => `${Number(l.quantity).toLocaleString("vi-VN")} × ${formatCurrency(l.unitCost)}`).join(' + ');
-                                  if (totalReturned > 0) {
-                                    formulaText += ` (Đã hoàn ${totalReturned} cái về kho)`;
-                                  }
-                                } else if (totalReturned > 0) {
-                                  formulaText = `0 cái (Đã hoàn ${totalReturned} cái về kho)`;
+                                if (matchingLines.length > 0) {
+                                  formulaText = matchingLines
+                                    .map(l => `${Math.max(0, Number(l.quantity) || 0).toLocaleString("vi-VN")} × ${formatCurrency(l.unitCost)}`)
+                                    .join(' + ');
                                 } else {
                                   formulaText = `${Number(part.quantity).toLocaleString("vi-VN")} × ${formatCurrency(matchingLines[0]?.unitCost ?? part.unitCost)}`;
                                 }
@@ -1549,13 +1587,13 @@ export default function RepairDetail() {
                       );
                     })}
                   </div>
-                )}
+                ))}
               </section>
 
               {/* ================= PHIẾU XUẤT KHO LINH KIỆN (PICKING SLIP) ================= */}
               {allPickingSlips.some(s => s.items && s.items.length > 0) && (
                 <details className="repair-detail-section repair-picking-disclosure" id="repair-picking">
-                  <summary><span className="repair-section-number">02</span><div><strong>Phiếu xuất &amp; lịch sử cấp linh kiện</strong><p>Xem thùng, vị trí lấy hàng và số lượng theo từng đợt.</p></div><span className="repair-disclosure-count">{allPickingSlips.length} phiếu</span></summary>
+                  <summary><span className="repair-section-number">02</span><div><strong>Phiếu xuất &amp; lịch sử cấp linh kiện</strong><p>Xem thùng, vị trí lấy hàng và số lượng theo từng đợt.</p></div><span className="repair-disclosure-count">{allPickingSlips.length} phiếu</span><span className="repair-disclosure-toggle" aria-hidden="true"><ChevronDown size={15} /></span></summary>
                   {allPickingSlips.length > 1 && (
                     <div style={{ display: 'flex', gap: '8px', marginBottom: '14px', flexWrap: 'wrap' }}>
                       <button

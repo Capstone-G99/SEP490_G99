@@ -18,9 +18,6 @@ public class BatchDto
     public int InstrumentCount { get; set; }
     public int SparePartCount { get; set; }
     public string Status { get; set; } = null!;
-    public long? PurchaseProposalId { get; set; }
-    public string? PurchaseProposalCode { get; set; }
-    public string? PurchaseProposalTitle { get; set; }
     public long? ParentBatchId { get; set; }
     public string? ParentBatchCode { get; set; }
 }

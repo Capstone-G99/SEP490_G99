@@ -318,16 +318,83 @@ public partial class BusinessOperationsTests
     }
 
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 0)]
-    public async Task AutoCompletionIgnoresPaymentButWaitsForOwnerAssignment(bool waitingForOwner, int expected)
+    [InlineData("Unpaid", false, 1)]
+    [InlineData("Paid", false, 1)]
+    [InlineData("Unpaid", true, 0)]
+    public async Task AutoCompletionIgnoresPaymentButWaitsForOwnerAssignment(string paymentStatus, bool waitingForOwner, int expected)
     {
         await using var db = Database(); await SeedDispatch(db, "Delivering");
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
+        dispatch.PaymentStatus = paymentStatus;
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddDays(-8):O}\"}}:DELIVERY_INFO]"
             + (waitingForOwner ? "[ON_SITE_REPAIR:{\"status\":\"Requested\"}:ON_SITE_REPAIR]" : "");
         await Save(db);
         (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, DateTime.UtcNow, default)).Should().Be(expected);
         (await db.DispatchOrders.AsNoTracking().SingleAsync()).Status.Should().Be(waitingForOwner ? "Delivering" : "Delivered");
+    }
+
+    [Fact]
+    public async Task AutoCompletionWaitsForSevenDaysAfterCustomerReceipt()
+    {
+        await using var db = Database(); await SeedDispatch(db, "Delivering");
+        var now = DateTime.UtcNow;
+        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
+        dispatch.PaymentStatus = "Unpaid";
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{now.AddDays(-7).AddSeconds(1):O}\"}}:DELIVERY_INFO]";
+        await Save(db);
+
+        (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, now, default)).Should().Be(0);
+        (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, now.AddSeconds(1), default)).Should().Be(1);
+        db.ChangeTracker.Clear();
+        dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
+        dispatch.Status.Should().Be("Delivered");
+        dispatch.OutboundOrder.Status.Should().Be("Completed");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompletionSetsWarrantyOnlyForInstrumentsStillWithCustomer(bool automatic)
+    {
+        await using var db = Database();
+        var id = await SeedDispatch(db, "Returned", "New", "New", "New");
+        var now = DateTime.UtcNow;
+        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{now.AddDays(-8):O}\"}}:DELIVERY_INFO]"
+            + "[DIRECT_RETURN:{\"status\":\"Completed\",\"isPartial\":true,\"previousDispatchStatus\":\"Delivering\"}:DIRECT_RETURN]";
+        var returned = dispatch.OutboundOrder.Items.OrderBy(i => i.InstrumentId).Last();
+        returned.Notes = "[CUSTOMER_RETURN_RECEIVED]";
+        returned.Instrument.Status = "Available";
+        await Save(db);
+
+        if (automatic)
+            (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, now, default)).Should().Be(1);
+        else
+            (await As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF")
+                .Update(id, new(0, Status: "Delivered"), default)).Should().BeOfType<OkObjectResult>();
+
+        db.ChangeTracker.Clear();
+        var instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();
+        instruments[0].WarrantyExpirationDate.Should().Be(DateOnly.FromDateTime(now).AddYears(2));
+        instruments[1].WarrantyExpirationDate.Should().Be(DateOnly.FromDateTime(now).AddYears(2));
+        instruments[2].WarrantyExpirationDate.Should().BeNull();
+        (await db.OutboundOrders.SingleAsync()).Status.Should().Be("Completed");
+    }
+
+    [Fact]
+    public async Task PartialReturnCannotCompleteUntilReturnedInstrumentsAreStored()
+    {
+        await using var db = Database();
+        var id = await SeedDispatch(db, "Returned", "New", "New");
+        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddDays(-8):O}\"}}:DELIVERY_INFO]"
+            + "[DIRECT_RETURN:{\"status\":\"RepairAssigned\",\"isPartial\":true,\"previousDispatchStatus\":\"Delivering\"}:DIRECT_RETURN]";
+        dispatch.OutboundOrder.Items.First().Notes = "[CUSTOMER_RETURN_RECEIVED]";
+        await Save(db);
+        (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, DateTime.UtcNow, default)).Should().Be(0);
+        (await As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF")
+            .Update(id, new(0, Status: "Delivered"), default)).Should().BeOfType<ConflictObjectResult>();
+        (await db.Instruments.ToListAsync()).Should().OnlyContain(item => item.WarrantyExpirationDate == null);
     }
 }

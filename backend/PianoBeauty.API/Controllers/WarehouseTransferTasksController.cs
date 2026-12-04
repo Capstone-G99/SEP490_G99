@@ -21,9 +21,9 @@ public sealed class WarehouseTransferTasksController(WarehouseTransferTaskStore 
     private IActionResult Error(int status, string message) => StatusCode(status, new { error = new { message } });
 
     [HttpGet]
-    public Task<IActionResult> GetAll() => store.Access<IActionResult>(tasks => Task.FromResult<IActionResult>(
+    public Task<IActionResult> GetAll(CancellationToken ct) => store.ReadAsync<IActionResult>(tasks => Task.FromResult<IActionResult>(
         Ok(tasks.Where(t => IsOwner || (CanArrange && t.Type == WarehouseTransferTask.ArrangementType)
-            || t.AssignedStaffId == actor.UserId).OrderByDescending(t => t.AssignedAt).ToList())));
+            || t.AssignedStaffId == actor.UserId).OrderByDescending(t => t.AssignedAt).ToList())), ct);
 
     [HttpGet("arrangement/options")]
     public async Task<IActionResult> ArrangementOptions(CancellationToken ct)

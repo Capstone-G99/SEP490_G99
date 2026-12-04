@@ -430,19 +430,25 @@ body.sidebar-collapsed .sidebar-toggle:active {
 }
 
 .sidebar-sub-link.active {
-  color: #69677a;
-  background: transparent;
+  color: #8b5cf6;
+  background: #f3e8ff;
   font-weight: 600;
 }
 
 .sidebar-sub-link.active:hover {
   color: #8b5cf6;
-  background: #f5edff;
+  background: #ede0ff;
 }
 
 .sidebar-sub-link.active .sidebar-sub-dot {
   background-color: #7c3aed;
   transform: scale(1.3);
+}
+
+.sidebar-sub-link:not(.active) .sidebar-sub-dot {
+  background-color: #cbd5e1;
+  box-shadow: none;
+  transform: none;
 }
 
 /* ========================================
@@ -712,8 +718,9 @@ body.sidebar-collapsed .sidebar-logo-text {
 }
 
 .sidebar-sub-dot.has-uncompleted {
-  background-color: #ef4444 !important;
-  box-shadow: 0 0 6px rgba(239, 68, 68, 0.6);
+  /* The separate red notification dot already represents unfinished work.
+     Keep this navigation dot reserved for the currently selected submenu. */
+  box-shadow: none;
 }
 
 @keyframes pulse-red-dot {

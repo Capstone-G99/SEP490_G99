@@ -232,7 +232,13 @@ public sealed class FinalizeOrderHandoverCommandHandler : IRequestHandler<Finali
 
         var outbound = await _uow.OutboundOrders.GetByIdAsync(handover.OutboundOrderId.Value, cancellationToken);
         if (outbound == null) return Result<bool>.Failure("Không tìm thấy phiếu xuất kho", 404);
-        if (outbound.Status is "PendingDispatch" or "Dispatched" or "Completed")
+        if (outbound.Status == "PendingDispatch" && outbound.DispatchOrder != null)
+        {
+            // Chốt xuất hàng is idempotent. Starting delivery is a separate
+            // action from the pending dispatch screen.
+            return Result<bool>.Success(true);
+        }
+        if (outbound.Status is "Dispatched" or "Completed")
             return Result<bool>.Success(true);
         if (outbound.Status is not ("Assigned" or "Picking" or "Inspected"))
             return Result<bool>.Failure("Phiếu xuất chưa sẵn sàng để chốt", 409);

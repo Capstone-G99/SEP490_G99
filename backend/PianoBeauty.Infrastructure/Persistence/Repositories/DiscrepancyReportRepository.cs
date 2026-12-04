@@ -1,76 +1,22 @@
-using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
+/// <summary>Compatibility stub for the removed PO discrepancy table.</summary>
 public sealed class DiscrepancyReportRepository : IDiscrepancyReportRepository
 {
-    private readonly PianoBeautyDbContext _context;
+    public DiscrepancyReportRepository(PianoBeautyDbContext context) { }
 
-    public DiscrepancyReportRepository(PianoBeautyDbContext context) => _context = context;
+    public Task<IReadOnlyList<DiscrepancyReport>> GetAllAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DiscrepancyReport>>(Array.Empty<DiscrepancyReport>());
+    public Task<DiscrepancyReport?> GetByIdAsync(long id, CancellationToken cancellationToken = default) => Task.FromResult<DiscrepancyReport?>(null);
+    public Task<DiscrepancyReport?> GetPendingByReceivingRecordIdAsync(long receivingRecordId, CancellationToken cancellationToken = default) => Task.FromResult<DiscrepancyReport?>(null);
+    public Task<DiscrepancyReport> AddAsync(DiscrepancyReport report, CancellationToken cancellationToken = default) => Removed<DiscrepancyReport>();
+    public Task UpdateAsync(DiscrepancyReport report, CancellationToken cancellationToken = default) => Removed();
 
-    public async Task<IReadOnlyList<DiscrepancyReport>> GetAllAsync(CancellationToken cancellationToken = default) =>
-        await HydratedQuery().AsNoTracking().OrderByDescending(item => item.CreatedAt).ToListAsync(cancellationToken);
-
-    public Task<DiscrepancyReport?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
-        HydratedQuery().SingleOrDefaultAsync(item => item.DiscrepancyReportId == id, cancellationToken);
-
-    public Task<DiscrepancyReport?> GetPendingByReceivingRecordIdAsync(long receivingRecordId, CancellationToken cancellationToken = default) =>
-        HydratedQuery().SingleOrDefaultAsync(item => item.ReceivingRecordId == receivingRecordId && item.Status == "PendingManager", cancellationToken);
-
-    public async Task<DiscrepancyReport> AddAsync(DiscrepancyReport report, CancellationToken cancellationToken = default)
-    {
-        _context.DiscrepancyReports.Add(report);
-        await _context.SaveChangesAsync(cancellationToken);
-        return report;
-    }
-
-    public async Task UpdateAsync(DiscrepancyReport report, CancellationToken cancellationToken = default)
-    {
-        report.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync(cancellationToken);
-    }
-
-    private IQueryable<DiscrepancyReport> HydratedQuery() =>
-        _context.DiscrepancyReports
-            .Include(item => item.Batch)
-                .ThenInclude(batch => batch!.BatchItems)
-                    .ThenInclude(batchItem => batchItem.SparePart)
-            .Include(item => item.Batch)
-                .ThenInclude(batch => batch!.BatchItems)
-                    .ThenInclude(batchItem => batchItem.InstrumentType)
-            .Include(item => item.Batch)
-                .ThenInclude(batch => batch!.BatchItems)
-                    .ThenInclude(batchItem => batchItem.InstrumentModel)
-            .Include(item => item.ReceivingRecord)
-                .ThenInclude(record => record!.QuantityEntries)
-                    .ThenInclude(entry => entry.InstrumentType)
-            .Include(item => item.ReceivingRecord)
-                .ThenInclude(record => record!.QuantityEntries)
-                    .ThenInclude(entry => entry.Model)
-            .Include(item => item.ReceivingRecord)
-                .ThenInclude(record => record!.QuantityEntries)
-                    .ThenInclude(entry => entry.BatchItem)
-            .Include(item => item.ReceivingRecord)
-                .ThenInclude(record => record!.Instruments)
-                    .ThenInclude(instrument => instrument.InstrumentType)
-            .Include(item => item.ReceivingRecord)
-                .ThenInclude(record => record!.Instruments)
-                    .ThenInclude(instrument => instrument.Model)
-            .Include(item => item.ReceivingRecord)
-                .ThenInclude(record => record!.Batch)
-                    .ThenInclude(batch => batch!.BatchItems)
-                        .ThenInclude(batchItem => batchItem.InstrumentType)
-            .Include(item => item.ReceivingRecord)
-                .ThenInclude(record => record!.Batch)
-                    .ThenInclude(batch => batch!.BatchItems)
-                        .ThenInclude(batchItem => batchItem.InstrumentModel)
-            .Include(item => item.ReceivingRecord)
-                .ThenInclude(record => record!.Batch)
-                    .ThenInclude(batch => batch!.BatchItems)
-                        .ThenInclude(batchItem => batchItem.SparePart)
-            .Include(item => item.CreatedByUser)
-            .Include(item => item.ReviewedByUser)
-            .Include(item => item.SupplementalBatch);
+    private static Task<T> Removed<T>() => Task.FromException<T>(RemovedException());
+    private static Task Removed() => Task.FromException(RemovedException());
+    private static InvalidOperationException RemovedException() =>
+        new("PO discrepancy workflow has been removed; use ReceivingInspections.");
 }

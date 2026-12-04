@@ -16,7 +16,6 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
     private readonly IInstrumentModelRepository _modelRepository;
     private readonly IBrandRepository _brandRepository;
     private readonly IInstrumentTypeRepository _typeRepository;
-    private readonly IPurchaseProposalRepository _proposalRepository;
     private readonly ISparePartRepository _sparePartRepository;
 
     public CreateBatchCommandHandler(
@@ -25,7 +24,6 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
         IInstrumentModelRepository modelRepository,
         IBrandRepository brandRepository,
         IInstrumentTypeRepository typeRepository,
-        IPurchaseProposalRepository proposalRepository,
         ISparePartRepository sparePartRepository)
     {
         _repository = repository;
@@ -33,7 +31,6 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
         _modelRepository = modelRepository;
         _brandRepository = brandRepository;
         _typeRepository = typeRepository;
-        _proposalRepository = proposalRepository;
         _sparePartRepository = sparePartRepository;
     }
 
@@ -42,29 +39,6 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
         if (request.Dto.BatchItems.Where(i => !i.IsSparePart).GroupBy(i => (i.ModelId,
             PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition))).Any(g => g.Select(i => i.ProposedPurchasePrice).Distinct().Count() > 1))
             return Result<BatchDto>.Failure("Cùng Condition–Model trong một PO phải có cùng giá nhập", 400);
-
-        // Nếu có PurchaseProposalId truyền lên thì kiểm tra, nếu không thì cho phép tạo PO trực tiếp
-        string? proposalCode = null;
-        string? proposalTitle = null;
-        if (request.Dto.PurchaseProposalId.HasValue && request.Dto.PurchaseProposalId.Value > 0)
-        {
-            var proposal = await _proposalRepository.GetByIdAsync(request.Dto.PurchaseProposalId.Value, cancellationToken);
-            if (proposal is null)
-            {
-                return Result<BatchDto>.Failure(
-                    $"Không tìm thấy đơn đề xuất mua hàng với ID {request.Dto.PurchaseProposalId.Value}",
-                    404);
-            }
-
-            if (!string.Equals(proposal.Status, "Approved", StringComparison.OrdinalIgnoreCase))
-            {
-                return Result<BatchDto>.Failure(
-                    $"Đơn đề xuất mua hàng phải được duyệt (Approved) trước khi tạo PO. Trạng thái hiện tại: {proposal.Status}",
-                    409);
-            }
-            proposalCode = proposal.ProposalCode;
-            proposalTitle = proposal.Title;
-        }
 
         var now = DateTime.UtcNow;
         var sequence = await _repository.CountAsync() + 1;
@@ -86,7 +60,7 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
         var batch = new Batch
         {
             BatchCode = batchCode,
-            Source = request.Dto.Source ?? (request.Dto.PurchaseProposalId.HasValue ? "PurchaseProposal" : "DirectPO"),
+            Source = request.Dto.Source ?? "DirectPO",
             SupplierId = request.Dto.SupplierId,
             ReceivedDate = request.Dto.ReceivedDate,
             Notes = request.Dto.Notes,
@@ -95,7 +69,6 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
             ExpectedShipDate = request.Dto.ExpectedShipDate,
             TotalQuantity = request.Dto.TotalQuantity,
             Status = string.IsNullOrWhiteSpace(request.Dto.Status) ? "PendingSend" : request.Dto.Status,
-            PurchaseProposalId = request.Dto.PurchaseProposalId,
             ParentBatchId = request.Dto.ParentBatchId,
             BatchItems = new List<BatchItem>()
         };
@@ -425,9 +398,6 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
             ExpectedShipDate = created.ExpectedShipDate,
             TotalQuantity = created.TotalQuantity,
             Status = created.Status,
-            PurchaseProposalId = created.PurchaseProposalId,
-            PurchaseProposalCode = proposalCode,
-            PurchaseProposalTitle = proposalTitle,
             ParentBatchId = created.ParentBatchId,
             CreatedAt = created.CreatedAt,
             UpdatedAt = created.UpdatedAt

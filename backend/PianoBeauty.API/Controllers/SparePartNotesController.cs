@@ -2,7 +2,6 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Security;
-using PianoBeauty.Application.Features.PurchaseProposals.DTOs;
 using PianoBeauty.Application.Features.SparePartNotes.Commands;
 using PianoBeauty.Application.Features.SparePartNotes.DTOs;
 using PianoBeauty.Application.Features.SparePartNotes.Queries;
@@ -11,8 +10,7 @@ namespace PianoBeauty.API.Controllers;
 
 /// <summary>
 /// REST API cho Note đề xuất mua Linh kiện (FE4 trong specs/features.md).
-/// Cho phép Manager tạo Note từ các Linh kiện dưới ngưỡng, lưu lại và/hoặc
-/// chuyển Note thành Purchase Proposal 1 click.
+/// Cho phép Manager tạo và quản lý Note từ các Linh kiện dưới ngưỡng.
 /// </summary>
 [ApiController]
 [Route("api/v1/spare-part-notes")]
@@ -77,17 +75,4 @@ public sealed class SparePartNotesController : ControllerBase
             : StatusCode(result.StatusCode, new { error = new { code = "NOTE_ERROR", message = result.Error } });
     }
 
-    /// <summary>
-    /// Chuyển Note thành Purchase Proposal với sparePartItems pre-filled.
-    /// Sau khi convert thành công, Note ở trạng thái "Converted" và không thể convert lại.
-    /// </summary>
-    [HttpPost("{id:long}/convert")]
-    [ProducesResponseType(typeof(PurchaseProposalDto), StatusCodes.Status201Created)]
-    public async Task<IActionResult> ConvertToProposal(long id)
-    {
-        var result = await _mediator.Send(new ConvertNoteToProposalCommand(id));
-        return result.IsSuccess
-            ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "NOTE_ERROR", message = result.Error } });
-    }
 }

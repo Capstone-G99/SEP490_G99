@@ -10,6 +10,9 @@ namespace PianoBeauty.API.Services;
 
 public static class DispatchOrderCompletionPolicy
 {
+    public static DateOnly WarrantyExpirationDate(DateTime completedAtUtc) =>
+        DateOnly.FromDateTime(completedAtUtc).AddYears(2);
+
     public static JsonObject? ReadSection(string? remarks, string tag)
     {
         var startTag = $"[{tag}:";
@@ -39,12 +42,27 @@ public static class DispatchOrderCompletionPolicy
         CustomerReceivedAt(remarks) is { } receivedAt && receivedAt <= utcNow
         && Deadline(remarks) is { } deadline && utcNow < deadline;
 
+    public static bool CanCompletePartialReturn(DispatchOrder dispatch)
+    {
+        var returned = ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN");
+        var issued = dispatch.OutboundOrder.Items.Where(item => !item.ReplacedByItemId.HasValue
+            && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
+            && (item.WasIssued || item.Status == "pass")).ToList();
+        return dispatch.Status == "Returned" && returned?["status"]?.ToString() == "Completed"
+            && returned["isPartial"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) == true
+            && returned["previousDispatchStatus"]?.ToString() != "Delivered"
+            && issued.Any(item => item.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) == true)
+            && issued.Any(item => item.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) != true);
+    }
+
     public static bool HasBlockingAfterSales(string? remarks)
     {
         // An unfinished or malformed after-sales record must not be auto-closed.
         var returned = ReadSection(remarks, "DIRECT_RETURN");
         if (remarks?.Contains("[DIRECT_RETURN:", StringComparison.Ordinal) == true
-            && returned?["status"]?.ToString() != "Cancelled") return true;
+            && returned?["status"]?.ToString() != "Cancelled"
+            && !(returned?["status"]?.ToString() == "Completed"
+                && returned["isPartial"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) == true)) return true;
         var repair = ReadSection(remarks, "ON_SITE_REPAIR");
         if (remarks?.Contains("[ON_SITE_REPAIR:", StringComparison.Ordinal) != true) return false;
         if (repair == null) return true;
@@ -82,7 +100,7 @@ public sealed class DispatchOrderAutoCompletionService(
     public static async Task<int> CompleteDueOrdersAsync(PianoBeautyDbContext db, DateTime utcNow, CancellationToken ct)
     {
         var candidates = await db.DispatchOrders.AsNoTracking()
-            .Where(d => d.Status == "Delivering" && d.PaymentStatus == "Paid")
+            .Where(d => d.Status == "Delivering" || d.Status == "Returned")
             .Select(d => new { d.DispatchOrderId, d.OutboundOrder.WorkflowData }).ToListAsync(ct);
         var completed = 0;
         foreach (var candidate in candidates)
@@ -97,7 +115,7 @@ public sealed class DispatchOrderAutoCompletionService(
                     var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder)
                         .ThenInclude(o => o.Items).ThenInclude(i => i.Instrument)
                         .SingleOrDefaultAsync(d => d.DispatchOrderId == candidate.DispatchOrderId, ct);
-                    if (dispatch is null || dispatch.Status != "Delivering" || dispatch.PaymentStatus != "Paid"
+                    if (dispatch is null || (dispatch.Status != "Delivering" && !DispatchOrderCompletionPolicy.CanCompletePartialReturn(dispatch))
                         || DispatchOrderCompletionPolicy.Deadline(dispatch.OutboundOrder.WorkflowData) is not { } currentDeadline
                         || currentDeadline > utcNow || DispatchOrderCompletionPolicy.HasBlockingAfterSales(dispatch.OutboundOrder.WorkflowData)) return;
                     var order = dispatch.OutboundOrder;
@@ -107,6 +125,7 @@ public sealed class DispatchOrderAutoCompletionService(
                         && (i.WasIssued || i.Status == "pass")).ToList();
                     if (issued.Count == 0 || issued.Any(i => i.Instrument.Status != "Dispatching")) return;
                     var receivedAt = DispatchOrderCompletionPolicy.CustomerReceivedAt(order.WorkflowData)!.Value;
+                    var previousStatus = dispatch.Status;
                     dispatch.Status = "Delivered"; dispatch.DeliveredAt = receivedAt;
                     dispatch.UpdatedAt = utcNow; dispatch.Revision++;
                     order.Status = "Completed"; order.DeliveredAt = receivedAt;
@@ -114,12 +133,13 @@ public sealed class DispatchOrderAutoCompletionService(
                     foreach (var item in issued)
                     {
                         item.Instrument.Status = InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument.Condition) == "Unrepairable" ? "Scrapped" : "Sold";
+                        item.Instrument.WarrantyExpirationDate = DispatchOrderCompletionPolicy.WarrantyExpirationDate(utcNow);
                         item.Instrument.UpdatedAt = utcNow;
                     }
                     db.BusinessAuditEntries.Add(new BusinessAuditEntry
                     {
                         EntityType = "DispatchOrder", EntityId = dispatch.DispatchOrderId, Action = "AutoCompleteAfter7Days",
-                        BeforeValue = "Delivering", AfterValue = $"Delivered; Completed; receivedAt={receivedAt:O}; autoCompletedAt={utcNow:O}",
+                        BeforeValue = previousStatus, AfterValue = $"Delivered; Completed; receivedAt={receivedAt:O}; autoCompletedAt={utcNow:O}",
                         // The audit schema requires a user FK; identify the order creator and distinguish the system action explicitly.
                         PerformedBy = order.CreatedBy, OccurredAt = utcNow
                     });

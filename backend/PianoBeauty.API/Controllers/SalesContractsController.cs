@@ -7,12 +7,15 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
+using PianoBeauty.API.Authorization;
+using PianoBeauty.Application.Common.Security;
 
 namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/sales-contracts")]
 [Authorize]
+[PermissionAuthorize(PermissionCodes.SalesContractRead)]
 public class SalesContractsController : ControllerBase
 {
     private readonly PianoBeautyDbContext _dbContext;
@@ -33,13 +36,16 @@ public class SalesContractsController : ControllerBase
         }
 
         return await _dbContext.SalesContracts
-            .FirstOrDefaultAsync(c => c.ContractNo.ToLower() == id.ToLower());
+            .Where(c => c.ContractNo.ToLower() == id.ToLower())
+            .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+            .ThenByDescending(c => c.CreatedAt)
+            .FirstOrDefaultAsync();
     }
 
-    private string GetOriginalPdfPath(long contractId)
+    private string GetOriginalPdfPath(long contractId, bool createDirectory = false)
     {
         var directory = Path.Combine(_environment.ContentRootPath, "App_Data", "sales-contract-pdfs");
-        Directory.CreateDirectory(directory);
+        if (createDirectory) Directory.CreateDirectory(directory);
         return Path.Combine(directory, $"{contractId}.pdf");
     }
 
@@ -64,7 +70,10 @@ public class SalesContractsController : ControllerBase
         if (contract == null)
         {
             contract = await _dbContext.SalesContracts
-                .FirstOrDefaultAsync(c => c.ContractNo.ToLower() == id.ToLower());
+                .Where(c => c.ContractNo.ToLower() == id.ToLower())
+                .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+                .ThenByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync();
         }
 
         if (contract == null)
@@ -76,6 +85,7 @@ public class SalesContractsController : ControllerBase
     }
 
     [HttpPost("{id}/original-pdf")]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(50 * 1024 * 1024)]
     public async Task<IActionResult> UploadOriginalPdf(string id, IFormFile file)
@@ -97,9 +107,26 @@ public class SalesContractsController : ControllerBase
             return BadRequest(new { error = new { code = "INVALID_FILE_TYPE", message = "Chỉ chấp nhận file PDF" } });
         }
 
-        var filePath = GetOriginalPdfPath(contract.ContractId);
-        await using var output = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        await file.CopyToAsync(output);
+        await using var buffer = new MemoryStream((int)Math.Min(file.Length, int.MaxValue));
+        await file.CopyToAsync(buffer);
+        var content = buffer.ToArray();
+        if (content.Length < 5 || content[0] != (byte)'%' || content[1] != (byte)'P'
+            || content[2] != (byte)'D' || content[3] != (byte)'F' || content[4] != (byte)'-')
+        {
+            return BadRequest(new { error = new { code = "INVALID_PDF", message = "Ná»™i dung file khÃ´ng pháº£i PDF há»£p lá»‡" } });
+        }
+
+        var stored = await _dbContext.SalesContractOriginalPdfs.FindAsync(contract.ContractId);
+        if (stored == null)
+        {
+            stored = new SalesContractOriginalPdf { ContractId = contract.ContractId };
+            _dbContext.SalesContractOriginalPdfs.Add(stored);
+        }
+        stored.FileName = Path.GetFileName(file.FileName ?? $"{contract.ContractNo}.pdf");
+        stored.ContentType = "application/pdf";
+        stored.Content = content;
+        stored.UpdatedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync();
 
         return Ok(new
         {
@@ -119,6 +146,14 @@ public class SalesContractsController : ControllerBase
             return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hợp đồng" } });
         }
 
+        var stored = await _dbContext.SalesContractOriginalPdfs.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.ContractId == contract.ContractId);
+        if (stored != null)
+        {
+            return File(stored.Content, stored.ContentType, stored.FileName, enableRangeProcessing: true);
+        }
+
+        // Compatibility for files uploaded before durable database storage was added.
         var filePath = GetOriginalPdfPath(contract.ContractId);
         if (!System.IO.File.Exists(filePath))
         {
@@ -172,6 +207,7 @@ public class SalesContractsController : ControllerBase
     }
 
     [HttpPost]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     public async Task<IActionResult> Save([FromBody] SalesContract contract)
     {
         if (string.IsNullOrWhiteSpace(contract.ContractNo))
@@ -182,8 +218,21 @@ public class SalesContractsController : ControllerBase
         // Tự động lưu nhà cung cấp vào hệ thống nếu chưa tồn tại
         await EnsureSupplierExistsAsync(contract.SellerName, contract.SellerPhone, contract.SellerAddress);
 
-        var existing = await _dbContext.SalesContracts
-            .FirstOrDefaultAsync(c => (contract.ContractId > 0 && c.ContractId == contract.ContractId) || c.ContractNo.ToLower() == contract.ContractNo.ToLower());
+        SalesContract? existing;
+        if (contract.ContractId > 0)
+        {
+            existing = await _dbContext.SalesContracts.FindAsync(contract.ContractId);
+        }
+        else
+        {
+            // A cancelled contract is immutable history. Re-importing the same
+            // contract number starts a new lifecycle instead of overwriting it.
+            existing = await _dbContext.SalesContracts
+                .Where(c => c.ContractNo.ToLower() == contract.ContractNo.ToLower()
+                    && c.Status.ToLower() != "cancelled")
+                .OrderByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync();
+        }
 
         if (existing != null)
         {
@@ -226,6 +275,7 @@ public class SalesContractsController : ControllerBase
     }
 
     [HttpPut("{id}/status")]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     public async Task<IActionResult> UpdateStatus(string id, [FromBody] StatusUpdateRequest request)
     {
         SalesContract? contract = null;
@@ -237,7 +287,10 @@ public class SalesContractsController : ControllerBase
         if (contract == null)
         {
             contract = await _dbContext.SalesContracts
-                .FirstOrDefaultAsync(c => c.ContractNo.ToLower() == id.ToLower());
+                .Where(c => c.ContractNo.ToLower() == id.ToLower())
+                .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+                .ThenByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync();
         }
 
         if (contract == null)
@@ -278,6 +331,7 @@ public class SalesContractsController : ControllerBase
     /// vì serial của đàn cũ vẫn còn trong bảng <c>instruments</c>.
     /// </summary>
     [HttpDelete("test-data/workflow")]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     public async Task<IActionResult> ClearWorkflowTestData()
     {
         var strategy = _dbContext.Database.CreateExecutionStrategy();
@@ -289,10 +343,6 @@ public class SalesContractsController : ControllerBase
                 .Where(order => order.ReturnReceivingRecordId != null)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(order => order.ReturnReceivingRecordId, (long?)null));
-            var deletedDiscrepancies = await _dbContext.DiscrepancyReports
-                .Where(report => report.ReceivingRecordId > 0)
-                .ExecuteDeleteAsync();
-
             // Dọn đàn đã materialize + ledger TRƯỚC khi xoá phiếu nhập.
             // Đàn được nhận diện qua ledger "Receipt" trỏ về ReceivingRecord,
             // nên phải gom danh sách id trước rồi xoá theo thứ tự (FK RESTRICT).
@@ -332,7 +382,7 @@ public class SalesContractsController : ControllerBase
             var deletedContracts = await _dbContext.SalesContracts.ExecuteDeleteAsync();
 
             await transaction.CommitAsync();
-            return (deletedContracts, deletedInvoices, deletedReceivings, deletedDiscrepancies,
+            return (deletedContracts, deletedInvoices, deletedReceivings,
                     detachedReturns, deletedInstruments, deletedTransactions);
         });
 
@@ -352,7 +402,6 @@ public class SalesContractsController : ControllerBase
             deletionCounts.deletedContracts,
             deletionCounts.deletedInvoices,
             deletionCounts.deletedReceivings,
-            deletionCounts.deletedDiscrepancies,
             deletionCounts.detachedReturns,
             deletionCounts.deletedInstruments,
             deletionCounts.deletedTransactions,
@@ -361,6 +410,7 @@ public class SalesContractsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     public async Task<IActionResult> Delete(string id)
     {
         SalesContract? contract = null;

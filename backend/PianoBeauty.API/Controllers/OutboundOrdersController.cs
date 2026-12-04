@@ -108,5 +108,13 @@ public sealed class OutboundOrdersController : ControllerBase
         return result.IsSuccess ? NoContent() : StatusCode(result.StatusCode, Error(result.Error));
     }
 
+    [HttpPost("{id:long}/cancel-missing")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF,SALE")]
+    public async Task<IActionResult> CancelMissing(long id, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new CancelMissingOutboundOrderCommand(id), cancellationToken);
+        return result.IsSuccess ? NoContent() : StatusCode(result.StatusCode, Error(result.Error));
+    }
+
     private static object Error(string? message) => new { error = new { code = "OUTBOUND_ORDER_ERROR", message } };
 }

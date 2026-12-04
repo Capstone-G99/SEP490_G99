@@ -19,9 +19,6 @@ public static class SparePartNoteMapper
         Status = note.Status,
         CreatedBy = note.CreatedBy,
         CreatedByUsername = note.Creator?.Username,
-        ConvertedToProposalId = note.ConvertedToProposalId,
-        ConvertedToProposalTitle = note.ConvertedToProposal?.Title,
-        ConvertedAt = note.ConvertedAt,
         CreatedAt = note.CreatedAt,
         UpdatedAt = note.UpdatedAt,
         Items = note.Items

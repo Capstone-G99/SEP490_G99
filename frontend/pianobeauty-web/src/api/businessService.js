@@ -1,4 +1,5 @@
 import axiosClient from './axiosClient';
+import { formatCalendarDate, formatDateTime } from '../utils/dateUtils';
 
 export const businessGet = async (path, params) => (await axiosClient.get(`/api/v1/${path}`, { params })).data;
 export const businessPost = async (path, data = {}) => (await axiosClient.post(`/api/v1/${path}`, data)).data;
@@ -16,7 +17,7 @@ export const businessDate = (value, withTime = false) => {
   if (!value) return '—';
   const text = String(value);
   const timestamp = /Z$|[+-]\d{2}:\d{2}$/.test(text) || text.length === 10 ? text : `${text}Z`;
-  return new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', ...(withTime ? { timeStyle: 'short' } : {}) }).format(new Date(timestamp));
+  return withTime ? formatDateTime(timestamp) : formatCalendarDate(timestamp);
 };
 export const roleLabel = value => ({ ADMIN: 'Quản trị viên', BUSINESS_OWNER: 'Owner', WAREHOUSE_STAFF: 'Nhân viên kho',
   STAFF: 'Nhân viên', REPAIR_TECHNICIAN: 'Kỹ thuật viên sửa chữa', ACCOUNTANT: 'Kế toán' }[value] || value);

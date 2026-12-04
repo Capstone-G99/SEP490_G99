@@ -4,7 +4,6 @@ import { ArrowLeft, Download, PackageSearch, ExternalLink } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header";
 import { batchService, supplierService } from "../../api/supplyService";
-import purchaseProposalService from "../../api/purchaseProposalService";
 import sparePartService from "../../api/sparePartService";
 import { brandService, instrumentModelService, instrumentTypeService, warehouseService } from "../../api/masterDataService";
 import { apiErrorMessage } from "../../api/apiError";
@@ -103,30 +102,6 @@ export default function PurchaseOrderDetail() {
     };
     load();
   }, [batchId]);
-
-  const handleNavigateToProposal = async () => {
-    const proposalId = batch?.purchaseProposalId || batch?.proposalId;
-    if (proposalId) {
-      navigate(`/purchase-proposals/${proposalId}`);
-      return;
-    }
-    const code = batch?.purchaseProposalCode || batch?.proposalCode;
-    if (!code || code === "PO tạo thủ công") return;
-    try {
-      const list = await purchaseProposalService.getAll();
-      const items = Array.isArray(list) ? list : (list?.items || []);
-      const match = items.find(
-        (item) => item.proposalCode === code || String(item.purchaseProposalId) === String(code)
-      );
-      if (match) {
-        navigate(`/purchase-proposals/${match.purchaseProposalId || match.proposalId}`);
-      } else {
-        navigate(`/purchase-proposals/${code}`);
-      }
-    } catch (e) {
-      navigate(`/purchase-proposals/${code}`);
-    }
-  };
 
   const handleSendOrder = async () => {
     if (!batch?.batchId) return;
@@ -234,22 +209,6 @@ export default function PurchaseOrderDetail() {
           <div className="sbm-detail-field"><span>Dự kiến giao</span><strong>{formatDate(batch.expectedShipDate)}</strong></div>
           <div className="sbm-detail-field"><span>Phương thức thanh toán</span><strong>{batch.paymentMethod || "—"}</strong></div>
           <div className="sbm-detail-field"><span>Tổng số lượng</span><strong>{batch.instrumentCount || instrumentItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0} đàn &amp; {batch.sparePartCount || sparePartItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0} linh kiện</strong></div>
-          <div className="sbm-detail-field">
-            <span>Nguồn đơn hàng</span>
-            <strong>
-              {batch.purchaseProposalCode || batch.proposalCode || batch.purchaseProposalId ? (
-                <span
-                  style={{ color: "#7c3aed", cursor: "pointer", textDecoration: "underline", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                  onClick={handleNavigateToProposal}
-                >
-                  {batch.purchaseProposalCode || batch.proposalCode || `PP #${batch.purchaseProposalId}`}
-                  <ExternalLink size={14} />
-                </span>
-              ) : (
-                "Tạo trực tiếp"
-              )}
-            </strong>
-          </div>
           {batch.parentBatchCode && (
             <div className="sbm-detail-field">
               <span>Đơn PO cha</span>

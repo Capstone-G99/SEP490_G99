@@ -31,32 +31,13 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
 
     [HttpGet("part-lot-sources")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public async Task<IActionResult> LotSources(CancellationToken ct) => Ok(await db.BatchItems.AsNoTracking().Where(i => i.IsSparePart && i.SparePartId != null)
-        .Select(i => new { i.BatchItemId, i.SparePartId, PurchaseOrder = i.Batch!.BatchCode, UnitCost = i.ProposedPurchasePrice }).ToListAsync(ct));
+    public IActionResult LotSources(CancellationToken ct) => StatusCode(StatusCodes.Status410Gone,
+        "Nguồn lô theo Batch/PO đã được gỡ bỏ.");
 
     [HttpPost("part-lots/reconcile")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public async Task<IActionResult> ReconcileLot(ReconcileLotInput input, CancellationToken ct)
-    {
-        if (input.Quantity <= 0 || string.IsNullOrWhiteSpace(input.ContainerName) || input.ContainerName.Length > 200 || input.ReceivedAt == default) return BadRequest();
-        IActionResult? failure = null;
-        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            var part = await db.SpareParts.SingleOrDefaultAsync(p => p.SparePartId == input.SparePartId, ct);
-            var source = await db.BatchItems.SingleOrDefaultAsync(i => i.BatchItemId == input.BatchItemId && i.IsSparePart && i.SparePartId == input.SparePartId, ct);
-            if (part is null || source is null || !await db.WarehouseLocations.AnyAsync(l => l.LocationId == input.LocationId && l.IsActive, ct)) { failure = BadRequest("Nguồn PO hoặc vị trí không hợp lệ."); return; }
-            var known = await db.SparePartLots.Where(l => l.SparePartId == input.SparePartId).SumAsync(l => (int?)l.RemainingQuantity, ct) ?? 0;
-            if (input.Quantity > part.StockQuantity - known) { failure = Conflict("Số lượng vượt tồn cũ chưa đối chiếu."); return; }
-            db.SparePartLots.Add(new SparePartLot { SparePartId = input.SparePartId, ContainerName = input.ContainerName.Trim(),
-                UnitCost = source.ProposedPurchasePrice, ReceivedQuantity = input.Quantity, RemainingQuantity = input.Quantity, LocationId = input.LocationId, ReceivedAt = input.ReceivedAt });
-            db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "SparePart", EntityId = input.SparePartId, Action = "LegacyLotReconciliation",
-                BeforeValue = (part.StockQuantity - known).ToString(), AfterValue = $"{part.StockQuantity - known - input.Quantity}; PO line {input.BatchItemId}; {input.ContainerName}", PerformedBy = actor.UserId!.Value });
-            part.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
-        });
-        return failure ?? Ok();
-    }
+    public IActionResult ReconcileLot(ReconcileLotInput input, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status410Gone, "Đối chiếu lô theo Batch/PO đã được gỡ bỏ.");
 
     [HttpGet("repair-material-requests")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]
@@ -193,6 +174,150 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
                 a.Quantity, a.UsedQuantity, a.ReturnedQuantity, a.UnitCost }).ToListAsync(ct));
     }
 
+    [HttpGet("on-site-repair-materials")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]
+    public async Task<IActionResult> OnSiteRepairMaterials(CancellationToken ct)
+    {
+        var onlyMine = User.IsInRole("REPAIR_TECHNICIAN");
+        var dispatches = await db.DispatchOrders.AsNoTracking()
+            .Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument)
+            .Where(d => d.OutboundOrder.WorkflowData != null && d.OutboundOrder.WorkflowData.Contains("[ON_SITE_REPAIR:"))
+            .OrderByDescending(d => d.UpdatedAt)
+            .ToListAsync(ct);
+
+        var locationIds = new HashSet<long>();
+        var parsed = new List<(DispatchOrder Dispatch, System.Text.Json.Nodes.JsonObject Repair, System.Text.Json.Nodes.JsonArray Issued)>();
+        foreach (var dispatch in dispatches)
+        {
+            var repair = PianoBeauty.API.Services.DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "ON_SITE_REPAIR");
+            if (repair == null || repair["stockIssued"]?.ToString() != "true") continue;
+            var issued = repair["issuedParts"] as System.Text.Json.Nodes.JsonArray;
+            if (issued == null || issued.Count == 0) continue;
+            if (onlyMine && repair["staffId"]?.ToString() != actor.UserId?.ToString()) continue;
+            foreach (var node in issued)
+            {
+                if (node?["allocations"] is System.Text.Json.Nodes.JsonArray allocs)
+                {
+                    foreach (var alloc in allocs)
+                    {
+                        if (long.TryParse(alloc?["locationId"]?.ToString(), out var locId))
+                            locationIds.Add(locId);
+                    }
+                }
+            }
+            parsed.Add((dispatch, repair, issued));
+        }
+
+        var locations = locationIds.Count == 0
+            ? new Dictionary<long, WarehouseLocation>()
+            : await db.WarehouseLocations.AsNoTracking()
+                .Where(l => locationIds.Contains(l.LocationId))
+                .ToDictionaryAsync(l => l.LocationId, ct);
+
+        var lotIds = new HashSet<long>();
+        foreach (var (_, _, issued) in parsed)
+        {
+            foreach (var node in issued)
+            {
+                if (node?["allocations"] is System.Text.Json.Nodes.JsonArray allocs)
+                {
+                    foreach (var alloc in allocs)
+                    {
+                        if (long.TryParse(alloc?["lotId"]?.ToString(), out var lId))
+                            lotIds.Add(lId);
+                    }
+                }
+            }
+        }
+        var lots = lotIds.Count == 0
+            ? new Dictionary<long, SparePartLot>()
+            : await db.SparePartLots.AsNoTracking()
+                .Where(l => lotIds.Contains(l.SparePartLotId))
+                .ToDictionaryAsync(l => l.SparePartLotId, ct);
+
+        var result = parsed.Select(entry =>
+        {
+            var (dispatch, repair, issued) = entry;
+            var firstItem = dispatch.OutboundOrder.Items.FirstOrDefault();
+            var usageRows = repair["parts"] as System.Text.Json.Nodes.JsonArray;
+            var partsReturned = repair["sparePartsReturned"]?.ToString() == "true";
+            var slipCode = repair["pickingSlipCode"]?.ToString() ?? $"XK-LK-DSP-{dispatch.OutboundOrderId}";
+            long.TryParse(repair["staffId"]?.ToString(), out var staffId);
+            var items = issued.Select(node =>
+            {
+                var partIdStr = node?["sparePartId"]?.ToString();
+                var partCodeStr = node?["partCode"]?.ToString() ?? "";
+                var qty = int.TryParse(node?["quantity"]?.ToString(), out var q) ? q : 1;
+                var usage = usageRows?.FirstOrDefault(p =>
+                    (partIdStr != null && p?["sparePartId"]?.ToString() == partIdStr)
+                    || (!string.IsNullOrEmpty(partCodeStr) && p?["partCode"]?.ToString() == partCodeStr));
+                int? usedQty = int.TryParse(usage?["usedQuantity"]?.ToString(), out var uq) ? uq : null;
+                int returnedQty = partsReturned && int.TryParse(usage?["surplusQuantity"]?.ToString(), out var sq) ? sq : 0;
+                string? containerName = node?["containerName"]?.ToString();
+                string? locCode = node?["locationCode"]?.ToString();
+                string? locName = node?["locationName"]?.ToString();
+                if (node?["allocations"] is System.Text.Json.Nodes.JsonArray allocs)
+                {
+                    foreach (var alloc in allocs)
+                    {
+                        if (string.IsNullOrWhiteSpace(containerName))
+                        {
+                            containerName = alloc?["containerName"]?.ToString();
+                            if (string.IsNullOrWhiteSpace(containerName) && long.TryParse(alloc?["lotId"]?.ToString(), out var lId) && lots.TryGetValue(lId, out var lot))
+                                containerName = lot.ContainerName;
+                        }
+                        if (long.TryParse(alloc?["locationId"]?.ToString(), out var locId) && locations.TryGetValue(locId, out var loc))
+                        {
+                            locCode ??= loc.LocationCode;
+                            locName ??= loc.LocationName;
+                        }
+                    }
+                }
+                decimal.TryParse(node?["unitCost"]?.ToString(), out var unitCost);
+                long.TryParse(partIdStr, out var spId);
+                return new
+                {
+                    sparePartId = spId,
+                    partCode = partCodeStr,
+                    partName = node?["partName"]?.ToString() ?? "",
+                    quantity = qty,
+                    usedQuantity = usedQty,
+                    returnedQuantity = returnedQty,
+                    unitCost,
+                    containerName = string.IsNullOrWhiteSpace(containerName) ? "Kho phụ tùng" : containerName,
+                    locationCode = string.IsNullOrWhiteSpace(locCode) ? "Kho phụ tùng" : locCode,
+                    locationName = locName ?? locCode ?? "Kho phụ tùng",
+                    note = node?["note"]?.ToString() ?? $"Sửa chữa tận nơi DSP-{dispatch.OutboundOrderId}"
+                };
+            }).ToList();
+
+            return new
+            {
+                outboundOrderId = slipCode,
+                orderCode = slipCode,
+                dispatchOrderId = dispatch.DispatchOrderId,
+                outboundOrderIdRef = dispatch.OutboundOrderId,
+                repairOrderId = dispatch.OutboundOrderId,
+                dispatchOrderCode = dispatch.OutboundOrder.OrderCode,
+                isDispatchRepair = true,
+                outboundType = "SPARE_PART",
+                outboundDate = repair["issuedAt"]?.ToString() ?? dispatch.UpdatedAt.ToString("O"),
+                instrumentId = firstItem?.InstrumentId,
+                instrumentSerial = firstItem?.Instrument?.SerialNumber ?? $"#{firstItem?.InstrumentId}",
+                technicianId = staffId > 0 ? (long?)staffId : null,
+                technicianName = repair["staffName"]?.ToString() ?? repair["issuedBy"]?.ToString() ?? "Kỹ thuật viên",
+                approvedBy = "Hệ thống (Tự động duyệt)",
+                status = "TECHNICIAN_PICKED",
+                statusLabel = "Repair technician đã lấy hàng",
+                onSiteRepairStatus = repair["status"]?.ToString(),
+                remarks = $"Xuất kho linh kiện sửa chữa tận nơi cho đơn {dispatch.OutboundOrder.OrderCode}",
+                items
+            };
+        }).ToList();
+
+        return Ok(result);
+    }
+
     [HttpPost("repair-materials/{id:long}/usage")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,ADMIN")]
     public async Task<IActionResult> MaterialUsage(long id, MaterialUsageInput input, CancellationToken ct)
@@ -313,16 +438,13 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
     public async Task<IActionResult> PartGroups(CancellationToken ct)
     {
         var parts = await db.SpareParts.AsNoTracking().ToListAsync(ct);
-        var lots = await db.SparePartLots.AsNoTracking()
-            .Include(l => l.ReceivingQuantityEntry).ThenInclude(e => e!.BatchItem).ThenInclude(i => i!.Batch)
-            .ToListAsync(ct);
+        var lots = await db.SparePartLots.AsNoTracking().ToListAsync(ct);
         return Ok(parts.Select(p => new { p.SparePartId, p.PartCode, p.PartName, p.Unit, p.StockQuantity,
             UnreconciledQuantity = p.StockQuantity - lots.Where(l => l.SparePartId == p.SparePartId).Sum(l => l.RemainingQuantity),
             Prices = lots.Where(l => l.SparePartId == p.SparePartId && l.RemainingQuantity > 0).GroupBy(l => l.UnitCost).OrderBy(g => g.Key)
                 .Select(g => new { UnitCost = g.Key, Containers = g.Count(), Quantity = g.Sum(l => l.RemainingQuantity),
                     Lots = g.OrderBy(l => l.RemainingQuantity).ThenBy(l => l.ReceivedAt).Select(l => new { l.SparePartLotId,
-                        l.ContainerName, BatchItemId = l.ReceivingQuantityEntry?.BatchItemId,
-                        PurchaseOrder = l.ReceivingQuantityEntry?.BatchItem?.Batch?.BatchCode,
+                        l.ContainerName,
                         l.LocationId, l.RemainingQuantity, l.ReceivedAt }) }) }));
     }
 
@@ -489,14 +611,9 @@ public class BusinessInventoryController(PianoBeautyDbContext db, ICurrentUserSe
                     if (rejectedDetail != null)
                     {
                         rejectedDetail.Status = "REJECTED";
-                        var rejectionNote = input.Notes?.Trim();
-                        if (!string.IsNullOrWhiteSpace(rejectionNote))
-                        {
-                            rejectedDetail.Notes = (string.IsNullOrWhiteSpace(rejectedDetail.Notes)
-                                ? ""
-                                : rejectedDetail.Notes.Trim() + "\n\n")
-                                + $"[Owner từ chối - Yêu cầu kiểm định lại]: {rejectionNote}";
-                        }
+                        // The Owner's note is the request for the next inspection
+                        // round, so keep it in the order history instead of mixing
+                        // it into the report that has just been rejected.
                         rejectedDetail.UpdatedAt = DateTime.UtcNow;
                     }
                 }

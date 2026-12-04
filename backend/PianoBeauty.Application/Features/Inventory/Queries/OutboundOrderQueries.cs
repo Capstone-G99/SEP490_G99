@@ -34,6 +34,19 @@ public sealed class GetOutboundOrdersQueryHandler
     public static bool IsRepairTechnician(User? user) =>
         user?.Role?.RoleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN";
 
+    private static string EffectiveStatus(OutboundOrder order)
+    {
+        if (order.Status is not ("Picking" or "Inspected")) return order.Status;
+        var instrumentsComplete = order.Items.Where(IsActiveItem).All(item =>
+            item.Status?.Trim().ToLowerInvariant() is "pass" or "unrepairable" or "missing" or "lost" or "damaged" or "scratched");
+        var accessoriesComplete = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData)
+            .Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
+            .All(item => item.Notes != null && System.Text.RegularExpressions.Regex.IsMatch(item.Notes,
+                @"^\[OUTBOUND_PICKING:status=(pass|missing);available=\d+\]",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        return instrumentsComplete && accessoriesComplete ? "Inspected" : "Picking";
+    }
+
     public async Task<Result<IReadOnlyList<OutboundOrderSummaryDto>>> Handle(GetOutboundOrdersQuery request, CancellationToken cancellationToken)
     {
         var orders = await _repository.GetAllAsync(cancellationToken);
@@ -54,9 +67,10 @@ public sealed class GetOutboundOrdersQueryHandler
             .FirstOrDefault(),
         SalesChannel = order.SalesChannel,
         IsLiquidation = order.IsLiquidation,
-        Status = order.Status,
+        Status = EffectiveStatus(order),
         ReturnStatus = GetReturnStatus(order),
         ItemCount = order.Items.Count(IsActiveItem),
+        AllInstrumentsMissing = order.Items.Any(IsActiveItem) && order.Items.Where(IsActiveItem).All(item => InventoryLifecycle.IsLostReport(item.Status)),
         CreatedBy = order.CreatedBy,
         CreatedByName = order.Creator?.FullName ?? order.Creator?.Username,
         CustomerName = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientName,
@@ -74,6 +88,9 @@ public sealed class GetOutboundOrdersQueryHandler
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct()
             .ToList(),
+        RequiresTechnician = order.Items
+            .Where(IsActiveItem)
+            .Any(item => InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) != "New"),
         RestockPendingCount = order.Items.Count(item =>
             string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
             || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
@@ -145,10 +162,9 @@ public sealed class GetOutboundOrderByIdQueryHandler
         // are now the source of truth for Sale and warehouse workflows.
         OrderHandover? handover = null;
         var repairOrderIds = repairOrders.Select(x => x.RepairOrderId).ToHashSet();
-        var repairParts = new List<RepairPart>();
-        if (_repairPartRepository != null)
-            foreach (var repairOrderId in repairOrderIds)
-                repairParts.AddRange(await _repairPartRepository.GetAllAsync(repairOrderId: repairOrderId, cancellationToken: cancellationToken));
+        var repairParts = _repairPartRepository == null
+            ? []
+            : (await _repairPartRepository.GetByRepairOrderIdsAsync(repairOrderIds, cancellationToken)).ToList();
 
         var allDtos = order.Items.Select(item =>
         {
@@ -274,6 +290,10 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct()
                 .ToList(),
+            RequiresTechnician = order.Items
+                .Where(item => !item.ReplacedByItemId.HasValue
+                    && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
+                .Any(item => InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) != "New"),
             RestockPendingCount = order.Items.Count(item =>
                 string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
                 || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)

@@ -106,4 +106,22 @@ public sealed class PermissionRepository : IPermissionRepository
 
         return existingCount == distinctIds.Count;
     }
+
+    public async Task AssignGroupAsync(
+        string groupCode,
+        IReadOnlyCollection<long> permissionIds,
+        CancellationToken cancellationToken = default)
+    {
+        var selectedIds = permissionIds.Distinct().ToHashSet();
+        var affected = await _context.Permissions
+            .Where(permission => permission.GroupCode == groupCode || selectedIds.Contains(permission.PermissionId))
+            .ToListAsync(cancellationToken);
+
+        foreach (var permission in affected)
+        {
+            permission.GroupCode = selectedIds.Contains(permission.PermissionId) ? groupCode : null;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+    }
 }

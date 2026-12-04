@@ -35,7 +35,7 @@ test('approved stocktake location correction keeps both positions and the approv
   assert.equal(result[0].isCurrent, true);
   assert.equal(result[0].notes, 'Cập nhật vị trí thực tế sau kiểm kê.');
   const unconfirmed = build([{ ...movement, transactionType: 'AuditLocationUnconfirmed', toLocationId: null, toLocationLabel: null }], [], { ...item, locationId: null });
-  assert.equal(unconfirmed[0].to, 'Chưa xác định vị trí');
+  assert.equal(unconfirmed[0].to, 'Không xác định');
   assert.equal(unconfirmed[0].notes, 'Chưa tìm thấy đàn sau đối chiếu kiểm kê.');
   const custom = build([{ ...movement, notes: 'Kiểm tra lại tem Serial trước khi chuyển vị trí.' }], []);
   assert.equal(custom[0].notes, 'Kiểm tra lại tem Serial trước khi chuyển vị trí.');

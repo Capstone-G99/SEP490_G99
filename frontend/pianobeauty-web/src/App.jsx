@@ -8,8 +8,6 @@ import ResetPassword from "./pages/login/ResetPassword";
 import VerifyOTP from "./pages/login/VerifyOTP";
 import WarehouseLocation from "./pages/admin/WarehouseLocation";
 import WarehouseManagement from "./pages/admin/WarehouseManagement";
-import PurchaseProposalCreate from "./pages/admin/PurchaseProposalCreate";
-import PurchaseProposalDetail from "./pages/admin/PurchaseProposalDetail";
 import InstrumentManagement from "./pages/admin/InstrumentManagement";
 import MasterData from "./pages/admin/MasterData";
 import SupplierManagement from "./pages/admin/SupplierManagement";
@@ -38,9 +36,10 @@ import Accounting from "./pages/business/Accounting";
 import DispatchOrders from "./pages/business/DispatchOrders";
 import AfterSales from "./pages/business/AfterSales";
 import ReturnStorage from "./pages/staff/ReturnStorage";
-import CustomerReturns from "./pages/business/CustomerReturns";
 import SparePartManagement from "./pages/admin/SparePartManagement";
 import AccessoryManagement from "./pages/admin/AccessoryManagement";
+import PermissionManagement from "./pages/admin/PermissionManagement";
+import PermissionGroupManagement from "./pages/admin/PermissionGroupManagement";
 
 function RequireAuth() {
   return hasSession() ? <Outlet /> : <Navigate to="/login" replace />;
@@ -78,6 +77,13 @@ function WarehouseLocationRedirect() {
   return <Navigate to={target} replace />;
 }
 
+function SupplierBatchLegacyRedirect() {
+  const [params] = useSearchParams();
+  if (params.get("tab") === "receivings") params.set("tab", "receiving");
+  const query = params.toString();
+  return <Navigate to={`/supplier-batch-management${query ? `?${query}` : "?tab=contracts"}`} replace />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -91,6 +97,8 @@ export default function App() {
           <Route path="/personnel-management" element={<PersonnelManagement />} />
           <Route path="/user-management" element={<Navigate to="/personnel-management" replace />} />
           <Route path="/password-reset-requests" element={<PasswordResetRequests />} />
+            <Route path="/role-permissions" element={<PermissionManagement />} />
+            <Route path="/permission-groups" element={<PermissionGroupManagement />} />
           <Route path="/admin-dashboard" element={<Dashboard />} />
           <Route path="/owner/dashboard" element={<Dashboard />} />
           <Route path="/warehouse-location" element={<WarehouseLocationRedirect />} />
@@ -100,10 +108,9 @@ export default function App() {
           <Route path="/warehouse-management/parts" element={<SparePartManagement />} />
           <Route path="/warehouse-management/locations" element={<WarehouseLocation />} />
           <Route path="/accessories" element={<Navigate to="/warehouse-management/accessories" replace />} />
-          <Route path="/purchase-proposals/create" element={<PurchaseProposalCreate />} />
-          <Route path="/purchase-proposals/:proposalId" element={<PurchaseProposalDetail />} />
           <Route path="/master-data" element={<MasterData />} />
           <Route path="/supplier-batch-management" element={<SupplierBatchManagement />} />
+          <Route path="/admin/supplier-batches" element={<SupplierBatchLegacyRedirect />} />
           <Route path="/supplier-management" element={<SupplierManagement />} />
           <Route path="/suppliers" element={<SupplierManagement />} />
           <Route path="/supplier-batch-management/create" element={<PurchaseOrderCreate />} />
@@ -113,8 +120,7 @@ export default function App() {
           <Route path="/warehouse-management/parts/catalog" element={<SparePartManagement />} />
           <Route path="/accounting" element={<Accounting />} />
           <Route path="/employee-salaries" element={<Navigate to="/personnel-management" replace />} />
-          <Route path="/customer-returns" element={<CustomerReturns />} />
-          <Route path="/after-sales" element={<AfterSalesEntry />} />
+          <Route path="/customer-returns" element={<AfterSalesEntry />} />
           <Route path="/staff/return-storage" element={<ReturnStorage />} />
           <Route path="/repair-materials" element={<Navigate to="/repair" replace />} />
           <Route path="/instrument-assessments" element={<Navigate to="/repair" replace />} />

@@ -1,4 +1,5 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage.js";
@@ -51,6 +52,10 @@ const NEW_USER_ROLES = [
 
 const MOBILE_PERSONNEL_VIEWPORT = "(max-width: 700px)";
 const STATUS_OPTIONS = ["Đang hoạt động", "Ngừng hoạt động"].map(value => ({ value, label: value }));
+const FILTER_STATUS_OPTIONS = [...STATUS_OPTIONS, { value: "Tạm khóa đăng nhập", label: "Tạm khóa đăng nhập" }];
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const normalizePhone = (value) => String(value || "").replace(/[\s().-]/g, "");
+const VIETNAM_PHONE_PATTERN = /^(?:\+84|84|0)\d{9}$/;
 
 const formatUserDate = (value) => {
   if (!value) return "-";
@@ -163,7 +168,9 @@ export default function PersonnelPage() {
         userService.getRoles(),
       ]);
       setRoles(roleResult.map((item) => ({ ...item, displayName: roleLabels[item.roleCode] || item.roleName })));
-      setStaff(result.items.map((item) => ({
+      setStaff(result.items.map((item) => {
+        const isLoginLocked = item.lockedUntil && new Date(item.lockedUntil) > new Date();
+        return ({
         id: item.userId,
         account: item.username,
         name: item.fullName,
@@ -171,14 +178,17 @@ export default function PersonnelPage() {
         roleCode: item.roleCode,
         roleId: item.roleId,
         skill: "",
-        status: item.isActive ? "Đang hoạt động" : "Ngừng hoạt động",
+        status: !item.isActive ? "Ngừng hoạt động" : isLoginLocked ? "Tạm khóa đăng nhập" : "Đang hoạt động",
+        isLoginLocked,
+        lockedUntil: item.lockedUntil,
         jobs: 0,
         email: item.email || "",
         phone: item.phone || "",
         location: "",
         date: formatUserDate(item.createdAt),
         updatedDate: formatUserDate(item.updatedAt),
-      })));
+        });
+      }));
     } catch (error) {
       setLoadError(apiErrorMessage(error));
     } finally {
@@ -305,7 +315,9 @@ export default function PersonnelPage() {
 
   const openStaffModal = (person, mode) => {
     setSelectedStaff(person);
-    setFormData(mode === "edit" ? { ...person, password: "" } : { ...person });
+    setFormData(mode === "edit"
+      ? { ...person, status: person.isLoginLocked ? "Đang hoạt động" : person.status, password: "" }
+      : { ...person });
     setFormError("");
     setModalMode(mode);
   };
@@ -343,6 +355,18 @@ export default function PersonnelPage() {
       return;
     }
 
+    const normalizedEmail = formData.email.trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(normalizedEmail)) {
+      setFormError("Email không hợp lệ. Vui lòng nhập đúng định dạng, ví dụ: name@pianobeauty.vn.");
+      return;
+    }
+
+    const normalizedPhone = normalizePhone(formData.phone);
+    if (!VIETNAM_PHONE_PATTERN.test(normalizedPhone)) {
+      setFormError("Số điện thoại không hợp lệ. Vui lòng nhập 0xxxxxxxxx, 84xxxxxxxxx hoặc +84xxxxxxxxx.");
+      return;
+    }
+
     if (modalMode === "add" && !newUserRoles.some(item => item.roleId === formData.roleId)) {
       setFormError("Vui lòng chọn vai trò hợp lệ cho người dùng mới.");
       return;
@@ -367,18 +391,18 @@ export default function PersonnelPage() {
       if (modalMode === "add") {
         await userService.create({
           username: normalizedAccount,
-          email: formData.email.trim(),
+          email: normalizedEmail,
           password: formData.password,
           fullName: formData.name.trim(),
-          phone: formData.phone.trim(),
+          phone: normalizedPhone,
           roleId: formData.roleId,
         });
       } else if (modalMode === "edit" && selectedStaff) {
         await userService.update(selectedStaff.id, {
           username: normalizedAccount,
-          email: formData.email.trim(),
+          email: normalizedEmail,
           fullName: formData.name.trim(),
-          phone: formData.phone.trim(),
+          phone: normalizedPhone,
           isActive: formData.status === "Đang hoạt động",
         });
         if (selectedStaff.roleId !== formData.roleId) {
@@ -395,6 +419,20 @@ export default function PersonnelPage() {
   };
 
   const handleToggleAccountStatus = async (person) => {
+    if (person.isLoginLocked) {
+      setLoadError("");
+      setChangingStatus(true);
+      try {
+        await userService.unlock(person.id);
+        await loadStaff({ silent: true });
+      } catch (error) {
+        setLoadError(apiErrorMessage(error, "Không thể mở khóa đăng nhập cho tài khoản."));
+      } finally {
+        setChangingStatus(false);
+      }
+      return;
+    }
+
     const isActive = person.status === "Đang hoạt động";
     const actionLabel = isActive ? "vô hiệu hóa" : "kích hoạt";
 
@@ -476,7 +514,7 @@ export default function PersonnelPage() {
             })}
           </section>
           {loadError && <p className="personnel-form-error" role="alert">{loadError}</p>}
-          {loading && <p>Đang tải người dùng...</p>}
+          {loading && <UnifiedLoading message="Đang tải danh sách người dùng..." />}
 
           <section className="personnel-filters">
             <div className="personnel-filter-row personnel-filter-top">
@@ -523,7 +561,7 @@ export default function PersonnelPage() {
                   label="Trạng thái tài khoản"
                   value={status}
                   onChange={setStatus}
-                  options={[{ value: "all", label: "Tất cả trạng thái" }, ...STATUS_OPTIONS]}
+                  options={[{ value: "all", label: "Tất cả trạng thái" }, ...FILTER_STATUS_OPTIONS]}
                 /> : <select
                   id="personnel-filter-status"
                   value={status}
@@ -534,6 +572,8 @@ export default function PersonnelPage() {
                   <option value="Đang hoạt động">Đang hoạt động</option>
 
                   <option value="Ngừng hoạt động">Ngừng hoạt động</option>
+
+                  <option value="Tạm khóa đăng nhập">Tạm khóa đăng nhập</option>
                 </select>}
               </div>
               <button
@@ -630,7 +670,7 @@ export default function PersonnelPage() {
                       <td>
                         <span
                           className={`personnel-status ${
-                            person.status === "Ngừng hoạt động"
+                            person.status !== "Đang hoạt động"
                               ? "personnel-status-leave"
                               : "personnel-status-working"
                           }`}
@@ -653,6 +693,7 @@ export default function PersonnelPage() {
                             onClick={() => openStaffModal(person, "view")}
                             aria-label={`Xem hồ sơ ${person.name}`}
                             title="Xem hồ sơ"
+                            data-tooltip="Xem hồ sơ"
                           >
                             <Eye size={17} aria-hidden="true" />
                           </button>
@@ -662,15 +703,17 @@ export default function PersonnelPage() {
                             onClick={() => openStaffModal(person, "edit")}
                             aria-label={`Chỉnh sửa ${person.name}`}
                             title="Chỉnh sửa"
+                            data-tooltip="Chỉnh sửa"
                           >
                             <Pencil size={17} aria-hidden="true" />
                           </button>
-                          {person.roleCode !== "ADMIN" && (
+                          {(person.roleCode !== "ADMIN" || person.isLoginLocked) && (
                             <button
                               type="button"
                               className={`personnel-action-button ${person.status === "Đang hoạt động" ? "personnel-action-disable" : "personnel-action-enable"}`}
-                              aria-label={`${person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"} ${person.name}`}
-                              title={person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"}
+                              aria-label={`${person.isLoginLocked ? "Mở khóa" : person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"} ${person.name}`}
+                              title={person.isLoginLocked ? "Mở khóa đăng nhập" : person.status === "Đang hoạt động" ? "Vô hiệu hóa" : "Kích hoạt"}
+                              data-tooltip={person.isLoginLocked ? "Mở khóa đăng nhập" : person.status === "Đang hoạt động" ? "Vô hiệu hóa tài khoản" : "Kích hoạt tài khoản"}
                               onClick={() => {
                                 if (person.status === "Đang hoạt động") setStatusActionUser(person);
                                 else handleToggleAccountStatus(person);
@@ -891,6 +934,8 @@ export default function PersonnelPage() {
                         value={formData.email || ""}
                         onChange={handleFormChange}
                         placeholder="name@pianobeauty.vn"
+                        autoComplete="email"
+                        maxLength={255}
                         required
                       />
                     </label>
@@ -899,10 +944,15 @@ export default function PersonnelPage() {
                         Số điện thoại <b>*</b>
                       </span>
                       <input
+                        type="tel"
                         name="phone"
                         value={formData.phone || ""}
                         onChange={handleFormChange}
                         placeholder="Nhập số điện thoại"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        maxLength={16}
+                        title="Nhập số điện thoại dạng 0xxxxxxxxx, 84xxxxxxxxx hoặc +84xxxxxxxxx"
                         required
                       />
                     </label>

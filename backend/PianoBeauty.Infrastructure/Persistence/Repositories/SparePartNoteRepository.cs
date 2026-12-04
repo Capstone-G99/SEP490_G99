@@ -90,20 +90,4 @@ public sealed class SparePartNoteRepository : ISparePartNoteRepository
         return true;
     }
 
-    public async Task<SparePartNote> MarkConvertedAsync(
-        long noteId,
-        long proposalId,
-        CancellationToken cancellationToken = default)
-    {
-        var note = await _context.SparePartNotes
-            .FirstOrDefaultAsync(n => n.SparePartNoteId == noteId, cancellationToken)
-            ?? throw new InvalidOperationException($"SparePartNote {noteId} not found");
-
-        note.Status = "Converted";
-        note.ConvertedToProposalId = proposalId;
-        note.ConvertedAt = DateTime.UtcNow;
-        note.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync(cancellationToken);
-        return note;
-    }
 }

@@ -25,10 +25,10 @@ const statusLabels = {
   Repaired: 'ĐÃ SỬA CHỮA',
   'Đã sửa chữa': 'ĐÃ SỬA CHỮA',
   'ĐÃ SỬA CHỮA': 'ĐÃ SỬA CHỮA',
-  Sold: 'ĐÃ BÁN',
+  Sold: 'ĐÃ XUẤT',
   Scrapped: 'ĐÃ THANH LÝ',
-  Lost: 'BỊ MẤT',
-  'Bị mất': 'BỊ MẤT',
+  Lost: 'KHÔNG TÌM THẤY',
+  'Bị mất': 'KHÔNG TÌM THẤY',
 };
 
 const normalizedStatusLabels = Object.fromEntries(
@@ -125,7 +125,15 @@ export function toInstrumentView(item, catalogs) {
     locationObj: location || null,
     locationId: item.locationId,
     warehouseId: item.warehouseId,
-    updatedAt: new Date(item.updatedAt).toLocaleDateString('vi-VN'),
+    updatedAt: new Date(item.updatedAt).toLocaleString('vi-VN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }),
     raw: {
       ...item,
       status: pendingTransfer ? 'PendingDisposalTransfer' : item.status,

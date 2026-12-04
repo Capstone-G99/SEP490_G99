@@ -57,6 +57,7 @@ public class OutboundTransactionItemResultDto
 
 public class OutboundOrderSummaryDto
 {
+    public bool AllInstrumentsMissing { get; set; }
     public OutboundOrderPaymentDetailsDto? PaymentDetails { get; set; }
     public long? DispatchOrderId { get; set; }
     public string SalesChannel { get; set; } = "Unclassified";
@@ -80,6 +81,7 @@ public class OutboundOrderSummaryDto
     public long? AssignedTo { get; set; }
     public string? AssignedStaffName { get; set; }
     public List<string> RepairTechnicianNames { get; set; } = [];
+    public bool RequiresTechnician { get; set; }
     public int RestockPendingCount { get; set; }
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import {
   X,
   Wrench,
@@ -100,10 +101,7 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
         {error && <div className="outbound-alert" style={{ margin: '16px 24px 0' }} role="alert">{error}</div>}
 
         {loading ? (
-          <div className="outbound-modal-loading">
-            <div className="outbound-spinner" style={{ margin: '0 auto 12px' }} />
-            Đang tải dữ liệu đơn sửa chữa...
-          </div>
+          <UnifiedLoading message="Đang tải dữ liệu đơn sửa chữa..." />
         ) : (
           <>
             {/* Grid thông tin chính */}
@@ -121,7 +119,10 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
                 <span>Kỹ thuật viên phụ trách</span>
                 <strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <User size={14} style={{ color: '#2563eb' }} />
-                  {order?.technicianUsername || initialData?.repairTechnicianName || 'Chưa phân công'}
+                  {order?.technicianName?.trim()
+                    || initialData?.repairTechnicianName?.trim()
+                    || order?.technicianUsername
+                    || 'Chưa phân công'}
                 </strong>
               </div>
               <div>

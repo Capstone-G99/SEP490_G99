@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
@@ -102,7 +103,8 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
             e.Reference, e.Note, Location(e.FromLocationId), Location(e.ToLocationId))).ToList();
 
         var reports = await db.RepairDetails.AsNoTracking()
-            .Where(d => d.RepairOrderId == repairOrderId).ToListAsync(ct);
+            .Where(d => d.RepairOrderId == repairOrderId)
+            .OrderBy(d => d.CreatedAt).ThenBy(d => d.RepairDetailId).ToListAsync(ct);
         var reportIds = reports.Select(d => d.RepairDetailId).ToList();
         var parts = reportIds.Count == 0 ? new List<RepairPart>() : await db.RepairParts.AsNoTracking().Where(p => reportIds.Contains(p.RepairDetailId)).ToListAsync(ct);
         foreach (var report in reports)
@@ -120,7 +122,8 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
         var materialLogs = await db.BusinessAuditEntries.AsNoTracking()
             .Where(a => a.EntityType == "RepairOrder" && a.EntityId == repairOrderId
                 && (a.Action == "RepairMaterialUsage" || a.Action == "RepairMaterialSupplement"
-                    || a.Action == "RepairMaterialPickOverride" || a.Action.StartsWith("RepairDeadline")))
+                    || a.Action == "RepairMaterialPickOverride" || a.Action == "RepairReworkRequested"
+                    || a.Action.StartsWith("RepairDeadline")))
             .ToListAsync(ct);
         var assignments = materialLogs.Where(a => a.Action is "RepairDeadlineReassigned" or "RepairDeadlineUnassigned" or "RepairDeadlineAssigned")
             .OrderBy(a => a.OccurredAt).ThenBy(a => a.BusinessAuditEntryId).ToList();
@@ -145,6 +148,13 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
             .ToDictionaryAsync(u => u.UserId, u => u.FullName ?? u.Username, ct);
         foreach (var log in materialLogs)
         {
+            if (log.Action == "RepairReworkRequested")
+            {
+                events.Add(new($"repair-rework-{log.BusinessAuditEntryId}", log.OccurredAt,
+                    "Owner giao yêu cầu sửa lại", performers.GetValueOrDefault(log.PerformedBy) ?? "Owner",
+                    $"Phiếu sửa chữa #{log.EntityId}", log.AfterValue));
+                continue;
+            }
             if (log.Action.StartsWith("RepairDeadline", StringComparison.Ordinal))
             {
                 var deadlineAction = log.Action switch
@@ -172,6 +182,23 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
             events.Add(new($"repair-material-audit-{log.BusinessAuditEntryId}", log.OccurredAt, action,
                 performers.GetValueOrDefault(log.PerformedBy) ?? $"User #{log.PerformedBy}",
                 $"Phiếu sửa chữa #{log.EntityId}", value?["Note"]?.GetValue<string>()));
+        }
+
+        // Các yêu cầu sửa lại cũ chỉ được lưu trong Notes, chưa có audit riêng.
+        var auditedReworkCount = materialLogs.Count(log => log.Action == "RepairReworkRequested");
+        var storedReworkReasons = Regex.Matches(order.Notes ?? "", @"\[Yêu cầu sửa lại\]:\s*([^\r\n]+)", RegexOptions.IgnoreCase)
+            .Select(match => match.Groups[1].Value.Trim()).Where(reason => reason.Length > 0).ToList();
+        var legacyReworkCount = Math.Max(0, storedReworkReasons.Count - auditedReworkCount);
+        for (var index = 0; index < legacyReworkCount; index++)
+        {
+            // Yêu cầu sửa lại của đợt N xảy ra sau báo cáo đợt N-1 và trước
+            // báo cáo đợt N. Bản ghi cũ không có timestamp riêng, nên neo mốc
+            // ngay trước báo cáo kế tiếp để giữ đúng thứ tự nghiệp vụ.
+            var followingReport = reports.ElementAtOrDefault(index + 1);
+            var occurredAt = followingReport?.CreatedAt.AddTicks(-1) ?? order.UpdatedAt;
+            events.Add(new($"repair-rework-legacy-{index + 1}", occurredAt,
+                $"Owner giao yêu cầu sửa lại - Đợt {index + 2}", "Owner",
+                $"Phiếu sửa chữa #{repairOrderId}", storedReworkReasons[index]));
         }
 
         var outboundItems = await db.OutboundOrderItems.AsNoTracking()

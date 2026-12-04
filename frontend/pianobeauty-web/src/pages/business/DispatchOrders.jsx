@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
 import {
   Truck,
   Phone,
@@ -18,6 +19,7 @@ import {
   PackageCheck,
   Search,
   ChevronDown,
+  ChevronUp,
   Package,
   CreditCard,
   Edit3,
@@ -29,10 +31,11 @@ import BusinessLayout from './BusinessLayout';
 import { currentRole, useBusinessLoad } from './businessHooks';
 import { businessGet, businessPost, businessPut, businessError, businessDate, conditionLabel, inventoryStatusLabel, money } from '../../api/businessService';
 import { warehouseLocationService } from '../../api/masterDataService';
-import { isEmptyInstrumentLocation } from '../../utils/storageLocations';
+import { isEmptyInstrumentLocation, isLiquidationStorageLocation } from '../../utils/storageLocations';
 import userService from '../../api/userService';
 import sparePartService from '../../api/sparePartService';
 import repairOutboundService from '../../api/repairOutboundService';
+import repairService from '../../api/repairService';
 import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
 import { downloadDispatchInvoice } from '../../api/dispatchInvoiceService';
@@ -42,6 +45,8 @@ import { getCurrentUser } from '../../api/authStorage';
 import modal from '../../services/modalService';
 import MobileSelect from '../../components/common/MobileSelect';
 import { getDeliveryMapUrl } from '../../utils/deliveryAddress';
+import { attachedInstrumentIdFromAccessory, groupDispatchAccessories } from '../../utils/dispatchAccessoryDisplay';
+import { WarrantyOrderSection } from '../../components/repairs/WarrantyWorkflow';
 import './Business.css';
 import './DispatchOrders.css';
 
@@ -80,20 +85,14 @@ function OrderCompletionCountdown({ deadline, blockedReason, completed }) {
     <div className={`dispatch-alert-note ${blockedReason ? 'warning' : 'info'}`} style={{ marginTop: '14px', alignItems: 'flex-start' }}>
       <Clock size={17} style={{ flexShrink: 0, marginTop: '2px' }} />
       <div>
-        <strong>{seconds > 0 ? `Thời gian còn lại để yêu cầu hoàn: ${days} ngày ${hours} giờ ${minutes} phút ${seconds % 60} giây` : 'Đã hết thời hạn hoàn hàng 7 ngày'}</strong>
-        <div style={{ marginTop: '4px', fontSize: '12px' }}>
-          Hạn yêu cầu hoàn: {businessDate(deadline, true)}.
-          {completed ? (seconds > 0 ? ' Đơn đã hoàn tất; vẫn có thể yêu cầu hoàn trong thời hạn trên.' : ' Đơn đã hoàn tất và đã hết hạn yêu cầu hoàn.')
-            : blockedReason ? ` ${blockedReason}`
-              : ' Sale có thể hoàn tất sau khi khách nhận hàng. Hết 7 ngày không có yêu cầu hoàn, hệ thống tự chốt.'}
-        </div>
+        <strong>{seconds > 0 ? `Có thể hoàn hàng trong: ${days} ngày ${hours} giờ ${minutes} phút ${seconds % 60} giây` : 'Đã hết thời hạn hoàn hàng 7 ngày'}</strong>
       </div>
     </div>
   );
 }
 
 // 1. Modal thông tin giao nhận hàng trước khi chuyển sang Đang giao
-function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCode }) {
+function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, exportMode = false }) {
   const [carrierName, setCarrierName] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
@@ -153,20 +152,12 @@ function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCod
       <div className="dispatch-modal dispatch-delivery-modal" onClick={(e) => e.stopPropagation()}>
         <div className="dispatch-modal-header">
           <h3>
-            <Truck size={20} /> Tạo đơn xuất hàng
+            <Truck size={20} /> {exportMode ? 'Xác nhận thông tin xuất hàng' : 'Thông tin giao hàng'}
           </h3>
           <button type="button" className="dispatch-modal-close" aria-label="Đóng thông tin giao hàng" onClick={onClose}><X size={18} /></button>
         </div>
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
-            {handoverCode && (
-              <div className="dispatch-handover-autofill-banner">
-                <Sparkles size={16} />
-                <span>
-                  Thông tin người mua đã được <strong>tự động điền từ Biên bản bàn giao #{handoverCode}</strong>. Bạn có thể kiểm tra và chỉnh sửa nếu cần.
-                </span>
-              </div>
-            )}
             <p className="dispatch-modal-hint">
               Vui lòng kiểm tra thông tin khách hàng và giao hàng trước khi cập nhật đơn sang <strong>Đang giao</strong>.
             </p>
@@ -265,7 +256,7 @@ function DeliveryInfoModal({ isOpen, onClose, onSubmit, initialData, handoverCod
           <div className="dispatch-modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>Hủy</button>
             <button type="submit" className="btn-primary">
-              <CheckCircle2 size={16} /> Tạo đơn & Chuyển Đang giao
+              <CheckCircle2 size={16} /> {exportMode ? 'Xác nhận & Xuất hàng' : 'Lưu thông tin'}
             </button>
           </div>
         </form>
@@ -325,6 +316,13 @@ function CustomerReceivedModal({ isOpen, onClose, onSubmit }) {
   );
 }
 
+const accessoriesAttachedToInstruments = (order, instrumentIds) => {
+  const selectedIds = new Set(instrumentIds.map(Number));
+  return (order.accessories || []).filter(accessory => !accessory.returnedToStock
+    && Number(accessory.remainingReturnQuantity ?? accessory.quantity) > 0
+    && selectedIds.has(attachedInstrumentIdFromAccessory(accessory)));
+};
+
 // 1b. Modal Yêu cầu Hoàn hàng trực tiếp (Bước 1: Sale Staff yêu cầu, chưa chọn vị trí và tình trạng đàn)
 function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
   const [selectedInstrumentIds, setSelectedInstrumentIds] = useState([]);
@@ -342,6 +340,8 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
   }, [isOpen, order]);
 
   if (!isOpen) return null;
+  const selectedReturnItems = returnableItems.filter(item => selectedInstrumentIds.includes(item.instrumentId));
+  const selectedReturnAccessories = accessoriesAttachedToInstruments(order, selectedInstrumentIds);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -370,7 +370,7 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
             <p className="dispatch-modal-hint" style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', padding: '10px 14px', borderRadius: '8px' }}>
-              Chọn đúng serial khách trả. Kho chỉ nhận các đàn đã chọn, kèm 1 đơn vị của từng loại phụ kiện cho mỗi đàn hoàn.
+              Chọn đúng serial khách trả. Kho chỉ nhận đàn đã chọn và đúng phụ kiện đã được gắn với cây đàn đó trong đơn xuất.
             </p>
 
             <fieldset className="dispatch-return-selection" disabled={saving}>
@@ -383,11 +383,17 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
             </fieldset>
             {selectedInstrumentIds.length > 0 && <div className="dispatch-return-selection-summary">
               <strong>Nhận về kho: {selectedInstrumentIds.length} đàn</strong>
-              <span>{(order.items?.length || 0) - selectedInstrumentIds.length} đàn còn lại không nằm trong lần hoàn này.</span>
-              {[...new Map((order.accessories || []).filter(item => !item.returnedToStock).map(item => [item.accessoryId, item])).values()].map(item => {
-                const available = (order.accessories || []).filter(row => row.accessoryId === item.accessoryId && !row.returnedToStock)
-                  .reduce((sum, row) => sum + Number(row.remainingReturnQuantity ?? row.quantity), 0);
-                return <span key={item.accessoryId}>{item.accessoryName}: {Math.min(selectedInstrumentIds.length, available)} {item.unit}</span>;
+              {selectedReturnItems.map(instrument => {
+                const attached = selectedReturnAccessories.filter(accessory =>
+                  attachedInstrumentIdFromAccessory(accessory) === Number(instrument.instrumentId));
+                return <div key={instrument.instrumentId} className="dispatch-return-selection-product">
+                  <strong>{[instrument.brandName, instrument.modelName].filter(Boolean).join(' ')} · {instrument.serialNumber || instrument.instrumentId}</strong>
+                  {attached.length > 0
+                    ? attached.map(accessory => <span key={`${instrument.instrumentId}-${accessory.orderHandoverItemId || accessory.accessoryId}`}>
+                      ↳ {accessory.accessoryName}: {Number(accessory.remainingReturnQuantity ?? accessory.quantity)} {accessory.unit || 'cái'}
+                    </span>)
+                    : <span>↳ Không có phụ kiện đi kèm</span>}
+                </div>;
               })}
             </div>}
 
@@ -1002,7 +1008,7 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
 
   useEffect(() => {
     if (isOpen) {
-      setSelectedStaffId(technicianUsers[0]?.userId || technicianUsers[0]?.id || '');
+      setSelectedStaffId('');
       setSelectedInstrumentIds(request?.instrumentIds || []);
       setIssueDescription(request?.issueDescription || '');
       setDeadline(request?.deadline || '');
@@ -1013,6 +1019,14 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
 
   if (!isOpen) return null;
 
+  const technicianOptions = [
+    { value: '', label: 'Chọn KTV phụ trách' },
+    ...technicianUsers.map(user => ({
+      value: String(user.userId || user.id),
+      label: `${user.fullName || user.username} (Số lượng đang sửa chữa: ${user.activeRepairCount || 0})`,
+    })),
+  ];
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
@@ -1020,13 +1034,17 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
       setError('Vui lòng chọn ít nhất một đàn cần sửa trong đơn xuất.');
       return;
     }
+    if (!selectedStaffId || !technicianUsers.some(user => String(user.userId || user.id) === String(selectedStaffId))) {
+      setError('Vui lòng chọn kỹ thuật viên phụ trách.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
       const saved = await onSubmit({
       ...request,
-      status: request ? 'Assigned' : 'Requested',
-      ...(request ? { staffId: Number(selectedStaffId) } : {}),
+      status: 'Assigned',
+      staffId: Number(selectedStaffId),
       instrumentIds: selectedInstrumentIds,
       issueDescription: issueDescription.trim() || 'Khách yêu cầu kiểm tra xử lý sự cố nhạc cụ',
       deadline: deadline || null,
@@ -1051,7 +1069,7 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
             <p className="dispatch-modal-hint">
-              Sales ghi nhận sự cố, sau đó chọn KTV phụ trách để giao sửa chữa tại nhà khách.
+              Sales ghi nhận sự cố và chọn KTV phụ trách để giao sửa chữa tại nhà khách.
             </p>
             {error && (
               <div className="dispatch-form-error">
@@ -1070,13 +1088,17 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
               />
             </div>
 
-            {request && <div className="dispatch-form-group">
+            <div className="dispatch-form-group">
               <label htmlFor="onsite-technician">KTV phụ trách <span className="req">*</span></label>
-              <select id="onsite-technician" required value={selectedStaffId} onChange={event => setSelectedStaffId(event.target.value)}>
-                <option value="">— Chọn KTV —</option>
-                {technicianUsers.map(user => <option key={user.userId || user.id} value={user.userId || user.id}>{user.fullName || user.username}</option>)}
-              </select>
-            </div>}
+              <MobileSelect
+                id="onsite-technician"
+                label="KTV phụ trách"
+                value={String(selectedStaffId)}
+                onChange={setSelectedStaffId}
+                options={technicianOptions}
+                triggerClassName="dispatch-technician-select-trigger"
+              />
+            </div>
             <fieldset className="dispatch-form-group assign-repair-instruments" disabled={saving || Boolean(request)}>
               <legend>Chọn đàn cần sửa <span className="req">*</span>
                 <span className="assign-repair-count">Đã chọn {selectedInstrumentIds.length}/{order.items?.length || 0}</span>
@@ -1120,7 +1142,7 @@ function AssignOnSiteRepairModal({ isOpen, onClose, onSubmit, technicianUsers = 
           <div className="dispatch-modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>Hủy</button>
             <button type="submit" className="btn-primary" disabled={saving}>
-              <Wrench size={16} /> {saving ? 'Đang lưu...' : request ? 'Giao KTV sửa chữa' : 'Ghi nhận yêu cầu'}
+              <Wrench size={16} /> {saving ? 'Đang lưu...' : 'Giao KTV sửa chữa'}
             </button>
           </div>
         </form>
@@ -1208,7 +1230,11 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
           partCode: selectedPartObj.partCode || selectedPartObj.code || '',
           category: selectedPartObj.category || 'Linh kiện',
           stockQuantity: selectedPartObj.stockQuantity != null ? selectedPartObj.stockQuantity : null,
+          locationId: selectedPartObj.locationId ?? null,
           locationName: selectedPartObj.locationName || selectedPartObj.locationCode || 'Kho phụ tùng',
+          locationCode: selectedPartObj.locationCode || '',
+          containerName: selectedPartObj.containerName || selectedPartObj.containerCode || '',
+          allocations: Array.isArray(selectedPartObj.allocations) ? selectedPartObj.allocations : undefined,
           quantity: qty,
           unitCost: selectedPartObj.purchasePrice || selectedPartObj.unitCost || selectedPartObj.unitPrice || 0,
           unit: selectedPartObj.unit || 'cái',
@@ -1444,7 +1470,7 @@ export function IssueOnSitePartsModal({ isOpen, onClose, onSubmit, spareParts = 
                   </div>
 
                   {/* Ghi chú mang theo */}
-                  <div className="dispatch-form-group" style={{ margin: 0 }}>
+                  <div className="dispatch-form-group part-selection-note" style={{ margin: 0 }}>
                     <label style={{ fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
                       Ghi chú dự phòng
                     </label>
@@ -1705,8 +1731,9 @@ export function OnSiteInstrumentReports({ reports }) {
   </section>;
 }
 
-function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRepair, items }) {
+function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRepair, items, locations = [] }) {
   const [reports, setReports] = useState([]);
+  const [returnLocationId, setReturnLocationId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const issued = onSiteRepair?.issuedParts || [];
@@ -1716,6 +1743,7 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
         modelName: [item.brandName, item.modelName].filter(Boolean).join(' '), repairResult: '', reportNotes: '',
         parts: issued.map(part => ({ sparePartId: part.sparePartId, partName: part.partName, partCode: part.partCode, usedQuantity: 0, note: '' })) })));
       setError('');
+      setReturnLocationId('');
     }
   }, [isOpen, onSiteRepair]);
   if (!isOpen) return null;
@@ -1727,6 +1755,7 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
     event.preventDefault();
     if (saving) return;
     if (reports.some(report => !report.repairResult || !report.reportNotes.trim())) { setError('Nhập kết quả và nội dung công việc/lý do cho từng đàn.'); return; }
+    if (reports.some(report => report.repairResult === 'Unrepairable') && !returnLocationId) { setError('Chọn vị trí trống trong khu thanh lý để cất đàn.'); return; }
     if (reports.some(report => report.parts.some(part => !Number.isInteger(Number(part.usedQuantity)) || Number(part.usedQuantity) < 0))
       || totals.some(part => part.usedQuantity > Number(part.quantity))) { setError('Tổng số linh kiện dùng cho các đàn không được vượt số đã mang theo.'); return; }
     const allRepaired = reports.every(report => report.repairResult === 'Repaired');
@@ -1737,6 +1766,7 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
         reportNotes: report.reportNotes.trim(), parts: report.parts.map(part => ({ ...part, usedQuantity: Number(part.usedQuantity) })) })),
         repairResult: allRepaired ? 'Repaired' : 'Unrepairable', parts,
         hasSurplusParts: parts.some(part => part.surplusQuantity > 0), sparePartsReturned: parts.every(part => part.surplusQuantity === 0),
+        returnLocationId: returnLocationId ? Number(returnLocationId) : null,
         reportNotes: reports.map(report => `Serial ${report.serialNumber}: ${report.reportNotes.trim()}`).join('\n'),
         reportedAt: new Date().toISOString(), approvedAt: new Date().toISOString(), approvedBy: 'Hệ thống (Tự động duyệt)' });
       if (saved) onClose(); else setError('Chưa lưu được báo cáo. Vui lòng kiểm tra thông báo lỗi.');
@@ -1765,6 +1795,14 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
           <div className="dispatch-form-group"><label>{report.repairResult === 'Unrepairable' ? 'Lý do không thể sửa và công việc đã thực hiện' : 'Công việc đã thực hiện'} <span className="req">*</span></label>
             <textarea required rows={2} value={report.reportNotes} onChange={event => updateReport(report.instrumentId, { reportNotes: event.target.value })} /></div>
         </fieldset>)}
+        {reports.some(report => report.repairResult === 'Unrepairable') && <div className="dispatch-form-group">
+          <label>Vị trí KTV cất đàn trong khu thanh lý <span className="req">*</span></label>
+          <select required value={returnLocationId} onChange={event => setReturnLocationId(event.target.value)}>
+            <option value="">-- Chọn vị trí trống --</option>
+            {locations.filter(location => isEmptyInstrumentLocation(location) && isLiquidationStorageLocation(location)).map(location =>
+              <option key={location.locationId} value={location.locationId}>{[location.zone, location.aisle, location.rack, location.locationCode].filter(Boolean).join(' / ')}</option>)}
+          </select>
+        </div>}
         {totals.length > 0 && <section className="onsite-instrument-report"><h4>Đối soát tổng linh kiện</h4><div className="selected-parts-table-wrap"><table className="parts-mini-table"><thead><tr><th>Linh kiện</th><th>Mang theo</th><th>Tổng đã dùng</th><th>Cần hoàn kho</th></tr></thead><tbody>
           {totals.map(part => <tr key={part.sparePartId}><td data-label="Linh kiện">{part.partName}</td><td data-label="Mang theo">{part.quantity}</td><td data-label="Tổng đã dùng" className={part.usedQuantity > part.quantity ? 'onsite-result-failed' : ''}>{part.usedQuantity}</td><td data-label="Cần hoàn kho">{Math.max(0, Number(part.quantity) - part.usedQuantity)}</td></tr>)}
         </tbody></table></div></section>}
@@ -1774,11 +1812,12 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
   </div>;
 }
 
-function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRepair }) {
+function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRepair, locations = [] }) {
   const [repairResult, setRepairResult] = useState('Repaired');
   const [partUsages, setPartUsages] = useState([]);
   const [unrepairableReason, setUnrepairableReason] = useState('');
   const [reportNotes, setReportNotes] = useState('');
+  const [returnLocationId, setReturnLocationId] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -1800,6 +1839,7 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
       setPartUsages(initialParts);
       setUnrepairableReason(onSiteRepair?.unrepairableReason || '');
       setReportNotes(onSiteRepair?.reportNotes || '');
+      setReturnLocationId('');
       setError('');
     }
   }, [isOpen, onSiteRepair]);
@@ -1825,6 +1865,10 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
     e.preventDefault();
     if (repairResult === 'Unrepairable' && !unrepairableReason.trim()) {
       setError('Vui lòng nêu rõ lý do không thể sửa chữa tận nơi.');
+      return;
+    }
+    if (repairResult === 'Unrepairable' && !returnLocationId) {
+      setError('Vui lòng chọn vị trí trống trong khu thanh lý để cất đàn.');
       return;
     }
 
@@ -1854,6 +1898,7 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
       hasSurplusParts: hasSurplus,
       sparePartsReturned: hasSurplus ? false : true,
       unrepairableReason: repairResult === 'Unrepairable' ? unrepairableReason.trim() : '',
+      returnLocationId: repairResult === 'Unrepairable' ? Number(returnLocationId) : null,
       reportNotes: reportNotes.trim(),
       reportedAt: new Date().toISOString(),
       approvedAt: new Date().toISOString(),
@@ -2045,6 +2090,14 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                     value={reportNotes}
                     onChange={(e) => setReportNotes(e.target.value)}
                   />
+                </div>
+                <div className="dispatch-form-group">
+                  <label>Vị trí KTV cất đàn trong khu thanh lý <span className="req">*</span></label>
+                  <select required value={returnLocationId} onChange={(e) => setReturnLocationId(e.target.value)}>
+                    <option value="">-- Chọn vị trí trống --</option>
+                    {locations.filter(location => isEmptyInstrumentLocation(location) && isLiquidationStorageLocation(location)).map(location =>
+                      <option key={location.locationId} value={location.locationId}>{[location.zone, location.aisle, location.rack, location.locationCode].filter(Boolean).join(' / ')}</option>)}
+                  </select>
                 </div>
               </div>
             )}
@@ -2342,12 +2395,14 @@ function OwnerReviewRepairModal({ isOpen, onClose, onApproveRepaired, onApproveU
 }
 
 // 5. Card Đơn đang xuất
-function DispatchOrderCard({ order, handover, locations, technicianUsers, warehouseStaffUsers, spareParts, userRole, currentUser, onUpdate }) {
+function DispatchOrderCard({ order, handover, locations, technicianUsers, warehouseStaffUsers, spareParts, userRole, currentUser, onUpdate, onWarrantyChanged }) {
   const isSale = ['SALE_STAFF', 'SALE'].includes(userRole);
   const pendingDispatch = order.status === 'PendingDispatch';
   const effectiveTechnicians = technicianUsers || warehouseStaffUsers || [];
+  const [isCollapsed, setIsCollapsed] = useState(false);
   // Modals state
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
+  const [deliveryModalMode, setDeliveryModalMode] = useState('edit');
   const [exportingReceipt, setExportingReceipt] = useState(false);
   const [exportingInvoice, setExportingInvoice] = useState(false);
   const [showCustomerReceivedModal, setShowCustomerReceivedModal] = useState(false);
@@ -2363,6 +2418,10 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   const canReturn = order.items.some((i) => i.canReturn);
   const partiallyReturned = order.items.some(item => item.returnedToWarehouse) && order.items.some(item => !item.returnedToWarehouse);
   const accessories = Array.isArray(order.accessories) ? order.accessories : [];
+  const groupedAccessories = groupDispatchAccessories(accessories);
+  const warrantyItems = order.items.filter(item => !item.returnedToWarehouse);
+  const warrantyDates = [...new Set(warrantyItems.map(item => item.warrantyExpirationDate).filter(Boolean))];
+  const missingWarrantyCount = warrantyItems.filter(item => !item.warrantyExpirationDate).length;
   const accessoryQuantity = accessories.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
   const returnedAccessoryQuantity = accessories.reduce((sum, item) => {
     const quantity = Math.max(0, Number(item.quantity) || 0);
@@ -2424,58 +2483,32 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
 
   // Parse Direct Return
   const directReturn = useMemo(() => {
-    let res = null;
-    if (order.directReturn) {
-      try {
-        res = typeof order.directReturn === 'string' ? JSON.parse(order.directReturn) : order.directReturn;
-      } catch {
-        res = null;
-      }
+    if (!order.directReturn) return null;
+    try {
+      return typeof order.directReturn === 'string' ? JSON.parse(order.directReturn) : order.directReturn;
+    } catch {
+      return null;
     }
-    if (!res) {
-      const saved = localStorage.getItem(`pb_dispatch_return_${order.dispatchOrderId}`);
-      if (saved) {
-        try { res = JSON.parse(saved); } catch {}
-      }
-    }
-    return res;
   }, [order.directReturn, order.dispatchOrderId]);
-
-  useEffect(() => {
-    if (directReturn) {
-      try {
-        localStorage.setItem(`pb_dispatch_return_${order.dispatchOrderId}`, JSON.stringify(directReturn));
-      } catch {}
-    }
-  }, [directReturn, order.dispatchOrderId]);
 
   // Parse On-Site Repair
   const onSiteRepair = useMemo(() => {
-    let res = null;
-    if (order.onSiteRepair) {
-      try {
-        res = typeof order.onSiteRepair === 'string' ? JSON.parse(order.onSiteRepair) : order.onSiteRepair;
-      } catch {
-        res = null;
-      }
+    if (!order.onSiteRepair) return null;
+    try {
+      return typeof order.onSiteRepair === 'string' ? JSON.parse(order.onSiteRepair) : order.onSiteRepair;
+    } catch {
+      return null;
     }
-    if (!res) {
-      const saved = localStorage.getItem(`pb_dispatch_repair_${order.dispatchOrderId}`);
-      if (saved) {
-        try { res = JSON.parse(saved); } catch {}
-      }
-    }
-    return res;
   }, [order.onSiteRepair, order.dispatchOrderId]);
 
-  // Synchronize local mirror
+  // Workflow state comes exclusively from the backend. Remove legacy browser
+  // mirrors so reused dispatch IDs cannot inherit another order's history.
   useEffect(() => {
-    if (onSiteRepair) {
-      try {
-        localStorage.setItem(`pb_dispatch_repair_${order.dispatchOrderId}`, JSON.stringify(onSiteRepair));
-      } catch {}
-    }
-  }, [onSiteRepair, order.dispatchOrderId]);
+    try {
+      localStorage.removeItem(`pb_dispatch_return_${order.dispatchOrderId}`);
+      localStorage.removeItem(`pb_dispatch_repair_${order.dispatchOrderId}`);
+    } catch {}
+  }, [order.dispatchOrderId]);
 
   // Kiểm tra đơn hàng có đang trong quá trình sửa chữa tận nơi hay không
   const isRepairInProgress = Boolean(
@@ -2496,9 +2529,6 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
     directReturn &&
     ['ReturnRequested', 'ArrivedAtWarehouse', 'RepairAssigned', 'InspectionAssigned'].includes(directReturn.status)
   );
-
-  // Kiểm tra xem kỹ thuật viên đã báo cáo sửa chữa thành công chưa
-  const isRepairedSuccessfully = onSiteRepair?.repairResult === 'Repaired';
 
   // Quyền hạn
   const canAssignRepair = ['SALE_STAFF', 'SALE'].includes(userRole);
@@ -2526,7 +2556,9 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         businessGet('dispatch-orders'), outboundOrderService.getById(order.outboundOrderId),
       ]);
       const latest = (Array.isArray(orders) ? orders : []).find(item => Number(item.dispatchOrderId) === Number(order.dispatchOrderId));
-      if (!latest || latest.status !== 'PendingDispatch') throw new Error('Đơn không còn ở trạng thái chờ giao. Vui lòng tải lại trang.');
+      if (!latest || !['PendingDispatch', 'Delivering', 'Delivered', 'Returning', 'Returned'].includes(latest.status)) {
+        throw new Error('Đơn không còn ở trạng thái cho phép xuất phiếu kho. Vui lòng tải lại trang.');
+      }
       let latestDelivery = {};
       try { latestDelivery = typeof latest.deliveryInfo === 'string' ? JSON.parse(latest.deliveryInfo) : latest.deliveryInfo || {}; } catch { /* Use the order's recipient details. */ }
       const bytes = serializeDispatchReceipt(buildDispatchReceiptWorkbook(latest, outbound, [], latestDelivery));
@@ -2543,9 +2575,10 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
   };
 
   const handleDeliverySubmit = async (confirmedDeliveryInfo) => {
+    const serializedDeliveryInfo = JSON.stringify({ ...deliveryInfo, ...confirmedDeliveryInfo });
     const saved = await onUpdate(order, {
-      status: 'Delivering',
-      deliveryInfo: JSON.stringify({ ...deliveryInfo, ...confirmedDeliveryInfo })
+      ...(deliveryModalMode === 'export' ? { status: 'Delivering' } : {}),
+      deliveryInfo: serializedDeliveryInfo
     });
     if (saved) setShowDeliveryModal(false);
     return saved;
@@ -2704,9 +2737,24 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
               {deliveryLabels[order.status] || order.status}
             </span>
           )}
+          <button
+            type="button"
+            className="dispatch-card-collapse-btn"
+            title={isCollapsed ? 'Mở rộng đơn giao hàng' : 'Thu gọn đơn giao hàng'}
+            aria-label={isCollapsed ? 'Mở rộng đơn giao hàng' : 'Thu gọn đơn giao hàng'}
+            aria-expanded={!isCollapsed}
+            aria-controls={`dispatch-card-body-${order.dispatchOrderId}`}
+            onClick={() => setIsCollapsed(value => !value)}
+          >
+            {isCollapsed ? <ChevronDown size={17} /> : <ChevronUp size={17} />}
+          </button>
         </div>
       </div>
 
+      <div
+        id={`dispatch-card-body-${order.dispatchOrderId}`}
+        className={`dispatch-card-collapsible${isCollapsed ? ' is-collapsed' : ''}`}
+      >
       <section className="dispatch-order-overview" aria-label="Thông tin chính của đơn hàng">
         <div className="dispatch-overview-customer">
           <span className="dispatch-overview-label">Khách hàng</span>
@@ -2740,7 +2788,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                   className="delivery-edit-btn"
                   disabled={!pendingDispatch}
                   title={pendingDispatch ? 'Sửa thông tin giao hàng' : 'Thông tin giao hàng đã được chốt khi tạo đơn xuất'}
-                  onClick={() => setShowDeliveryModal(true)}
+                  onClick={() => { setDeliveryModalMode('edit'); setShowDeliveryModal(true); }}
                 >
                   <Edit3 size={14} /> Sửa thông tin giao hàng
                 </button>
@@ -2793,12 +2841,25 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
               </tr>
             </thead>
             <tbody>
-              {order.items.map((i) => (
-                <tr key={i.outboundOrderItemId}>
+              {order.items.map((i) => {
+                const attachedAccessories = groupDispatchAccessories(accessories.filter(accessory => attachedInstrumentIdFromAccessory(accessory) === Number(i.instrumentId)));
+                return <tr key={i.outboundOrderItemId}>
                   <td><span className="serial-badge">{i.serialNumber || 'Chưa có serial'}</span></td>
-                  <td><span className="brand-model-text"><strong>{i.brandName}</strong> · {i.modelName}</span></td>
+                  <td><span className="brand-model-text"><strong>{i.brandName}</strong> · {i.modelName}</span>
+                    {attachedAccessories.length > 0 && (
+                      <div className="dispatch-instrument-accessories">
+                        <span>Phụ kiện:</span>
+                        {attachedAccessories.map(accessory => (
+                          <div key={accessory.displayKey}>
+                            {accessory.accessoryName || 'Phụ kiện'} × {accessory.quantity} {accessory.unit || 'Cái'}
+                            {accessory.returnedQuantity > 0 && ` (đã hoàn ${accessory.returnedQuantity})`}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </td>
                   <td><span className="table-condition-pill">{conditionLabel(i.condition)}</span></td>
-                  <td><span className="table-status-pill">{pendingDispatch ? deliveryLabels.PendingDispatch : inventoryStatusLabel(i.instrumentStatus)}</span></td>
+                  <td><span className="table-status-pill">Đã xuất</span></td>
                   <td>
                     {i.returnedToWarehouse ? <span className="return-eligible-tag true">Đã nhận lại vào kho</span> : i.canReturn && isReturnWindowOpen ? (
                       <span className="return-eligible-tag true">Được nhận hoàn</span>
@@ -2808,16 +2869,15 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
                       <span className="return-eligible-tag false">Hàng thanh lý — không hoàn</span>
                     )}
                   </td>
-                </tr>
-              ))}
-              {accessories.map((item) => (
-                <tr key={`accessory-${item.orderHandoverItemId || item.accessoryId}`}>
+                </tr>;
+              })}
+              {groupedAccessories.map((item) => (
+                <tr key={`accessory-${item.displayKey}`}>
                   <td><span className="serial-badge">{item.accessoryCode || `PK-${item.accessoryId}`}</span></td>
                   <td><span className="brand-model-text"><strong>{item.accessoryName || 'Phụ kiện'}</strong> · SL: {item.quantity} {item.unit || 'Cái'}</span></td>
                   <td><span className="table-condition-pill">Phụ kiện</span></td>
-                  <td><span className="table-status-pill">{pendingDispatch ? deliveryLabels.PendingDispatch
-                    : Number(item.returnedQuantity) > 0 ? `Đã nhập lại ${item.returnedQuantity}/${item.quantity}` : 'Đã xuất'}</span></td>
-                  <td><span className="return-eligible-tag false">Theo số đàn nhận hoàn</span></td>
+                  <td><span className="table-status-pill">Đã xuất</span></td>
+                  <td><span className="return-eligible-tag false">{item.returnedQuantity > 0 ? `Đã nhận hoàn ${item.returnedQuantity}/${item.quantity}` : 'Theo số đàn nhận hoàn'}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -2826,15 +2886,50 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
       </details>
 
       {/* Banner Sửa chữa tận nơi của Repair Technician */}
-      {isSale && onSiteRepair && <section className="repair-approved-summary" aria-label="Yêu cầu sửa chữa của khách">
-        <strong>Yêu cầu sửa chữa: {onSiteRepair.issueDescription || 'Đã ghi nhận yêu cầu'}</strong>
-        <p>{onSiteRepair.status === 'Requested' ? 'Chờ Sales phân công KTV.'
-          : onSiteRepair.status === 'Approved' ? `Đã có kết quả: ${onSiteRepair.repairResult === 'Repaired' ? 'Đã sửa chữa' : 'Không thể sửa chữa'}.`
-            : `KTV phụ trách: ${onSiteRepair.staffName || 'Đang xử lý'}.`}</p>
-        {onSiteRepair.status === 'Requested' && <button type="button" className="dispatch-action-btn primary" onClick={() => setShowAssignRepairModal(true)}>
-          <Wrench size={16} /> Giao KTV sửa chữa
-        </button>}
-      </section>}
+      {isSale && onSiteRepair && <details className="dispatch-sale-repair-request" aria-label="Yêu cầu sửa chữa của khách">
+        <summary className="dispatch-sale-repair-request-header">
+          <span className="dispatch-sale-repair-request-icon"><Wrench size={18} /></span>
+          <div>
+            <span className="dispatch-sale-repair-request-eyebrow">Sửa chữa tận nơi</span>
+            <strong>Yêu cầu sửa chữa của khách</strong>
+          </div>
+          <span className={`dispatch-sale-repair-request-status status-${String(onSiteRepair.status || '').toLowerCase()}`}>
+            {onSiteRepair.status === 'Requested' ? 'Chờ phân công KTV'
+              : onSiteRepair.status === 'Approved' ? 'Đã có kết quả'
+                : 'Đang xử lý'}
+          </span>
+          <ChevronDown size={18} className="dispatch-sale-request-chevron" aria-hidden="true" />
+        </summary>
+        <div className="dispatch-sale-repair-request-body">
+          <span>Mô tả sự cố / yêu cầu</span>
+          <p>{onSiteRepair.issueDescription || 'Đã ghi nhận yêu cầu sửa chữa.'}</p>
+          <div className="dispatch-sale-repair-request-meta">
+            <Wrench size={14} />
+            <span>{onSiteRepair.status === 'Requested' ? 'Chưa phân công kỹ thuật viên.'
+              : onSiteRepair.status === 'Approved' ? `Kết quả: ${onSiteRepair.repairResult === 'Repaired' ? 'Đã sửa chữa' : 'Không thể sửa chữa'}.`
+                : `KTV phụ trách: ${onSiteRepair.staffName || 'Đang cập nhật'}.`}</span>
+          </div>
+        </div>
+        {onSiteRepair.status === 'Requested' && <div className="dispatch-sale-repair-request-actions">
+          <button type="button" className="dispatch-action-btn primary" onClick={() => setShowAssignRepairModal(true)}>
+            <Wrench size={16} /> Giao KTV sửa chữa
+          </button>
+        </div>}
+      </details>}
+      {isSale && Array.isArray(order.onSiteRepairHistory) && order.onSiteRepairHistory.length > 0 && <details className="dispatch-sale-repair-request" aria-label="Lịch sử sửa chữa tận nơi">
+        <summary className="dispatch-sale-repair-request-header">
+          <span className="dispatch-sale-repair-request-icon"><Wrench size={18} /></span>
+          <div><span className="dispatch-sale-repair-request-eyebrow">Sửa chữa tận nơi</span><strong>Lịch sử yêu cầu sửa chữa</strong></div>
+          <span className="dispatch-sale-repair-request-status status-approved">{order.onSiteRepairHistory.length} yêu cầu</span>
+          <ChevronDown size={18} className="dispatch-sale-request-chevron" aria-hidden="true" />
+        </summary>
+        {order.onSiteRepairHistory.map((repair, index) => <div className="dispatch-sale-repair-request-body" key={repair.requestedAt || index}>
+          <span>Yêu cầu {index + 1} · {repair.approvedAt ? businessDate(repair.approvedAt, true) : 'Đã hoàn tất'}</span>
+          <p>{repair.issueDescription || 'Đã ghi nhận yêu cầu sửa chữa.'}</p>
+          <div className="dispatch-sale-repair-request-meta"><Wrench size={14} /><span>KTV: {repair.staffName || '—'} · Kết quả: {repair.repairResult === 'Repaired' ? 'Đã sửa chữa' : 'Không thể sửa chữa'}</span></div>
+          {repair.parts?.length > 0 && <div className="dispatch-sale-repair-request-meta">Linh kiện đã dùng: {repair.parts.map(part => `${part.partName || 'Linh kiện'} × ${part.usedQuantity || 0}`).join(', ')}</div>}
+        </div>)}
+      </details>}
       {!isSale && onSiteRepair && (
         <details open={!['Approved', 'Cancelled'].includes(onSiteRepair.status) || (onSiteRepair.hasSurplusParts && !onSiteRepair.sparePartsReturned)} className={`dispatch-repair-banner dispatch-workflow-details repair-status-${onSiteRepair.status?.toLowerCase()} ${onSiteRepair.repairResult === 'Unrepairable' ? 'unrepairable' : ''}`}>
           <summary className="repair-banner-header">
@@ -3086,7 +3181,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
 
           {/* Action buttons */}
           <div className="repair-banner-actions">
-            {!isSale && directReturn.status === 'RepairAssigned' && <Link className="dispatch-action-btn primary" to={`/after-sales?orderId=${order.outboundOrderId}`}>Theo dõi sửa chữa và cất hàng</Link>}
+            {!isSale && directReturn.status === 'RepairAssigned' && <Link className="dispatch-action-btn primary" to={`/customer-returns?orderId=${order.outboundOrderId}`}>Theo dõi sửa chữa và cất hàng</Link>}
             {directReturn.status === 'Completed' && order.status === 'Returned' && canAssignRepair
               && getReturnAccessories(order, directReturn).length > 0 && (
               <button type="button" className="dispatch-action-btn primary" onClick={() => setShowReceiveReturnModal(true)}>
@@ -3146,27 +3241,50 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
               : ''}
         />
       )}
+      <WarrantyOrderSection order={order} technicianUsers={technicianUsers || []} isSale={isSale} onChanged={onWarrantyChanged}>
+      {warrantyDates.length > 0 && (
+        <div className="dispatch-alert-note info dispatch-warranty-summary">
+          <ShieldAlert size={17} aria-hidden="true" />
+          <div>
+            {warrantyDates.length === 1 && missingWarrantyCount === 0 ? (
+              <strong>Thời gian bảo hành đến: {businessDate(warrantyDates[0])}</strong>
+            ) : (
+              <>
+                <strong>Hạn bảo hành các đàn trong đơn</strong>
+                {warrantyDates.map(date => <div key={date}>
+                  {businessDate(date)}: {warrantyItems.filter(item => item.warrantyExpirationDate === date)
+                    .map(item => item.serialNumber || `Đàn #${item.instrumentId}`).join(', ')}
+                </div>)}
+                {missingWarrantyCount > 0 && <div>Chưa có hạn bảo hành: {warrantyItems.filter(item => !item.warrantyExpirationDate)
+                  .map(item => item.serialNumber || `Đàn #${item.instrumentId}`).join(', ')}</div>}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      </WarrantyOrderSection>
       <div className="dispatch-order-actions">
+        {isSale && order.status === 'PendingDispatch' && (
+          <button
+            type="button"
+            className="dispatch-btn primary"
+            disabled={Boolean(order.exporting)}
+            onClick={() => { setDeliveryModalMode('export'); setShowDeliveryModal(true); }}
+            title="Xác nhận xuất hàng khỏi kho và bắt đầu giao hàng"
+          >
+            <Truck size={16} /> Xuất hàng
+          </button>
+        )}
         {isSale && ['Delivering', 'Delivered', 'Returning', 'Returned'].includes(order.status) && order.dispatchedAt && (
           <button type="button" className="dispatch-btn secondary export-file-button export-file-blue" onClick={handleExportInvoice} disabled={exportingInvoice}>
             <FileText size={16} /> {exportingInvoice ? 'Đang tạo file Excel…' : 'Xuất file Invoice'}
           </button>
         )}
-        {pendingDispatch && isSale && (
+        {isSale && ['Delivering', 'Delivered', 'Returning', 'Returned'].includes(order.status) && (
           <button type="button" className="dispatch-btn secondary export-file-button export-file-green" onClick={handleExportReceipt} disabled={exportingReceipt}>
             <FileText size={16} /> {exportingReceipt ? 'Đang tạo Excel…' : 'Xuất phiếu xuất kho'}
           </button>
         )}
-        {order.status === 'PendingDispatch' && (
-          <button
-            className="dispatch-btn primary"
-            title="Tạo đơn xuất hàng"
-            onClick={() => setShowDeliveryModal(true)}
-          >
-            <Truck size={16} /> Xuất hàng
-          </button>
-        )}
-
         {order.status === 'Delivering' && !customerHasReceived && (
           <button
             type="button"
@@ -3198,24 +3316,16 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
               <CheckCircle2 size={16} /> Hoàn thành Đơn hàng
             </button>
 
-            {/* Bước giao việc Repair Technician sửa cho khách khi hoàn hàng */}
-            {canAssignRepair && !isRepairInProgress && !isRepairedSuccessfully && onSiteRepair?.repairResult !== 'Unrepairable' && (!onSiteRepair || onSiteRepair.status === 'Cancelled') && (
-              <button
-                type="button"
-                className="dispatch-btn warning"
-                disabled={isReturnInProgress}
-                onClick={() => setShowAssignRepairModal(true)}
-                title={
-                  isReturnInProgress
-                    ? "Đang trong quy trình hoàn hàng trực tiếp — Không thể giao việc sửa chữa tận nơi"
-                    : "Ghi nhận yêu cầu sửa chữa"
-                }
-              >
-                <Wrench size={16} /> Yêu cầu KTV sửa chữa
-              </button>
-            )}
-
           </>
+        )}
+
+        {canAssignRepair && ['Delivering', 'Delivered'].includes(order.status) && isReturnWindowOpen && (
+          <button type="button" className="dispatch-btn warning"
+            disabled={isReturnInProgress || isRepairInProgress || isAwaitingOnSiteStorage || onSiteRepair?.repairResult === 'Unrepairable' || !order.items.some(item => !item.returnedToWarehouse)}
+            onClick={() => setShowAssignRepairModal(true)}
+            title={isRepairInProgress ? 'Chờ yêu cầu sửa chữa hiện tại hoàn tất' : isReturnInProgress ? 'Đang xử lý hoàn hàng' : 'Ghi nhận yêu cầu sửa chữa'}>
+            <Wrench size={16} /> Yêu cầu KTV sửa chữa
+          </button>
         )}
 
         {(['Delivering', 'Delivered'].includes(order.status) || (order.status === 'Returned' && partiallyReturned)) && isReturnWindowOpen && canReturn
@@ -3269,6 +3379,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
           </span>
         </div>
       )}
+      </div>
 
       {/* Modals */}
       <DeliveryInfoModal
@@ -3276,7 +3387,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         onClose={() => setShowDeliveryModal(false)}
         onSubmit={handleDeliverySubmit}
         initialData={deliveryInfo}
-        handoverCode={deliveryInfo?.handoverCode || handover?.handoverCode || order.handoverInfo?.handoverCode}
+        exportMode={deliveryModalMode === 'export'}
       />
 
       <CustomerReceivedModal
@@ -3284,6 +3395,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         onClose={() => setShowCustomerReceivedModal(false)}
         onSubmit={async () => {
           const saved = await onUpdate(order, {
+            ...(order.status === 'PendingDispatch' ? { status: 'Delivering' } : {}),
             deliveryInfo: JSON.stringify({
               ...deliveryInfo,
               customerReceivedAt: new Date().toISOString()
@@ -3347,7 +3459,7 @@ function DispatchOrderCard({ order, handover, locations, technicianUsers, wareho
         onSubmit={handleAssignRepairSubmit}
         technicianUsers={effectiveTechnicians}
         request={onSiteRepair?.status === 'Requested' ? onSiteRepair : null}
-        order={order}
+        order={{ ...order, items: order.items.filter(item => !item.returnedToWarehouse) }}
       />
 
       <OwnerReviewRepairModal
@@ -3381,32 +3493,43 @@ export default function DispatchOrders({ embedded = false }) {
   const userRole = currentRole();
 
   const state = useBusinessLoad(async () => {
-    // The order list is the only data required to decide whether this page has
-    // anything to render. Do not keep an empty page waiting for four unrelated
-    // master-data endpoints (one slow endpoint previously kept busy=true forever).
     const orders = await businessGet('dispatch-orders');
     const orderList = Array.isArray(orders) ? orders : [];
-    if (orderList.length === 0) {
-      return { orders: [], locations: [], users: [], spareParts: [], handovers: [] };
-    }
+    return { orders: orderList, locations: [], users: [], spareParts: [], handovers: [], repairOrders: [] };
+  });
 
-    const [locations, users, spareParts, handovers] = await Promise.all([
+  useEffect(() => {
+    if (!state.data?.orders?.length) return undefined;
+    let active = true;
+    Promise.all([
       warehouseLocationService.getOptions().catch(() => []),
       userService.getEveryUser().catch(() => ({ items: [] })),
       sparePartService.getAll().catch(() => []),
-      orderHandoverService.getAll().catch(() => ({ items: [] }))
-    ]);
+      orderHandoverService.getAll().catch(() => ({ items: [] })),
+      repairService.getOrders().catch(() => [])
+    ]).then(([locations, users, spareParts, handovers, repairOrders]) => {
+      if (!active) return;
+      state.setData((current) => ({
+        ...current,
+        locations: Array.isArray(locations) ? locations : (locations?.items || []),
+        users: users?.items || (Array.isArray(users) ? users : []),
+        spareParts: Array.isArray(spareParts) ? spareParts : (spareParts?.items || []),
+        handovers: Array.isArray(handovers) ? handovers : (handovers?.items || []),
+        repairOrders: Array.isArray(repairOrders) ? repairOrders : (repairOrders?.items || []),
+      }));
+    });
+    return () => { active = false; };
+  }, [state.data?.orders, state.setData]);
 
-    const handoverList = Array.isArray(handovers) ? handovers : (handovers?.items || []);
-
-    return {
-      orders: orderList,
-      locations: Array.isArray(locations) ? locations : (locations?.items || []),
-      users: users?.items || (Array.isArray(users) ? users : []),
-      spareParts: Array.isArray(spareParts) ? spareParts : (spareParts?.items || []),
-      handovers: handoverList
-    };
-  });
+  const activeRepairCountByTechnician = useMemo(() => {
+    const terminalStatuses = new Set(['COMPLETED', 'CANCELLED', 'UNREPAIRABLE', 'REJECTED', 'NOT_FOUND']);
+    return (state.data?.repairOrders || []).reduce((counts, repairOrder) => {
+      if (terminalStatuses.has(String(repairOrder.status || '').trim().toUpperCase())) return counts;
+      const technicianId = String(repairOrder.technicianId || '');
+      if (technicianId) counts[technicianId] = (counts[technicianId] || 0) + 1;
+      return counts;
+    }, {});
+  }, [state.data?.repairOrders]);
 
   // Lọc danh sách Kỹ thuật viên sửa chữa (Repair Technician)
   const technicianUsers = useMemo(() => {
@@ -3418,9 +3541,13 @@ export default function DispatchOrders({ embedded = false }) {
       if (roleName.includes('repair') || roleName.includes('sửa chữa') || roleName.includes('kỹ thuật')) return true;
       return false;
     });
-    if (list.length > 0) return list;
-    return (state.data?.users || []).filter(u => u.isActive !== false && ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'WAREHOUSE_STAFF', 'STAFF'].includes(String(u.roleCode || '').toUpperCase()));
-  }, [state.data?.users]);
+    const technicians = list.length > 0 ? list : (state.data?.users || []).filter(u => u.isActive !== false
+      && ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'WAREHOUSE_STAFF', 'STAFF'].includes(String(u.roleCode || '').toUpperCase()));
+    return technicians.map(user => ({
+      ...user,
+      activeRepairCount: activeRepairCountByTechnician[String(user.userId || user.id)] || 0,
+    }));
+  }, [state.data?.users, activeRepairCountByTechnician]);
 
   const orders = state.data?.orders || [];
   const hasPendingAutoCompletion = orders.some(order => order.status === 'Delivering' && order.customerReceivedAt);
@@ -3583,7 +3710,7 @@ export default function DispatchOrders({ embedded = false }) {
         </div>
       </div>
 
-      {state.busy && <p role="status" style={{ padding: '24px 0', textAlign: 'center', color: '#667085' }}>Đang tải dữ liệu đơn đang xuất...</p>}
+      {state.busy && <UnifiedLoading message="Đang tải dữ liệu đơn đang xuất..." />}
       {state.error && <p role="alert" className="business-error">{state.error}</p>}
 
       {!visible.length && !state.busy && (
@@ -3605,11 +3732,12 @@ export default function DispatchOrders({ embedded = false }) {
             spareParts={state.data?.spareParts || []}
             userRole={userRole}
             currentUser={currentUser}
+            onWarrantyChanged={state.load}
             onUpdate={async (item, changes) => {
               if (changes.confirmReturnArrival) return state.run(async () => {
                 await businessPost(`dispatch-orders/${item.dispatchOrderId}/return-arrived`, { revision: item.revision });
                 notificationService.add({ type: 'RETURN_ARRIVED', role: 'OWNER', title: 'Đơn hoàn đã về đến kho',
-                  desc: `Đơn ${item.orderCode} chờ phân công KTV và Staff.`, data: { url: '/after-sales' } });
+                  desc: `Đơn ${item.orderCode} chờ phân công KTV và Staff.`, data: { url: '/customer-returns' } });
               });
               if (changes.cancelReturn) {
                 return state.run(async () => {

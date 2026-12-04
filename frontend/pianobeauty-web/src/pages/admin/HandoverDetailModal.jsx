@@ -7,8 +7,10 @@ import { apiErrorMessage } from '../../api/apiError';
 import { formatCalendarDate, formatDateTime as formatDate } from '../../utils/dateUtils';
 import modal from '../../services/modalService';
 import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
+import { UnifiedTableLoading } from '../../components/common/UnifiedLoading';
 import { getHandoverCancellationReason, getHandoverSaleNotes } from '../../utils/handoverCancellation';
 import { handoverDetailAccessories } from '../../utils/handoverDetailItems';
+import { attachedInstrumentIdFromAccessory, groupDispatchAccessories } from '../../utils/dispatchAccessoryDisplay';
 import { buildOutboundReadyForDispatchNotification } from '../../services/handoverNotificationRules';
 import { notificationService } from '../../services/notificationService';
 
@@ -18,6 +20,7 @@ export default function HandoverDetailModal({
   onCreateOutbound,
   onCancel,
   isSaleStaff,
+  currentUserId,
   onEdit,
   onUpdated,
 }) {
@@ -25,6 +28,7 @@ export default function HandoverDetailModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [submittingOutbound, setSubmittingOutbound] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const saleNotes = getHandoverSaleNotes(detail);
   const cancellationReason = getHandoverCancellationReason(detail);
 
@@ -126,10 +130,10 @@ export default function HandoverDetailModal({
   const formatHandoverStatus = (status) => {
     switch (status) {
       case 'PENDING':
-        return <span className="outbound-status assigned">Chờ soạn hàng</span>;
+        return <span className="outbound-status assigned">Chưa soạn hàng</span>;
       case 'WAITING_PICKING':
       case 'OUTBOUND_CREATED':
-        return <span className="outbound-status assigned">Chờ soạn hàng</span>;
+        return <span className="outbound-status assigned">Chưa soạn hàng</span>;
       case 'PICKING':
         return <span className="outbound-status picking">Đang soạn hàng</span>;
       case 'INSPECTED':
@@ -167,12 +171,29 @@ export default function HandoverDetailModal({
     if (String(detail?.status || '').toUpperCase() === 'PICKING') {
       return <span className="sbm-badge sbm-badge-gray">Đang soạn hàng</span>;
     }
-    return <span className="sbm-badge sbm-badge-gray">Chưa kiểm tra</span>;
+    return <span className="sbm-badge sbm-badge-gray">Chưa soạn hàng</span>;
   };
 
   if (!handoverSummary) return null;
   const activeItems = (detail?.items || []).filter((item) => !item.removedFromHandover
     && !String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]'));
+  const activeInstruments = activeItems.filter(item => !(item.itemType === 'ACCESSORY' || item.accessoryId));
+  const canDeleteMissingOrder = !loading && isSaleStaff && Number(currentUserId) > 0
+    && Number(detail?.saleStaffId) === Number(currentUserId)
+    && ['PICKING', 'INSPECTED'].includes(detail?.status)
+    && activeInstruments.length > 0
+    && activeInstruments.every(item => ['missing', 'lost'].includes(String(item.inspectionStatus || '').trim().toLowerCase()));
+  const activeAccessories = activeItems.filter(item => item.itemType === 'ACCESSORY' || item.accessoryId);
+  const groupedAccessories = groupDispatchAccessories(activeAccessories).map(group => {
+    const reports = group.sourceRows.map(row => row.accessoryInspection);
+    const allInspected = reports.every(report => report?.status);
+    const availableQuantity = reports.reduce((sum, report, index) => sum + (report?.status === 'pass'
+      ? Number(group.sourceRows[index].quantity || 1) : Number(report?.availableQuantity || 0)), 0);
+    return { ...group, accessoryInspection: allInspected ? {
+      status: reports.every(report => report.status === 'pass') ? 'pass' : 'missing', availableQuantity,
+    } : null };
+  });
+  const displayItems = [...activeInstruments, ...groupedAccessories];
   const finalInspectionStatuses = ['pass', 'unrepairable', 'missing', 'lost', 'damaged', 'scratched'];
   const allItemsInspected = activeItems.length > 0 && activeItems.every((item) => {
     if (item.itemType === 'ACCESSORY' || item.accessoryId) return Boolean(item.accessoryInspection?.status);
@@ -188,13 +209,13 @@ export default function HandoverDetailModal({
     if (!detail?.orderHandoverId || !canExport) {
       const message = 'Đơn chưa sẵn sàng xuất hàng. Vui lòng tải lại chi tiết và kiểm tra kết quả kiểm hàng.';
       setError(message);
-      await modal.alert(message, 'Không thể xuất hàng', { variant: 'danger' });
+      await modal.alert(message, 'Không thể chốt xuất hàng', { variant: 'danger' });
       return;
     }
     const confirmed = await modal.confirm({
-      title: 'Xuất hàng',
-      message: `Xác nhận xuất các sản phẩm đạt của đơn ${detail.handoverCode}? Hệ thống sẽ tạo đơn chờ giao hàng.`,
-      confirmText: 'Xuất hàng',
+      title: 'Chốt xuất hàng',
+      message: `Xác nhận chốt các sản phẩm đạt của đơn ${detail.handoverCode}? Hệ thống sẽ tạo đơn chờ xuất hàng.`,
+      confirmText: 'Chốt xuất hàng',
       variant: 'primary',
     });
     if (!confirmed) return;
@@ -208,13 +229,13 @@ export default function HandoverDetailModal({
         status: 'PendingDispatch', updatedAt: new Date().toISOString(),
       });
       if (notification) notificationService.add(notification);
-      setDetail((previous) => ({ ...previous, status: 'PENDING_DISPATCH' }));
+      setDetail((previous) => ({ ...previous, status: 'PENDINGDISPATCH' }));
       await onUpdated?.();
-      await modal.alert('Đã xuất hàng và tạo đơn chờ giao thành công.', 'Thành công', { variant: 'success' });
+      await modal.alert('Đã chốt đơn và tạo đơn chờ xuất hàng.', 'Thành công', { variant: 'success' });
     } catch (cause) {
       const message = apiErrorMessage(cause, cause?.message || 'Không thể xuất hàng.');
       setError(message);
-      await modal.alert(message, 'Không thể xuất hàng', { variant: 'danger' });
+      await modal.alert(message, 'Không thể chốt xuất hàng', { variant: 'danger' });
     } finally {
       setSubmittingOutbound(false);
     }
@@ -302,45 +323,57 @@ export default function HandoverDetailModal({
         )}
 
         <div className="outbound-detail-items">
-          <h3>Danh sách sản phẩm xuất hàng ({activeItems.length})</h3>
+          <h3>Danh sách sản phẩm xuất hàng ({activeInstruments.length} đàn · {activeAccessories.reduce((sum, item) => sum + Number(item.quantity || 1), 0)} phụ kiện)</h3>
           <div className="outbound-table-wrap">
             <table className="outbound-table">
               <thead>
                 <tr>
                   <th style={{ width: '40px' }}>STT</th>
-                  <th>Model</th>
                   <th>Serial</th>
-                  <th>Tình trạng</th>
+                  <th>Tên sản phẩm</th>
+                  <th style={{ width: '90px', textAlign: 'center' }}>Số lượng</th>
+                  <th>Tình trạng của đàn</th>
                   <th>Tình trạng kiểm hàng</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr>
-                    <td colSpan="5" className="outbound-empty">Đang tải danh sách đàn...</td>
-                  </tr>
+                  <UnifiedTableLoading colSpan={6} message="Đang tải danh sách sản phẩm..." />
                 ) : activeItems.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="outbound-empty">Chưa có sản phẩm xuất hàng.</td>
+                    <td colSpan="6" className="outbound-empty">Chưa có sản phẩm xuất hàng.</td>
                   </tr>
                 ) : (
-                  activeItems.map((item, idx) => {
+                  displayItems.map((item, idx) => {
                     const isAccessory = item.itemType === 'ACCESSORY' || item.accessoryId;
                     const cond = conditionTag(item.condition);
+                    const attachedAccessories = isAccessory ? [] : groupDispatchAccessories(activeAccessories.filter(accessory =>
+                      attachedInstrumentIdFromAccessory(accessory) === Number(item.instrumentId)));
                     return (
                       <tr key={`${isAccessory ? 'accessory' : 'instrument'}-${item.orderHandoverItemId || item.accessoryId || idx}-${idx}`}>
-                        <td><strong>{idx + 1}</strong></td>
-                        <td>
-                          <strong>{(isAccessory ? item.accessoryName : item.modelName || item.brandName) || '—'}</strong>
-                          {isAccessory && <div style={{ fontSize: 12, color: '#64748b' }}>SL: {item.quantity} {item.unit}</div>}
+                        <td data-label="STT"><strong>{idx + 1}</strong></td>
+                        <td data-label="Serial">
+                          <strong>{isAccessory ? (item.accessoryCode || `PK-${item.accessoryId}`) : (item.serialNumber || '—')}</strong>
                         </td>
-                        <td>{isAccessory ? '—' : (item.serialNumber || '—')}</td>
-                        <td>
+                        <td data-label="Tên sản phẩm">
+                          <strong>{(isAccessory ? item.accessoryName : item.modelName || item.brandName) || '—'}</strong>
+                          {!isAccessory && item.brandName && item.modelName && <div style={{ fontSize: 12, color: '#64748b' }}>{item.brandName}</div>}
+                          {attachedAccessories.length > 0 && <div style={{ fontSize: 12, color: '#6d28d9', marginTop: 4 }}>
+                            <span>Phụ kiện:</span>
+                            {attachedAccessories.map(accessory => <div key={accessory.displayKey}>
+                              {accessory.accessoryName || 'Phụ kiện'} × {accessory.quantity} {accessory.unit || ''}
+                            </div>)}
+                          </div>}
+                        </td>
+                        <td data-label="Số lượng" style={{ textAlign: 'center', fontWeight: 700 }}>
+                          {isAccessory ? `${Number(item.quantity || 1)} ${item.unit || ''}` : '1'}
+                        </td>
+                        <td data-label="Tình trạng của đàn">
                           <span className={`outbound-condition-tag ${cond.className}`}>
                             {isAccessory ? 'Phụ kiện' : cond.label}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Tình trạng kiểm hàng">
                           {formatInspectionStatus(item)}
                         </td>
                       </tr>
@@ -357,6 +390,17 @@ export default function HandoverDetailModal({
         {/* Modal Action Buttons */}
         <div className="handover-detail-footer">
           <div className="handover-detail-footer-actions">
+            {canDeleteMissingOrder && <button type="button" className="outbound-button secondary" style={{ color: '#dc2626', borderColor: '#fca5a5' }} disabled={deleting} onClick={async () => {
+              const confirmed = await modal.confirm({ title: 'Hủy đơn xuất hàng', message: 'Tất cả đàn trong đơn đã được báo không tìm thấy. Hủy đơn này và hoàn phụ kiện còn lại về kho?', confirmText: 'Hủy đơn', variant: 'danger' });
+              if (!confirmed) return;
+              setDeleting(true); setError('');
+              try {
+                await outboundOrderService.cancelMissing(detail.outboundOrderId);
+                onClose();
+                await onUpdated?.();
+              } catch (cause) { setError(apiErrorMessage(cause, 'Không thể hủy đơn xuất hàng.')); }
+              finally { setDeleting(false); }
+            }}><X size={15} /> {deleting ? 'Đang hủy...' : 'Hủy đơn'}</button>}
             {isSaleStaff && ['PENDING', 'WAITING_PICKING', 'OUTBOUND_CREATED', 'PICKING', 'INSPECTED', 'PENDING_DISPATCH'].includes(detail?.status) && (
               <button type="button" className="outbound-button secondary" onClick={() => onEdit?.({ ...detail, items: activeItems })}>
                 Chỉnh sửa đơn
@@ -390,7 +434,7 @@ export default function HandoverDetailModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {isSaleStaff && canExport && (
               <button type="button" className="outbound-button primary outbound-btn-success" onClick={handleExport} disabled={loading || submittingOutbound}>
-                <Truck size={16} /> {submittingOutbound ? 'Đang xuất hàng...' : 'Xuất hàng'}
+                <Truck size={16} /> {submittingOutbound ? 'Đang chốt...' : 'Chốt xuất hàng'}
               </button>
             )}
             <button type="button" className="outbound-button secondary" onClick={onClose}>

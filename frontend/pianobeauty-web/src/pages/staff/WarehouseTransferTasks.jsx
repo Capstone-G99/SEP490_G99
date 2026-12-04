@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
 import {
   ArrowLeftRight,
   CheckCircle2,
@@ -12,8 +11,10 @@ import {
   Music,
   User,
   ArrowRight,
+  ArrowLeft,
   Filter,
   Check,
+  Eye,
 } from "lucide-react";
 import Sidebar from "../../components/sidebar/Sidebar";
 import { Header } from "../../components/header/Header.jsx";
@@ -33,9 +34,57 @@ function ArrangementMoves({ task }) {
   </ol>;
 }
 
+function TransferTaskDetail({ task, onBack }) {
+  return <div className="wtt-detail-page">
+    <div className="wtt-detail-page-header">
+      <button type="button" className="wtt-detail-back" onClick={onBack}>
+        <ArrowLeft size={17} /> Quay lại danh sách
+      </button>
+      <div>
+        <h1>Chi Tiết Nhiệm Vụ Điều Chuyển</h1>
+        <p>{task.taskId} · {task.typeLabel || "Điều chuyển"}</p>
+      </div>
+    </div>
+
+    <div className="wtt-detail-grid">
+      <section className="wtt-detail-card">
+        <h2><Music size={18} /> Thông tin nhiệm vụ</h2>
+        <div className="wtt-detail-fields">
+          <div><span>Mã nhiệm vụ</span><strong>{task.taskId}</strong></div>
+          <div><span>Loại nhiệm vụ</span><strong>{task.typeLabel || "Điều chuyển"}</strong></div>
+          <div><span>Thông tin đàn</span><strong>{task.instrumentName || `${task.moves?.length || 0} cây đàn`}</strong></div>
+          {!isArrangementTask(task) && <div><span>Số Serial</span><strong>{task.serialNumber || "—"}</strong></div>}
+          <div><span>Người giao</span><strong>{task.assignedBy || "Owner"}</strong></div>
+          <div><span>Thời gian giao</span><strong>{formatDateTime(task.assignedAt)}</strong></div>
+          <div><span>Nhân viên thực hiện</span><strong>{task.assignedStaffName || "Chưa phân công"}</strong></div>
+          {task.deadline && <div><span>Hạn hoàn thành</span><strong>{formatDateTime(task.deadline)}</strong></div>}
+        </div>
+      </section>
+
+      <section className="wtt-detail-card wtt-detail-status-card">
+        <h2><Clock size={18} /> Trạng thái</h2>
+        {task.status === "Pending" ? <span className="wtt-status-badge pending"><Clock size={12} /> Chờ thực hiện</span>
+          : task.status === "Cancelled" ? <span className="wtt-status-badge cancelled"><X size={12} /> Đã hủy</span>
+          : <span className="wtt-status-badge completed"><CheckCircle2 size={12} /> Đã hoàn thành</span>}
+        {task.status === "Completed" && <p>Hoàn thành bởi: <strong>{task.completedBy || "Staff"}</strong><br />{formatDateTime(task.completedAt)}</p>}
+        {task.status === "Cancelled" && <p>Đã hủy bởi: <strong>{task.cancelledBy || "Owner"}</strong><br />{formatDateTime(task.cancelledAt, "")}</p>}
+      </section>
+    </div>
+
+    <section className="wtt-detail-card wtt-detail-route" aria-labelledby="wtt-detail-route-title">
+      <h2 id="wtt-detail-route-title"><MapPin size={18} /> Lộ trình điều chuyển</h2>
+      {isArrangementTask(task) ? <ArrangementMoves task={task} /> : <div className="wtt-route-col">
+        <div className="wtt-route-item"><span className="wtt-route-tag">Từ vị trí</span><span className="wtt-route-value">{task.fromLocationLabel || "—"}</span></div>
+        <div className="wtt-route-arrow" aria-hidden="true"><ArrowRight size={18} /></div>
+        <div className="wtt-route-item"><span className="wtt-route-tag">Đến vị trí</span><span className="wtt-route-value destination">{task.toLocationLabel || "—"}</span></div>
+      </div>}
+    </section>
+
+    {task.notes && <div className="wtt-detail-notes"><strong>Ghi chú:</strong> {task.notes}</div>}
+  </div>;
+}
+
 export default function WarehouseTransferTasks() {
-  const navigate = useNavigate();
-  const location = useLocation();
   const currentUser = getCurrentUser();
   const role = (currentUser?.role || currentUser?.roleCode || "").trim().toUpperCase();
   const isWarehouseStaff = ["WAREHOUSE_STAFF", "STAFF"].includes(role);
@@ -48,6 +97,7 @@ export default function WarehouseTransferTasks() {
   const [completingTask, setCompletingTask] = useState(null);
   const [cancellingTaskId, setCancellingTaskId] = useState(null);
   const [completionNotes, setCompletionNotes] = useState("");
+  const [viewingTask, setViewingTask] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
 
@@ -163,6 +213,20 @@ export default function WarehouseTransferTasks() {
   const pendingCount = visibleTasks.filter((t) => t.status === "Pending").length;
   const completedCount = visibleTasks.filter((t) => t.status === "Completed").length;
   const cancelledCount = visibleTasks.filter((t) => t.status === "Cancelled").length;
+
+  if (viewingTask) {
+    return <div className="personnel-layout wtt-layout">
+      <Sidebar />
+      <main className="personnel-main">
+        <Header />
+        <div className="im-main-content">
+          <div className="wtt-container">
+            <TransferTaskDetail task={viewingTask} onBack={() => setViewingTask(null)} />
+          </div>
+        </div>
+      </main>
+    </div>;
+  }
 
   return (
     <div className="personnel-layout wtt-layout">
@@ -299,11 +363,10 @@ export default function WarehouseTransferTasks() {
                       <th role="columnheader" scope="col" className="wtt-row-number" style={{ width: "40px", textAlign: "center" }}>#</th>
                       <th role="columnheader" scope="col">MÃ NHIỆM VỤ</th>
                       <th role="columnheader" scope="col">THÔNG TIN ĐÀN</th>
-                      <th role="columnheader" scope="col">LỘ TRÌNH ĐIỀU CHUYỂN</th>
                       <th role="columnheader" scope="col">NGƯỜI GIAO</th>
                       <th role="columnheader" scope="col">NHÂN VIÊN THỰC HIỆN</th>
                       <th role="columnheader" scope="col" style={{ textAlign: "center" }}>TRẠNG THÁI</th>
-                      <th role="columnheader" scope="col" style={{ textAlign: "center", width: "180px" }}>THAO TÁC</th>
+                      <th role="columnheader" scope="col" style={{ textAlign: "center", width: "260px" }}>THAO TÁC</th>
                     </tr>
                   </thead>
                   <tbody role="rowgroup">
@@ -323,26 +386,6 @@ export default function WarehouseTransferTasks() {
                           {!isArrangementTask(task) && <span className="wtt-serial-badge">
                             Serial: {task.serialNumber || "—"}
                           </span>}
-                        </td>
-                        <td role="cell" className="wtt-task-route">
-                          {isArrangementTask(task) ? <ArrangementMoves task={task} /> : <div className="wtt-route-col">
-                            <div className="wtt-route-item">
-                              <span className="wtt-route-tag">Từ vị trí</span>
-                              <span className="wtt-route-value">{task.fromLocationLabel}</span>
-                            </div>
-                            <div className="wtt-route-arrow" aria-hidden="true">
-                              <ArrowRight size={15} />
-                            </div>
-                            <div className="wtt-route-item">
-                              <span className="wtt-route-tag">Đến vị trí thanh lý</span>
-                              <span className="wtt-route-value destination">{task.toLocationLabel}</span>
-                            </div>
-                          </div>}
-                          {task.notes && (
-                            <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px", fontStyle: "italic" }}>
-                              Ghi chú: {task.notes}
-                            </div>
-                          )}
                         </td>
                         <td role="cell" data-label="Người giao">
                           <strong>{task.assignedBy || "Owner"}</strong>
@@ -373,6 +416,10 @@ export default function WarehouseTransferTasks() {
                           )}
                         </td>
                         <td role="cell" className="wtt-task-action">
+                          <div className="wtt-action-group">
+                            <button type="button" className="wtt-btn-detail" onClick={() => setViewingTask(task)}>
+                              <Eye size={14} /> Xem chi tiết
+                            </button>
                           {task.status === "Pending" && isWarehouseStaff && isTaskAssignedToUser(task, currentUser) ? (
                             <button
                               type="button"
@@ -401,6 +448,7 @@ export default function WarehouseTransferTasks() {
                               <div>{formatDateTime(task.completedAt)}</div>
                             </div>
                           )}
+                          </div>
                         </td>
                       </tr>
                     ))}

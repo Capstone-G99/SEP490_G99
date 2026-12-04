@@ -11,6 +11,10 @@ public interface IRepairPartRepository
         long? instrumentId = null,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<RepairPart>> GetByRepairOrderIdsAsync(
+        IReadOnlyCollection<long> repairOrderIds,
+        CancellationToken cancellationToken = default);
+
     Task<RepairPart?> GetByIdAsync(
         long repairPartId,
         CancellationToken cancellationToken = default);

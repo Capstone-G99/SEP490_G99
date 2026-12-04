@@ -1316,9 +1316,9 @@ export default function InventoryTaskAssignment() {
               <thead>
                 <tr>
                   <th>Mã nhiệm vụ</th>
-                  <th>Nhiệm vụ & Vị trí kiểm kê</th>
                   <th>Nhân viên phụ trách</th>
                   <th>Hạn hoàn thành</th>
+                  <th>Thời gian hoàn thành</th>
                   <th>Trạng thái</th>
                   <th>Kết quả phát hiện</th>
                   <th style={{ textAlign: "right" }}>Thao tác</th>
@@ -1351,6 +1351,7 @@ export default function InventoryTaskAssignment() {
                     const foundElsewhereCount = taskReport?.findings?.foundElsewhereCount || task.findingsSummary?.foundElsewhereCount || 0;
                     const isSubmitted = task.status === "submitted";
                     const overdue = isTaskOverdue(task);
+                    const completedAt = task.completedAt || task.approvedAt || null;
 
                     return (
                       <tr key={task.id} className={`${isSubmitted ? "row-submitted" : ""} ${overdue ? "row-overdue" : ""}`}>
@@ -1358,23 +1359,6 @@ export default function InventoryTaskAssignment() {
                           <span className="task-id-code">{task.id}</span>
                           <div className="task-created-time">
                             {formatDateTime(task.createdAt)}
-                          </div>
-                        </td>
-                        <td data-label="Nhiệm vụ & Vị trí">
-                          <div className="task-title-cell">
-                            <strong>{task.title}</strong>
-                            <div className="task-loc-chips">
-                              {(task.locations || []).slice(0, 3).map((loc, i) => (
-                                <span key={i} className={`loc-chip chip-${loc.locationType || "INST"}`}>
-                                  <MapPin size={11} /> {loc.locationCode || loc.locationName}
-                                </span>
-                              ))}
-                              {(task.locations || []).length > 3 && (
-                                <span className="loc-chip chip-more">
-                                  +{(task.locations || []).length - 3} vị trí
-                                </span>
-                              )}
-                            </div>
                           </div>
                         </td>
                         <td data-label="Nhân viên phụ trách">
@@ -1389,10 +1373,18 @@ export default function InventoryTaskAssignment() {
                             <span>{formatDateTime(task.deadline)}</span>
                           </div>
                         </td>
+                        <td data-label="Thời gian hoàn thành">
+                          {completedAt ? (
+                            <div className="deadline-cell">
+                              <CheckCircle2 size={13} />
+                              <span>{formatDateTime(completedAt)}</span>
+                            </div>
+                          ) : <span className="text-muted">—</span>}
+                        </td>
                         <td data-label="Trạng thái">{getStatusBadge(task.status, task)}</td>
                         <td data-label="Kết quả phát hiện">
                           {task.status === "pending" || task.status === "in_progress" ? (
-                            <span className="findings-hint text-muted">Đang chờ thực hiện...</span>
+                            <span className="finding-badge finding-pending">Đang chờ thực hiện</span>
                           ) : damagedCount > 0 || lostCount > 0 || misplacedCount > 0 || foundElsewhereCount > 0 ? (
                             <div className="findings-badges">
                               {newDamagedCount > 0 && (
@@ -1409,7 +1401,7 @@ export default function InventoryTaskAssignment() {
                               {foundElsewhereCount > 0 && <span className="finding-badge badge-damaged"><MapPin size={12} /> {foundElsewhereCount} đàn tìm thấy ở vị trí khác</span>}
                             </div>
                           ) : taskReport?.isPartial ? (
-                            <span className="finding-badge badge-pending">Tự động gửi kết quả đã có</span>
+                            <span className="finding-badge finding-pending">Tự động gửi kết quả đã có</span>
                           ) : (
                             <span className="finding-badge badge-matched">
                               <Check size={12} /> Khớp hoàn toàn
@@ -1418,37 +1410,15 @@ export default function InventoryTaskAssignment() {
                         </td>
                         <td data-label="Thao tác" style={{ textAlign: "right" }}>
                           <div className="row-actions">
-                            {isSubmitted ? (
-                              <button
-                                type="button"
-                                className="action-btn-highlight"
-                                onClick={() => handleOpenReview(task)}
-                              >
-                                <AlertCircle size={15} />
-                                <span>Duyệt kết quả</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="stocktake-view-btn"
-                                onClick={() => handleOpenReview(task)}
-                                title="Xem chi tiết"
-                              >
-                                <Eye size={15} />
-                                <span>Chi tiết</span>
-                              </button>
-                            )}
-
-                            {(task.status === "pending" || task.status === "rejected") && (
-                              <button
-                                type="button"
-                                className="delete-task-btn"
-                                onClick={() => handleDeleteTask(task.id)}
-                                title="Xóa nhiệm vụ"
-                              >
-                                <X size={15} />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              className="stocktake-view-btn"
+                              onClick={() => handleOpenReview(task)}
+                              title="Xem chi tiết nhiệm vụ"
+                            >
+                              <Eye size={15} />
+                              <span>Xem chi tiết</span>
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -2130,7 +2100,7 @@ export default function InventoryTaskAssignment() {
                   <p>Cần kiểm tra lại các đàn chưa tìm thấy tại vị trí được giao:</p>
                   <ul>{(activeReport.findings.wrongLocationInstruments || []).map(item => (
                     <li key={item.instrumentId}>
-                      <strong>{item.name || item.serialNumber}</strong> · Serial: {item.serialNumber || '—'}
+                      <strong>{item.name || item.serialNumber}</strong>
                       {item.note && <span> · {item.note}</span>}
                     </li>
                   ))}</ul>

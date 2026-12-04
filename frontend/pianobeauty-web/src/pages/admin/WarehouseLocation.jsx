@@ -148,9 +148,10 @@ export default function WarehouseLocation() {
   const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
   const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
   const canArrange = canManageArrangement(role);
+  const isReadOnlyViewer = ['REPAIR_TECHNICIAN', 'TECHNICIAN'].includes(role);
 
   useEffect(() => {
-    if (role && !canArrange) {
+    if (role && !canArrange && !isReadOnlyViewer) {
       if (['WAREHOUSE_STAFF', 'STAFF'].includes(role)) {
         navigate('/staff/inventory-stocktake', { replace: true });
       } else if (role === 'REPAIR_TECHNICIAN' || role === 'TECHNICIAN') {
@@ -163,7 +164,7 @@ export default function WarehouseLocation() {
         navigate('/login', { replace: true });
       }
     }
-  }, [role, canArrange, navigate]);
+  }, [role, canArrange, isReadOnlyViewer, navigate]);
 
   const [activeTab, setActiveTab] = useState(() => {
     const tab = new URLSearchParams(window.location.search).get('tab');
@@ -177,7 +178,7 @@ export default function WarehouseLocation() {
   const [accessories, setAccessories] = useState([]);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("");
   const [selectedLocationId, setSelectedLocationId] = useState(() => Number(new URLSearchParams(window.location.search).get('locationId')) || null);
-  const [isModalOpen, setIsModalOpen] = useState(() => !!new URLSearchParams(window.location.search).get('locationId'));
+  const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createIntent, setCreateIntent] = useState('CELL');
   const isAddingRack = createIntent === 'SP_RACK';
@@ -188,6 +189,7 @@ export default function WarehouseLocation() {
   const [expandedZones, setExpandedZones] = useState(() => new Set());
   const [highlightedAisleKey, setHighlightedAisleKey] = useState(null);
   const highlightedAisleRef = useRef(null);
+  const deepLinkedLocationHandledRef = useRef(null);
   const toggleZone = key => setExpandedZones(previous => {
     const next = new Set(previous);
     if (next.has(key)) next.delete(key);
@@ -353,6 +355,26 @@ export default function WarehouseLocation() {
     return () => window.cancelAnimationFrame(frame);
   }, [highlightedAisleKey, activeTab]);
 
+  useEffect(() => {
+    const locationId = Number(new URLSearchParams(window.location.search).get('locationId')) || null;
+    if (!locationId || locations.length === 0 || deepLinkedLocationHandledRef.current === locationId) return;
+    const location = locations.find(item => Number(item.locationId) === locationId);
+    if (!location) return;
+
+    const tab = location.locationType === 'SPARE_PART' ? 'SPARE_PART' : 'INSTRUMENT';
+    const zone = tab === 'SPARE_PART' ? (location.zone || 'Khu vực chung') : getInstrumentZoneName(location);
+    const aisle = location.aisle || 'Dãy chung';
+    deepLinkedLocationHandledRef.current = locationId;
+    setActiveTab(tab);
+    setSearchTerm('');
+    setSelectedZoneFilter('');
+    setSelectedCategoryFilter('');
+    setSelectedLocationId(locationId);
+    setIsModalOpen(false);
+    setExpandedZones(previous => new Set([...previous, `${tab}:${zone}`]));
+    setHighlightedAisleKey(getAisleKey(tab, zone, isOpenFloorStorage(getCategoryKey(location)) ? zone : aisle));
+  }, [locations]);
+
   const handleSelectFloorRow = row => {
     const location = locations.find(loc => row.locationIds.some(id => Number(id) === Number(loc.locationId)));
     if (!location) {
@@ -468,9 +490,9 @@ export default function WarehouseLocation() {
   };
 
   useEffect(() => {
-    if (role && !isOwner) return;
+    if (role && !isOwner && !isReadOnlyViewer) return;
     loadData();
-  }, [role, isOwner]);
+  }, [role, isOwner, isReadOnlyViewer]);
 
   useEffect(() => {
     if (!isOwner) return;
@@ -2062,8 +2084,8 @@ export default function WarehouseLocation() {
   };
 
   if (role && !isOwner) {
-    if (!canArrange) return null;
-    return <div className="personnel-layout warehouse-location-page">
+    if (!canArrange && !isReadOnlyViewer) return null;
+    if (canArrange) return <div className="personnel-layout warehouse-location-page">
       <Sidebar />
       <main className="personnel-main">
         <Header />
@@ -2079,7 +2101,7 @@ export default function WarehouseLocation() {
   }
 
   return (
-    <div className="personnel-layout warehouse-location-page">
+    <div className={`personnel-layout warehouse-location-page${isReadOnlyViewer ? ' is-read-only' : ''}`}>
       {feedbackToast && (
         <div
           key={feedbackToast.id}
@@ -2118,7 +2140,7 @@ export default function WarehouseLocation() {
               </div>
             </div>
             <div className="wl-actions">
-              <WarehouseArrangementControl labelZone={getInstrumentZoneName} onAssigned={handleArrangementAssigned} />
+              {!isReadOnlyViewer && <WarehouseArrangementControl labelZone={getInstrumentZoneName} onAssigned={handleArrangementAssigned} />}
             </div>
           </div>
 
@@ -4191,23 +4213,6 @@ export default function WarehouseLocation() {
                         Chênh lệch chưa có đủ chứng từ: {c.unexplainedDelta > 0 ? '+' : ''}{c.unexplainedDelta} {c.unit || 'đơn vị'}. Cần đối chiếu thêm lịch sử; không tính vào số KTV đã dùng.
                       </p>}
                       <div className="wl-hic-timeline">
-                        <div className="wl-hic-timeline-item in">
-                          <div className="wl-ht-dot in" />
-                          <div className="wl-ht-content">
-                            <div className="wl-ht-time"><strong>NHẬP KHO:</strong> {c.receivedAt ? new Date(c.receivedAt).toLocaleString('vi-VN') : 'Chưa ghi nhận thời điểm'}</div>
-                            <div className="wl-ht-desc">Nhập {c.initialQty} {c.unit || 'đơn vị'} {c.itemName}. Phiếu nhập <code>{c.receivingCode || '—'}</code>.</div>
-                          </div>
-                        </div>
-                        {(c.events || []).map((event, eventIndex) => (
-                          <div key={eventIndex} className={`wl-hic-timeline-item ${event.kind}`}>
-                            <div className={`wl-ht-dot ${event.kind}`} />
-                            <div className="wl-ht-content">
-                              <div className="wl-ht-time"><strong>{event.title}:</strong> {event.date ? new Date(event.date).toLocaleString('vi-VN') : 'Chưa ghi nhận thời điểm'}</div>
-                              <div className="wl-ht-desc">{event.description}</div>
-                              {event.taskId && <button type="button" className="wl-hic-action-btn" onClick={() => navigate(`/inventory-audit/assignment?taskId=${encodeURIComponent(event.taskId)}`)}>Xem báo cáo kiểm kê</button>}
-                            </div>
-                          </div>
-                        ))}
                         {c.isDepleted && (
                           <div className="wl-hic-timeline-item depleted">
                             <div className="wl-ht-dot depleted" />
@@ -4217,6 +4222,23 @@ export default function WarehouseLocation() {
                             </div>
                           </div>
                         )}
+                        {[...(c.events || [])].reverse().map((event, eventIndex) => (
+                          <div key={eventIndex} className={`wl-hic-timeline-item ${event.kind}`}>
+                            <div className={`wl-ht-dot ${event.kind}`} />
+                            <div className="wl-ht-content">
+                              <div className="wl-ht-time"><strong>{event.title}:</strong> {event.date ? new Date(event.date).toLocaleString('vi-VN') : 'Chưa ghi nhận thời điểm'}</div>
+                              <div className="wl-ht-desc">{event.description}</div>
+                              {event.taskId && <button type="button" className="wl-hic-action-btn" onClick={() => navigate(`/inventory-audit/assignment?taskId=${encodeURIComponent(event.taskId)}`)}>Xem báo cáo kiểm kê</button>}
+                            </div>
+                          </div>
+                        ))}
+                        <div className="wl-hic-timeline-item in">
+                          <div className="wl-ht-dot in" />
+                          <div className="wl-ht-content">
+                            <div className="wl-ht-time"><strong>NHẬP KHO:</strong> {c.receivedAt ? new Date(c.receivedAt).toLocaleString('vi-VN') : 'Chưa ghi nhận thời điểm'}</div>
+                            <div className="wl-ht-desc">Nhập {c.initialQty} {c.unit || 'đơn vị'} {c.itemName}. Phiếu nhập <code>{c.receivingCode || '—'}</code>.</div>
+                          </div>
+                        </div>
                       </div>
 
                     </div>
@@ -4234,7 +4256,7 @@ export default function WarehouseLocation() {
         </div>
       )}
       {/* Context Menu khi nhấp chuột phải vào 1 ô */}
-      {contextMenu && (
+      {contextMenu && !isReadOnlyViewer && (
         <div
           className="wl-cell-context-menu"
           style={{

@@ -8,6 +8,9 @@ public interface IInstrumentRepository
     Task<Instrument?> GetByIdWithDetailsAsync(long id);
     Task<Instrument?> GetByInventoryNumberAsync(string inventoryNumber);
     Task<Instrument?> GetBySerialNumberAsync(string serialNumber);
+    Task<IReadOnlyList<Instrument>> GetByIdsAsync(
+        IReadOnlyCollection<long> ids,
+        CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Instrument>> GetAllAsync();
     Task<Instrument> AddAsync(Instrument instrument, CancellationToken cancellationToken = default);
     Task UpdateAsync(Instrument instrument, CancellationToken cancellationToken = default);
@@ -17,6 +20,10 @@ public interface IInstrumentRepository
     Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default);
     Task<bool> ExistsByInventoryNumberAsync(string inventoryNumber, long? excludeId = null, CancellationToken cancellationToken = default);
     Task<bool> ExistsBySerialNumberAsync(string serialNumber, long? excludeId = null, CancellationToken cancellationToken = default);
+    Task<IReadOnlySet<string>> FindExistingSerialNumbersAsync(
+        IEnumerable<string> serialNumbers,
+        IReadOnlyCollection<long>? excludeIds = null,
+        CancellationToken cancellationToken = default);
     Task<int> CountAsync(CancellationToken cancellationToken = default);
     /// <summary>Returns storage locations that already contain an instrument.</summary>
     Task<IReadOnlySet<long>> GetOccupiedLocationIdsAsync(

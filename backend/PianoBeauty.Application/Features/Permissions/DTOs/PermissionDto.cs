@@ -8,6 +8,7 @@ public class PermissionDto
     public string PermissionCode { get; set; } = string.Empty;
     public string PermissionName { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public string? GroupCode { get; set; }
 }
 
 public class PermissionDetailDto : PermissionDto
@@ -38,7 +39,8 @@ public static class PermissionMappings
             PermissionId = permission.PermissionId,
             PermissionCode = permission.PermissionCode,
             PermissionName = permission.PermissionName,
-            Description = permission.Description
+            Description = permission.Description,
+            GroupCode = permission.GroupCode
         };
     }
 
@@ -50,6 +52,7 @@ public static class PermissionMappings
             PermissionCode = permission.PermissionCode,
             PermissionName = permission.PermissionName,
             Description = permission.Description,
+            GroupCode = permission.GroupCode,
             RoleCount = roleCount
         };
     }

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Domain.Entities;
+using System.Text.RegularExpressions;
 
 namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
@@ -129,6 +130,19 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
         async Task ApplyUpdateAsync()
         {
             var oldStatus = _context.Entry(repairOrder).Property(x => x.Status).OriginalValue;
+            var oldNotes = _context.Entry(repairOrder).Property(x => x.Notes).OriginalValue;
+            var previousReworkCount = Regex.Matches(oldNotes ?? "", @"\[Yêu cầu sửa lại\]:\s*([^\r\n]+)", RegexOptions.IgnoreCase).Count;
+            var currentReworkReasons = Regex.Matches(repairOrder.Notes ?? "", @"\[Yêu cầu sửa lại\]:\s*([^\r\n]+)", RegexOptions.IgnoreCase)
+                .Select(match => match.Groups[1].Value.Trim()).Where(reason => reason.Length > 0).ToList();
+            foreach (var reason in currentReworkReasons.Skip(previousReworkCount))
+            {
+                _context.BusinessAuditEntries.Add(new BusinessAuditEntry
+                {
+                    EntityType = "RepairOrder", EntityId = repairOrder.RepairOrderId,
+                    Action = "RepairReworkRequested", BeforeValue = oldStatus, AfterValue = reason,
+                    PerformedBy = _actor?.UserId ?? repairOrder.TechnicianId, OccurredAt = DateTime.UtcNow
+                });
+            }
             var parts = await _context.RepairParts.Where(p => p.RepairDetail.RepairOrderId == repairOrder.RepairOrderId).ToListAsync(cancellationToken);
             if (repairOrder.Status == "NOT_FOUND")
             {

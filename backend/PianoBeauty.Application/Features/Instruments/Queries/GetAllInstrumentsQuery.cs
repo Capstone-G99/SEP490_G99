@@ -16,6 +16,7 @@ public record GetAllInstrumentsQuery(
     string? LocationZone = null,
     string? LocationAisle = null,
     string? Search = null,
+    string? Age = null,
     string? SortBy = null,
     string? SortOrder = null,
     int Page = 1,
@@ -38,6 +39,26 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
         if (Matches(requestedCondition, "Unrepairable", "Không thể sửa chữa", "KHONG THE SUA CHUA"))
             return Matches(instrument.Condition, "Unrepairable", "Không thể sửa chữa");
         return string.Equals(instrument.Condition, requestedCondition, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool MatchesAge(Instrument instrument, string requestedAge, DateTime now)
+    {
+        var receivedAt = instrument.ReceivedAt ?? instrument.CreatedAt;
+        var days = Math.Max(0, (int)(now.Date - receivedAt.Date).TotalDays);
+        var search = requestedAge.Trim().ToLowerInvariant();
+        var digits = new string(search.TakeWhile(char.IsDigit).ToArray());
+        if (!int.TryParse(digits, out var value)) return false;
+
+        if (search.Contains("năm") || search.Contains("nam") || search.Contains("year"))
+            return days >= 365 && days / 365 == value;
+        if (search.Contains("tháng") || search.Contains("thang") || search.Contains("month"))
+            return days >= 30 && days < 365 && days / 30 == value;
+        if (search.Contains("ngày") || search.Contains("ngay") || search.Contains("day"))
+            return days < 30 && days == value;
+
+        return (days >= 365 && days / 365 == value)
+            || (days >= 30 && days < 365 && days / 30 == value)
+            || (days < 30 && days == value);
     }
 
     public GetAllInstrumentsQueryHandler(IInstrumentRepository instrumentRepository)
@@ -171,6 +192,11 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
                 (i.Model != null && !string.IsNullOrEmpty(i.Model.ModelName) && i.Model.ModelName.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                 (i.Model?.Brand != null && !string.IsNullOrEmpty(i.Model.Brand.BrandName) && i.Model.Brand.BrandName.Contains(search, StringComparison.OrdinalIgnoreCase))
             ).ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Age))
+        {
+            instruments = instruments.Where(i => MatchesAge(i, request.Age, DateTime.UtcNow)).ToList();
         }
 
         var total = instruments.Count;

@@ -69,9 +69,6 @@ public class GetAllBatchesQueryHandler : IRequestHandler<GetAllBatchesQuery, Res
                 InstrumentCount = instCount,
                 SparePartCount = partCount,
                 Status = effectiveStatus,
-                PurchaseProposalId = b.PurchaseProposalId,
-                PurchaseProposalCode = b.PurchaseProposal?.ProposalCode,
-                PurchaseProposalTitle = b.PurchaseProposal?.Title,
                 ParentBatchId = b.ParentBatchId,
                 ParentBatchCode = b.ParentBatch?.BatchCode
             };

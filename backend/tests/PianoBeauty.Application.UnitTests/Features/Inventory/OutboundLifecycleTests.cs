@@ -155,6 +155,7 @@ public class OutboundLifecycleTests
         order.Status.Should().Be("PendingDispatch");
         order.DispatchOrder.Should().NotBeNull();
         order.DispatchOrder!.Status.Should().Be("PendingDispatch");
+        order.DispatchOrder.DispatchedAt.Should().BeNull();
         order.DispatchOrder.PaymentStatus.Should().Be("Unpaid");
         order.SalesChannel.Should().Be(salesChannel);
         order.Items.Should().OnlyContain(i => i.SalePrice == price);
@@ -316,7 +317,11 @@ public class OutboundLifecycleTests
 
         result.StatusCode.Should().Be(expectedCode);
         if (expectedCode == 409) order.Status.Should().Be("Picking");
-        else order.Status.Should().Be("Inspected");
+        else
+        {
+            order.Status.Should().Be("Inspected");
+            order.DispatchOrder.Should().BeNull();
+        }
     }
 
     [Theory]

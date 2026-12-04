@@ -15,6 +15,7 @@ export function handoverDetailAccessories(outboundAccessories = [], handoverItem
     return {
       ...item,
       itemType: 'ACCESSORY',
+      accessoryCode: item.accessoryCode || accessory?.accessoryCode || `PK-${item.accessoryId}`,
       accessoryName: item.accessoryName || accessory?.accessoryName || `Phụ kiện #${item.accessoryId}`,
       unit: item.unit || accessory?.unit || 'cái',
       accessoryInspection: parseAccessoryInspection(item.notes),

@@ -87,6 +87,16 @@ public sealed class RoleRepository : IRoleRepository
         return _context.Users.CountAsync(user => user.RoleId == roleId, cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<long, int>> CountUsersByRoleAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.Users
+            .AsNoTracking()
+            .GroupBy(user => user.RoleId)
+            .Select(group => new { RoleId = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(item => item.RoleId, item => item.Count, cancellationToken);
+    }
+
     public async Task ReplacePermissionsAsync(
         long roleId,
         IReadOnlyCollection<long> permissionIds,

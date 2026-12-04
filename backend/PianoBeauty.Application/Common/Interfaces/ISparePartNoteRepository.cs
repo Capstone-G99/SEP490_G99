@@ -22,11 +22,4 @@ public interface ISparePartNoteRepository
 
     Task<bool> DeleteAsync(long id, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Đánh dấu Note là đã convert sang Proposal. Trả về Note sau update.
-    /// </summary>
-    Task<SparePartNote> MarkConvertedAsync(
-        long noteId,
-        long proposalId,
-        CancellationToken cancellationToken = default);
 }
