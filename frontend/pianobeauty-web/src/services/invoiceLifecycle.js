@@ -38,3 +38,21 @@ export function clearContractInvoiceLink(contract) {
   }
   return result;
 }
+
+export const isInvoiceImportAllowed = (status) => {
+  return [
+    "Confirmed",
+    "InvoiceConfirmed",
+    "WaitingDelivery",
+    "ApproachingPort",
+    "Departed",
+    "ArrivedAtPort",
+    "ContainerAtWarehouse",
+    "PendingConfirmation_Discrepancy",
+    "PendingConfirmation_Matched",
+    "Matched",
+    "Discrepancy",
+    "InProgress",
+    "Completed",
+  ].includes(status);
+};

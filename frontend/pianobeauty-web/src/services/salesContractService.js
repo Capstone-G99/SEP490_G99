@@ -110,41 +110,6 @@ export const syncContractWithLinkedInvoice = (contract, invoice) => {
 export const salesContractService = {
   validateContractFileName,
   syncContractWithLinkedInvoice,
-  async saveOriginalPdf(contractNo, file) {
-    if (!contractNo || !file || (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name || ""))) return false;
-    // Save locally first so a temporarily unavailable/outdated backend never
-    // makes an otherwise successful contract import fail.
-    const db = await openOriginalPdfDb();
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction(ORIGINAL_PDF_STORE, "readwrite");
-        transaction.objectStore(ORIGINAL_PDF_STORE).put({
-          contractNo: String(contractNo).trim().toLowerCase(),
-          fileName: file.name || `${contractNo}.pdf`,
-          mimeType: file.type || "application/pdf",
-          blob: file,
-          savedAt: new Date().toISOString(),
-        });
-        transaction.oncomplete = resolve;
-        transaction.onerror = () => reject(transaction.error);
-      });
-    } finally {
-      db.close();
-    }
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file, file.name || `${contractNo}.pdf`);
-      await axiosClient.post(`/api/v1/sales-contracts/${encodeURIComponent(contractNo)}/original-pdf`, formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-    } catch (error) {
-      console.warn("Original PDF was saved locally but could not be uploaded to the server:", error?.message);
-    }
-
-    return true;
-  },
-
   async getOriginalPdf(contractNo) {
     if (!contractNo) return null;
     try {
@@ -176,15 +141,6 @@ export const salesContractService = {
         request.onsuccess = () => resolve(request.result || null);
         request.onerror = () => reject(request.error);
       });
-      if (localPdf?.blob) {
-        // Best-effort migration for PDFs imported before server-side storage
-        // was available. Do not delay opening the local file.
-        const formData = new FormData();
-        formData.append("file", localPdf.blob, localPdf.fileName || `${contractNo}.pdf`);
-        axiosClient.post(`/api/v1/sales-contracts/${encodeURIComponent(contractNo)}/original-pdf`, formData, {
-          headers: { "Content-Type": "multipart/form-data" },
-        }).catch(() => {});
-      }
       return localPdf;
     } finally {
       db.close();

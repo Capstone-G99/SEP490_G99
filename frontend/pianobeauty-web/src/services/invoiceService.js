@@ -393,39 +393,6 @@ export const validateInvoiceFileName = (fileName, targetContractNo = "") => {
 
 export const invoiceService = {
   validateInvoiceFileName,
-  async saveOriginalFile(invoiceNo, file) {
-    if (!invoiceNo || !file) return false;
-    const key = String(invoiceNo).trim().toLowerCase();
-    const db = await openOriginalFileDb();
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction(ORIGINAL_FILE_STORE, "readwrite");
-        transaction.objectStore(ORIGINAL_FILE_STORE).put({
-          invoiceNo: key,
-          fileName: file.name || invoiceNo,
-          mimeType: file.type || "application/octet-stream",
-          blob: file,
-          savedAt: new Date().toISOString(),
-        });
-        transaction.oncomplete = resolve;
-        transaction.onerror = () => reject(transaction.error);
-      });
-    } finally {
-      db.close();
-    }
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file, file.name || invoiceNo);
-      await axiosClient.post(`/api/v1/invoices/${encodeURIComponent(invoiceNo)}/original-file`, formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-    } catch (error) {
-      console.warn("Original invoice file was saved locally but could not be uploaded to the server:", error?.message);
-    }
-    return true;
-  },
-
   async getOriginalFile(invoiceNo) {
     if (!invoiceNo) return null;
     try {

@@ -1,3 +1,4 @@
+import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
 import Pagination, { PaginationSummary } from '../common/Pagination';
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -46,7 +47,7 @@ import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice, v
 import { batchService, supplierService } from "../../api/supplyService";
 import modal from "../../services/modalService";
 import { formatCalendarDate } from "../../utils/dateUtils";
-import { findActiveInvoice, getInvoiceReconciliationKind, hasPendingInvoiceCompensation, isActiveInvoice } from "../../services/invoiceLifecycle.js";
+import { isInvoiceImportAllowed, findActiveInvoice, getInvoiceReconciliationKind, hasPendingInvoiceCompensation, isActiveInvoice } from "../../services/invoiceLifecycle.js";
 import InvoiceCompensationBadge from "./InvoiceCompensationBadge.jsx";
 import InvoiceOverviewAmount from "./InvoiceOverviewAmount.jsx";
 import { findInvoiceReceivingRecord } from "../../services/invoiceReceivingLifecycle.js";
@@ -342,23 +343,7 @@ const SALES_CONTRACT_FILTER_STATUSES = [...SALES_CONTRACT_STATUSES.filter(({ val
   ["Confirmed", "InProgress", "Completed", "Cancelled"].includes(value)
 ), COMPENSATION_FILTER];
 
-export const isInvoiceImportAllowed = (status) => {
-  return [
-    "Confirmed",
-    "InvoiceConfirmed",
-    "WaitingDelivery",
-    "ApproachingPort",
-    "Departed",
-    "ArrivedAtPort",
-    "ContainerAtWarehouse",
-    "PendingConfirmation_Discrepancy",
-    "PendingConfirmation_Matched",
-    "Matched",
-    "Discrepancy",
-    "InProgress",
-    "Completed",
-  ].includes(status);
-};
+export { isInvoiceImportAllowed };
 
 export const isContractPaidPhase2OrLater = isInvoiceImportAllowed;
 
@@ -550,6 +535,9 @@ export default function SalesContractManagement({
   // Modal View Reconciliation / Comparison Details between Contract & Invoice
   const [invoiceModalContract, setInvoiceModalContract] = useState(null);
   const [invoiceModalPreview, setInvoiceModalPreview] = useState(null);
+  const [invoiceSource, setInvoiceSource] = useState(null);
+  const invoiceImportVersion = useRef(0);
+  useEffect(() => () => { invoiceImportVersion.current++; }, [location.key]);
   const [invoiceModalReconcile, setInvoiceModalReconcile] = useState(null);
   const [invoiceModalLoading, setInvoiceModalLoading] = useState(false);
   const [invoiceModalRecTab, setInvoiceModalRecTab] = useState("all");
@@ -705,9 +693,12 @@ export default function SalesContractManagement({
 
   const handleProcessInvoiceImport = async (contract, file) => {
     if (!contract || !file) return;
+    const version = ++invoiceImportVersion.current;
+    setInvoiceSource(null);
 
     const isPdfExtension = /\.pdf$/i.test(file.name || "");
     const pdfSignature = await file.slice(0, 5).text().catch(() => "");
+    if (version !== invoiceImportVersion.current) return;
     if (!isPdfExtension || pdfSignature !== "%PDF-") {
       if (invoiceFileInputRef.current) invoiceFileInputRef.current.value = "";
       const errorMessage = "Chỉ cho phép upload Commercial Invoice định dạng PDF hợp lệ (.pdf).";
@@ -735,6 +726,7 @@ export default function SalesContractManagement({
     setImportingContractId(contract.contractId);
     try {
       const parsed = await invoiceService.parsePdf(file);
+      if (version !== invoiceImportVersion.current) return;
 
       parsed.contractNo = contract.contractNo;
       parsed.contractId = contract.contractId;
@@ -756,7 +748,6 @@ export default function SalesContractManagement({
       };
 
       const saved = await invoiceService.save(invoiceToSave);
-      await invoiceService.saveOriginalFile(saved.invoiceNo, file);
 
       await salesContractService.updateStatus(contract.contractId, nextContractStatus, {
         shortageNotes: isPureMatch
@@ -765,12 +756,6 @@ export default function SalesContractManagement({
         shortageUnits: summary?.shortageCount || 0,
       });
 
-      // Synchronize modal preview & reconciliation state if open
-      if (invoiceModalContract && (String(invoiceModalContract.contractId) === String(contract.contractId) || invoiceModalContract.contractNo === contract.contractNo)) {
-        setInvoiceModalContract((prev) => (prev ? { ...prev, status: nextContractStatus } : prev));
-        setInvoiceModalPreview(saved);
-        setInvoiceModalReconcile(recResult);
-      }
       setSelectedContract((current) => current
         && (current.contractNo === contract.contractNo || (current.contractId != null && String(current.contractId) === String(contract.contractId)))
         ? salesContractService.syncContractWithLinkedInvoice({ ...current, status: nextContractStatus }, saved)
@@ -780,6 +765,17 @@ export default function SalesContractManagement({
       setInvoicesList(invoiceService.getAll());
       await loadContracts();
       onInvoiceImported?.(saved);
+      if (version === invoiceImportVersion.current) {
+        setIsDocViewerOpen(false);
+        setInvoiceModalContract({ ...contract, status: nextContractStatus });
+        setInvoiceModalPreview(saved);
+        setInvoiceModalReconcile(recResult);
+        setInvoiceSource({ file, result: recResult });
+        setInvoiceModalRecTab("all");
+        setInvoiceModalRecPage(1);
+        setInvoiceModalRecSearch("");
+        onOpenReconciliation?.(contract);
+      }
 
       if (isPureMatch) {
         notify(
@@ -793,10 +789,11 @@ export default function SalesContractManagement({
         );
       }
     } catch (err) {
+      if (version !== invoiceImportVersion.current) return;
       console.error("Lỗi khi import file Invoice:", err);
       notify("error", "Lỗi đọc / import file Invoice: " + (err.message || err));
     } finally {
-      setImportingContractId(null);
+      setImportingContractId((current) => current === contract.contractId ? null : current);
     }
   };
 
@@ -838,20 +835,26 @@ export default function SalesContractManagement({
 
   useEffect(() => {
     if (!reconciliationContractNo) {
+      if (!onOpenReconciliation) return;
+      setInvoiceSource(null);
       setInvoiceModalContract(null);
       setInvoiceModalPreview(null);
       setInvoiceModalReconcile(null);
       setInvoiceModalRecTab("all");
       setInvoiceModalRecPage(1);
       setInvoiceModalRecSearch("");
-      return;
     }
+  }, [reconciliationContractNo]);
+
+  useEffect(() => {
+    if (!reconciliationContractNo) return;
     if (contracts.length === 0) return;
     const requestedContract = contracts.find((contract) =>
       String(contract.contractNo) === String(reconciliationContractNo) ||
       String(contract.contractId) === String(reconciliationContractNo)
     );
     if (requestedContract && String(invoiceModalContract?.contractId) !== String(requestedContract.contractId)) {
+      setInvoiceSource(null);
       setInvoiceModalContract(requestedContract);
       setInvoiceModalRecTab("all");
       setInvoiceModalRecPage(1);
@@ -868,6 +871,8 @@ export default function SalesContractManagement({
   }, [contracts, reconciliationContractNo, invoiceModalContract?.contractId]);
 
   const closeReconciliationDetail = () => {
+    invoiceImportVersion.current++;
+    setInvoiceSource(null);
     setInvoiceModalRecSearch("");
     if (reconciliationContractNo) {
       onCloseReconciliation?.();
@@ -997,6 +1002,7 @@ export default function SalesContractManagement({
   const [importPreview, setImportPreview] = useState(null);
   const [importError, setImportError] = useState("");
   const [selectedSupplierModal, setSelectedSupplierModal] = useState(null);
+  const contractImportVersion = useRef(0);
   const [originalContractPdf, setOriginalContractPdf] = useState(null);
   const fileInputRef = useRef(null);
 
@@ -1752,11 +1758,23 @@ export default function SalesContractManagement({
   const shortageCompensationStats = shortageMatchInfo;
 
   // ================= IMPORT HANDLING =================
+  const closeContractImport = () => {
+    contractImportVersion.current++;
+    setImportLoading(false);
+    setImportPreview(null);
+    setOriginalContractPdf(null);
+    setIsImportModalOpen(false);
+  };
+
   const handleFileSelected = async (file) => {
     if (!file) return;
+    const version = ++contractImportVersion.current;
+    setOriginalContractPdf(null);
+    setImportLoading(false);
 
     const isPdfExtension = /\.pdf$/i.test(file.name || "");
     const pdfSignature = await file.slice(0, 5).text().catch(() => "");
+    if (version !== contractImportVersion.current) return;
     if (!isPdfExtension || pdfSignature !== "%PDF-") {
       const errorMessage = "Chỉ cho phép upload file Sales Contract định dạng PDF hợp lệ (.pdf).";
       setImportError(errorMessage);
@@ -1780,7 +1798,7 @@ export default function SalesContractManagement({
     setImportLoading(true);
     try {
       const parsed = await salesContractService.parsePdf(file);
-      setOriginalContractPdf(file);
+      if (version !== contractImportVersion.current) return;
 
       // Tự động đồng bộ số hợp đồng trích xuất từ tên file nếu nội dung thiếu hoặc chưa có
       if (validation.contractNo && (!parsed.contractNo || parsed.contractNo.trim() === "")) {
@@ -1812,6 +1830,7 @@ export default function SalesContractManagement({
         }
       }
 
+      setOriginalContractPdf(file);
       setImportPreview(parsed);
 
       const shortageAlert = getPreviousShortageForSupplier(parsed.sellerName);
@@ -1831,7 +1850,7 @@ export default function SalesContractManagement({
       console.error(err);
       notify("error", "Lỗi đọc file: " + (err.message || "Định dạng file không hợp lệ."));
     } finally {
-      setImportLoading(false);
+      if (version === contractImportVersion.current) setImportLoading(false);
     }
   };
 
@@ -1967,9 +1986,6 @@ export default function SalesContractManagement({
       }
 
       const saved = await salesContractService.save(contractToSave);
-      if (originalContractPdf) {
-        await salesContractService.saveOriginalPdf(saved.contractId, originalContractPdf);
-      }
       setIsImportModalOpen(false);
       setImportPreview(null);
       setOriginalContractPdf(null);
@@ -2951,7 +2967,7 @@ export default function SalesContractManagement({
 
       {/* ================= MODAL 1: IMPORT FILE HỢP ĐỒNG (ƯU TIÊN) ================= */}
       {isImportModalOpen && createPortal(
-        <div className="sc-modal-backdrop sc-import-modal-backdrop" onClick={() => !importLoading && setIsImportModalOpen(false)}>
+        <div className="sc-modal-backdrop sc-import-modal-backdrop" onClick={() => !importLoading && closeContractImport()}>
           <div className="sc-modal-container sc-import-modal-container" role="dialog" aria-modal="true" aria-labelledby="sc-import-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="sc-modal-header">
               <h2 id="sc-import-modal-title">
@@ -2962,13 +2978,13 @@ export default function SalesContractManagement({
                 type="button"
                 className="sc-modal-close"
                 aria-label="Đóng cửa sổ import Sales Contract"
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={closeContractImport}
               >
                 <X size={20} />
               </button>
             </div>
 
-            <div className="sc-modal-body">
+            <ImportPdfPanel file={originalContractPdf} bodyClassName="sc-modal-body">
               {importError && (
                 <div style={{
                   marginBottom: "16px",
@@ -3054,6 +3070,7 @@ export default function SalesContractManagement({
                       <h4 style={{ margin: 0, color: "#0f172a", fontSize: "15px", display: "flex", alignItems: "center", gap: "6px" }}>
                         <CheckCircle2 size={18} color="#16a34a" /> Xem Trước Dữ Liệu Trích Xuất
                       </h4>
+                      <ImportPdfToggle />
                       <button
                         type="button"
                         className="sbm-btn sbm-btn-outline sbm-btn-sm"
@@ -3851,13 +3868,13 @@ export default function SalesContractManagement({
                   </div>
                 </div>
               )}
-            </div>
+            </ImportPdfPanel>
 
             <div className="sc-modal-footer">
               <button
                 type="button"
                 className="sbm-btn sbm-btn-outline"
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={closeContractImport}
               >
                 Hủy
               </button>
@@ -5081,9 +5098,10 @@ export default function SalesContractManagement({
               </button>
             </div>
 
-            <div className="sc-rec-modal-body">
+            <ImportPdfPanel file={invoiceSource?.result === invoiceModalReconcile ? invoiceSource?.file : null} bodyClassName="sc-rec-modal-body">
               {/* Contract Meta Strip */}
               <div className="sc-rec-contract-strip">
+                <ImportPdfToggle />
                 <div className="sc-rec-meta-item">
                   <span className="sc-rec-meta-k">HỢP ĐỒNG:</span>
                   <span className="sc-rec-meta-v" style={{ fontFamily: "monospace", fontSize: "13.5px", fontWeight: 700 }}>
@@ -5684,7 +5702,7 @@ export default function SalesContractManagement({
                   </button>
                 </div>
               )}
-            </div>
+            </ImportPdfPanel>
 
             <div className="sc-rec-modal-footer">
               <div className="sc-rec-footer-navigation">

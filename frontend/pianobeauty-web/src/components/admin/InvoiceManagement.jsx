@@ -1,3 +1,5 @@
+import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
+import { isInvoiceImportAllowed } from "../../services/invoiceLifecycle.js";
 import Pagination, { PaginationSummary } from '../common/Pagination';
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -590,7 +592,21 @@ export function InvoiceManagement({
   const [importLoading, setImportLoading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
-  const originalImportFileRef = useRef(null);
+  const invoiceImportVersion = useRef(0);
+  const [sourcePdf, setSourcePdf] = useState(null);
+  const eligibleContracts = contracts.filter((contract) => isInvoiceImportAllowed(contract.status));
+
+  const resetImportPreview = () => {
+    invoiceImportVersion.current++;
+    setSourcePdf(null);
+    setImportPreview(null);
+    setImportReconciliation(null);
+    setImportLoading(false);
+  };
+  const closeInvoiceImport = () => {
+    resetImportPreview();
+    setIsImportModalOpen(false);
+  };
 
   const notify = (type, text) => {
     if (notificationTimerRef.current) {
@@ -663,9 +679,7 @@ export function InvoiceManagement({
   useEffect(() => {
     if (initialContractForImport) {
       setTargetContract(initialContractForImport);
-      setIsImportModalOpen(false);
-      setImportPreview(null);
-      setImportReconciliation(null);
+      closeInvoiceImport();
       loadData();
     }
   }, [initialContractForImport]);
@@ -962,6 +976,9 @@ export function InvoiceManagement({
   const handleFileSelected = async (file) => {
     if (!file) return;
 
+    resetImportPreview();
+    const version = invoiceImportVersion.current;
+
     // Validate filename format: Commercial Invoice  <Số HĐ> (trong đó <Số HĐ> phải trùng với Sales Contract)
     const validation = validateInvoiceFileName(file.name, targetContract?.contractNo);
     if (!validation.isValid) {
@@ -987,7 +1004,7 @@ export function InvoiceManagement({
       } else {
         parsed = await invoiceService.parseExcel(file);
       }
-      originalImportFileRef.current = file;
+      if (version !== invoiceImportVersion.current) return;
 
       // Link to target contract if available
       if (targetContract) {
@@ -995,21 +1012,22 @@ export function InvoiceManagement({
         parsed.contractId = targetContract.contractId;
       }
 
-      setImportPreview(parsed);
       const rec = invoiceService.reconcile(parsed, targetContract || contracts[0]);
+      setSourcePdf(lowerName.endsWith(".pdf") || file.type === "application/pdf" ? file : null);
+      setImportPreview(parsed);
       setImportReconciliation(rec);
       notify("success", `Đã đọc file: ${file.name} với ${parsed.items?.length || 0} sản phẩm. Đối chiếu tự động đã sẵn sàng.`);
     } catch (err) {
       console.error(err);
-      notify("error", "Lỗi đọc file Invoice: " + err.message);
+      if (version === invoiceImportVersion.current) notify("error", "Lỗi đọc file Invoice: " + err.message);
     } finally {
-      setImportLoading(false);
+      if (version === invoiceImportVersion.current) setImportLoading(false);
     }
   };
 
   // Quick Demo: Load Standard 100% Matching Invoice
   const handleLoadSampleEpcoInvoice = () => {
-    originalImportFileRef.current = null;
+    resetImportPreview();
     const sample = JSON.parse(JSON.stringify(EPCO_INVOICE_INITIAL));
     if (targetContract) {
       sample.contractNo = targetContract.contractNo;
@@ -1023,7 +1041,7 @@ export function InvoiceManagement({
 
   // Quick Demo: Load Discrepancy Invoice (demonstrates Thừa / Thiếu / Nhầm lẫn)
   const handleLoadDiscrepancyInvoice = () => {
-    originalImportFileRef.current = null;
+    resetImportPreview();
     const demoDiff = generateDemoDiscrepancyInvoice(targetContract || contracts[0]);
     setImportPreview(demoDiff);
     const rec = invoiceService.reconcile(demoDiff, targetContract || contracts[0]);
@@ -1055,9 +1073,6 @@ export function InvoiceManagement({
       };
 
       const saved = await invoiceService.save(invoiceToSave);
-      if (originalImportFileRef.current) {
-        await invoiceService.saveOriginalFile(saved.invoiceNo, originalImportFileRef.current);
-      }
 
       if (targetContract) {
         const nextStatus = isMatched ? "PendingConfirmation_Matched" : "PendingConfirmation_Discrepancy";
@@ -1070,10 +1085,7 @@ export function InvoiceManagement({
       }
 
       loadData();
-      setIsImportModalOpen(false);
-      setImportPreview(null);
-      setImportReconciliation(null);
-      originalImportFileRef.current = null;
+      closeInvoiceImport();
       setViewingInvoice(saved);
       notify("success", `Đã lưu Commercial Invoice số ${saved.invoiceNo} thành công! Hợp đồng tự động chuyển sang trạng thái "${isMatched ? "Trùng khớp" : "Sai lệch"}".`);
 
@@ -1190,6 +1202,14 @@ export function InvoiceManagement({
             Quản lý Commercial Invoice
           </h3>
         </div>
+        <button type="button" className="sbm-btn sc-btn-primary" disabled={!eligibleContracts.length}
+          onClick={() => {
+            resetImportPreview();
+            setTargetContract(eligibleContracts.find((c) => c.contractId === targetContract?.contractId) || eligibleContracts[0]);
+            setIsImportModalOpen(true);
+          }}>
+          <Upload size={16} /> Import Commercial Invoice
+        </button>
       </div>
 
       {/* Toolbar & Filters */}
@@ -2276,7 +2296,7 @@ export function InvoiceManagement({
 
       {/* ================= MODAL 2: IMPORT INVOICE & REAL-TIME RECONCILIATION PREVIEW ================= */}
       {isImportModalOpen && (
-        <div className="inv-modal-overlay" onClick={() => setIsImportModalOpen(false)}>
+        <div className="inv-modal-overlay" onClick={closeInvoiceImport}>
           <div className="inv-modal-container inv-import-modal" style={{ maxWidth: "1050px" }} onClick={(e) => e.stopPropagation()}>
             <div className="inv-modal-header">
               <h4>
@@ -2286,13 +2306,13 @@ export function InvoiceManagement({
               <button
                 type="button"
                 style={{ background: "none", border: "none", cursor: "pointer" }}
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={closeInvoiceImport}
               >
                 <X size={18} color="#64748b" />
               </button>
             </div>
 
-            <div className="inv-modal-body">
+            <ImportPdfPanel file={sourcePdf} bodyClassName="inv-modal-body">
               {/* Target Contract Selector */}
               <div
                 className="inv-import-target"
@@ -2318,45 +2338,17 @@ export function InvoiceManagement({
                       style={{ fontWeight: 700, color: "#1e1b4b" }}
                       value={targetContract?.contractId || ""}
                       onChange={(e) => {
-                        const sel = contracts.find((c) => c.contractId === e.target.value);
-                        setTargetContract(sel);
-                        if (importPreview) {
-                          const rec = invoiceService.reconcile(importPreview, sel);
-                          setImportReconciliation(rec);
-                        }
+                        resetImportPreview();
+                        setTargetContract(eligibleContracts.find((c) => String(c.contractId) === e.target.value));
                       }}
                     >
-                      {contracts.map((c) => {
-                        const isEligible = ["PaidPhase2", "PaidPhase3_Completed", "PaidPhase3_Shortage_NextBatch", "PaidPhase3_Shortage_Deduct"].includes(c.status);
-                        return (
-                          <option key={c.contractId} value={c.contractId}>
-                            {c.contractNo} — {c.sellerName} ({c.totalUnits} cây đàn) {isEligible ? "— [Đã TT Đợt 2: Hợp lệ]" : "— [Chưa TT Đợt 2]"}
-                          </option>
-                        );
-                      })}
+                      {eligibleContracts.map((c) => (
+                        <option key={c.contractId} value={c.contractId}>
+                          {c.contractNo} — {c.sellerName} ({c.totalUnits} cây đàn)
+                        </option>
+                      ))}
                     </select>
                   </div>
-                  {targetContract && !["PaidPhase2", "PaidPhase3_Completed", "PaidPhase3_Shortage_NextBatch", "PaidPhase3_Shortage_Deduct"].includes(targetContract.status) && (
-                    <div
-                      style={{
-                        background: "#fffbeb",
-                        border: "1px solid #fde68a",
-                        color: "#b45309",
-                        padding: "8px 12px",
-                        borderRadius: "8px",
-                        fontSize: "12px",
-                        marginTop: "10px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                      }}
-                    >
-                      <AlertTriangle size={16} color="#d97706" style={{ flexShrink: 0 }} />
-                      <span>
-                        Hợp đồng <b>{targetContract.contractNo}</b> hiện chưa thanh toán đợt 2. Theo quy định, chỉ sau khi thanh toán đợt 2 mới được tiếp nhận và đối chiếu Commercial Invoice.
-                      </span>
-                    </div>
-                  )}
                 </div>
 
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -2415,6 +2407,7 @@ export function InvoiceManagement({
                   onChange={(e) => {
                     if (e.target.files && e.target.files.length > 0) {
                       handleFileSelected(e.target.files[0]);
+                      e.target.value = "";
                     }
                   }}
                 />
@@ -2441,6 +2434,7 @@ export function InvoiceManagement({
                       <strong style={{ fontSize: "15px", color: "#0f172a" }}>
                         Kết quả đọc file &amp; Đối chiếu sơ bộ: Invoice [{importPreview.invoiceNo}]
                       </strong>
+                      <ImportPdfToggle />
                     </div>
 
                     <span
@@ -2549,13 +2543,13 @@ export function InvoiceManagement({
                   )}
                 </div>
               )}
-            </div>
+            </ImportPdfPanel>
 
             <div className="inv-modal-footer">
               <button
                 type="button"
                 className="sbm-btn sbm-btn-outline"
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={closeInvoiceImport}
               >
                 Hủy bỏ
               </button>
