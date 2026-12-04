@@ -229,6 +229,17 @@
 | UC-57 | Create Receiving Record | Create a receiving record for an incoming shipment. |
 | UC-58 | Record Received Instrument | Record individual instruments included in a receiving transaction. |
 
+#### Receiving against a commercial invoice (UC-56–UC-59)
+
+| User action | Document effect | Stock effect |
+|---|---|---|
+| 1. Save the sales contract | Create or update the supplier contract. Upload its original PDF separately when supplied. | None. The contract records the agreement. |
+| 2. Import the commercial invoice | Save the invoice, its contract reference and declared items. Attach the original file in a separate upload. | None. Declared quantities describe the shipment. |
+| 3. Create or open the receipt | From the invoice, **Create receipt** sets the invoice to `AwaitingReceiving` and opens the receiving screen. Staff can look up and open an existing receipt. A standalone receipt creation saves a `Draft` header. | None. Opening the screen or saving a header leaves balances unchanged. |
+| 4. Confirm actual receipt | Finalization creates the invoice receipt, records the actual items and links the receipt to the invoice. It closes the receipt, invoice and linked contract. The operator selects full receipt, shortage deduction or pending compensation. | Stock increases here for the quantities actually received. Each accepted piano gets an inventory record and a receipt transaction. Matching accessories accumulate by location and received spare parts enter stock. Quantities awaiting compensation stay on the document. |
+
+In the separate placement workflow, confirming quantities moves the receipt to `PendingPlacement`. For pianos on that path, completing placement posts stock and the final warehouse confirmation closes the receipt. See [the invoice API contract](api-contracts.md#invoice-receiving-workflow) for the screen actions above.
+
 ### FE6.2 Goods Inspection
 
 | ID | Use case | Description |

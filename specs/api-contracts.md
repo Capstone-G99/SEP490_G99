@@ -666,6 +666,24 @@ record leaves `Draft`, so both `/instruments` and `/discrepancy` return `409 Con
 (`TransactionType = Receipt`, `ReferenceType = ReceivingRecord`); the whole operation is
 atomic, so a failure leaves the record in `Draft`.
 
+#### Invoice receiving workflow
+
+Routes below are relative to `/api/v1`. Each row maps a user action to the existing HTTP calls. The original document upload is a separate multipart request with field `file`.
+
+| Action | Endpoint and controller | Observable result |
+|---|---|---|
+| Save contract | `POST /sales-contracts` and, when supplied, `POST /sales-contracts/{id}/original-pdf` — `SalesContractsController` | Save returns the contract, with `201` for creation and `200` for an update. PDF upload returns `200` separately. |
+| Import invoice | `POST /invoices` and, when supplied, `POST /invoices/{id}/original-file` — `InvoicesController` | Save returns the commercial invoice, with `201` for creation and `200` for an update. Upload returns file metadata. Neither call posts inventory. |
+| Create or open receipt | `PUT /invoices/{id}/status` — `InvoicesController`; `GET /receiving/records` and `GET /receiving/records/{id}` — `ReceivingController` | The invoice button sends `status: "AwaitingReceiving"`. Status update and lookup do not create a receipt. The separate standalone `POST /receiving/records` returns a draft header with `201`. |
+| Confirm actual receipt | `POST /receiving/records/finalize-invoice` — `InvoiceReceivingController` | Takes the invoice number, actual piano, accessory and spare-part lines, locations, exchange rate, final amount and shortage resolution (`full`, `deduct` or `compensation`). Returns `200` with `receivingRecordId`, `receivingCode` and `status`. |
+
+**Compatibility requirements for the CQRS refactor**
+
+- Keep routes, verbs, request fields, upload formats, response fields, status codes and authorization policies. Finalization requires inventory read and write permissions, with additional master-data read and write permissions when the request contains spare parts.
+- Keep one transaction for invoice finalization. The receipt, inventory writes, invoice snapshot and linked document statuses commit together. A retry for an already-completed, linked receipt returns its identifiers without posting stock twice. A conflicting active receipt returns `409`; an unknown invoice returns `404`. Keep the dedicated `POST /receiving/records/finalize-invoice/{recordId}/recover-deduction` path for eligible interrupted deductions.
+- Controllers bind HTTP input, enforce endpoint authorization, send MediatR commands or queries and map `Result<T>` to HTTP. Application handlers own the transitions and coordinate persistence through `Application.Common.Interfaces`. Use FluentValidation for request validation. Infrastructure implements the interfaces with EF Core and supplies the transaction. Preserve existing JSON shapes through DTOs so controllers can stop returning EF entities.
+- Check compatibility with handler tests for transitions and failure rules, and HTTP integration tests for create versus update, read-only lookup, rollback and repeated finalization. Verify both the receipt response and the resulting stock quantities.
+
 ### 8.5 `POST /api/v1/stocktakes` (Manager / Staff)
 
 Creates a stocktake session (`UC-61`).

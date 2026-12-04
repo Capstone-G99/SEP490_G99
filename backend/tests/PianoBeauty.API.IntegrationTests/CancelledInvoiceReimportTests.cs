@@ -1,3 +1,9 @@
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
+using PianoBeauty.Application;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Features.Receiving.DTOs;
+using PianoBeauty.Infrastructure.Persistence.Repositories;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Controllers;
@@ -18,10 +24,12 @@ public class CancelledInvoiceReimportTests
         await using var db = new PianoBeautyDbContext(options);
         db.CommercialInvoices.Add(new CommercialInvoice { InvoiceId = 5, InvoiceNo = "EP-261003", Status = "Cancelled" });
         await db.SaveChangesAsync();
-        var controller = new InvoicesController(db, null!);
+        using var services = new ServiceCollection().AddLogging().AddApplicationServices()
+            .AddSingleton<IInboundDocumentRepository>(new InboundDocumentRepository(db)).BuildServiceProvider();
+        var controller = new InvoicesController(null!, services.GetRequiredService<ISender>());
         var result = statusOnly
             ? await controller.UpdateStatus("5", new InvoicesController.UpdateInvoiceStatusDto { Status = "WaitingDelivery" })
-            : await controller.UpdateInvoice("5", new InvoicesController.UpdateInvoiceDto { Status = "WaitingDelivery" });
+            : await controller.UpdateInvoice("5", new UpdateInvoiceDto { Status = "WaitingDelivery" });
         Assert.IsType<ConflictObjectResult>(result);
         Assert.Equal("Cancelled", (await db.CommercialInvoices.FindAsync(5L))!.Status);
     }
@@ -45,8 +53,10 @@ public class CancelledInvoiceReimportTests
         db.CommercialInvoices.Add(old);
         await db.SaveChangesAsync();
 
-        var controller = new InvoicesController(db, null!);
-        var result = await controller.Save(new CommercialInvoice
+        using var services = new ServiceCollection().AddLogging().AddApplicationServices()
+            .AddSingleton<IInboundDocumentRepository>(new InboundDocumentRepository(db)).BuildServiceProvider();
+        var controller = new InvoicesController(null!, services.GetRequiredService<ISender>());
+        var result = await controller.Save(new CommercialInvoiceDto
         {
             InvoiceNo = "EP-261003", ContractNo = " ep-261003 ", ContractId = 5,
             Status = "PendingConfirmation", ReconciliationStatus = "MATCHED",
@@ -54,7 +64,7 @@ public class CancelledInvoiceReimportTests
             ItemsJson = "[{\"modelNo\":\"CA93\"}]", TotalAmount = 15000, TotalUnits = 1,
         });
 
-        var saved = Assert.IsType<CommercialInvoice>(Assert.IsType<OkObjectResult>(result).Value);
+        var saved = Assert.IsType<CommercialInvoiceDto>(Assert.IsType<OkObjectResult>(result).Value);
         Assert.Equal(5, saved.InvoiceId);
         Assert.Single(await db.CommercialInvoices.ToListAsync());
         Assert.Equal("PendingConfirmation", saved.Status);
