@@ -668,12 +668,12 @@ atomic, so a failure leaves the record in `Draft`.
 
 #### Invoice receiving workflow
 
-Routes below are relative to `/api/v1`. Each row maps a user action to the existing HTTP calls. The original document upload is a separate multipart request with field `file`.
+Routes below are relative to `/api/v1`. Each row maps a user action to the existing HTTP calls. The import UI submits structured document data. Selecting **Mở PDF gốc** splits the current extraction or reconciliation panel. The processed document stays on the left and the browser PDF viewer displays the selected local file on the right. Opening and closing the viewer are client-side actions and send no API request. The existing original-file endpoints remain available for historical attachments.
 
 | Action | Endpoint and controller | Observable result |
 |---|---|---|
-| Save contract | `POST /sales-contracts` and, when supplied, `POST /sales-contracts/{id}/original-pdf` — `SalesContractsController` | Save returns the contract, with `201` for creation and `200` for an update. PDF upload returns `200` separately. |
-| Import invoice | `POST /invoices` and, when supplied, `POST /invoices/{id}/original-file` — `InvoicesController` | Save returns the commercial invoice, with `201` for creation and `200` for an update. Upload returns file metadata. Neither call posts inventory. |
+| Save contract | `POST /sales-contracts` — `SalesContractsController` | Save returns the contract, with `201` for creation and `200` for an update. The selected file stays in the browser session. |
+| Save imported invoice | `POST /invoices`, then `PUT /sales-contracts/{id}/status` for its linked Contract | On explicit save, the client submits the reviewed line items, recalculated totals and current reconciliation summary. Both direct import and import from Contract follow this sequence. If the status update fails, retrying the same draft resumes at the status update. |
 | Create or open receipt | `PUT /invoices/{id}/status` — `InvoicesController`; `GET /receiving/records` and `GET /receiving/records/{id}` — `ReceivingController` | The invoice button sends `status: "AwaitingReceiving"`. Status update and lookup do not create a receipt. The separate standalone `POST /receiving/records` returns a draft header with `201`. |
 | Confirm actual receipt | `POST /receiving/records/finalize-invoice` — `InvoiceReceivingController` | Takes the invoice number, actual piano, accessory and spare-part lines, locations, exchange rate, final amount and shortage resolution (`full`, `deduct` or `compensation`). Returns `200` with `receivingRecordId`, `receivingCode` and `status`. |
 

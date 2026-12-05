@@ -1,3 +1,4 @@
+import { getImportItemTotals } from "./importItemDraft.js";
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -176,6 +177,7 @@ export const salesContractService = {
         }
 
         const items = (c.items || []).map((it) => {
+          if (it.manuallyReviewed) return it;
           let modelNo = toHalfWidth(it.modelNo || "").trim();
           let serialNo = toHalfWidth(it.serialNo || "").trim();
           if (/^HP245D\b/i.test(modelNo) && (/(ZL|Z\s*L|ＺＬ)/i.test(modelNo) || !serialNo || serialNo === "52413")) {
@@ -248,6 +250,7 @@ export const salesContractService = {
           }
 
           items = (items || []).map((it) => {
+            if (it.manuallyReviewed) return it;
             let maker = toHalfWidth(it.maker || "").trim();
             let modelNo = toHalfWidth(it.modelNo || "").trim();
             let serialNo = toHalfWidth(it.serialNo || "").trim();
@@ -356,14 +359,11 @@ export const salesContractService = {
     
     // Auto-calculate totals
     const items = contract.items || [];
-    const totalAmount = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)), 0);
-    const totalUnits = items.reduce((sum, item) => {
-      const isBenchOrAccessory = /bench|ghế|phụ kiện|accessory/i.test(item.usedInstrument || "");
-      return isBenchOrAccessory ? sum : sum + Number(item.quantity || 1);
-    }, 0);
+    const { totalAmount, totalUnits } = getImportItemTotals(items);
 
     const mappedItems = items.map((it, idx) => ({
       no: idx + 1,
+      ...(it.manuallyReviewed && { manuallyReviewed: true }),
       usedInstrument: it.usedInstrument || "UPRIGHT PIANO",
       condition: it.condition || (/new|mới/i.test(it.usedInstrument || "") ? "New" : "Used"),
       maker: (it.maker || "").trim(),
@@ -385,9 +385,9 @@ export const salesContractService = {
       contractId: contract.contractId || `SC-${Date.now()}`,
       contractNo: (contract.contractNo || "").trim(),
       totalAmount,
-      totalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      totalUnits,
       originalTotalAmount: totalAmount,
-      originalTotalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      originalTotalUnits: totalUnits,
       status: contract.status || "Confirmed",
       updatedAt: now,
       items: mappedItems,
@@ -467,18 +467,10 @@ export const salesContractService = {
     return filtered;
   },
 
-  async updateStatus(id, newStatus, extraData = {}) {
+  async updateStatus(id, newStatus, extraData = {}, { requireSync = false } = {}) {
     const list = this.getAll();
     const idx = list.findIndex((c) => String(c.contractId) === String(id) || String(c.contractNo) === String(id));
     if (idx >= 0) {
-      list[idx] = {
-        ...list[idx],
-        status: newStatus,
-        ...extraData,
-        updatedAt: new Date().toISOString(),
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-
       try {
         const payload = {
           status: newStatus,
@@ -493,11 +485,18 @@ export const salesContractService = {
 
         await axiosClient.put(`/api/v1/sales-contracts/${encodeURIComponent(id)}/status`, payload);
       } catch (err) {
+        if (requireSync) throw err;
         console.warn("Backend update status failed:", err?.message);
       }
 
-      return list[idx];
+      const current = this.getAll();
+      const index = current.findIndex(c => String(c.contractId) === String(list[idx].contractId));
+      if (index < 0) return null;
+      current[index] = { ...current[index], ...extraData, status: newStatus, updatedAt: new Date().toISOString() };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+      return current[index];
     }
+    if (requireSync) throw new Error("Không tìm thấy hợp đồng để cập nhật trạng thái.");
     return null;
   },
 

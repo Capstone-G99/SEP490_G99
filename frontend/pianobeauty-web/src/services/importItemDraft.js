@@ -1,0 +1,44 @@
+export const pianoFields = {
+  usedInstrument: "Loại đàn", condition: "Tình trạng", maker: "Hãng", modelNo: "Model",
+  serialNo: "Serial", year: "Năm", origin: "Xuất xứ", quantity: "Số lượng", price: "Đơn giá",
+};
+
+export function parseItemEdit(field, input) {
+  const text = input.trim();
+  if (field === "year") {
+    if (!text) return { value: null };
+    if (!/^[1-9]\d{3}$/.test(text)) return { error: "Nhập năm gồm 4 chữ số." };
+    return { value: Number(text) };
+  }
+  if (field === "quantity") {
+    if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || Number(text) < 1)
+      return { error: "Nhập số lượng nguyên lớn hơn 0." };
+    return { value: Number(text) };
+  }
+  if (field === "price") {
+    if (!/^\d+(\.\d+)?$/.test(text) || !Number.isFinite(Number(text)))
+      return { error: "Nhập đơn giá bằng số, từ 0 trở lên." };
+    return { value: Number(text) };
+  }
+  if (field === "usedInstrument" && !text) return { error: "Nhập loại đàn." };
+  return { value: text };
+}
+
+export function getImportItemTotals(items) {
+  const totalAmount = items.reduce((sum, it) => sum + Number(it.price || 0) * Number(it.quantity || 1), 0);
+  const totalUnits = items.reduce((sum, it) =>
+    /bench|ghế|phụ kiện|accessory/i.test(it.usedInstrument) ? sum : sum + Number(it.quantity || 1), 0);
+  return { totalAmount, totalUnits: totalUnits || items.reduce((sum, it) => sum + Number(it.quantity || 1), 0) };
+}
+
+export function editImportItem(draft, index, field, value) {
+  const items = draft.items.map((item, i) => i === index
+    ? { ...item, [field]: value, manuallyReviewed: true }
+    : item);
+  const next = { ...draft, items, ...getImportItemTotals(items) };
+  if (field === "condition" && "condition" in draft) {
+    const conditions = new Set(items.map(item => item.condition || "Used"));
+    next.condition = conditions.size > 1 ? "Mixed" : value;
+  }
+  return next;
+}

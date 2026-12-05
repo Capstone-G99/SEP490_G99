@@ -4,12 +4,16 @@ import "./ImportPdfPanel.css";
 
 const PdfControls = createContext(null);
 
-export function ImportPdfToggle() {
+export function useImportPdfOpen() {
+  return Boolean(useContext(PdfControls)?.open);
+}
+
+export function ImportPdfToggle({ disabled }) {
   const controls = useContext(PdfControls);
   if (!controls) return null;
   return (
     <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm"
-      aria-expanded={controls.open} aria-controls={controls.open ? controls.id : undefined}
+      disabled={disabled} aria-expanded={controls.open} aria-controls={controls.open ? controls.id : undefined}
       onClick={controls.toggle}>
       <Columns2 size={15} aria-hidden="true" /> {controls.open ? "Đóng PDF" : "Mở PDF gốc"}
     </button>

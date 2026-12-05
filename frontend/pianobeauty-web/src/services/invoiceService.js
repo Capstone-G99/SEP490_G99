@@ -1,3 +1,4 @@
+import { getImportItemTotals } from "./importItemDraft.js";
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -309,6 +310,7 @@ export const generateDemoDiscrepancyInvoice = (contract) => {
 const sanitizeInvoiceItems = (items) => {
   if (!Array.isArray(items)) return [];
   return items.map((it) => {
+    if (it.manuallyReviewed) return { ...it };
     let maker = toHalfWidth(it.maker || "").trim();
     let modelNo = toHalfWidth(it.modelNo || "").trim();
     let serialNo = toHalfWidth(it.serialNo || "").trim();
@@ -604,7 +606,7 @@ export const invoiceService = {
     return list.filter((invoice) => invoiceMatchesContract(invoice, contractNo) && (includeCancelled || isActiveInvoice(invoice)));
   },
 
-  async save(invoice) {
+  async save(invoice, { requireSync = false } = {}) {
     const list = this.getAll();
     const now = new Date().toISOString();
     const invoiceNo = String(invoice.invoiceNo || "").trim();
@@ -621,11 +623,7 @@ export const invoiceService = {
     const reimportingCancelled = existing && clean(existing.status) === "cancelled" && isActiveInvoice(invoice);
 
     const items = sanitizeInvoiceItems(invoice.items);
-    const totalAmount = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)), 0);
-    const totalUnits = items.reduce((sum, item) => {
-      const isBench = /bench|ghế|phụ kiện/i.test(item.usedInstrument || "");
-      return isBench ? sum : sum + Number(item.quantity || 1);
-    }, 0);
+    const { totalAmount, totalUnits } = getImportItemTotals(items);
 
     const fullInvoice = {
       ...invoice,
@@ -636,7 +634,7 @@ export const invoiceService = {
       invoiceDate: parseInvoiceDate(invoice.invoiceDate),
       status: invoice.status || "PendingConfirmation",
       totalAmount,
-      totalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      totalUnits,
       updatedAt: now,
       createdAt: existing?.createdAt || invoice.createdAt || now,
     };
@@ -650,18 +648,49 @@ export const invoiceService = {
         receivedDate: null, receivingCreatedAt: null,
         compensationStatus: null, compensationNote: null, pendingCompensationItems: [], shortageCount: 0,
       });
+    }
+
+    // Await sync to Backend MySQL Database
+    try {
+      const payload = {
+        invoiceId: typeof fullInvoice.invoiceId === "number" ? fullInvoice.invoiceId : 0,
+        invoiceNo: fullInvoice.invoiceNo,
+        contractNo: fullInvoice.contractNo,
+        contractId: typeof fullInvoice.contractId === "number" ? fullInvoice.contractId : null,
+        invoiceDate: fullInvoice.invoiceDate ? fullInvoice.invoiceDate + "T00:00:00.000Z" : null,
+        sellerName: fullInvoice.sellerName || "",
+        sellerAddress: fullInvoice.sellerAddress || "",
+        buyerName: fullInvoice.buyerName || "",
+        buyerAddress: fullInvoice.buyerAddress || "",
+        portOfLoading: fullInvoice.portOfLoading || "",
+        portOfDischarge: fullInvoice.portOfDischarge || "",
+        totalUnits: Number(fullInvoice.totalUnits || 0),
+        totalAmount: Number(fullInvoice.totalAmount || 0),
+        currency: fullInvoice.currency || "JPY",
+        reconciliationStatus: fullInvoice.reconciliationStatus || fullInvoice.reconciliationSummary?.status || "PENDING",
+        reconciliationSummary: typeof fullInvoice.reconciliationSummary === "object" ? JSON.stringify(fullInvoice.reconciliationSummary) : (fullInvoice.reconciliationSummary || ""),
+        status: fullInvoice.status || "PendingConfirmation",
+        itemsJson: JSON.stringify(items),
+        paymentNoteJson: fullInvoice.paymentNoteJson || (fullInvoice.paymentNote ? JSON.stringify(fullInvoice.paymentNote) : null),
+      };
+
+      const res = await axiosClient.post("/api/v1/invoices", payload);
+      if (res?.data?.invoiceId) fullInvoice.invoiceId = res.data.invoiceId;
+    } catch (err) {
+      if (requireSync) throw err;
+      console.warn("Backend sync failed for invoice:", err?.message);
+    }
+    if (reimportingCancelled) {
       localStorage.removeItem(`payment_note_${existing.invoiceId}`);
       localStorage.removeItem(`payment_note_${existing.invoiceNo}`);
     }
-
-    let updatedList;
-    if (existingIdx >= 0) {
-      updatedList = [...list];
-      updatedList[existingIdx] = fullInvoice;
-    } else {
-      updatedList = [fullInvoice, ...list];
-    }
-
+    const updatedList = this.getAll();
+    const savedIndex = updatedList.findIndex(item =>
+      String(item.invoiceId) === String(fullInvoice.invoiceId)
+      || (existing && String(item.invoiceId) === String(existing.invoiceId))
+      || (clean(item.invoiceNo) === clean(invoiceNo) && clean(item.contractNo) === clean(contractNo)));
+    if (savedIndex >= 0) updatedList[savedIndex] = fullInvoice;
+    else updatedList.unshift(fullInvoice);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
 
     // Attach linked Invoice reference to Sales Contract without modifying Contract total
@@ -691,44 +720,6 @@ export const invoiceService = {
       }
     } catch (e) {
       console.warn("Failed to update linked contract reference in invoiceService.save:", e);
-    }
-
-    // Await sync to Backend MySQL Database
-    try {
-      const payload = {
-        invoiceId: typeof fullInvoice.invoiceId === "number" ? fullInvoice.invoiceId : 0,
-        invoiceNo: fullInvoice.invoiceNo,
-        contractNo: fullInvoice.contractNo,
-        contractId: typeof fullInvoice.contractId === "number" ? fullInvoice.contractId : null,
-        invoiceDate: fullInvoice.invoiceDate ? fullInvoice.invoiceDate + "T00:00:00.000Z" : null,
-        sellerName: fullInvoice.sellerName || "",
-        sellerAddress: fullInvoice.sellerAddress || "",
-        buyerName: fullInvoice.buyerName || "",
-        buyerAddress: fullInvoice.buyerAddress || "",
-        portOfLoading: fullInvoice.portOfLoading || "",
-        portOfDischarge: fullInvoice.portOfDischarge || "",
-        totalUnits: Number(fullInvoice.totalUnits || 0),
-        totalAmount: Number(fullInvoice.totalAmount || 0),
-        currency: fullInvoice.currency || "JPY",
-        reconciliationStatus: fullInvoice.reconciliationStatus || fullInvoice.reconciliationSummary?.status || "PENDING",
-        reconciliationSummary: typeof fullInvoice.reconciliationSummary === "object" ? JSON.stringify(fullInvoice.reconciliationSummary) : (fullInvoice.reconciliationSummary || ""),
-        status: fullInvoice.status || "PendingConfirmation",
-        itemsJson: JSON.stringify(items),
-        paymentNoteJson: fullInvoice.paymentNoteJson || (fullInvoice.paymentNote ? JSON.stringify(fullInvoice.paymentNote) : null),
-      };
-
-      const res = await axiosClient.post("/api/v1/invoices", payload);
-      if (res?.data?.invoiceId && typeof fullInvoice.invoiceId !== "number") {
-        fullInvoice.invoiceId = res.data.invoiceId;
-        const cur = this.getAll();
-        const target = cur.find((x) => x.invoiceNo === fullInvoice.invoiceNo && x.contractNo === fullInvoice.contractNo);
-        if (target) {
-          target.invoiceId = res.data.invoiceId;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(cur));
-        }
-      }
-    } catch (err) {
-      console.warn("Backend sync failed for invoice:", err?.message);
     }
 
     return fullInvoice;

@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import * as XLSX from "xlsx";
 import { extractSalesContractPdfLines, parseSalesContractPdfRow } from "./salesContractPdfText.js";
 import { removeImportedSerialQuantitySuffix } from "./invoiceItemNormalization.js";
+import { editImportItem, parseItemEdit } from "./importItemDraft.js";
 import { findActiveInvoice, getInvoiceReconciliationKind, invoiceMatchesContract } from "./invoiceLifecycle.js";
 
 // Isolate browser-only PDF worker/HTTP imports while exercising the real service.
@@ -12,7 +13,18 @@ const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (/\/(invoiceService|salesContractService)\.js$/.test(context.parentURL || "")) {
       let source;
-      if (specifier === "../api/axiosClient.js") source = "export default { get: async () => globalThis.invoiceTestApiData, post: async (_, payload) => { globalThis.invoiceTestSavedPayload = payload; return { data: {} }; }, put: async () => ({ data: {} }) };";
+      if (specifier === "../api/axiosClient.js") source = `export default {
+        get: async () => globalThis.invoiceTestApiData,
+        post: async (_, payload) => {
+          if (globalThis.invoiceTestFailWrite) throw new Error("Network Error");
+          globalThis.invoiceTestSavedPayload = payload;
+          return { data: {} };
+        },
+        put: async () => {
+          if (globalThis.invoiceTestFailWrite) throw new Error("Network Error");
+          return { data: {} };
+        },
+      };`;
       if (specifier.includes("pdf.worker")) source = 'export default "";';
       if (specifier === "pdfjs-dist") source = `
         export const GlobalWorkerOptions = {};
@@ -193,6 +205,46 @@ test("cancelled/deleted invoices are excluded from active links and reconciliati
   assert.equal(findActiveInvoice("EP-261003", [cancelled, active]), active);
   assert.equal(invoiceService.reconcile(cancelled, contract).summary.status, "UNKNOWN");
   assert.deepEqual(invoiceService.reconcile(cancelled, contract).rows, []);
+});
+
+test("manual PDF corrections target the selected row, survive normalization and reach the invoice payload", async () => {
+  const storage = new Map();
+  globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+  const items = [
+    { maker: "YAMAHA", usedInstrument: "PIANO", modelNo: "HP245D", serialNo: "00101", quantity: 1, price: 150 },
+    { maker: "YAMAHA", usedInstrument: "PIANO", modelNo: "HP245D", serialNo: "00102", quantity: 1, price: 150 },
+  ];
+  const source = { contractNo: "REVIEW", invoiceNo: "REVIEW", items, totalAmount: 300, totalUnits: 2 };
+  assert.ok(parseItemEdit("quantity", "0").error);
+  assert.ok(parseItemEdit("price", "-10").error);
+  assert.equal(parseItemEdit("serialNo", "00102").value, "00102");
+  let draft = editImportItem(source, 1, "serialNo", "52413");
+  draft = editImportItem(draft, 1, "quantity", 2);
+  assert.equal(draft.totalAmount, 450);
+  assert.equal(draft.totalUnits, 3);
+  assert.equal(draft.items[0], source.items[0]);
+  assert.equal(source.items[1].serialNo, "00102");
+  const result = invoiceService.reconcile(draft, source);
+  assert.equal(result.summary.status, "DISCREPANCY");
+  assert.equal(result.rows.find(row => row.invoiceItem?._origIdx === 1).invoiceItem.serialNo, "52413");
+  await invoiceService.save(draft, { requireSync: true });
+  assert.equal(JSON.parse(globalThis.invoiceTestSavedPayload.itemsJson)[1].serialNo, "52413");
+  assert.equal(invoiceService.getByContractNo("REVIEW")[0].items[1].serialNo, "52413");
+});
+
+test("a failed import write leaves the local invoice and contract state available for retry", async () => {
+  const existingContract = { contractNo: "RETRY", contractId: 12, status: "Confirmed", items: [] };
+  const values = new Map([["pb_sales_contracts", JSON.stringify([existingContract])], ["pb_commercial_invoices", "[]"]]);
+  globalThis.localStorage = { getItem: k => values.get(k) ?? null, setItem: (k, v) => values.set(k, v) };
+  globalThis.invoiceTestFailWrite = true;
+  try {
+    await assert.rejects(invoiceService.save({ invoiceNo: "RETRY", contractNo: "RETRY", items: [] }, { requireSync: true }), /Network Error/);
+    await assert.rejects(salesContractService.updateStatus(12, "PendingConfirmation_Matched", {}, { requireSync: true }), /Network Error/);
+    assert.equal(values.get("pb_commercial_invoices"), "[]");
+    assert.deepEqual(JSON.parse(values.get("pb_sales_contracts")), [existingContract]);
+  } finally {
+    delete globalThis.invoiceTestFailWrite;
+  }
 });
 
 test("cancel -> overwrite Sales -> reimport Invoice requires a fresh active invoice and reuses the cancelled ID", async () => {

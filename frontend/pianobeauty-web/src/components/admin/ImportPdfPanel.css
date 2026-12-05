@@ -21,6 +21,11 @@
   overflow: auto !important;
 }
 
+/* Let the left pane scroll vertically without collapsing its editable table. */
+.import-pdf-panel.is-open > .sc-rec-modal-body > .import-review-scroll {
+  flex: 0 0 auto;
+}
+
 .import-pdf-source {
   min-width: 0;
   min-height: 0;
@@ -33,3 +38,12 @@
   height: 100%;
   border: 0;
 }
+.import-review-scroll { overflow-x: auto; max-width: 100%; margin-block: 12px; }
+.import-review-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.import-review-table caption { text-align: left; font-weight: 600; padding: 8px 0; }
+.import-review-table th, .import-review-table td { border: 1px solid #dbe2ea; padding: 4px; text-align: left; }
+.import-review-table th { background: #f1f5f9; white-space: nowrap; }
+.import-review-table button { border: 0; background: transparent; color: inherit; cursor: text; width: 100%; min-width: 3ch; text-align: left; padding: 5px; font: inherit; }
+.import-review-table button:hover, .import-review-table button:focus-visible { background: #eff6ff; outline: 1px solid #2563eb; }
+.import-review-table input, .import-review-table select { width: 100%; min-width: 8ch; box-sizing: border-box; }
+.import-review-table small { display: block; color: #b91c1c; min-width: 12ch; }

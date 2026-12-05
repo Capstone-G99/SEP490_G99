@@ -1,3 +1,5 @@
+import ImportPianoReview from "./ImportPianoReview.jsx";
+import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
 import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
 import { isInvoiceImportAllowed } from "../../services/invoiceLifecycle.js";
 import Pagination, { PaginationSummary } from '../common/Pagination';
@@ -588,6 +590,8 @@ export function InvoiceManagement({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [targetContract, setTargetContract] = useState(null);
   const [importPreview, setImportPreview] = useState(null);
+  const [invalidItem, setInvalidItem] = useState(false);
+  const invoiceImportSave = useInvoiceImportSave();
   const [importReconciliation, setImportReconciliation] = useState(null);
   const [importLoading, setImportLoading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -604,6 +608,7 @@ export function InvoiceManagement({
     setImportLoading(false);
   };
   const closeInvoiceImport = () => {
+    if (invoiceImportSave.saving) return;
     resetImportPreview();
     setIsImportModalOpen(false);
   };
@@ -1057,33 +1062,9 @@ export function InvoiceManagement({
       return;
     }
     try {
-      const summary = importReconciliation?.summary;
-      const isMatched =
-        summary?.status === "MATCHED" &&
-        (summary?.missingInfoCount || 0) === 0 &&
-        (summary?.shortageCount || 0) === 0 &&
-        (summary?.excessCount || 0) === 0 &&
-        (summary?.mismatchCount || 0) === 0 &&
-        (summary?.priceMismatchCount || 0) === 0;
-      const invoiceToSave = {
-        ...importPreview,
-        reconciliationStatus: isMatched ? "MATCHED" : "DISCREPANCY",
-        status: "PendingConfirmation",
-        reconciliationSummary: importReconciliation?.summary || null,
-      };
-
-      const saved = await invoiceService.save(invoiceToSave);
-
-      if (targetContract) {
-        const nextStatus = isMatched ? "PendingConfirmation_Matched" : "PendingConfirmation_Discrepancy";
-        await salesContractService.updateStatus(targetContract.contractId, nextStatus, {
-          shortageNotes: isMatched
-            ? `Đối chiếu Invoice [${saved.invoiceNo}]: Trùng khớp hoàn toàn 100%`
-            : `Đối chiếu Invoice [${saved.invoiceNo}]: ${importReconciliation?.summary?.statusText || "Có sai lệch"}`,
-          shortageUnits: importReconciliation?.summary?.shortageCount || 0,
-        });
-      }
-
+      const saved = await invoiceImportSave.save(importPreview, targetContract, importReconciliation?.summary);
+      if (!saved) return;
+      const isMatched = saved.reconciliationStatus === "MATCHED";
       loadData();
       closeInvoiceImport();
       setViewingInvoice(saved);
@@ -2297,7 +2278,7 @@ export function InvoiceManagement({
       {/* ================= MODAL 2: IMPORT INVOICE & REAL-TIME RECONCILIATION PREVIEW ================= */}
       {isImportModalOpen && (
         <div className="inv-modal-overlay" onClick={closeInvoiceImport}>
-          <div className="inv-modal-container inv-import-modal" style={{ maxWidth: "1050px" }} onClick={(e) => e.stopPropagation()}>
+          <div inert={invoiceImportSave.saving ? "" : undefined} aria-busy={invoiceImportSave.saving} className="inv-modal-container inv-import-modal" style={{ maxWidth: "1050px" }} onClick={(e) => e.stopPropagation()}>
             <div className="inv-modal-header">
               <h4>
                 <Upload size={18} color="#7c3aed" />
@@ -2434,7 +2415,7 @@ export function InvoiceManagement({
                       <strong style={{ fontSize: "15px", color: "#0f172a" }}>
                         Kết quả đọc file &amp; Đối chiếu sơ bộ: Invoice [{importPreview.invoiceNo}]
                       </strong>
-                      <ImportPdfToggle />
+                      <ImportPdfToggle disabled={invalidItem} />
                     </div>
 
                     <span
@@ -2494,52 +2475,24 @@ export function InvoiceManagement({
                     </div>
                   </div>
 
-                  {/* First 5 Preview Rows */}
-                  <div className="inv-import-table-scroll">
-                    <table className="inv-table" style={{ fontSize: "12px" }}>
-                      <thead>
-                        <tr style={{ background: "#f8fafc" }}>
-                          <th>STT</th>
-                          <th>Model</th>
-                          <th>Serial No</th>
-                          <th>Số Lượng</th>
-                          <th>Đơn Giá</th>
-                          <th>Trạng Thái Đối Chiếu</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {importReconciliation.rows.slice(0, 10).map((r, i) => (
-                          <tr key={r.key}>
-                            <td>{i + 1}</td>
-                            <td><b>{r.maker} {r.modelNo}</b></td>
-                            <td style={{ fontFamily: "monospace" }}>{r.serialNo || "—"}</td>
-                            <td>{r.invoiceQty}</td>
-                            <td>¥{Number(r.invoicePrice || 0).toLocaleString()}</td>
-                            <td>
-                              <span
-                                className={`inv-badge ${
-                                  r.status === "MATCHED"
-                                    ? "inv-badge-matched"
-                                    : r.status === "SHORTAGE"
-                                    ? "inv-badge-shortage"
-                                    : r.status === "EXCESS"
-                                    ? "inv-badge-excess"
-                                    : "inv-badge-mismatch"
-                                }`}
-                                style={{ fontSize: "11px", padding: "2px 8px" }}
-                              >
-                                {r.statusLabel}
-                              </span>
-                            </td>
-                          </tr>
+                  <ImportPianoReview draft={importPreview} reconciliation={importReconciliation}
+                    onInvalid={setInvalidItem} disabled={invoiceImportSave.saving}
+                    onChange={next => {
+                      setImportPreview(next);
+                      setImportReconciliation(invoiceService.reconcile(next, targetContract || contracts[0]));
+                    }} />
+                  {importReconciliation.rows.some(row => !row.invoiceItem && row.contractItem) && (
+                    <details className="inv-import-missing">
+                      <summary>Dòng hợp đồng chưa có trong Invoice</summary>
+                      <ul>
+                        {importReconciliation.rows.filter(row => !row.invoiceItem && row.contractItem).map(row => (
+                          <li key={row.key}>
+                            {[row.contractItem.maker, row.contractItem.modelNo, row.contractItem.serialNo].filter(Boolean).join(" · ")}
+                            {" — "}{row.contractQty} {row.contractItem.usedInstrument}
+                          </li>
                         ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {importReconciliation.rows.length > 10 && (
-                    <div style={{ textAlign: "center", fontSize: "11.5px", color: "#64748b", marginTop: "6px" }}>
-                      ... và {importReconciliation.rows.length - 10} hạng mục khác sẽ hiển thị đầy đủ trong Bảng Đối Chiếu sau khi lưu.
-                    </div>
+                      </ul>
+                    </details>
                   )}
                 </div>
               )}
@@ -2558,7 +2511,7 @@ export function InvoiceManagement({
                 type="button"
                 className="sbm-btn sc-btn-primary"
                 style={{ background: "#7c3aed", borderColor: "#7c3aed" }}
-                disabled={!importPreview}
+                disabled={!importPreview || invalidItem || invoiceImportSave.saving}
                 onClick={handleSaveImportedInvoice}
               >
                 <Check size={16} /> Lưu Commercial Invoice &amp; Xác Nhận Đối Chiếu
