@@ -957,6 +957,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             var reviewedOnsite = onSiteRepairUpdate == null ? null
                 : DispatchOrderCompletionPolicy.ReadSection($"[ON_SITE_REPAIR:{onSiteRepairUpdate}:ON_SITE_REPAIR]", "ON_SITE_REPAIR");
             var technicianStoresFailedOnsiteRepair = input.OnSiteRepair != null
+                && input.ReturnLocationId.HasValue
                 && new[] { "REPAIR_TECHNICIAN", "TECHNICIAN" }.Any(User.IsInRole)
                 && previousOnsite?["status"]?.ToString() == "Assigned"
                 && previousOnsite["staffId"]?.ToString() == actor.UserId.Value.ToString()

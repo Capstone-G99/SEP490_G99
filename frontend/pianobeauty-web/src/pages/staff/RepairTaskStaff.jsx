@@ -497,12 +497,11 @@ export default function RepairTaskStaff() {
     try {
       await businessPut(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}`, {
         revision: selectedOnSiteTask.revision,
-        returnLocationId: reportData.returnLocationId || null,
         onSiteRepair: JSON.stringify(reportData)
       });
-      const storedByTechnician = reportData.repairResult === 'Unrepairable';
-      await modal.alert(storedByTechnician
-        ? "Đã xác nhận đàn không thể sửa chữa và nhập đàn về khu vực thanh lý. Không cần Owner giao việc cất kho."
+      const needsStorage = reportData.repairResult === 'Unrepairable';
+      await modal.alert(needsStorage
+        ? "Đã lưu kết quả không thể sửa chữa. Hãy chọn vị trí thanh lý và xác nhận cất đàn ở bước tiếp theo."
         : "Đã lưu và duyệt kết quả sửa chữa tận nơi thành công (Mặc định tự động phê duyệt)!", "Thành công", { variant: "success" });
       setShowOnSiteReportModal(false);
       await loadOnSiteTasks();

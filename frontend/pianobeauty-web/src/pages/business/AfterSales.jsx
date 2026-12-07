@@ -46,7 +46,7 @@ const isLiquidation = location => /thanh ly|liquidation/.test(
 
 export default function AfterSales(props) {
   if (!['BUSINESS_OWNER', 'ADMIN', 'WAREHOUSE_STAFF', 'STAFF'].includes(currentRole())) {
-    return <BusinessLayout title="Xử lý sau xuất hàng"><p>Bạn không có quyền xem quá trình kiểm tra và báo cáo kỹ thuật.</p></BusinessLayout>;
+    return <BusinessLayout title="Xử lý sau bán hàng"><p>Bạn không có quyền xem quá trình kiểm tra và báo cáo kỹ thuật.</p></BusinessLayout>;
   }
   return <AfterSalesContent {...props} />;
 }
@@ -231,7 +231,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored, mode =
     >
       <ArrowLeft size={17} aria-hidden="true" /> Quay lại trang danh sách
     </Link>}
-    <div className="after-sales-intro"><div><span className="after-sales-eyebrow">{returnsOnly ? 'QUẢN LÝ HÀNG HOÀN' : 'QUẢN LÝ SAU XUẤT HÀNG'}</span>
+    <div className="after-sales-intro"><div><span className="after-sales-eyebrow">{returnsOnly ? 'QUẢN LÝ HÀNG HOÀN' : 'QUẢN LÝ SAU BÁN HÀNG'}</span>
       <p>{staff ? 'Theo dõi kết quả sửa chữa và xác nhận vị trí cất cho các đơn hàng hoàn được giao.' : returnsOnly ? 'Phân công kỹ thuật viên kiểm tra đàn hoàn trực tiếp khi hàng về kho và theo dõi kết quả.' : 'Theo dõi tiến độ sửa chữa tại nhà khách và kết quả bảo hành của kỹ thuật viên.'}</p></div>
       {!returnsOnly && !embedded && <button type="button" className="after-sales-refresh" onClick={state.load} disabled={state.busy}><RefreshCw size={16} /> Làm mới</button>}
     </div>
@@ -244,7 +244,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored, mode =
       {[{ value: '', label: 'Tất cả', icon: ClipboardList }, { value: 'onsite', label: 'Sửa tại nhà khách', icon: Wrench }, { value: 'warranty', label: 'Bảo hành', icon: ShieldCheck }].map(({ value, label, icon: Icon }) =>
         <button type="button" key={value} className={requestType === value ? 'is-active' : ''} aria-pressed={requestType === value} onClick={() => setRequestType(value)}><Icon size={16} /> {label}</button>)}
     </div>}
-    {(!embedded || orders.length > 1) && <div className="after-sales-filters" role="search" aria-label="Lọc yêu cầu sau xuất hàng">
+    {(!embedded || orders.length > 1) && <div className="after-sales-filters" role="search" aria-label="Lọc yêu cầu sau bán hàng">
       <div className="after-sales-filter-heading"><span><SlidersHorizontal size={17} /> Bộ lọc</span>
         {hasFilters && <button type="button" onClick={clearFilters}><RotateCcw size={14} /> Xóa bộ lọc</button>}</div>
       <div className="after-sales-filter-grid">
@@ -260,7 +260,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored, mode =
       </div>
     </div>}
     {!owner && !staff ? <p>Bạn không có quyền truy cập màn hình này.</p> : <div className="after-sales-list">
-      {!state.busy && !filteredOrders.length && <div className="after-sales-empty"><ClipboardList size={34} /><h3>{hasFilters ? 'Không tìm thấy đơn phù hợp' : returnsOnly ? 'Chưa có đơn hoàn trực tiếp' : 'Chưa có yêu cầu sau xuất hàng'}</h3><p>{hasFilters ? 'Thử tìm kiếm bằng từ khóa khác hoặc thay đổi bộ lọc.' : returnsOnly ? 'Các đơn hoàn trực tiếp sẽ xuất hiện tại đây.' : 'Các yêu cầu sửa tại nhà khách và bảo hành sẽ xuất hiện tại đây.'}</p>{hasFilters && <button type="button" onClick={clearFilters}>Xóa bộ lọc</button>}</div>}
+      {!state.busy && !filteredOrders.length && <div className="after-sales-empty"><ClipboardList size={34} /><h3>{hasFilters ? 'Không tìm thấy đơn phù hợp' : returnsOnly ? 'Chưa có đơn hoàn trực tiếp' : 'Chưa có yêu cầu sau bán hàng'}</h3><p>{hasFilters ? 'Thử tìm kiếm bằng từ khóa khác hoặc thay đổi bộ lọc.' : returnsOnly ? 'Các đơn hoàn trực tiếp sẽ xuất hiện tại đây.' : 'Các yêu cầu sửa tại nhà khách và bảo hành sẽ xuất hiện tại đây.'}</p>{hasFilters && <button type="button" onClick={clearFilters}>Xóa bộ lọc</button>}</div>}
       {pageOrders.map(order => {
         const returned = parse(order.directReturn); const repair = parse(order.onSiteRepair);
         const key = String(order.dispatchOrderId); const form = forms[key] || {};
@@ -378,7 +378,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored, mode =
         </article>;
       })}
     </div>}
-    {filteredOrders.length > 0 && <nav className="after-sales-pagination" aria-label="Phân trang yêu cầu sau xuất hàng">
+    {filteredOrders.length > 0 && <nav className="after-sales-pagination" aria-label="Phân trang yêu cầu sau bán hàng">
       <PaginationSummary count={pageOrders.length} total={filteredOrders.length} label="đơn" />
       <Pagination page={currentPage} totalPages={pageCount} onChange={setPage} pageSize={pageSize} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
     </nav>}

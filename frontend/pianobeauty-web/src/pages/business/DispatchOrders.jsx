@@ -31,7 +31,7 @@ import BusinessLayout from './BusinessLayout';
 import { currentRole, useBusinessLoad } from './businessHooks';
 import { businessGet, businessPost, businessPut, businessError, businessDate, conditionLabel, inventoryStatusLabel, money } from '../../api/businessService';
 import { warehouseLocationService } from '../../api/masterDataService';
-import { isEmptyInstrumentLocation, isLiquidationStorageLocation } from '../../utils/storageLocations';
+import { isEmptyInstrumentLocation } from '../../utils/storageLocations';
 import userService from '../../api/userService';
 import sparePartService from '../../api/sparePartService';
 import repairOutboundService from '../../api/repairOutboundService';
@@ -1732,9 +1732,8 @@ export function OnSiteInstrumentReports({ reports }) {
   </section>;
 }
 
-function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRepair, items, locations = [] }) {
+function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRepair, items }) {
   const [reports, setReports] = useState([]);
-  const [returnLocationId, setReturnLocationId] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const issued = onSiteRepair?.issuedParts || [];
@@ -1744,7 +1743,6 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
         modelName: [item.brandName, item.modelName].filter(Boolean).join(' '), repairResult: '', reportNotes: '',
         parts: issued.map(part => ({ sparePartId: part.sparePartId, partName: part.partName, partCode: part.partCode, usedQuantity: 0, note: '' })) })));
       setError('');
-      setReturnLocationId('');
     }
   }, [isOpen, onSiteRepair]);
   if (!isOpen) return null;
@@ -1756,7 +1754,6 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
     event.preventDefault();
     if (saving) return;
     if (reports.some(report => !report.repairResult || !report.reportNotes.trim())) { setError('Nhập kết quả và nội dung công việc/lý do cho từng đàn.'); return; }
-    if (reports.some(report => report.repairResult === 'Unrepairable') && !returnLocationId) { setError('Chọn vị trí trống trong khu thanh lý để cất đàn.'); return; }
     if (reports.some(report => report.parts.some(part => !Number.isInteger(Number(part.usedQuantity)) || Number(part.usedQuantity) < 0))
       || totals.some(part => part.usedQuantity > Number(part.quantity))) { setError('Tổng số linh kiện dùng cho các đàn không được vượt số đã mang theo.'); return; }
     const allRepaired = reports.every(report => report.repairResult === 'Repaired');
@@ -1767,7 +1764,6 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
         reportNotes: report.reportNotes.trim(), parts: report.parts.map(part => ({ ...part, usedQuantity: Number(part.usedQuantity) })) })),
         repairResult: allRepaired ? 'Repaired' : 'Unrepairable', parts,
         hasSurplusParts: parts.some(part => part.surplusQuantity > 0), sparePartsReturned: parts.every(part => part.surplusQuantity === 0),
-        returnLocationId: returnLocationId ? Number(returnLocationId) : null,
         reportNotes: reports.map(report => `Serial ${report.serialNumber}: ${report.reportNotes.trim()}`).join('\n'),
         reportedAt: new Date().toISOString(), approvedAt: new Date().toISOString(), approvedBy: 'Hệ thống (Tự động duyệt)' });
       if (saved) onClose(); else setError('Chưa lưu được báo cáo. Vui lòng kiểm tra thông báo lỗi.');
@@ -1796,14 +1792,6 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
           <div className="dispatch-form-group"><label>{report.repairResult === 'Unrepairable' ? 'Lý do không thể sửa và công việc đã thực hiện' : 'Công việc đã thực hiện'} <span className="req">*</span></label>
             <textarea required rows={2} value={report.reportNotes} onChange={event => updateReport(report.instrumentId, { reportNotes: event.target.value })} /></div>
         </fieldset>)}
-        {reports.some(report => report.repairResult === 'Unrepairable') && <div className="dispatch-form-group">
-          <label>Vị trí KTV cất đàn trong khu thanh lý <span className="req">*</span></label>
-          <select required value={returnLocationId} onChange={event => setReturnLocationId(event.target.value)}>
-            <option value="">-- Chọn vị trí trống --</option>
-            {locations.filter(location => isEmptyInstrumentLocation(location) && isLiquidationStorageLocation(location)).map(location =>
-              <option key={location.locationId} value={location.locationId}>{[location.zone, location.aisle, location.rack, location.locationCode].filter(Boolean).join(' / ')}</option>)}
-          </select>
-        </div>}
         {totals.length > 0 && <section className="onsite-instrument-report"><h4>Đối soát tổng linh kiện</h4><div className="selected-parts-table-wrap"><table className="parts-mini-table"><thead><tr><th>Linh kiện</th><th>Mang theo</th><th>Tổng đã dùng</th><th>Cần hoàn kho</th></tr></thead><tbody>
           {totals.map(part => <tr key={part.sparePartId}><td data-label="Linh kiện">{part.partName}</td><td data-label="Mang theo">{part.quantity}</td><td data-label="Tổng đã dùng" className={part.usedQuantity > part.quantity ? 'onsite-result-failed' : ''}>{part.usedQuantity}</td><td data-label="Cần hoàn kho">{Math.max(0, Number(part.quantity) - part.usedQuantity)}</td></tr>)}
         </tbody></table></div></section>}
@@ -1813,12 +1801,11 @@ function MultiInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRep
   </div>;
 }
 
-function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRepair, locations = [] }) {
+function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRepair }) {
   const [repairResult, setRepairResult] = useState('Repaired');
   const [partUsages, setPartUsages] = useState([]);
   const [unrepairableReason, setUnrepairableReason] = useState('');
   const [reportNotes, setReportNotes] = useState('');
-  const [returnLocationId, setReturnLocationId] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -1840,7 +1827,6 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
       setPartUsages(initialParts);
       setUnrepairableReason(onSiteRepair?.unrepairableReason || '');
       setReportNotes(onSiteRepair?.reportNotes || '');
-      setReturnLocationId('');
       setError('');
     }
   }, [isOpen, onSiteRepair]);
@@ -1868,11 +1854,6 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
       setError('Vui lòng nêu rõ lý do không thể sửa chữa tận nơi.');
       return;
     }
-    if (repairResult === 'Unrepairable' && !returnLocationId) {
-      setError('Vui lòng chọn vị trí trống trong khu thanh lý để cất đàn.');
-      return;
-    }
-
     const finalParts = partUsages.map((p) => {
       const used = repairResult === 'Repaired' ? Number(p.usedQuantity) || 0 : 0;
       const surplus = p.issuedQuantity - used;
@@ -1899,7 +1880,6 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
       hasSurplusParts: hasSurplus,
       sparePartsReturned: hasSurplus ? false : true,
       unrepairableReason: repairResult === 'Unrepairable' ? unrepairableReason.trim() : '',
-      returnLocationId: repairResult === 'Unrepairable' ? Number(returnLocationId) : null,
       reportNotes: reportNotes.trim(),
       reportedAt: new Date().toISOString(),
       approvedAt: new Date().toISOString(),
@@ -2091,14 +2071,6 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                     value={reportNotes}
                     onChange={(e) => setReportNotes(e.target.value)}
                   />
-                </div>
-                <div className="dispatch-form-group">
-                  <label>Vị trí KTV cất đàn trong khu thanh lý <span className="req">*</span></label>
-                  <select required value={returnLocationId} onChange={(e) => setReturnLocationId(e.target.value)}>
-                    <option value="">-- Chọn vị trí trống --</option>
-                    {locations.filter(location => isEmptyInstrumentLocation(location) && isLiquidationStorageLocation(location)).map(location =>
-                      <option key={location.locationId} value={location.locationId}>{[location.zone, location.aisle, location.rack, location.locationCode].filter(Boolean).join(' / ')}</option>)}
-                  </select>
                 </div>
               </div>
             )}

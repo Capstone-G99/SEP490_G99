@@ -9,7 +9,7 @@ const isLiquidationText = value => /thanh ly|liquidation/.test(
 
 export const isLiquidationStorageLocation = location => Boolean(location)
   && (!location.locationType || location.locationType === 'INSTRUMENT')
-  && (/^TL(?:-|$)/i.test(location.locationCode || '')
+  && (/^TL-/i.test(location.locationCode || '') || (!String(location.rack || '').trim() && /^TL/i.test(location.locationCode || ''))
     || [location.zone, location.aisle, location.locationName, location.description].some(isLiquidationText));
 
 export const liquidationZoneLabel = location => {
@@ -22,6 +22,13 @@ export const isEmptyInstrumentLocation = location => location.isActive !== false
   && String(location.locationType || '').toUpperCase() === 'INSTRUMENT'
   && !location.instrumentHold
   && location.instrumentCount != null && Number(location.instrumentCount) === 0;
+
+// A liquidation area without individual cells can hold multiple instruments.
+export const isAvailableLiquidationLocation = location => location?.isActive !== false
+  && String(location?.locationType || '').toUpperCase() === 'INSTRUMENT'
+  && isLiquidationStorageLocation(location)
+  && !location.instrumentHold
+  && (!String(location.rack || '').trim() || isEmptyInstrumentLocation(location));
 
 const holdReasons = {
   REPAIR: 'Đang sửa chữa',
