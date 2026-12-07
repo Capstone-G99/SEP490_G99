@@ -57,6 +57,7 @@ public class OutboundTransactionItemResultDto
 
 public class OutboundOrderSummaryDto
 {
+    public bool AllInstrumentsMissing { get; set; }
     public OutboundOrderPaymentDetailsDto? PaymentDetails { get; set; }
     public long? DispatchOrderId { get; set; }
     public string SalesChannel { get; set; } = "Unclassified";

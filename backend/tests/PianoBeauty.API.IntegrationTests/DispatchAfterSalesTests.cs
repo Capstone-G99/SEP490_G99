@@ -14,6 +14,53 @@ namespace PianoBeauty.API.IntegrationTests;
 
 public partial class BusinessOperationsTests
 {
+    [Fact]
+    public async Task AssignedTechnicianStoresOnlyFailedOnSiteInstrumentsAndCannotRepeat()
+    {
+        await using var db = Database();
+        var id = await SeedDispatch(db, "Delivering", "New", "Repaired");
+        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 7, LocationCode = "TL-TEST",
+            Zone = "Thanh lý", LocationType = "INSTRUMENT", IsActive = true });
+        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        var ids = dispatch.OutboundOrder.Items.Select(i => i.InstrumentId).Order().ToArray();
+        var repair = new JsonObject { ["status"] = "Approved", ["staffId"] = 1, ["repairResult"] = "Unrepairable",
+            ["instrumentIds"] = new JsonArray(ids.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray()),
+            ["instrumentReports"] = new JsonArray(new JsonObject { ["instrumentId"] = ids[0], ["repairResult"] = "Unrepairable" },
+                new JsonObject { ["instrumentId"] = ids[1], ["repairResult"] = "Repaired" }) };
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow:O}\"}}:DELIVERY_INFO]"
+            + $"[ON_SITE_REPAIR:{repair.ToJsonString()}:ON_SITE_REPAIR]";
+        await Save(db);
+        var sale = As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF");
+        (await sale.Update(id, new(0, Status: "Delivered"), default)).Should().BeOfType<ConflictObjectResult>();
+        var other = As(new DispatchOrdersController(db, new Actor(2)), "TECHNICIAN");
+        (await other.StoreOnSiteFailure(id, new(0, 7), default)).Should().BeOfType<ForbidResult>();
+        var tech = As(new DispatchOrdersController(db, new Actor(1)), "TECHNICIAN");
+        (await tech.StoreOnSiteFailure(id, new(0, 1), default)).Should().BeOfType<BadRequestObjectResult>();
+        (await tech.StoreOnSiteFailure(id, new(0, 7), default)).Should().BeOfType<OkResult>();
+        (await tech.StoreOnSiteFailure(id, new(1, 7), default)).Should().BeOfType<ConflictObjectResult>();
+        db.ChangeTracker.Clear();
+        var instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();
+        instruments[0].Status.Should().Be("PendingDisposal"); instruments[0].LocationId.Should().Be(7);
+        instruments[1].Status.Should().Be("Dispatching");
+        (await db.CustomerReturns.CountAsync()).Should().Be(1);
+        (await db.InventoryTransactions.CountAsync()).Should().Be(1);
+        (await sale.Update(id, new(1, Status: "Delivered"), default)).Should().BeOfType<OkObjectResult>();
+        db.ChangeTracker.Clear();
+        instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();
+        instruments[0].Status.Should().Be("PendingDisposal"); instruments[0].LocationId.Should().Be(7);
+        instruments[1].Status.Should().Be("Sold");
+    }
+
+    [Fact]
+    public void OnSiteLiquidationBlocksCompletionUntilStoredAndSurplusReturned()
+    {
+        const string pending = "[ON_SITE_REPAIR:{\"status\":\"Approved\",\"repairResult\":\"Unrepairable\",\"hasSurplusParts\":true,\"sparePartsReturned\":false}:ON_SITE_REPAIR]";
+        DispatchOrderCompletionPolicy.HasBlockingAfterSales(pending).Should().BeTrue();
+        var stored = pending.Replace("\"sparePartsReturned\":false", "\"sparePartsReturned\":false,\"liquidationStoredAt\":\"2026-11-25T00:00:00Z\"");
+        DispatchOrderCompletionPolicy.HasBlockingAfterSales(stored).Should().BeTrue();
+        DispatchOrderCompletionPolicy.HasBlockingAfterSales(stored.Replace("\"sparePartsReturned\":false", "\"sparePartsReturned\":true")).Should().BeFalse();
+    }
+
     private static async Task<long> SeedAfterSales(PianoBeautyDbContext db)
     {
         var id = await SeedDispatch(db, "Returning", "New", "Repaired");
@@ -42,7 +89,7 @@ public partial class BusinessOperationsTests
     }
 
     private static DispatchOrdersController.AssignReturnInput ReturnAssignment(int revision) => new(revision, 1, 0,
-        [new(1, "Store", 3), new(2, "Store", 4)]);
+        [new(1, "Store", 3), new(2, "Store", 4)], 2);
 
     [Fact]
     public async Task ReturnAssignmentRejectsDuplicateOccupiedAndReservedCellsWithoutChangingOrder()
@@ -51,7 +98,7 @@ public partial class BusinessOperationsTests
         var sale = As(new DispatchOrdersController(db, new Actor(3)), "SALE_STAFF");
         (await sale.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<OkObjectResult>();
         var owner = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
-        (await owner.AssignReturnedRepair(id, new(1, 1, 3), default)).Should().BeOfType<BadRequestObjectResult>();
+        (await owner.AssignReturnedRepair(id, new(1, 1, 3, WarehouseStaffId: 2), default)).Should().BeOfType<BadRequestObjectResult>();
         db.Instruments.Add(new Instrument { InventoryNumber = "BLOCKER", ModelId = 1, InstrumentTypeId = 1,
             Condition = "Unrepairable", Status = "PendingDisposal", LocationId = 3 });
         await Save(db);
@@ -81,10 +128,16 @@ public partial class BusinessOperationsTests
         var sale = As(new DispatchOrdersController(db, new Actor(3)), "SALE_STAFF");
         (await sale.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<OkObjectResult>();
         (await sale.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<ForbidResult>();
+        (await owner.AssignReturnedRepair(id, ReturnAssignment(1) with { WarehouseStaffId = 0 }, default)).Should().BeOfType<BadRequestObjectResult>();
+        (await owner.AssignReturnedRepair(id, ReturnAssignment(1) with { WarehouseStaffId = 3 }, default)).Should().BeOfType<BadRequestObjectResult>();
         (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<OkObjectResult>();
         (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<ConflictObjectResult>();
 
         db.ChangeTracker.Clear();
+        var assignedDispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
+        var assignedReturn = DispatchOrderCompletionPolicy.ReadSection(assignedDispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN")!;
+        assignedReturn["warehouseStaffId"]!.GetValue<long>().Should().Be(2);
+        assignedReturn["warehouseStaffName"]!.ToString().Should().Be("Store");
         var tasks = await db.RepairOrders.OrderBy(r => r.RepairOrderId).ToListAsync();
         tasks.Should().HaveCount(2); tasks.Should().OnlyContain(t => t.TechnicianId == 1 && t.Status == "PENDING");
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.Condition == "Used" && i.Status == "Under-repair");
@@ -271,16 +324,83 @@ public partial class BusinessOperationsTests
     }
 
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 0)]
-    public async Task AutoCompletionIgnoresPaymentButWaitsForOwnerAssignment(bool waitingForOwner, int expected)
+    [InlineData("Unpaid", false, 1)]
+    [InlineData("Paid", false, 1)]
+    [InlineData("Unpaid", true, 0)]
+    public async Task AutoCompletionIgnoresPaymentButWaitsForOwnerAssignment(string paymentStatus, bool waitingForOwner, int expected)
     {
         await using var db = Database(); await SeedDispatch(db, "Delivering");
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
+        dispatch.PaymentStatus = paymentStatus;
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddDays(-8):O}\"}}:DELIVERY_INFO]"
             + (waitingForOwner ? "[ON_SITE_REPAIR:{\"status\":\"Requested\"}:ON_SITE_REPAIR]" : "");
         await Save(db);
         (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, DateTime.UtcNow, default)).Should().Be(expected);
         (await db.DispatchOrders.AsNoTracking().SingleAsync()).Status.Should().Be(waitingForOwner ? "Delivering" : "Delivered");
+    }
+
+    [Fact]
+    public async Task AutoCompletionWaitsForSevenDaysAfterCustomerReceipt()
+    {
+        await using var db = Database(); await SeedDispatch(db, "Delivering");
+        var now = DateTime.UtcNow;
+        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
+        dispatch.PaymentStatus = "Unpaid";
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{now.AddDays(-7).AddSeconds(1):O}\"}}:DELIVERY_INFO]";
+        await Save(db);
+
+        (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, now, default)).Should().Be(0);
+        (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, now.AddSeconds(1), default)).Should().Be(1);
+        db.ChangeTracker.Clear();
+        dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
+        dispatch.Status.Should().Be("Delivered");
+        dispatch.OutboundOrder.Status.Should().Be("Completed");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompletionSetsWarrantyOnlyForInstrumentsStillWithCustomer(bool automatic)
+    {
+        await using var db = Database();
+        var id = await SeedDispatch(db, "Returned", "New", "New", "New");
+        var now = DateTime.UtcNow;
+        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{now.AddDays(-8):O}\"}}:DELIVERY_INFO]"
+            + "[DIRECT_RETURN:{\"status\":\"Completed\",\"isPartial\":true,\"previousDispatchStatus\":\"Delivering\"}:DIRECT_RETURN]";
+        var returned = dispatch.OutboundOrder.Items.OrderBy(i => i.InstrumentId).Last();
+        returned.Notes = "[CUSTOMER_RETURN_RECEIVED]";
+        returned.Instrument.Status = "Available";
+        await Save(db);
+
+        if (automatic)
+            (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, now, default)).Should().Be(1);
+        else
+            (await As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF")
+                .Update(id, new(0, Status: "Delivered"), default)).Should().BeOfType<OkObjectResult>();
+
+        db.ChangeTracker.Clear();
+        var instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();
+        instruments[0].WarrantyExpirationDate.Should().Be(DateOnly.FromDateTime(now).AddYears(2));
+        instruments[1].WarrantyExpirationDate.Should().Be(DateOnly.FromDateTime(now).AddYears(2));
+        instruments[2].WarrantyExpirationDate.Should().BeNull();
+        (await db.OutboundOrders.SingleAsync()).Status.Should().Be("Completed");
+    }
+
+    [Fact]
+    public async Task PartialReturnCannotCompleteUntilReturnedInstrumentsAreStored()
+    {
+        await using var db = Database();
+        var id = await SeedDispatch(db, "Returned", "New", "New");
+        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddDays(-8):O}\"}}:DELIVERY_INFO]"
+            + "[DIRECT_RETURN:{\"status\":\"RepairAssigned\",\"isPartial\":true,\"previousDispatchStatus\":\"Delivering\"}:DIRECT_RETURN]";
+        dispatch.OutboundOrder.Items.First().Notes = "[CUSTOMER_RETURN_RECEIVED]";
+        await Save(db);
+        (await DispatchOrderAutoCompletionService.CompleteDueOrdersAsync(db, DateTime.UtcNow, default)).Should().Be(0);
+        (await As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF")
+            .Update(id, new(0, Status: "Delivered"), default)).Should().BeOfType<ConflictObjectResult>();
+        (await db.Instruments.ToListAsync()).Should().OnlyContain(item => item.WarrantyExpirationDate == null);
     }
 }

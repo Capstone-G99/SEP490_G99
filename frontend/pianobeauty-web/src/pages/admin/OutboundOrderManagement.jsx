@@ -111,7 +111,10 @@ const HANDOVER_STATUS_LIST = [
   { value: 'PARTIALLY_RETURNED', label: 'Đã hoàn một phần' },
   { value: 'FAILED', label: 'Thất bại' },
   { value: 'COMPLETED', label: 'Đã hoàn thành' },
+  { value: 'RETURNING', label: 'Đang hoàn hàng' },
+  { value: 'PARTIALLY_RETURNED', label: 'Đã hoàn một phần' },
   { value: 'RETURNED', label: 'Hoàn hàng' },
+  { value: 'FAILED', label: 'Không thành công' },
   { value: 'CANCELLED', label: 'Đã hủy' }
 ];
 
@@ -169,6 +172,7 @@ export default function OutboundOrderManagement() {
   const [handovers, setHandovers] = useState([]);
   const [handoverLoading, setHandoverLoading] = useState(false);
   const [exportingHandoverId, setExportingHandoverId] = useState(null);
+  const [deletingMissingOrderId, setDeletingMissingOrderId] = useState(null);
   const [selectedHandover, setSelectedHandover] = useState(null);
   const [showCreateHandoverModal, setShowCreateHandoverModal] = useState(false);
   const [editingHandover, setEditingHandover] = useState(null);
@@ -376,13 +380,27 @@ export default function OutboundOrderManagement() {
         PendingDispatch: 'PENDING_DISPATCH',
         Dispatched: 'DISPATCHED',
         Returning: 'RETURNING',
+        PartiallyReturned: 'PARTIALLY_RETURNED',
         Returned: 'RETURNED',
         PartiallyReturned: 'PARTIALLY_RETURNED',
         Failed: 'FAILED',
         Completed: 'COMPLETED',
+        Failed: 'FAILED',
         Cancelled: 'CANCELLED',
       };
-      const normalized = (Array.isArray(outboundOrders) ? outboundOrders : []).map((order) => ({
+      // Older API versions may omit the inspection summary.
+      const summaries = await Promise.all((Array.isArray(outboundOrders) ? outboundOrders : []).map(async (order) => {
+        if (typeof order.allInstrumentsMissing === 'boolean' || !['Picking', 'Inspected'].includes(order.status)) return order;
+        try {
+          const detail = await outboundOrderService.getById(order.outboundOrderId);
+          const items = (detail?.items || []).filter((item) => !item.replacedByItemId && !item.removedFromHandover);
+          return { ...order, allInstrumentsMissing: items.length > 0 && items.every((item) => ['missing', 'lost'].includes(String(item.status || '').trim().toLowerCase())) };
+        } catch (error) {
+          console.error('Could not load outbound inspection details:', error);
+          return { ...order, allInstrumentsMissing: null };
+        }
+      }));
+      const normalized = summaries.map((order) => ({
         orderHandoverId: order.outboundOrderId,
         handoverCode: order.orderCode,
         outboundOrderId: order.outboundOrderId,
@@ -391,6 +409,7 @@ export default function OutboundOrderManagement() {
         customerPhone: order.customerPhone || '',
         deliveryAddress: order.deliveryAddress || '',
         saleStaffId: order.createdBy,
+        allInstrumentsMissing: order.allInstrumentsMissing ?? null,
         saleStaffName: order.createdByName || 'Sale Staff',
         salesChannel: order.salesChannel || 'Retail',
         expectedDeliveryDate: order.expectedDeliveryDate,
@@ -420,25 +439,7 @@ export default function OutboundOrderManagement() {
       } else {
         const summaries = await outboundOrderService.getOrders();
         const list = Array.isArray(summaries) ? summaries : [];
-        const enriched = await Promise.all(list.map(async (summary) => {
-          try {
-            const orderDetail = await outboundOrderService.getById(summary.outboundOrderId);
-            const activeInstruments = (orderDetail?.items || []).filter((item) => !item.removedFromHandover
-              && !String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]'));
-            const requiresTechnician = activeInstruments.length > 0
-              ? activeInstruments.some((item) => !isNewInstrumentCondition(item.condition))
-              : summary.requiresTechnician === true;
-            return {
-              ...summary,
-              requiresTechnician,
-              assignedStaffName: orderDetail?.assignedStaffName || summary.assignedStaffName,
-              repairTechnicianNames: orderDetail?.repairTechnicianNames || summary.repairTechnicianNames || [],
-            };
-          } catch {
-            return summary;
-          }
-        }));
-        setOrders(enriched);
+        setOrders(list);
       }
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể tải danh sách phiếu xuất kho.'));
@@ -582,9 +583,9 @@ export default function OutboundOrderManagement() {
     if (!handover?.orderHandoverId || exportingHandoverId != null) return;
 
     const confirmed = await modal.confirm({
-      title: 'Chốt xuất hàng',
-      message: `Xác nhận chốt các sản phẩm đạt của đơn ${handover.handoverCode}? Hệ thống sẽ tạo đơn chờ xuất hàng.`,
-      confirmText: 'Chốt xuất hàng',
+      title: 'Xuất hàng',
+      message: `Xác nhận xuất các sản phẩm đạt của đơn ${handover.handoverCode}? Hệ thống sẽ tạo đơn chờ giao hàng.`,
+      confirmText: 'Xuất hàng',
       variant: 'primary',
     });
     if (!confirmed) return;
@@ -601,7 +602,7 @@ export default function OutboundOrderManagement() {
       });
       if (notification) notificationService.add(notification);
       await Promise.all([loadHandovers(), loadOrders()]);
-      await modal.alert('Đã chốt đơn và chuyển trạng thái sang Chờ xuất.', 'Thành công', { variant: 'success' });
+      await modal.alert('Đã xuất hàng và tạo đơn chờ giao thành công.', 'Thành công', { variant: 'success' });
     } catch (cause) {
       const message = apiErrorMessage(cause, cause?.message || 'Không thể xuất hàng.');
       setError(message);
@@ -1235,7 +1236,7 @@ export default function OutboundOrderManagement() {
                           >
                             <Eye size={16} />
                           </button>
-                          {isSaleStaff && item.status === 'INSPECTED' && (
+                          {isSaleStaff && item.status === 'INSPECTED' && item.allInstrumentsMissing === false && (
                             <button
                               type="button"
                               title={exportingHandoverId === item.orderHandoverId ? 'Đang xuất hàng...' : 'Xuất hàng'}
@@ -1259,7 +1260,22 @@ export default function OutboundOrderManagement() {
                               <Pencil size={16} />
                             </button>
                           )}
-                          {isSaleStaff && ['PENDING', 'WAITING_PICKING', 'PICKING'].includes(item.status) && (
+                          {isSaleStaff && item.allInstrumentsMissing && currentUserId > 0 && Number(item.saleStaffId) === currentUserId && ['PICKING', 'INSPECTED'].includes(item.status) && (
+                            <button type="button" className="danger" title="Hủy đơn có tất cả đàn không tìm thấy" aria-label={`Hủy đơn xuất hàng ${item.handoverCode}`}
+                              disabled={deletingMissingOrderId != null} onClick={async () => {
+                                const confirmed = await modal.confirm({ title: 'Hủy đơn xuất hàng', message: `Tất cả đàn trong đơn ${item.handoverCode} đã được báo không tìm thấy. Hủy đơn và hoàn phụ kiện còn lại về kho?`, confirmText: 'Hủy đơn', variant: 'danger' });
+                                if (!confirmed) return;
+                                setDeletingMissingOrderId(item.orderHandoverId);
+                                try {
+                                  await outboundOrderService.cancelMissing(item.outboundOrderId);
+                                  setStatusFilter('');
+                                  setPage(1);
+                                  await Promise.all([loadHandovers(), loadOrders()]);
+                                } catch (cause) { await modal.alert(apiErrorMessage(cause, 'Không thể hủy đơn xuất hàng.'), 'Không thể hủy đơn', { variant: 'danger' }); }
+                                finally { setDeletingMissingOrderId(null); }
+                              }}><X size={16} /></button>
+                          )}
+                          {isSaleStaff && !item.allInstrumentsMissing && ['PENDING', 'WAITING_PICKING', 'PICKING'].includes(item.status) && (
                             <button
                               type="button"
                               title="Hủy đơn xuất hàng"
@@ -1313,14 +1329,12 @@ export default function OutboundOrderManagement() {
                             <User size={13} />
                             Nhân viên kho: {item.assignedStaffName || 'Chưa phân công'}
                           </span>
-                          <span className="outbound-staff-badge">
-                            <Wrench size={13} />
-                            Kỹ thuật viên: {(() => {
-                              const technicianNames = (item.repairTechnicianNames || []).filter(Boolean);
-                              const requiresTechnician = item.requiresTechnician === true || technicianNames.length > 0;
-                              return requiresTechnician ? technicianNames.join(', ') || 'Chưa phân công' : '-';
-                            })()}
-                          </span>
+                          {item.requiresTechnician !== false && (
+                            <span className="outbound-staff-badge">
+                              <Wrench size={13} />
+                              Kỹ thuật viên: {(item.repairTechnicianNames || []).join(', ') || 'Chưa phân công'}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td role="cell" className="outbound-issued-date" data-label="Ngày xuất">
@@ -1448,12 +1462,15 @@ export default function OutboundOrderManagement() {
               onClose={closeHandoverDetail}
               isOwnerOrAdmin={isOwnerOrAdmin}
               isSaleStaff={isSaleStaff}
+              currentUserId={currentUserId}
               onEdit={(handover) => {
                 closeHandoverDetail();
                 setEditingHandover(handover);
                 setShowCreateHandoverModal(true);
               }}
               onUpdated={async () => {
+                setStatusFilter('');
+                setPage(1);
                 await Promise.all([loadHandovers(), loadOrders()]);
               }}
               onCreateOutbound={(ho) => {

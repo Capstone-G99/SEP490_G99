@@ -96,6 +96,27 @@ public sealed class UpdateOutboundOrderCommandHandlerTests
         order.Status.Should().Be("PendingDispatch");
     }
 
+    [Fact]
+    public async Task Handle_WhenAccessoryRemoved_ReturnsStockOnlyOnce()
+    {
+        var order = Order();
+        order.Status = "Assigned";
+        order.WorkflowData = "[ACCESSORY_ITEMS:[{\"accessoryId\":5,\"quantity\":2,\"notes\":\"[ATTACHED_TO_INSTRUMENT:12]\"}]:ACCESSORY_ITEMS]";
+        var accessory = new Accessory { AccessoryId = 5, AccessoryName = "Ghế đàn", StockQuantity = 8 };
+        var accessories = new Mock<IAccessoryRepository>();
+        accessories.Setup(x => x.GetByIdAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(accessory);
+        _uow.SetupGet(x => x.Accessories).Returns(accessories.Object);
+        _orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var dto = Dto();
+        dto.Accessories = [];
+        var handler = new UpdateOutboundOrderCommandHandler(_uow.Object);
+
+        (await handler.Handle(new(1, dto), default)).IsSuccess.Should().BeTrue();
+        accessory.StockQuantity.Should().Be(10);
+        (await handler.Handle(new(1, dto), default)).IsSuccess.Should().BeTrue();
+        accessory.StockQuantity.Should().Be(10);
+    }
+
     private static UpdateOutboundOrderDto Dto() => new()
     {
         OrderCode = "PXK-NEW", OutboundDate = DateTime.UtcNow, Status = "Assigned", AssignedTo = 10

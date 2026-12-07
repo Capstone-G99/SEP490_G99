@@ -12,6 +12,7 @@ namespace PianoBeauty.Domain.Entities
         public int? Year { get; set; }
         public string? Origin { get; set; }
         public string Condition { get; set; } = null!;
+        public DateOnly? WarrantyExpirationDate { get; set; }
         public decimal PurchasePrice { get; set; }
         public decimal CurrentCostPrice { get; set; }
         [System.ComponentModel.DataAnnotations.Schema.NotMapped]

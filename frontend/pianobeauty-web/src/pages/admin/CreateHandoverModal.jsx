@@ -99,12 +99,12 @@ function AccessoryQuantityControl({ entry, onChange, controlId, maxQuantity, rem
   );
 }
 
-function SearchableAccessorySelect({ id, accessories, onSelect }) {
+function SearchableAccessorySelect({ id, accessories, selectedIds, onSelect, onRemove }) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const rootRef = useRef(null);
   const searchRef = useRef(null);
-  const availableAccessories = useMemo(() => accessories.filter(accessory => Number(accessory.stockQuantity || 0) > 0), [accessories]);
+  const availableAccessories = useMemo(() => accessories.filter(accessory => Number(accessory.stockQuantity || 0) > 0 || selectedIds.includes(Number(accessory.accessoryId))), [accessories, selectedIds]);
   const filteredAccessories = useMemo(() => {
     const keyword = query.trim().toLocaleLowerCase('vi');
     if (!keyword) return availableAccessories;
@@ -126,9 +126,10 @@ function SearchableAccessorySelect({ id, accessories, onSelect }) {
     else setQuery('');
   }, [isOpen]);
 
-  return <div className={`handover-accessory-combobox ${isOpen ? 'is-open' : ''}`} ref={rootRef}>
+  return <div className={`handover-accessory-combobox ${isOpen ? 'is-open' : ''}`} ref={rootRef}
+    onKeyDown={event => { if (event.key === 'Escape' && isOpen) { event.stopPropagation(); setIsOpen(false); document.getElementById(id)?.focus(); } }}>
     <button id={id} type="button" className="handover-accessory-combobox-trigger"
-      aria-haspopup="listbox" aria-expanded={isOpen} aria-controls={`${id}-options`}
+      aria-expanded={isOpen} aria-controls={`${id}-options`}
       onClick={() => setIsOpen(previous => !previous)}>
       <span>+ Chọn phụ kiện cho cây đàn này</span><ChevronDown size={15} aria-hidden="true" />
     </button>
@@ -136,16 +137,17 @@ function SearchableAccessorySelect({ id, accessories, onSelect }) {
       <div className="handover-accessory-combobox-search">
         <Search size={14} aria-hidden="true" />
         <input ref={searchRef} type="search" value={query} placeholder="Tìm tên hoặc mã phụ kiện..."
-          aria-label="Tìm phụ kiện" onChange={event => setQuery(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Escape') setIsOpen(false); }} />
+          aria-label="Tìm phụ kiện" onChange={event => setQuery(event.target.value)} />
       </div>
-      <div id={`${id}-options`} className="handover-accessory-combobox-options" role="listbox">
-        {filteredAccessories.map(accessory => <button key={accessory.accessoryId} type="button" role="option"
-          className="handover-accessory-combobox-option"
-          onClick={() => { onSelect(accessory.accessoryId); setIsOpen(false); }}>
-          <span>{accessory.accessoryName}</span>
-          <small>Còn {accessory.stockQuantity} {accessory.unit || 'cái'}</small>
-        </button>)}
+      <div id={`${id}-options`} className="handover-accessory-combobox-options" role="group" aria-label="Danh sách phụ kiện">
+        {filteredAccessories.map(accessory => {
+          const selected = selectedIds.includes(Number(accessory.accessoryId));
+          return <label key={accessory.accessoryId} className="handover-accessory-combobox-option">
+            <input type="checkbox" checked={selected} onChange={() => selected ? onRemove(accessory.accessoryId) : onSelect(accessory.accessoryId)} />
+            <span>{accessory.accessoryName}</span>
+            <small>Còn {accessory.stockQuantity} {accessory.unit || 'cái'}</small>
+          </label>;
+        })}
         {filteredAccessories.length === 0 && <div className="handover-accessory-combobox-empty">Không tìm thấy phụ kiện phù hợp</div>}
       </div>
     </div>}
@@ -226,6 +228,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [accessoryNotice, setAccessoryNotice] = useState('');
 
   // Map of instrumentId -> { instrument, salePrice, notes }
   const [selectedItems, setSelectedItems] = useState(new Map());
@@ -244,6 +247,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
     let active = true;
     setLoading(true);
     setError('');
+    setAccessoryNotice('');
     setSelectedItems(new Map());
     setSelectedAccessories(new Map());
     setPickerType('INSTRUMENT');
@@ -390,6 +394,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
           }));
           const accessorySelections = new Map();
           const firstInstrumentId = instrumentSelections.keys().next().value || null;
+          let removedAccessoryCount = 0;
           activeHandoverItems.filter(item => item.accessoryId).forEach(item => {
             const accessory = editableAccessories.find(entry => Number(entry.accessoryId) === Number(item.accessoryId)) || {
               accessoryId: item.accessoryId,
@@ -398,7 +403,12 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               unit: item.unit,
               stockQuantity: Number(item.quantity),
             };
-            const attachedInstrumentId = attachedInstrumentIdFromNotes(item.notes) || firstInstrumentId;
+            const originalInstrumentId = attachedInstrumentIdFromNotes(item.notes);
+            if (originalInstrumentId && !instrumentSelections.has(originalInstrumentId)) {
+              removedAccessoryCount += Number(item.quantity);
+              return;
+            }
+            const attachedInstrumentId = originalInstrumentId || firstInstrumentId;
             const selectionKey = accessorySelectionKey(item.accessoryId, attachedInstrumentId);
             accessorySelections.set(selectionKey, {
               accessory,
@@ -410,6 +420,9 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
           });
           setAccessories(editableAccessories);
           setSelectedAccessories(accessorySelections);
+          if (removedAccessoryCount > 0) {
+            setAccessoryNotice(`${removedAccessoryCount} phụ kiện đi kèm đàn không còn trong đơn sẽ được hoàn về kho khi lưu thay đổi.`);
+          }
         } else {
           setStockInstruments(deduped);
           setAccessories(allAccessories);
@@ -601,21 +614,11 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
       return next;
     });
     if (removing) {
-      const replacementInstrumentId = selectedList
-        .map(item => Number(item.instrument.instrumentId))
-        .find(instrumentId => instrumentId !== Number(id));
       setSelectedAccessories(previous => {
         const next = new Map(previous);
         for (const [selectionKey, entry] of [...next]) {
           if (Number(entry.attachedInstrumentId) !== Number(id)) continue;
           next.delete(selectionKey);
-          if (replacementInstrumentId) {
-            const replacementKey = accessorySelectionKey(entry.accessory.accessoryId, replacementInstrumentId);
-            const existing = next.get(replacementKey);
-            next.set(replacementKey, existing
-              ? { ...existing, quantity: Number(existing.quantity) + Number(entry.quantity) }
-              : { ...entry, attachedInstrumentId: replacementInstrumentId });
-          }
         }
         return next;
       });
@@ -924,6 +927,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
           </section>
         </div>}
 
+        {accessoryNotice && <div className="handover-error-banner" role="status">{accessoryNotice}</div>}
         {error && (
           <div className="handover-error-banner" role="alert">
             <AlertCircle size={18} />
@@ -1346,7 +1350,9 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                             <label htmlFor={`piano-accessory-${entry.instrument.instrumentId}`}>Phụ kiện đi kèm</label>
                             <SearchableAccessorySelect id={`piano-accessory-${entry.instrument.instrumentId}`}
                               accessories={accessoriesWithRemainingStock}
-                              onSelect={accessoryId => addAccessoryToInstrument(accessoryId, entry.instrument.instrumentId)} />
+                              selectedIds={selectedAccessoryList.filter(accessory => Number(accessory.attachedInstrumentId) === Number(entry.instrument.instrumentId)).map(accessory => Number(accessory.accessory.accessoryId))}
+                              onSelect={accessoryId => addAccessoryToInstrument(accessoryId, entry.instrument.instrumentId)}
+                              onRemove={accessoryId => removeAccessoryFromInstrument(accessoryId, entry.instrument.instrumentId)} />
                             <div className="handover-piano-accessory-list">
                               {selectedAccessoryList.filter(accessory => Number(accessory.attachedInstrumentId) === Number(entry.instrument.instrumentId)).map(accessory => {
                                 const quantity = Number(accessory.quantity);

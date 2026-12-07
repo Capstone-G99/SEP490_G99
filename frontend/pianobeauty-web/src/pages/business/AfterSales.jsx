@@ -1,7 +1,7 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { useEffect, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Search, SlidersHorizontal, RotateCcw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowLeft, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle } from 'lucide-react';
+import { Search, SlidersHorizontal, RotateCcw, RefreshCw, PackageCheck, Wrench, ClipboardList, Clock3, ArrowLeft, ArrowRight, CheckCircle2, UserRound, Info, AlertTriangle, ShieldCheck } from 'lucide-react';
 import BusinessLayout from './BusinessLayout';
 import MobileSelect from '../../components/common/MobileSelect';
 import UnifiedLoading from '../../components/common/UnifiedLoading';
@@ -23,6 +23,8 @@ const labels = { ReturnRequested: 'Đang chuyển hoàn về kho', ArrivedAtWare
   PENDING: 'Chờ KTV kiểm tra', INSPECTING: 'Đang kiểm định', PENDING_REVIEW: 'Chờ Owner duyệt', APPROVED: 'Đã duyệt phương án',
   IN_PROGRESS: 'Đang sửa chữa', PENDING_QA: 'Chờ nghiệm thu', COMPLETED: 'Đã sửa xong', UNREPAIRABLE: 'Không thể sửa chữa' };
 const stageLabels = { waiting: 'Chờ phân công', transit: 'Đang chuyển hoàn', processing: 'Đang xử lý', review: 'Chờ duyệt báo cáo', storage: 'Chờ cất hàng', done: 'Đã hoàn tất' };
+const reportTypeLabels = { INSPECTION_PASS: 'Kiểm tra đạt · Không cần sửa chữa / tân trang', REPAIRABLE: 'Báo cáo có thể sửa chữa',
+  UNREPAIRABLE: 'Báo cáo không thể sửa chữa', MATERIAL_SUPPLEMENT: 'Đề xuất bổ sung linh kiện', INSPECTION: 'Kiểm tra', REPAIR: 'Sửa chữa' };
 const MOBILE_QUERY = '(max-width: 768px)';
 
 function AfterSalesFilterSelect({ label, value, onChange, options, isMobile, disabled }) {
@@ -55,7 +57,7 @@ function RepairTaskReport({ task, owner }) {
   const reports = owner && Array.isArray(task.reports) ? task.reports : [];
   return <div className="after-sales-technical-report">
     {reports.length ? reports.map(report => <section key={report.repairDetailId}>
-      <strong>{report.repairType || 'Báo cáo KTV'} · {businessDate(report.createdAt, true)}</strong>
+      <strong>{reportTypeLabels[String(report.repairType || '').trim().toUpperCase()] || report.repairType || 'Báo cáo KTV'} · {businessDate(report.createdAt, true)}</strong>
       <p style={{ whiteSpace: 'pre-wrap' }}>{report.description || 'Chưa có mô tả.'}</p>
       {report.notes?.trim() && <p style={{ whiteSpace: 'pre-wrap' }}><b>Ghi chú báo cáo:</b><br />{report.notes}</p>}
     </section>) : <p style={{ whiteSpace: 'pre-wrap' }}><span className="after-sales-caption">KẾT QUẢ KTV GHI NHẬN</span><br />{task.reportDescription || 'KTV chưa gửi báo cáo.'}</p>}
@@ -63,18 +65,20 @@ function RepairTaskReport({ task, owner }) {
   </div>;
 }
 
-function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
+function AfterSalesContent({ embedded = false, outboundOrderId, onStored, mode = 'returns' }) {
   const [params] = useSearchParams();
   const selectedOrderId = outboundOrderId || (!embedded && params.get('orderId'));
   const role = currentRole();
   const owner = ['BUSINESS_OWNER', 'ADMIN'].includes(role);
   const staff = ['WAREHOUSE_STAFF', 'STAFF'].includes(role);
+  const returnsOnly = staff || mode === 'returns';
   const userId = Number(getCurrentUser()?.userId || getCurrentUser()?.id);
   const [forms, setForms] = useState({});
   const [search, setSearch] = useState('');
   const [requestType, setRequestType] = useState('');
   const [status, setStatus] = useState('');
   const [assignee, setAssignee] = useState('');
+  useEffect(() => { setSearch(''); setRequestType(''); setStatus(''); setAssignee(''); }, [returnsOnly]);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
   useEffect(() => {
     const media = window.matchMedia(MOBILE_QUERY);
@@ -99,10 +103,10 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
       return (!selectedOrderId || Number(order.outboundOrderId) === Number(selectedOrderId))
         && (owner || !assignedStaffId || assignedStaffId === userId);
     });
-    const tasks = (await Promise.all(visibleOrders.filter(o => parse(o.directReturn)?.repairOrderIds?.length)
+    const tasks = (await Promise.all(visibleOrders.filter(o => returnsOnly && parse(o.directReturn)?.repairOrderIds?.length)
       .map(o => businessGet(`dispatch-orders/${o.dispatchOrderId}/return-tasks`)))).flat();
     return { orders: visibleOrders, users: list(users), locations: list(locations), repairs: tasks };
-  }, [role, userId, selectedOrderId]);
+  }, [role, userId, selectedOrderId, returnsOnly]);
   useEffect(() => {
     const refresh = () => { if (document.visibilityState !== 'hidden') state.load(); };
     window.addEventListener('focus', refresh);
@@ -110,6 +114,7 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
   }, [state.load]);
   const data = state.data || { orders: [], users: [], locations: [], repairs: [] };
   const technicians = data.users.filter(u => u.isActive !== false && ['REPAIR_TECHNICIAN', 'TECHNICIAN'].includes(u.roleCode));
+  const warehouseStaff = data.users.filter(u => u.isActive !== false && ['WAREHOUSE_STAFF', 'STAFF'].includes(String(u.roleCode || '').toUpperCase()));
   const field = (key, name, value) => setForms(previous => ({ ...previous, [key]: { ...previous[key], [name]: value } }));
   const select = (key, name, title, options) => <label><span>{title} <span className="after-sales-required">*</span></span><select aria-label={title} required value={forms[key]?.[name] || ''}
     onChange={e => field(key, name, e.target.value)}><option value="">{options.length ? '— Chọn —' : 'Không còn lựa chọn phù hợp'}</option>{options.map(option =>
@@ -123,29 +128,38 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     ? data.locations.find(location => Number(location.locationId) === Number(task.locationId) && isLiquidation(location))
     : null;
   const notify = (title, order, role, userId) => notificationService.add({ type: 'AFTER_SALES_ASSIGNED', role, targetUserId: userId,
-    title, desc: `Owner đã phân công nhiệm vụ cho đơn ${order.orderCode}.`, data: { url: role === 'WAREHOUSE_STAFF' ? '/staff/return-storage' : '/staff/repair-tasks' } });
+    title, desc: `Owner đã phân công nhiệm vụ cho đơn ${order.orderCode}.`, data: { url: ['WAREHOUSE_STAFF', 'STAFF'].includes(role) ? '/staff/return-storage' : '/staff/repair-tasks' } });
   const orders = data.orders.filter(order => {
     const returned = parse(order.directReturn); const repair = parse(order.onSiteRepair);
-    return owner ? (returned && returned.status !== 'Cancelled') || (repair && repair.status !== 'Cancelled')
+    return owner ? returnsOnly ? returned && returned.status !== 'Cancelled'
+      : (repair && repair.status !== 'Cancelled') || (Array.isArray(order.warrantyRequests) && order.warrantyRequests.length > 0)
       : staff && returned && returned.status !== 'Cancelled'
         && (!Number(returned.warehouseStaffId) || Number(returned.warehouseStaffId) === userId);
   });
-  const title = staff ? 'Cất hàng hoàn vào kho' : 'Xử lý sau bán hàng';
+  const title = staff ? 'Cất hàng hoàn vào kho' : returnsOnly ? 'Nhập lại hàng hoàn' : 'Xử lý sau xuất hàng';
   const getTasks = returned => (returned?.repairOrderIds || []).map(id => data.repairs.find(r => Number(r.repairOrderId) === Number(id)));
   const isReady = returned => {
     const tasks = getTasks(returned);
     return tasks.length > 0 && tasks.every(task => task && ['COMPLETED', 'UNREPAIRABLE'].includes(task.status));
   };
   const getStage = (request, type) => {
+    if (type === 'warranty') return request.status === 'Completed' ? 'done' : 'processing';
     if (type === 'return') {
       return ({ ReturnRequested: 'transit', ArrivedAtWarehouse: 'waiting', Completed: 'done', Rejected: 'done' })[request.status]
         || (request.status === 'RepairAssigned' && isReady(request) ? 'storage' : 'processing');
     }
+    if (request.status === 'Approved' && request.repairResult === 'Unrepairable' && !request.liquidationStoredAt) return 'storage';
     return request.status === 'Requested' ? 'waiting' : request.status === 'Reported' ? 'review'
       : request.status === 'Approved' && (!request.hasSurplusParts || request.sparePartsReturned) ? 'done' : 'processing';
   };
   const guidance = (request, type) => {
     const stage = getStage(request, type);
+    if (stage === 'storage' && type === 'onsite') return <div className="after-sales-action-note warning">
+      <span className="after-sales-action-icon"><AlertTriangle size={23} /></span>
+      <div><span className="after-sales-action-label">BƯỚC HIỆN TẠI</span><strong>Chờ KTV cất đàn vào khu thanh lý</strong>
+        <p>KTV phụ trách chọn vị trí và xác nhận cất các đàn không thể sửa trong nhiệm vụ sửa tại nơi khách.</p>
+        <span className="after-sales-next-owner">Người xử lý tiếp: <b>{request.staffName || 'KTV'}</b></span></div>
+    </div>;
     const messages = {
       transit: ['Sales Staff', 'Chờ xác nhận hàng đã về kho', 'Sales Staff xác nhận “Đơn hoàn đã về đến kho” tại đơn đang xuất. Sau đó Owner mới phân công người xử lý.'],
       waiting: [type === 'return' ? 'Owner' : 'Sales Staff', type === 'return' ? 'Cần giao KTV sửa và Staff cất hàng' : 'Chờ Sales phân công KTV sửa tại nhà khách', type === 'return'
@@ -170,15 +184,17 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     </div>;
   };
   const requestsFor = order => [
-    { type: 'return', request: parse(order.directReturn) },
-    ...(!staff ? [{ type: 'onsite', request: parse(order.onSiteRepair) }] : []),
+    ...(returnsOnly ? [{ type: 'return', request: parse(order.directReturn) }] : []),
+    ...(!returnsOnly ? [{ type: 'onsite', request: parse(order.onSiteRepair) },
+      ...(Array.isArray(order.warrantyRequests) ? order.warrantyRequests.map(request => ({ type: 'warranty', request })) : [])] : []),
   ].filter(row => row.request && row.request.status !== 'Cancelled');
   const peopleOptions = [...new Map(orders.flatMap(order => requestsFor(order).flatMap(({ type, request }) => type === 'return'
     ? [{ id: request.technicianId, name: request.technicianName }, { id: request.warehouseStaffId, name: request.warehouseStaffName }]
+    : type === 'warranty' ? [{ id: request.technicianId, name: request.technicianName }]
     : [{ id: request.staffId, name: request.staffName }])).filter(person => person.id && person.name).map(person => [String(person.id), person])).values()];
   const query = normalizeSearch(search.trim());
-  const matchesRequest = ({ type, request }) => (!requestType || type === requestType) && (!status || getStage(request, type) === status)
-    && (!assignee || (type === 'return' ? [request.technicianId, request.warehouseStaffId] : [request.staffId]).some(id => String(id) === assignee));
+  const matchesRequest = ({ type, request }) => (returnsOnly ? type === 'return' : type !== 'return') && (!requestType || type === requestType) && (!status || getStage(request, type) === status)
+    && (!assignee || (type === 'return' ? [request.technicianId, request.warehouseStaffId] : type === 'warranty' ? [request.technicianId] : [request.staffId]).some(id => String(id) === assignee));
   const filteredOrders = orders.filter(order => (!query || normalizeSearch([
     order.orderCode, order.handoverInfo?.customerName, order.handoverInfo?.customerPhone,
     ...(order.items || []).flatMap(item => [item.serialNumber, item.inventoryNumber, item.modelName]),
@@ -202,44 +218,49 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
     { label: 'Đã cất vào kho', value: orders.filter(order => getStage(parse(order.directReturn), 'return') === 'done').length, filter: 'done', icon: CheckCircle2, tone: 'green' },
   ] : [
     { label: 'Tất cả đơn', value: orders.length, filter: '', icon: ClipboardList, tone: 'purple' },
-    { label: 'Chờ phân công', value: orders.filter(order => requestsFor(order).some(row => getStage(row.request, row.type) === 'waiting')).length, filter: 'waiting', icon: Clock3, tone: 'amber' },
+    { label: returnsOnly ? 'Chờ phân công' : 'Chờ duyệt báo cáo', value: orders.filter(order => requestsFor(order).some(row => getStage(row.request, row.type) === (returnsOnly ? 'waiting' : 'review'))).length, filter: returnsOnly ? 'waiting' : 'review', icon: Clock3, tone: 'amber' },
     { label: 'Đang xử lý', value: orders.filter(order => requestsFor(order).some(row => getStage(row.request, row.type) === 'processing')).length, filter: 'processing', icon: Wrench, tone: 'blue' },
-    { label: 'Chờ cất hàng', value: orders.filter(order => requestsFor(order).some(row => getStage(row.request, row.type) === 'storage')).length, filter: 'storage', icon: PackageCheck, tone: 'green' },
+    returnsOnly
+      ? { label: 'Chờ cất hàng', value: orders.filter(order => requestsFor(order).some(row => getStage(row.request, row.type) === 'storage')).length, filter: 'storage', icon: PackageCheck, tone: 'green' }
+      : { label: 'Đã hoàn tất', value: orders.filter(order => requestsFor(order).some(row => getStage(row.request, row.type) === 'done')).length, filter: 'done', icon: CheckCircle2, tone: 'green' },
   ];
   const content = <>
     {selectedOrderId && !embedded && <Link
       className="after-sales-back-link"
-      to={staff ? '/outbound-orders?tab=tasks' : '/customer-returns'}
+      to={staff ? '/outbound-orders?tab=tasks' : returnsOnly ? '/customer-returns' : '/after-sales'}
     >
       <ArrowLeft size={17} aria-hidden="true" /> Quay lại trang danh sách
     </Link>}
-    <div className="after-sales-intro"><span className="after-sales-eyebrow">QUẢN LÝ SAU BÁN HÀNG</span>
-      <p>{staff ? 'Theo dõi kết quả sửa chữa và xác nhận vị trí cất cho các đơn hàng hoàn được giao.' : 'Tiếp nhận yêu cầu, phân công người phụ trách và theo dõi kết quả xử lý tập trung.'}</p>
+    <div className="after-sales-intro"><div><span className="after-sales-eyebrow">{returnsOnly ? 'QUẢN LÝ HÀNG HOÀN' : 'QUẢN LÝ SAU BÁN HÀNG'}</span>
+      <p>{staff ? 'Theo dõi kết quả sửa chữa và xác nhận vị trí cất cho các đơn hàng hoàn được giao.' : returnsOnly ? 'Phân công kỹ thuật viên kiểm tra đàn hoàn trực tiếp khi hàng về kho và theo dõi kết quả.' : 'Theo dõi tiến độ sửa chữa tại nhà khách và kết quả bảo hành của kỹ thuật viên.'}</p></div>
+      {!returnsOnly && !embedded && <button type="button" className="after-sales-refresh" onClick={state.load} disabled={state.busy}><RefreshCw size={16} /> Làm mới</button>}
     </div>
     {!embedded && <div className="after-sales-stats">{stats.map(({ label, value, filter, icon: Icon, tone }) =>
       <button type="button" key={label} className={`after-sales-stat ${tone} ${status === filter ? 'is-active' : ''}`}
         aria-pressed={status === filter} onClick={() => { setStatus(filter); setRequestType(''); }}>
         <span className="after-sales-stat-icon"><Icon size={21} /></span><span><span className="after-sales-stat-label">{label}</span><strong>{value}</strong></span>
       </button>)}</div>}
+    {!returnsOnly && <div className="after-sales-type-tabs" role="group" aria-label="Loại yêu cầu">
+      {[{ value: '', label: 'Tất cả', icon: ClipboardList }, { value: 'onsite', label: 'Sửa tại nhà khách', icon: Wrench }, { value: 'warranty', label: 'Bảo hành', icon: ShieldCheck }].map(({ value, label, icon: Icon }) =>
+        <button type="button" key={value} className={requestType === value ? 'is-active' : ''} aria-pressed={requestType === value} onClick={() => setRequestType(value)}><Icon size={16} /> {label}</button>)}
+    </div>}
     {(!embedded || orders.length > 1) && <div className="after-sales-filters" role="search" aria-label="Lọc yêu cầu sau bán hàng">
       <div className="after-sales-filter-heading"><span><SlidersHorizontal size={17} /> Bộ lọc</span>
         {hasFilters && <button type="button" onClick={clearFilters}><RotateCcw size={14} /> Xóa bộ lọc</button>}</div>
       <div className="after-sales-filter-grid">
         <label className="after-sales-search"><span>Tìm kiếm</span><div><Search size={17} aria-hidden="true" /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Mã đơn, khách hàng, serial..." /></div></label>
-        {!staff && <AfterSalesFilterSelect label="Loại yêu cầu" value={requestType} onChange={setRequestType} isMobile={isMobile} disabled={state.busy}
-          options={[{ value: '', label: 'Tất cả loại yêu cầu' }, { value: 'return', label: 'Hoàn hàng về kho' }, { value: 'onsite', label: 'Sửa tại nhà khách' }]} />}
         <AfterSalesFilterSelect label="Trạng thái xử lý" value={status} onChange={setStatus} isMobile={isMobile} disabled={state.busy}
           options={[{ value: '', label: 'Tất cả trạng thái' }, ...Object.entries(stageLabels)
-            .filter(([value]) => !staff || ['processing', 'storage', 'done'].includes(value)).map(([value, label]) => ({ value, label }))]} />
+            .filter(([value]) => staff ? ['processing', 'storage', 'done'].includes(value) : returnsOnly || value !== 'transit').map(([value, label]) => ({ value, label }))]} />
         <AfterSalesFilterSelect label="Người phụ trách" value={assignee} onChange={setAssignee} isMobile={isMobile} disabled={state.busy}
           options={[{ value: '', label: 'Tất cả người phụ trách' }, ...peopleOptions.map(person => ({ value: String(person.id), label: person.name }))]} />
       </div>
       <div className="after-sales-results" role="status" aria-live="polite">Hiển thị <strong>{filteredOrders.length}</strong> / {orders.length} đơn{selectedOrderId && <span> · Đang xem đơn được chọn</span>}
-        {selectedOrderId && !embedded && <Link to={staff ? '/staff/return-storage' : '/customer-returns'}>{staff ? 'Xem tất cả nhiệm vụ' : 'Xem tất cả đơn'} <ArrowRight size={12} /></Link>}
+        {selectedOrderId && !embedded && <Link to={staff ? '/staff/return-storage' : returnsOnly ? '/customer-returns' : '/after-sales'}>{staff ? 'Xem tất cả nhiệm vụ' : 'Xem tất cả đơn'} <ArrowRight size={12} /></Link>}
       </div>
     </div>}
     {!owner && !staff ? <p>Bạn không có quyền truy cập màn hình này.</p> : <div className="after-sales-list">
-      {!state.busy && !filteredOrders.length && <div className="after-sales-empty"><ClipboardList size={34} /><h3>{hasFilters ? 'Không tìm thấy đơn phù hợp' : 'Chưa có yêu cầu sau bán hàng'}</h3><p>{hasFilters ? 'Thử tìm kiếm bằng từ khóa khác hoặc thay đổi bộ lọc.' : 'Các yêu cầu sửa chữa và hoàn hàng sẽ xuất hiện tại đây.'}</p>{hasFilters && <button type="button" onClick={clearFilters}>Xóa bộ lọc</button>}</div>}
+      {!state.busy && !filteredOrders.length && <div className="after-sales-empty"><ClipboardList size={34} /><h3>{hasFilters ? 'Không tìm thấy đơn phù hợp' : returnsOnly ? 'Chưa có đơn hoàn trực tiếp' : 'Chưa có yêu cầu sau bán hàng'}</h3><p>{hasFilters ? 'Thử tìm kiếm bằng từ khóa khác hoặc thay đổi bộ lọc.' : returnsOnly ? 'Các đơn hoàn trực tiếp sẽ xuất hiện tại đây.' : 'Các yêu cầu sửa tại nhà khách và bảo hành sẽ xuất hiện tại đây.'}</p>{hasFilters && <button type="button" onClick={clearFilters}>Xóa bộ lọc</button>}</div>}
       {pageOrders.map(order => {
         const returned = parse(order.directReturn); const repair = parse(order.onSiteRepair);
         const key = String(order.dispatchOrderId); const form = forms[key] || {};
@@ -249,7 +270,14 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
           <header className="after-sales-card-header"><div className="after-sales-order"><span className="after-sales-order-icon"><ClipboardList size={21} /></span><div><span className="after-sales-caption">ĐƠN XUẤT HÀNG</span><h2>{order.orderCode}</h2></div></div>
             <div className="after-sales-customer"><UserRound size={16} /><span>{order.handoverInfo?.customerName || 'Chưa có tên khách hàng'}{order.handoverInfo?.customerPhone && <small>{order.handoverInfo.customerPhone}</small>}</span></div>
           </header>
-          {returned && returned.status !== 'Cancelled' && matchesRequest({ type: 'return', request: returned }) && <section className="after-sales-request">
+          {returned && returned.status !== 'Cancelled' && matchesRequest({ type: 'return', request: returned }) && <details className="after-sales-return-details" open={selectedOrderId ? true : undefined}>
+            <summary className="after-sales-return-summary">
+              <span className="after-sales-return-summary-info"><strong>Hoàn hàng về kho</strong><span>{returned.instrumentIds?.length || tasks.length || 0} đàn · {(returned.accessoryItems || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0)} phụ kiện{returned.technicianName ? ` · KTV: ${returned.technicianName}` : ''}{returned.warehouseStaffName ? ` · Staff: ${returned.warehouseStaffName}` : ''}</span></span>
+              <span className={`after-sales-badge ${getStage(returned, 'return')}`}>{getStage(returned, 'return') === 'storage' ? 'Chờ Staff cất hàng' : labels[returned.status] || returned.status}</span>
+              <span className="after-sales-return-toggle-label" aria-hidden="true" />
+              <span className="after-sales-return-toggle" aria-hidden="true" />
+            </summary>
+            <section className="after-sales-request">
             <div className="after-sales-request-heading"><h3><PackageCheck size={18} /> Hoàn hàng về kho</h3><span className={`after-sales-badge ${getStage(returned, 'return')}`}>{getStage(returned, 'return') === 'storage' ? 'Chờ Staff cất hàng' : labels[returned.status] || returned.status}</span></div>
             {guidance(returned, 'return')}
             <div className="after-sales-key-grid"><div><span>Lý do khách yêu cầu hoàn hàng</span><p>{returned.reason || 'Chưa ghi nhận lý do.'}</p></div>
@@ -265,13 +293,15 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
             {owner && returned.status === 'ArrivedAtWarehouse' && <form className="after-sales-form" onSubmit={event => {
               event.preventDefault(); state.run(async () => {
                 await businessPost(`dispatch-orders/${key}/assign-return`, { revision: order.revision,
-                  technicianId: Number(form.technicianId), locationId: 0,
+                  technicianId: Number(form.technicianId), warehouseStaffId: Number(form.warehouseStaffId), locationId: 0,
                   items: returned.instrumentIds.map(instrumentId => ({ instrumentId, decision: 'Store', locationId: Number(form[`waiting-${instrumentId}`]) })) });
                 notify('Nhiệm vụ sửa đàn hoàn', order, 'REPAIR_TECHNICIAN', Number(form.technicianId));
-                notify('Nhiệm vụ cất hàng hoàn', order, 'WAREHOUSE_STAFF');
+                const assignedStaff = warehouseStaff.find(user => Number(user.userId) === Number(form.warehouseStaffId));
+                notify('Nhiệm vụ cất hàng hoàn', order, assignedStaff?.roleCode || 'WAREHOUSE_STAFF', Number(form.warehouseStaffId));
               });
             }}>
               {select(key, 'technicianId', 'KTV sửa chữa', people(technicians))}
+              {select(key, 'warehouseStaffId', 'Staff cất hàng sau khi KTV xử lý', people(warehouseStaff))}
               {returned.instrumentIds.map(instrumentId => { const item = order.items?.find(i => Number(i.instrumentId) === Number(instrumentId)); return <div key={instrumentId}>{select(key, `waiting-${instrumentId}`,
                 `Vị trí chờ sửa chữa ${item?.serialNumber || item?.inventoryNumber || 'đàn #' + instrumentId}`, positions('INSTRUMENT', false,
                   returned.instrumentIds.filter(id => id !== instrumentId).map(id => form[`waiting-${id}`])))}</div>; })}
@@ -306,14 +336,30 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
                 <button type="submit">Xác nhận đã xếp hàng lại vào kho</button>
               </form>}
             </>}
-          </section>}
-          {returned?.status === 'Completed' && matchesRequest({ type: 'return', request: returned }) && <p role="status" className="after-sales-notice success"><CheckCircle2 size={16} /> Đã xếp hàng lại vào kho lúc {businessDate(returned.storedAt, true)}.</p>}
+          </section>
+          {returned.status === 'Completed' && <p role="status" className="after-sales-notice success after-sales-return-completed"><CheckCircle2 size={16} /> Đã xếp hàng lại vào kho lúc {businessDate(returned.storedAt, true)}.</p>}
+          </details>}
+          {owner && (Array.isArray(order.warrantyRequests) ? order.warrantyRequests : []).filter(request => matchesRequest({ type: 'warranty', request })).map(request => {
+            const instrument = (order.items || []).find(item => Number(item.instrumentId) === Number(request.instrumentId));
+            const completed = request.status === 'Completed';
+            return <section className="after-sales-request" key={`warranty-${request.id}`}>
+              <div className="after-sales-request-heading"><h3><ShieldCheck size={18} /> Bảo hành</h3><span className={`after-sales-badge ${completed ? 'done' : 'processing'}`}>{completed ? 'Đã báo kết quả' : 'Đang bảo hành'}</span></div>
+              <div className="after-sales-key-grid"><div><span>Sự cố / Yêu cầu của khách</span><p>{request.issueDescription || 'Chưa có mô tả sự cố.'}</p></div>
+                <div><span>Nhạc cụ bảo hành</span><strong>{[instrument?.brandName, instrument?.modelName].filter(Boolean).join(' ') || 'Đàn piano'} · {instrument?.serialNumber || `#${request.instrumentId}`}</strong></div></div>
+              <div className="after-sales-meta"><span><UserRound size={15} /> KTV: {request.technicianName || 'Chưa cập nhật'}</span><span><Clock3 size={15} /> Giao bảo hành: {businessDate(request.requestedAt, true)}</span></div>
+              <details className="after-sales-report"><summary>Xem tiến độ và báo cáo bảo hành</summary>
+                <p>Kết quả: {completed ? request.result === 'Repaired' ? 'Đã sửa được' : request.result === 'Unrepairable' ? 'Không sửa được' : 'Đã báo kết quả' : 'KTV chưa báo kết quả'}</p>
+                {request.reportedAt && <p>Thời gian báo cáo: {businessDate(request.reportedAt, true)}</p>}
+                {completed && request.result === 'Repaired' && <p>Linh kiện đã dùng: {request.parts?.length ? request.parts.map(part => `${part.partName || part.partCode} × ${part.quantity} ${part.unit || ''}`).join(', ') : 'Không dùng'}</p>}
+              </details>
+            </section>;
+          })}
           {owner && repair && repair.status !== 'Cancelled' && matchesRequest({ type: 'onsite', request: repair }) && <section className="after-sales-request">
             <div className="after-sales-request-heading"><h3><Wrench size={18} /> Sửa tại nhà khách</h3><span className={`after-sales-badge ${getStage(repair, 'onsite')}`}>{labels[repair.status] || repair.status}</span></div>
             {guidance(repair, 'onsite')}
             <div className="after-sales-key-grid"><div><span>Sự cố / Yêu cầu của khách</span><p>{repair.issueDescription || 'Chưa có mô tả sự cố.'}</p></div><div><span>KTV phụ trách</span><strong>{repair.staffName || 'Chưa phân công'}</strong></div></div>
             <div className="after-sales-meta"><span><UserRound size={15} /> KTV: {repair.staffName || 'Chờ Sales phân công'}</span></div>
-            <details className="after-sales-report" open={Boolean(repair.reportedAt || repair.reportNotes || repair.instrumentReports?.length)}>
+            <details className="after-sales-report">
               <summary>Xem tiến độ và báo cáo</summary>
               <p>Trạng thái: {labels[repair.status] || repair.status}</p>
               {repair.assignedAt && <p>Phân công: {businessDate(repair.assignedAt, true)}</p>}
@@ -346,5 +392,5 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored }) {
       <fieldset disabled={state.busy} className="business-body">{content}</fieldset>
     </section>;
   }
-  return <BusinessLayout title={title} state={state} className="after-sales-layout" hideRefresh>{content}</BusinessLayout>;
+  return <BusinessLayout title={title} state={state} className={`after-sales-layout ${returnsOnly ? '' : 'after-sales-service'}`} hideRefresh>{content}</BusinessLayout>;
 }

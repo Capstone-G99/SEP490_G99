@@ -2,9 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import RepairMaterialLedger from "../../components/repairs/RepairMaterialLedger";
 import RepairMaterialPickList from "../../components/repairs/RepairMaterialPickList";
+import { WarrantyTechnicianTasks } from "../../components/repairs/WarrantyWorkflow";
 import WarehouseLocationMapDialog from "../../components/admin/WarehouseLocationMapDialog";
 import {
   Wrench,
+  ShieldCheck,
   Clock3,
   CheckCircle2,
   AlertTriangle,
@@ -46,7 +48,8 @@ import { formatDateTime } from "../../utils/dateUtils";
 import { isRepairOverdue, useRepairClock } from '../../utils/repairDeadline';
 import RepairDeadlinePanel from '../../components/repairs/RepairDeadlinePanel';
 import { getRepairDisplayStatus, hasReworkRequest } from "../../utils/repairDisplayStatus";
-import { businessGet, businessPost, businessPut, businessError } from "../../api/businessService";
+import { isLiquidationStorageLocation } from "../../utils/storageLocations";
+import { businessGet, businessPost, businessPut, businessError, conditionLabel } from "../../api/businessService";
 import {
   IssueOnSitePartsModal,
   StaffReportRepairModal,
@@ -150,6 +153,7 @@ export default function RepairTaskStaff() {
   const [taskParts, setTaskParts] = useState({});
   const [taskMaterials, setTaskMaterials] = useState({});
   const [warehouseLocations, setWarehouseLocations] = useState([]);
+  const [onSiteLiquidationLocation, setOnSiteLiquidationLocation] = useState('');
   const [materialLocations, setMaterialLocations] = useState(null);
 
   // Report Modal states
@@ -493,12 +497,11 @@ export default function RepairTaskStaff() {
     try {
       await businessPut(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}`, {
         revision: selectedOnSiteTask.revision,
-        returnLocationId: reportData.returnLocationId || null,
         onSiteRepair: JSON.stringify(reportData)
       });
-      const storedByTechnician = reportData.repairResult === 'Unrepairable';
-      await modal.alert(storedByTechnician
-        ? "Đã xác nhận đàn không thể sửa chữa và nhập đàn về khu vực thanh lý. Không cần Owner giao việc cất kho."
+      const needsStorage = reportData.repairResult === 'Unrepairable';
+      await modal.alert(needsStorage
+        ? "Đã lưu kết quả không thể sửa chữa. Hãy chọn vị trí thanh lý và xác nhận cất đàn ở bước tiếp theo."
         : "Đã lưu và duyệt kết quả sửa chữa tận nơi thành công (Mặc định tự động phê duyệt)!", "Thành công", { variant: "success" });
       setShowOnSiteReportModal(false);
       await loadOnSiteTasks();
@@ -509,6 +512,25 @@ export default function RepairTaskStaff() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleStoreOnSiteFailure = async (event) => {
+    event.preventDefault();
+    if (!selectedOnSiteTask || !onSiteLiquidationLocation || submitting) return;
+    setSubmitting(true);
+    try {
+      await businessPost(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}/onsite-liquidation`, {
+        revision: selectedOnSiteTask.revision, locationId: Number(onSiteLiquidationLocation),
+      });
+      setOnSiteLiquidationLocation('');
+      await loadOnSiteTasks();
+      await modal.alert('Đã cất các đàn không thể sửa vào khu thanh lý.', 'Thành công', { variant: 'success' });
+    } catch (err) {
+      const message = err.response?.status === 404
+        ? 'API chưa có chức năng cất đàn này. Vui lòng khởi động lại backend rồi thử lại.'
+        : businessError(err) || 'Không thể cất đàn vào khu thanh lý. Vui lòng thử lại.';
+      await modal.alert(message, 'Lỗi', { variant: 'danger' });
+    } finally { setSubmitting(false); }
   };
 
   const handleReturnSurplusPartsSubmit = async (returnData) => {
@@ -1581,14 +1603,15 @@ export default function RepairTaskStaff() {
                 onChange={value => { setTaskCategory(value); setSearch(''); }} options={[
                   { value: 'WORKSHOP', label: `Tại xưởng (${tasks.length + returnInspectionTasks.length})${pendingReturnCount > 0 ? ` · ${pendingReturnCount} chờ kiểm tra hoàn` : ''}` },
                   { value: 'ONSITE', label: `Tận nơi (${onSiteTasks.length})${onSitePendingCount > 0 ? ` · ${onSitePendingCount} chờ xuất linh kiện` : ''}` },
+                  { value: 'WARRANTY', label: 'Bảo hành đàn' },
                 ]} />
             </div>
-            <div className="repair-task-mobile-filter-field">
+            {taskCategory !== 'WARRANTY' && <div className="repair-task-mobile-filter-field">
               <label htmlFor="repair-task-status-filter">Trạng thái nhiệm vụ</label>
               <MobileSelect id="repair-task-status-filter" label="Trạng thái nhiệm vụ"
                 value={taskCategory === 'WORKSHOP' ? statusFilter : onSiteStatusFilter} options={mobileStatusOptions}
                 onChange={taskCategory === 'WORKSHOP' ? chooseWorkshopStatus : setOnSiteStatusFilter} />
-            </div>
+            </div>}
           </div> : <>
           {/* Category Tabs: Sửa chữa tại kho vs Sửa chữa tận nơi */}
           <div className="repair-task-category-tabs" style={{ display: 'flex', gap: '10px', margin: '0 0 16px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
@@ -1666,10 +1689,14 @@ export default function RepairTaskStaff() {
                 </span>
               )}
             </button>
+            <button type="button" className={`repair-cat-btn warranty-category ${taskCategory === 'WARRANTY' ? 'active' : ''}`}
+              aria-pressed={taskCategory === 'WARRANTY'} onClick={() => { setTaskCategory('WARRANTY'); setSearch(''); }}>
+              <ShieldCheck size={15} aria-hidden="true" /> <span className="repair-category-label">Bảo hành đàn</span>
+            </button>
           </div>
 
           {/* Filter Pills */}
-          <div className="repair-task-filter-pills">
+          {taskCategory !== 'WARRANTY' && <div className="repair-task-filter-pills">
             {taskCategory === 'WORKSHOP' ? (
               STATUS_FILTERS.map(f => {
                 let count = 0;
@@ -1715,11 +1742,11 @@ export default function RepairTaskStaff() {
                 );
               })
             )}
-          </div>
+          </div>}
           </>}
 
           {/* Main 2-Column Split View */}
-          <div className="repair-task-split-view">
+          {taskCategory === 'WARRANTY' ? <WarrantyTechnicianTasks currentUserId={currentUserId} /> : <div className="repair-task-split-view">
             
             {/* Left Column: Task List */}
             <aside className={`repair-task-sidebar-card ${showMobileTaskList ? 'mobile-expanded' : ''}`}>
@@ -2901,6 +2928,35 @@ export default function RepairTaskStaff() {
 
                       {/* Danh sách nhạc cụ */}
                       {isReported && <OnSiteInstrumentReports reports={repair.instrumentReports} />}
+                      {isReported && repair.repairResult === 'Unrepairable' && !repair.liquidationStoredAt && (
+                        <form onSubmit={handleStoreOnSiteFailure} className="onsite-liquidation">
+                          <div className="onsite-liquidation__heading">
+                            <span className="onsite-liquidation__icon"><Package size={20} aria-hidden="true" /></span>
+                            <div><h3>Cất đàn vào khu thanh lý</h3>
+                              <p>Chọn vị trí lưu kho cho các đàn không thể sửa chữa.</p></div>
+                          </div>
+                          <div className="onsite-liquidation__actions">
+                            <div className="onsite-liquidation__field">
+                              <label htmlFor="onsite-liquidation-location">Vị trí thanh lý <span aria-hidden="true">*</span></label>
+                              <select id="onsite-liquidation-location" required value={onSiteLiquidationLocation} onChange={e => setOnSiteLiquidationLocation(e.target.value)}>
+                                <option value="">Chọn vị trí thanh lý</option>
+                                {warehouseLocations.filter(location => location.isActive !== false && isLiquidationStorageLocation(location)).map(location =>
+                                  <option key={location.locationId} value={location.locationId}>{[...new Set([location.zone, location.locationName, location.locationCode].filter(Boolean))].join(' / ')}</option>)}
+                              </select>
+                            </div>
+                            <button type="submit" className="repair-task-btn primary onsite-liquidation__submit" disabled={submitting || !onSiteLiquidationLocation}>
+                              <CheckCircle2 size={16} aria-hidden="true" /> {submitting ? 'Đang xác nhận...' : 'Xác nhận cất hàng'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                      {isReported && repair.liquidationStoredAt && (
+                        <div className="onsite-liquidation-complete" role="status">
+                          <span className="onsite-liquidation-complete__icon"><CheckCircle2 size={20} aria-hidden="true" /></span>
+                          <div><strong>Đã cất vào khu thanh lý</strong>
+                            <p>Đàn không thể sửa chữa đã được nhận lại và cất vào kho.</p></div>
+                        </div>
+                      )}
                       {!(isReported && repair.instrumentReports?.length) && <div style={{ marginBottom: '20px' }}>
                         <h4 style={{ fontSize: '14px', margin: '0 0 8px', color: '#0f172a' }}>Nhạc cụ cần kiểm tra trong đơn ({selectedOnSiteTask.items?.length || 0})</h4>
                         <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
@@ -2914,7 +2970,11 @@ export default function RepairTaskStaff() {
                               </tr>
                             </thead>
                             <tbody>
-                              {selectedOnSiteTask.items?.map((item, idx) => (
+                              {selectedOnSiteTask.items?.map((item, idx) => {
+                                const condition = isReported && selectedOnSiteTask.items?.length === 1 && repair.repairResult
+                                  ? repair.repairResult : item.currentCondition || item.condition;
+                                const tone = condition === 'Unrepairable' ? 'unrepairable' : condition === 'Repaired' ? 'repaired' : 'neutral';
+                                return (
                                 <tr key={item.outboundOrderItemId || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                                   <td data-label="STT" style={{ padding: '8px 12px' }}><strong>{idx + 1}</strong></td>
                                   <td data-label="Mã đàn / Serial" style={{ padding: '8px 12px' }}><span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{item.serialNumber || `ID #${item.instrumentId}`}</span></td>
@@ -2927,7 +2987,7 @@ export default function RepairTaskStaff() {
                                     </span>
                                   </td>
                                 </tr>
-                              ))}
+                              ); })}
                             </tbody>
                           </table>
                         </div>
@@ -3009,7 +3069,7 @@ export default function RepairTaskStaff() {
                 )
               )}
             </section>
-          </div>
+          </div>}
 
           {/* Modal Tạo phiếu xuất kho linh kiện mang theo */}
           {showIssuePartsModal && selectedOnSiteTask && (

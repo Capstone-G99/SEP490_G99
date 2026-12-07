@@ -36,6 +36,7 @@ import { subscribeNotificationChanges } from '../../services/notificationRealtim
 import { buildSalePickingCompletedNotification } from '../../services/outboundPickingNotification';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatCalendarDate, formatDateTime } from '../../utils/dateUtils';
+import { groupDispatchAccessories } from '../../utils/dispatchAccessoryDisplay';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
 import RepairDetailModal from './RepairDetailModal';
@@ -144,13 +145,15 @@ const accessoryInspectionKey = (item, fallback = '') => String(
   item?.clientInspectionKey || item?.orderHandoverItemId || item?.accessoryId || fallback
 );
 
-const groupAccessoryInspectionRows = (items, inspections) => {
+const groupAccessoryInspectionRows = (items, inspections, groupAcrossInstruments = false) => {
   const groups = new Map();
   items.forEach((item) => {
     const attachedInstrumentId = item.attachedInstrumentId || attachedInstrumentIdFromNotes(item.notes);
+    const accessoryKey = item.accessoryId != null ? `id-${item.accessoryId}`
+      : item.accessoryCode ? `code-${item.accessoryCode}` : `row-${accessoryInspectionKey(item)}`;
     const key = isRemovedAccessory(item)
       ? `removed-${item.orderHandoverItemId}`
-      : `accessory-${item.accessoryId}-instrument-${attachedInstrumentId || 'unknown'}`;
+      : `accessory-${accessoryKey}-${item.unit || ''}${groupAcrossInstruments ? '' : `-instrument-${attachedInstrumentId || 'unknown'}`}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   });
@@ -177,7 +180,7 @@ const groupAccessoryInspectionRows = (items, inspections) => {
       availableQuantity: pendingAvailable,
       reason: [...new Set(pendingReports.map(report => report.reason).filter(Boolean))].join('\n'),
     } : null;
-    return { ...rows[0], quantity, itemReturnStatus, pendingRows, pendingQuantity, pickingInspection, readonlyInspection: {
+    return { ...rows[0], rows, quantity, itemReturnStatus, pendingRows, pendingQuantity, pickingInspection, readonlyInspection: {
       status: pending ? '' : reports.every(report => report.status === 'pass') ? 'pass' : 'missing',
       availableQuantity: available, reason: reasons.join('\n'),
     } };
@@ -230,6 +233,8 @@ const updateGroupedAccessoryInspection = (previous, item, field, value) => {
 
 const isPendingDisposal = (condition) => ['unrepairable', 'không thể sửa chữa', 'pendingdisposal', 'chờ thanh lý', 'chờ thanh lí']
   .includes(String(condition || '').trim().toLowerCase());
+
+const hasUnrepairableRepair = (item) => String(item?.repairStatus || '').trim().toUpperCase() === 'UNREPAIRABLE';
 
 function getInstrumentInspectionOptions(item, repairInProgress, usesConclusionOptions) {
   const pendingDisposal = isPendingDisposal(item.condition);
@@ -664,8 +669,10 @@ export default function OutboundOrderDetail() {
       outboundOrderItemId: Number(itemId),
       status: val.status || null,
       notes: val.reason ? val.reason.trim() : null,
-    })).filter((payload) => !detail?.items?.find((item) =>
-      Number(item.outboundOrderItemId) === payload.outboundOrderItemId)?.removedFromHandover);
+    })).filter((payload) => {
+      const item = detail?.items?.find((entry) => Number(entry.outboundOrderItemId) === payload.outboundOrderItemId);
+      return !item?.removedFromHandover && !(isWarehouseAccount && hasUnrepairableRepair(item));
+    });
   };
 
   const accessoryItems = detail?.accessoryItems || [];
@@ -692,7 +699,7 @@ export default function OutboundOrderDetail() {
     || accessoryItems.some(isAccessoryRestockPending);
   const hasIssues = missingCount > 0 || damagedCount > 0 || accessoryMissingCount > 0;
   const uninspectedCount = (detail?.items || []).filter((item) => {
-    if (item.removedFromHandover) return false;
+    if (item.removedFromHandover || (isWarehouseAccount && hasUnrepairableRepair(item))) return false;
     const status = itemInspections[item.outboundOrderItemId]?.status || '';
     return !status || status.startsWith('repair_');
   }).length;
@@ -1662,6 +1669,7 @@ export default function OutboundOrderDetail() {
                             reason: '',
                           };
                           const warehouseGroup = getReplacementGroup(item, true);
+                          const hideUnrepairablePickingStatus = isWarehouseAccount && hasUnrepairableRepair(item);
                           const canEditInspection = isWarehouseAccount
                             || warehouseGroup === 'New'
                             || warehouseGroup === 'Unrepairable';
@@ -1688,6 +1696,8 @@ export default function OutboundOrderDetail() {
                             : 0;
                           const missingPredecessor = (item.replacementHistory || []).find(history =>
                             ['missing', 'lost'].includes(String(history.status || '').trim().toLowerCase()));
+                          const attachedAccessories = groupDispatchAccessories(accessoryItems.filter(accessory => !isRemovedAccessory(accessory)
+                            && Number(accessory.attachedInstrumentId || attachedInstrumentIdFromNotes(accessory.notes)) === Number(item.instrumentId)));
 
                           return (
                             <Fragment key={item.outboundOrderItemId || index}>
@@ -1708,6 +1718,14 @@ export default function OutboundOrderDetail() {
                                   <div style={{ fontSize: '11px', color: '#667085', marginTop: '2px' }}>
                                     {item.makerName || 'Chưa có thương hiệu'}
                                   </div>
+                                  {attachedAccessories.length > 0 && (
+                                    <div style={{ fontSize: '11px', color: '#6d28d9', marginTop: '4px' }}>
+                                      <span>Phụ kiện:</span>
+                                      {attachedAccessories.map(accessory => <div key={accessory.displayKey}>
+                                        {accessory.accessoryName || 'Phụ kiện'} × {accessory.quantity} {accessory.unit || ''}
+                                      </div>)}
+                                    </div>
+                                  )}
                                 </td>
                                 <td role="cell" data-label="Số lượng" style={{ textAlign: 'center', fontWeight: 700 }}>1</td>
                                 <td role="cell" data-label="Phân loại">
@@ -1732,7 +1750,9 @@ export default function OutboundOrderDetail() {
                                 </td>}
                                 {hasReturnOrder && <td role="cell" data-label="Hoàn hàng">{renderReturnStatus(instrumentReturnStatus(item))}</td>}
                                 <td role="cell" data-label={inspectionColumn} className="outbound-detail-item-wide">
-                                  {isPickingMode ? (
+                                  {isPickingMode && hideUnrepairablePickingStatus ? (
+                                    <span style={{ display: 'block', textAlign: 'center', color: '#94a3b8', fontSize: '14px', fontWeight: 500 }}>_</span>
+                                  ) : isPickingMode ? (
                                     <div className="outbound-repair-picking-cell">
                                       {repairInProgress && (
                                         <div style={{ marginBottom: '4px' }}>
@@ -1889,16 +1909,19 @@ export default function OutboundOrderDetail() {
                           );
                         })}
                         {sortAccessoriesByInstrument(
-                          groupAccessoryInspectionRows(accessoryItems, isPickingMode ? accessoryInspections : undefined),
+                          groupAccessoryInspectionRows(sortAccessoriesByInstrument(accessoryItems, detail.items), isPickingMode ? accessoryInspections : undefined, true),
                           detail.items
                         ).map((item, index) => {
                           const inspectionKey = accessoryInspectionKey(item, index);
                           const inspection = (isPickingMode && item.pickingInspection) || item.readonlyInspection;
-                          const attachedInstrumentId = item.attachedInstrumentId || attachedInstrumentIdFromNotes(item.notes);
-                          const attachedInstrument = (detail.items || []).find(candidate => Number(candidate.instrumentId) === Number(attachedInstrumentId));
-                          const attachedInstrumentLabel = attachedInstrument
-                            ? `${attachedInstrument.modelName || 'Đàn'} · ${attachedInstrument.serialNumber || '—'}`
-                            : attachedInstrumentId ? `Đàn #${attachedInstrumentId}` : 'Chưa xác định';
+                          const returnStates = item.rows.map(row => {
+                            const instrumentId = row.attachedInstrumentId || attachedInstrumentIdFromNotes(row.notes);
+                            const instrument = (detail.items || []).find(candidate => Number(candidate.instrumentId) === Number(instrumentId));
+                            const status = accessoryReturnStatus(row);
+                            return status === 'NotReturned' && instrumentReturnStatus(instrument) === 'Returned' ? 'Returned' : status;
+                          });
+                          const groupedReturnStatus = returnStates.every(status => status === 'Returned') ? 'Returned'
+                            : returnStates.every(status => status === 'NotReturned') ? 'NotReturned' : 'PartiallyReturned';
                           const wasAccessoryInspectionSubmitted = item.pendingRows.length === 0;
                           const inspectionQuantity = isPickingMode && !wasAccessoryInspectionSubmitted ? item.pendingQuantity : item.quantity;
                           const changeGroupedInspection = (field, value) => setAccessoryInspections(previous => updateGroupedAccessoryInspection(previous, item, field, value));
@@ -1915,9 +1938,6 @@ export default function OutboundOrderDetail() {
                             </td>
                             <td role="cell" data-label="Tên sản phẩm">
                               <strong>{item.accessoryName || 'Phụ kiện'}</strong>
-                              <div style={{ fontSize: '11px', color: '#6d28d9', marginTop: '4px', fontWeight: 600 }}>
-                                Đi kèm: {attachedInstrumentLabel}
-                              </div>
                             </td>
                             <td role="cell" data-label="Số lượng" style={{ textAlign: 'center', fontWeight: 700 }}>
                               {Number(item.quantity || 1)} {item.unit || ''}
@@ -1929,10 +1949,7 @@ export default function OutboundOrderDetail() {
                             </td>
                             <td role="cell" data-label="Vị trí lấy hàng">Kho phụ kiện</td>
                             {showPurchasePrice && <td role="cell" data-label="Giá nhập">—</td>}
-                            {hasReturnOrder && <td role="cell" data-label="Hoàn hàng">{renderReturnStatus(
-                              accessoryReturnStatus(item) === 'NotReturned' && instrumentReturnStatus(attachedInstrument) === 'Returned'
-                                ? 'Returned' : accessoryReturnStatus(item)
-                            )}</td>}
+                            {hasReturnOrder && <td role="cell" data-label="Hoàn hàng">{renderReturnStatus(groupedReturnStatus)}</td>}
                             <td role="cell" data-label={inspectionColumn} className="outbound-detail-item-wide">
                               {isPickingMode ? (
                                 <>
@@ -1948,10 +1965,12 @@ export default function OutboundOrderDetail() {
                                 />
                                 {!wasAccessoryInspectionSubmitted && <small style={{ display: 'block', marginTop: '4px', color: '#667085' }}>Kết quả cho {inspectionQuantity} {item.unit || 'cái'} cần kiểm thêm</small>}
                                 {inspection.status === 'missing' && (
-                                  <label style={{ display: 'block', marginTop: '6px', fontSize: '11px', fontWeight: 600, color: '#b42318' }}>
+                                  <div style={{ display: 'block', marginTop: '6px', fontSize: '11px', fontWeight: 600, color: '#b42318' }}>
                                     {wasAccessoryInspectionSubmitted ? 'Số lượng đang có' : 'Đang có trong phần cần kiểm thêm'}
+                                    {isWarehouseAccount && item.pendingRows.length > 1 && <small style={{ display: 'block', fontWeight: 400 }}>Số lượng có sẵn được phân bổ theo thứ tự danh sách đàn.</small>}
                                     <input
                                       type="number"
+                                      aria-label={`Số lượng ${item.accessoryName || 'phụ kiện'} hiện có`}
                                       min="0"
                                       max={Math.max(0, Number(inspectionQuantity || 1) - 1)}
                                       step="1"
@@ -1963,7 +1982,32 @@ export default function OutboundOrderDetail() {
                                       onChange={(event) => changeGroupedInspection('availableQuantity', event.target.value)}
                                       disabled={detail.status !== 'Picking' || updating || !isWarehouseAccount || wasAccessoryInspectionSubmitted}
                                     />
-                                  </label>
+                                    {isWarehouseAccount && item.pendingRows.length > 1 && <div style={{ marginTop: '6px' }}>
+                                      {item.pendingRows.map((row, rowIndex) => {
+                                        const rowKey = accessoryInspectionKey(row, rowIndex);
+                                        const instrumentId = row.attachedInstrumentId || attachedInstrumentIdFromNotes(row.notes);
+                                        const instrument = (detail.items || []).find(candidate => Number(candidate.instrumentId) === Number(instrumentId));
+                                        const rowInspection = accessoryInspections[rowKey] || parseAccessoryInspection(row.notes, row.quantity);
+                                        const rowQuantity = Number(row.quantity || 1);
+                                        return <label key={rowKey} style={{ display: 'block', marginTop: '5px', color: '#475467' }}>
+                                          {instrument ? `${instrument.modelName || 'Đàn'} · ${instrument.serialNumber || instrument.instrumentId}` : `Đàn #${instrumentId || '—'}`} (0–{rowQuantity})
+                                          <input type="number" min="0" max={rowQuantity} step="1" className="outbound-item-reason-input"
+                                            aria-label={`Số lượng ${item.accessoryName || 'phụ kiện'} cho đàn ${instrument?.serialNumber || instrumentId || rowIndex + 1}`}
+                                            value={rowInspection.availableQuantity}
+                                            disabled={detail.status !== 'Picking' || updating || wasAccessoryInspectionSubmitted}
+                                            onChange={event => {
+                                              const raw = event.target.value;
+                                              const value = Number(raw);
+                                              const valid = raw !== '' && Number.isInteger(value) && value >= 0 && value <= rowQuantity;
+                                              setAccessoryInspections(previous => ({ ...previous, [rowKey]: {
+                                                ...previous[rowKey], status: valid && value === rowQuantity ? 'pass' : 'missing',
+                                                availableQuantity: valid ? value : '',
+                                              } }));
+                                            }} />
+                                        </label>;
+                                      })}
+                                    </div>}
+                                  </div>
                                 )}
                                 </>
                               ) : detail.status === 'PendingReview' ? (

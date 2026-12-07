@@ -1207,6 +1207,12 @@
   background: linear-gradient(135deg, #faf5ff 0%, #f5f3ff 100%);
 }
 
+summary.dispatch-sale-repair-request-header { cursor: pointer; list-style: none; }
+summary.dispatch-sale-repair-request-header::-webkit-details-marker { display: none; }
+summary.dispatch-sale-repair-request-header:focus-visible { outline: 2px solid #8b5cf6; outline-offset: -3px; }
+.dispatch-sale-request-chevron { flex-shrink: 0; color: #64748b; transition: transform .2s ease; }
+.dispatch-sale-repair-request[open] > summary .dispatch-sale-request-chevron { transform: rotate(180deg); }
+
 .dispatch-sale-repair-request-icon {
   width: 36px;
   height: 36px;
@@ -1487,6 +1493,23 @@
 
 .brand-model-text strong {
   color: #0f172a;
+}
+
+.dispatch-instrument-accessories {
+  margin-top: 4px;
+  color: #6d28d9;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dispatch-warranty-summary {
+  margin-top: 10px;
+  align-items: flex-start;
+}
+
+.dispatch-warranty-summary > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .table-condition-pill {

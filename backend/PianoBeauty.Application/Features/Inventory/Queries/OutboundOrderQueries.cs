@@ -70,6 +70,7 @@ public sealed class GetOutboundOrdersQueryHandler
         Status = EffectiveStatus(order),
         ReturnStatus = GetReturnStatus(order),
         ItemCount = order.Items.Count(IsActiveItem),
+        AllInstrumentsMissing = order.Items.Any(IsActiveItem) && order.Items.Where(IsActiveItem).All(item => InventoryLifecycle.IsLostReport(item.Status)),
         CreatedBy = order.CreatedBy,
         CreatedByName = order.Creator?.FullName ?? order.Creator?.Username,
         CustomerName = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientName,
@@ -89,7 +90,7 @@ public sealed class GetOutboundOrdersQueryHandler
             .ToList(),
         RequiresTechnician = order.Items
             .Where(IsActiveItem)
-            .Any(item => InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument?.Condition) != "New"),
+            .Any(item => InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) != "New"),
         RestockPendingCount = order.Items.Count(item =>
             string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
             || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
@@ -292,7 +293,7 @@ public sealed class GetOutboundOrderByIdQueryHandler
             RequiresTechnician = order.Items
                 .Where(item => !item.ReplacedByItemId.HasValue
                     && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
-                .Any(item => InventoryLifecycle.NormalizeCondition(item.IssuedCondition ?? item.Instrument?.Condition) != "New"),
+                .Any(item => InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) != "New"),
             RestockPendingCount = order.Items.Count(item =>
                 string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
                 || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)

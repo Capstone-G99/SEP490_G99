@@ -366,9 +366,20 @@ export function Header() {
           if (!ownerRequest && !storageTask && !onsiteTask) continue;
           notificationService.add({ dedupKey: `after_sales_${order.dispatchOrderId}_${orderRequestKey(returned, repair)}_${userId}`,
             type: 'AFTER_SALES_TASK', role, targetUserId: userId,
-            title: ownerRequest ? 'Yêu cầu sau bán hàng chờ phân công' : storageTask ? 'Nhiệm vụ cất hàng hoàn sau sửa' : 'Nhiệm vụ sửa tại nhà khách',
+            title: ownerRequest ? 'Yêu cầu sau xuất hàng chờ phân công' : storageTask ? 'Nhiệm vụ cất hàng hoàn sau sửa' : 'Nhiệm vụ sửa tại nhà khách',
             desc: `Đơn ${order.orderCode}: ${ownerRequest ? 'Owner cần phân công người phụ trách.' : storageTask ? 'Chờ KTV sửa xong để xác nhận cất hàng.' : 'Sales đã phân công bạn sửa chữa.'}`,
             data: { url: onsiteTask ? '/staff/repair-tasks?type=onsite' : storageTask ? '/staff/return-storage' : '/customer-returns' } });
+          if (storageTask && returned.repairOrderIds?.length) {
+            try {
+              const tasks = await businessGet(`dispatch-orders/${order.dispatchOrderId}/return-tasks`);
+              if (Array.isArray(tasks) && tasks.length === returned.repairOrderIds.length && tasks.every(task => ['COMPLETED', 'UNREPAIRABLE'].includes(task.status))) {
+                notificationService.add({ dedupKey: `after_sales_storage_ready_${order.dispatchOrderId}_${returned.assignedAt || ''}_${userId}`,
+                  type: 'AFTER_SALES_TASK', role, targetUserId: userId, title: 'Hàng hoàn đã sẵn sàng cất kho',
+                  desc: `KTV đã xử lý xong đơn ${order.orderCode}. Hãy chọn vị trí và xác nhận cất hàng.`,
+                  data: { url: `/staff/return-storage?orderId=${order.outboundOrderId}` } });
+              }
+            } catch (error) { console.warn('Không thể kiểm tra tiến độ hàng hoàn:', error); }
+          }
         }
       };
       const orderRequestKey = (returned, repair) => `${returned?.status || ''}_${repair?.status || ''}`;

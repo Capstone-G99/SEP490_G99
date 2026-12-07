@@ -32,6 +32,9 @@ const outboundOrderService = {
   async remove(id) {
     await axiosClient.delete(`${url}/${id}`);
   },
+  async cancelMissing(id) {
+    await axiosClient.post(`${url}/${id}/cancel-missing`);
+  },
 };
 
 export default outboundOrderService;

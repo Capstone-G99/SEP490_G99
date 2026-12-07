@@ -640,6 +640,9 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateOnly?>("WarrantyExpirationDate")
+                        .HasColumnType("date");
+
                     b.Property<int?>("Year")
                         .HasColumnType("int");
 

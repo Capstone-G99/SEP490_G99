@@ -13,6 +13,7 @@ namespace PianoBeauty.Application.Features.Inventory.Commands;
 public record UpdateOutboundOrderCommand(long Id, UpdateOutboundOrderDto Dto) : IRequest<Result<OutboundOrderSummaryDto>>;
 public record SwapOutboundOrderItemCommand(long OrderId, SwapOutboundOrderItemDto Dto) : IRequest<Result<OutboundOrderDetailDto>>;
 public record DeleteOutboundOrderCommand(long Id) : IRequest<Result<bool>>;
+public record CancelMissingOutboundOrderCommand(long Id) : IRequest<Result<bool>>;
 public record ConfirmOutboundRestockCommand(long Id) : IRequest<Result<bool>>;
 
 public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOutboundOrderCommand, Result<OutboundOrderSummaryDto>>
@@ -158,7 +159,9 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 && x.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
                 .Select(x => x.InstrumentId).ToList();
 
-            var idsToRemove = currentIds.Except(newIds).ToList();
+            // Keep reported missing or damaged rows as incident history when Sale edits the order.
+            var idsToRemove = currentIds.Except(newIds).Where(id => !order.Items.Any(item =>
+                item.InstrumentId == id && (InventoryLifecycle.IsLostReport(item.Status) || InventoryLifecycle.IsDamageReport(item.Status)))).ToList();
             var idsToAdd = newIds.Except(currentIds).ToList();
 
             foreach (var id in idsToRemove)
@@ -197,6 +200,16 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
             {
                 if (HasFinalInspection(item.Status)) continue;
+                if (item.RepairOrderId.HasValue)
+                {
+                    var repair = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, cancellationToken);
+                    if (string.Equals(repair?.Status, "UNREPAIRABLE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // The technician's final conclusion is not a warehouse pick.
+                        item.Status = "unrepairable";
+                        continue;
+                    }
+                }
                 // RepairOrder COMPLETED chỉ có nghĩa đàn đã sẵn sàng để kho
                 // nhặt. Không được coi đó là kết quả soạn hàng; từng dòng vẫn
                 // phải được Warehouse Staff xác nhận pass/Đã nhặt.
@@ -241,6 +254,35 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         }
         if (itemsToRemove.Any(i => InventoryLifecycle.IsLostReport(i.Status) || InventoryLifecycle.IsDamageReport(i.Status)))
             return Result<OutboundOrderSummaryDto>.Failure("Dùng thao tác Đổi sản phẩm để giữ báo cáo và lịch sử đàn mất/hỏng", 409);
+        var accessoryChanges = new List<(Accessory Accessory, int StockChange)>();
+        if (request.Dto.Accessories is not null)
+        {
+            if (request.Dto.Accessories.Any(item => item.AccessoryId <= 0 || item.Quantity <= 0))
+                return Result<OutboundOrderSummaryDto>.Failure("Số lượng phụ kiện không hợp lệ", 400);
+
+            var previous = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData)
+                .Where(item => item.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) != true
+                    && item.Notes?.Contains("[RESTOCK_PENDING]", StringComparison.Ordinal) != true)
+                .GroupBy(item => item.AccessoryId).ToDictionary(group => group.Key, group => group.Sum(item =>
+                {
+                    var missing = System.Text.RegularExpressions.Regex.Match(item.Notes ?? "",
+                        @"^\[OUTBOUND_PICKING:status=missing;available=(\d+)\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    return missing.Success && int.TryParse(missing.Groups[1].Value, out var available)
+                        ? Math.Clamp(available, 0, item.Quantity) : item.Quantity;
+                }));
+            var requested = request.Dto.Accessories.GroupBy(item => item.AccessoryId)
+                .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
+            foreach (var id in previous.Keys.Union(requested.Keys))
+            {
+                var delta = previous.GetValueOrDefault(id) - requested.GetValueOrDefault(id);
+                if (delta == 0) continue;
+                var accessory = await _uow.Accessories.GetByIdAsync(id, cancellationToken);
+                if (accessory is null) return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy phụ kiện ID {id}", 404);
+                if ((long)accessory.StockQuantity + delta < 0 || (long)accessory.StockQuantity + delta > int.MaxValue)
+                    return Result<OutboundOrderSummaryDto>.Failure($"Số lượng tồn kho phụ kiện '{accessory.AccessoryName}' không hợp lệ", 409);
+                accessoryChanges.Add((accessory, delta));
+            }
+        }
         var accessoriesAdded = request.Dto.Accessories is not null
             && HasAccessoryAddition(GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData), request.Dto.Accessories);
         var keepPendingDispatch = oldStatus == "PendingDispatch";
@@ -354,6 +396,12 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         }
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
+            foreach (var (accessory, stockChange) in accessoryChanges)
+            {
+                accessory.StockQuantity = checked(accessory.StockQuantity + stockChange);
+                accessory.UpdatedAt = now;
+                await _uow.Accessories.UpdateAsync(accessory, ct);
+            }
             await UpdateOrderHandoverCommandHandler.ReleaseRemovedPianosAsync(_uow, order, ct);
             foreach (var missingItem in newlyMissingItems)
             {
@@ -917,6 +965,56 @@ public sealed class ConfirmOutboundRestockCommandHandler : IRequestHandler<Confi
                 order.WorkflowData = UpdateOutboundOrderCommandHandler.UpsertWorkflowSection(order.WorkflowData, "ACCESSORY_ITEMS",
                     JsonSerializer.Serialize(accessoryPlan, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             }
+            await _uow.OutboundOrders.UpdateAsync(order, ct);
+            await _uow.SaveChangesAsync(ct);
+        }, cancellationToken);
+        return Result<bool>.Success(true);
+    }
+}
+
+public sealed class CancelMissingOutboundOrderCommandHandler : IRequestHandler<CancelMissingOutboundOrderCommand, Result<bool>>
+{
+    private readonly IUnitOfWork _uow;
+    private readonly ICurrentUserService _actor;
+    public CancelMissingOutboundOrderCommandHandler(IUnitOfWork uow, ICurrentUserService actor) { _uow = uow; _actor = actor; }
+
+    public async Task<Result<bool>> Handle(CancelMissingOutboundOrderCommand request, CancellationToken cancellationToken)
+    {
+        var order = await _uow.OutboundOrders.GetByIdAsync(request.Id, cancellationToken);
+        if (order is null) return Result<bool>.Failure("Không tìm thấy đơn xuất kho", 404);
+        if (!_actor.UserId.HasValue || order.CreatedBy != _actor.UserId.Value)
+            return Result<bool>.Failure("Chỉ sale tạo đơn được hủy đơn này", 403);
+        var activeItems = order.Items.Where(i => !i.ReplacedByItemId.HasValue
+            && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true).ToList();
+        if (order.Status is not ("Picking" or "Inspected") || order.DispatchOrder != null
+            || order.Items.Any(i => i.WasIssued) || activeItems.Count == 0 || activeItems.Any(item => !InventoryLifecycle.IsLostReport(item.Status)))
+            return Result<bool>.Failure("Chỉ được hủy đơn chưa xuất khi tất cả đàn đã được báo không tìm thấy", 409);
+
+        var accessories = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData)
+            .Where(item => item.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) != true
+                && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
+            .GroupBy(item => item.AccessoryId)
+            .Select(group => new { Id = group.Key, Quantity = group.Sum(item => {
+                var match = System.Text.RegularExpressions.Regex.Match(item.Notes ?? "", @"^\[OUTBOUND_PICKING:status=missing;available=(\d+)\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return match.Success && int.TryParse(match.Groups[1].Value, out var available) ? Math.Clamp(available, 0, item.Quantity) : item.Quantity;
+            }) }).ToList();
+        var toReturn = new List<(Accessory Accessory, int Quantity)>();
+        foreach (var row in accessories.Where(row => row.Quantity > 0))
+        {
+            var accessory = await _uow.Accessories.GetByIdAsync(row.Id, cancellationToken);
+            if (accessory is null) return Result<bool>.Failure($"Không tìm thấy phụ kiện ID {row.Id}", 404);
+            if ((long)accessory.StockQuantity + row.Quantity > int.MaxValue) return Result<bool>.Failure("Số lượng tồn kho phụ kiện vượt giới hạn", 409);
+            toReturn.Add((accessory, row.Quantity));
+        }
+        await _uow.ExecuteInTransactionAsync(async ct => {
+            foreach (var (accessory, quantity) in toReturn) {
+                accessory.StockQuantity = checked(accessory.StockQuantity + quantity);
+                accessory.UpdatedAt = DateTime.UtcNow;
+                await _uow.Accessories.UpdateAsync(accessory, ct);
+            }
+            order.Status = "Cancelled";
+            order.UpdatedAt = DateTime.UtcNow;
+            order.Revision++;
             await _uow.OutboundOrders.UpdateAsync(order, ct);
             await _uow.SaveChangesAsync(ct);
         }, cancellationToken);
