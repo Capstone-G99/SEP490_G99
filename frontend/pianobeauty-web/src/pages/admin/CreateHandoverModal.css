@@ -995,7 +995,9 @@
 }
 .handover-accessory-combobox-option:hover,
 .handover-accessory-combobox-option:focus-visible { outline: 0; background: #f5f3ff; }
-.handover-accessory-combobox-option span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.handover-accessory-combobox-option:focus-within { outline: 2px solid #8b5cf6; outline-offset: -2px; background: #f5f3ff; }
+.handover-accessory-combobox-option input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: #7c3aed; cursor: pointer; }
+.handover-accessory-combobox-option span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .handover-accessory-combobox-option small { flex-shrink: 0; color: #64748b; font-size: 10px; }
 .handover-accessory-combobox-empty { padding: 18px 10px; color: #94a3b8; font-size: 12px; text-align: center; }
 .handover-piano-accessory-chips { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 6px; }

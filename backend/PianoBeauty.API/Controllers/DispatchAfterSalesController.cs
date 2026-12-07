@@ -12,7 +12,7 @@ public partial class DispatchOrdersController
 {
     public record ReturnArrivalInput(int Revision);
     public record AssignReturnInput(int Revision, long TechnicianId, long LocationId,
-        IReadOnlyList<ReturnInspectionInput>? Items = null);
+        IReadOnlyList<ReturnInspectionInput>? Items = null, long WarehouseStaffId = 0);
     public record StoreReturnInput(int Revision, IReadOnlyList<ReturnInspectionInput> Items,
         IReadOnlyList<AccessoryReturnInput>? Accessories = null);
     public record StoreOnSiteFailureInput(int Revision, long LocationId);
@@ -165,6 +165,9 @@ public partial class DispatchOrdersController
             var technician = await db.Users.Include(u => u.Role).SingleOrDefaultAsync(u => u.UserId == input.TechnicianId, token);
             if (technician?.IsActive != true || technician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
                 return BadRequest("Chọn KTV đang hoạt động, đúng vai trò.");
+            var warehouseStaff = await db.Users.Include(u => u.Role).SingleOrDefaultAsync(u => u.UserId == input.WarehouseStaffId, token);
+            if (warehouseStaff?.IsActive != true || warehouseStaff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF"))
+                return BadRequest("Chọn nhân viên kho đang hoạt động, đúng vai trò.");
             var selected = data["instrumentIds"] as JsonArray;
             var items = dispatch.OutboundOrder.Items.Where(i => selected?.Any(n => JsonInteger(n) == i.InstrumentId) == true
                 && !i.ReplacedByItemId.HasValue && i.WasIssued
@@ -223,7 +226,7 @@ public partial class DispatchOrdersController
             await db.SaveChangesAsync(token);
             dispatch.ReturnReceivingRecordId = receipt.ReceivingRecordId;
             data["status"] = "RepairAssigned"; data["technicianId"] = technician.UserId; data["technicianName"] = technician.FullName;
-            data.Remove("warehouseStaffId"); data.Remove("warehouseStaffName");
+            data["warehouseStaffId"] = warehouseStaff.UserId; data["warehouseStaffName"] = warehouseStaff.FullName ?? warehouseStaff.Username;
             data["assignedAt"] = now; data["receivedAt"] = now;
             data["repairOrderIds"] = new JsonArray(tasks.Select(t => (JsonNode?)JsonValue.Create(t.RepairOrderId)).ToArray());
             return null;

@@ -337,7 +337,7 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
       setSelectedInstrumentIds([]);
       setReason('Khách hàng từ chối tiếp nhận hàng/sửa chữa, yêu cầu hoàn hàng trực tiếp');
     }
-  }, [isOpen, order]);
+  }, [isOpen, order.dispatchOrderId]);
 
   if (!isOpen) return null;
   const selectedReturnItems = returnableItems.filter(item => selectedInstrumentIds.includes(item.instrumentId));
@@ -359,13 +359,13 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
   const close = () => { if (!saving) onClose(); };
 
   return (
-    <div className="dispatch-modal-backdrop" onClick={close}>
-      <div className="dispatch-modal dispatch-direct-return-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="dispatch-modal-backdrop">
+      <div className="dispatch-modal dispatch-direct-return-modal" role="dialog" aria-modal="true" aria-labelledby="direct-return-title">
         <div className="dispatch-modal-header">
-          <h3>
+          <h3 id="direct-return-title">
             <RotateCcw size={20} /> Yêu cầu Hoàn hàng trực tiếp
           </h3>
-          <button type="button" className="dispatch-modal-close" disabled={saving} onClick={close}><X size={18} /></button>
+          <button type="button" className="dispatch-modal-close" disabled={saving} onClick={close} aria-label="Đóng"><X size={18} /></button>
         </div>
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
@@ -398,8 +398,9 @@ function DirectReturnModal({ isOpen, onClose, onSubmit, order }) {
             </div>}
 
             <div className="dispatch-form-group">
-              <label>Lý do hoàn hàng <span className="req">*</span></label>
+              <label htmlFor={`direct-return-reason-${order.dispatchOrderId}`}>Lý do hoàn hàng <span className="req">*</span></label>
               <textarea
+                id={`direct-return-reason-${order.dispatchOrderId}`}
                 required
                 rows={3}
                 value={reason}

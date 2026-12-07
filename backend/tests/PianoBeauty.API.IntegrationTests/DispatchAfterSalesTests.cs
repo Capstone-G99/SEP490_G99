@@ -89,7 +89,7 @@ public partial class BusinessOperationsTests
     }
 
     private static DispatchOrdersController.AssignReturnInput ReturnAssignment(int revision) => new(revision, 1, 0,
-        [new(1, "Store", 3), new(2, "Store", 4)]);
+        [new(1, "Store", 3), new(2, "Store", 4)], 2);
 
     [Fact]
     public async Task ReturnAssignmentRejectsDuplicateOccupiedAndReservedCellsWithoutChangingOrder()
@@ -98,7 +98,7 @@ public partial class BusinessOperationsTests
         var sale = As(new DispatchOrdersController(db, new Actor(3)), "SALE_STAFF");
         (await sale.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<OkObjectResult>();
         var owner = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
-        (await owner.AssignReturnedRepair(id, new(1, 1, 3), default)).Should().BeOfType<BadRequestObjectResult>();
+        (await owner.AssignReturnedRepair(id, new(1, 1, 3, WarehouseStaffId: 2), default)).Should().BeOfType<BadRequestObjectResult>();
         db.Instruments.Add(new Instrument { InventoryNumber = "BLOCKER", ModelId = 1, InstrumentTypeId = 1,
             Condition = "Unrepairable", Status = "PendingDisposal", LocationId = 3 });
         await Save(db);
@@ -128,10 +128,16 @@ public partial class BusinessOperationsTests
         var sale = As(new DispatchOrdersController(db, new Actor(3)), "SALE_STAFF");
         (await sale.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<OkObjectResult>();
         (await sale.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<ForbidResult>();
+        (await owner.AssignReturnedRepair(id, ReturnAssignment(1) with { WarehouseStaffId = 0 }, default)).Should().BeOfType<BadRequestObjectResult>();
+        (await owner.AssignReturnedRepair(id, ReturnAssignment(1) with { WarehouseStaffId = 3 }, default)).Should().BeOfType<BadRequestObjectResult>();
         (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<OkObjectResult>();
         (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<ConflictObjectResult>();
 
         db.ChangeTracker.Clear();
+        var assignedDispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
+        var assignedReturn = DispatchOrderCompletionPolicy.ReadSection(assignedDispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN")!;
+        assignedReturn["warehouseStaffId"]!.GetValue<long>().Should().Be(2);
+        assignedReturn["warehouseStaffName"]!.ToString().Should().Be("Store");
         var tasks = await db.RepairOrders.OrderBy(r => r.RepairOrderId).ToListAsync();
         tasks.Should().HaveCount(2); tasks.Should().OnlyContain(t => t.TechnicianId == 1 && t.Status == "PENDING");
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.Condition == "Used" && i.Status == "Under-repair");

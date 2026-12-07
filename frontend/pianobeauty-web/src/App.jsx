@@ -45,7 +45,7 @@ function RequireAuth() {
   return hasSession() ? <Outlet /> : <Navigate to="/login" replace />;
 }
 
-function AfterSalesEntry() {
+function AfterSalesEntry({ mode }) {
   const [params] = useSearchParams();
   const user = getCurrentUser();
   const role = String(user?.role || user?.roleCode || '').trim().toUpperCase();
@@ -57,7 +57,7 @@ function AfterSalesEntry() {
     const query = params.toString();
     return <Navigate to={`/staff/return-storage${query ? `?${query}` : ''}`} replace />;
   }
-  return <AfterSales />;
+  return <AfterSales mode={mode} />;
 }
 
 function DispatchOrdersRedirect() {
@@ -120,7 +120,8 @@ export default function App() {
           <Route path="/warehouse-management/parts/catalog" element={<SparePartManagement />} />
           <Route path="/accounting" element={<Accounting />} />
           <Route path="/employee-salaries" element={<Navigate to="/personnel-management" replace />} />
-          <Route path="/customer-returns" element={<AfterSalesEntry />} />
+          <Route path="/customer-returns" element={<AfterSalesEntry mode="returns" />} />
+          <Route path="/after-sales" element={<AfterSalesEntry mode="service" />} />
           <Route path="/staff/return-storage" element={<ReturnStorage />} />
           <Route path="/repair-materials" element={<Navigate to="/repair" replace />} />
           <Route path="/instrument-assessments" element={<Navigate to="/repair" replace />} />

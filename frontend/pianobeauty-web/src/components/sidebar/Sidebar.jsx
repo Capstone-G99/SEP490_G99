@@ -43,7 +43,6 @@ const ownerSupplierBatchChildren = [
   },
   { label: "Phiếu nhập kho", path: "/supplier-batch-management?tab=receiving" },
   { label: "Nhập lại hàng hoàn", path: "/customer-returns" },
-  { label: "Xử lý sau bán hàng", path: "/after-sales" },
 ];
 
 const warehouseStaffSupplierBatchChildren = [
@@ -72,6 +71,7 @@ const arrangementManagementItem = {
 const ownerOutboundOrderChildren = [
   { label: "Danh sách đơn xuất kho", path: "/outbound-orders?tab=orders" },
   { label: "Xuất linh kiện sửa chữa", path: "/outbound-orders?tab=parts" },
+  { label: "Xử lý sau xuất hàng", path: "/after-sales" },
 ];
 
 const saleStaffOutboundOrderChildren = [

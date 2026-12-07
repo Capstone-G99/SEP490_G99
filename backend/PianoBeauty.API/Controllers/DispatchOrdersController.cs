@@ -598,7 +598,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
     [HttpPut("{id:long}")]
     public async Task<IActionResult> Update(long id, UpdateInput input, CancellationToken ct)
     {
-        if (input.ReceiveIntoLiquidation) return Conflict("Sales xác nhận hàng về kho, sau đó Owner phân công tại Xử lý sau bán hàng.");
+        if (input.ReceiveIntoLiquidation) return Conflict("Sales xác nhận hàng về kho, sau đó Owner phân công tại Nhập lại hàng hoàn.");
         if (input.PaymentStatus != null || input.DepositAmount != null) return BadRequest("Thanh toán không thuộc phạm vi xử lý đơn xuất hàng.");
         if (input.IssueOnSiteParts && input.OnSiteRepair == null) return BadRequest("Thiếu thông tin phiếu xuất linh kiện mang theo.");
         if (actor.UserId is null) return Unauthorized();
@@ -860,7 +860,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             { failure = Conflict("Đơn hàng đang trong quy trình hoàn hàng trực tiếp, không thể xác nhận đã giao."); return; }
 
             if (requestedReturn != null && !startsReturn && !input.CancelReturn)
-            { failure = Conflict("Dùng thao tác nhận hàng, phân công và cất hàng tại Xử lý sau bán hàng."); return; }
+            { failure = Conflict("Dùng thao tác nhận hàng, phân công và cất hàng tại Nhập lại hàng hoàn."); return; }
             if (input.DirectReturn != null && (input.DirectReturn.Contains("\"status\":\"InspectionAssigned\"") || input.DirectReturn.Contains("\"status\": \"InspectionAssigned\"")))
             {
                 if (!new[] { "BUSINESS_OWNER", "OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(User.IsInRole))
@@ -1347,7 +1347,7 @@ public partial class DispatchOrdersController(PianoBeautyDbContext db, ICurrentU
             if (nextStatus == "Delivered" && dispatch.Status != "Delivered" && !input.CancelReturn
                 && (DispatchOrderCompletionPolicy.CustomerReceivedAt(order.WorkflowData) == null
                     || DispatchOrderCompletionPolicy.HasBlockingAfterSales(order.WorkflowData)))
-            { failure = Conflict("Chỉ hoàn tất sau khi khách nhận hàng và các yêu cầu sau bán hàng đã xử lý xong."); return; }
+            { failure = Conflict("Chỉ hoàn tất sau khi khách nhận hàng và các yêu cầu sau xuất hàng đã xử lý xong."); return; }
             dispatch.Status = nextStatus;
             dispatch.UpdatedAt = now; dispatch.Revision++;
             order.Status = nextStatus switch
