@@ -1,3 +1,4 @@
+import { importReviewIssue, withoutPdfReview } from "../../services/pdfImportReview.js";
 import { useRef, useState } from "react";
 import { invoiceService } from "../../services/invoiceService.js";
 import { salesContractService } from "../../services/salesContractService.js";
@@ -9,6 +10,8 @@ export function useInvoiceImportSave() {
   const checkpoint = useRef(null);
 
   async function save(draft, contract, summary) {
+    const issue = importReviewIssue(draft);
+    if (issue) throw new Error(issue);
     if (busy.current) return null;
     busy.current = true;
     setSaving(true);
@@ -17,7 +20,7 @@ export function useInvoiceImportSave() {
       let saved = checkpoint.current?.draft === draft ? checkpoint.current.saved : null;
       if (!saved) {
         saved = await invoiceService.save({
-          ...draft,
+          ...withoutPdfReview(draft),
           reconciliationStatus: matched ? "MATCHED" : "DISCREPANCY",
           status: "PendingConfirmation",
           reconciliationSummary: summary,

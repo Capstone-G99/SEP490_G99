@@ -240,6 +240,8 @@
 
 **Source PDF comparison during import**
 
+Contract and Invoice imports support local OCR for one page or all pending pages, side-by-side manual review, cancellation and retries. See [scanned PDF import](inbound-scanned-pdf.md).
+
 1. After a PDF has been parsed, the panel initially shows the processed Sales Contract, or the Commercial Invoice extraction or reconciliation results. The **Mở PDF gốc** button appears in that panel.
 2. Selecting the button splits the same panel into two visible panes. The left pane keeps the processed fields, line items and current edits. The right pane embeds the exact selected PDF in the browser's PDF viewer. The user can scroll the document to compare a serial number or price while keeping the processed row in view.
 3. **Đóng PDF** restores the processed view to the full panel width and preserves the current edits. Opening and closing the viewer leave the URL and the document's save or confirmation status unchanged.

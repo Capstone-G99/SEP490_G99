@@ -1,3 +1,5 @@
+import { importReviewIssue, withoutPdfReview } from "../../services/pdfImportReview.js";
+import { createPdfSession } from "../../services/pdfOcrBatchProcessor.js";
 import ImportPianoReview from "./ImportPianoReview.jsx";
 import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
 import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
@@ -726,7 +728,15 @@ export default function SalesContractManagement({
 
     setImportingContractId(contract.contractId);
     try {
-      const parsed = await invoiceService.parsePdf(file);
+      const parsed = await invoiceService.parsePdf(file, (page, count) => {
+        if (version !== invoiceImportVersion.current) return false;
+        setInvoiceModalContract(contract);
+        setInvoiceModalPreview(null);
+        setInvoiceModalReconcile(null);
+        setInvoiceSource(file);
+        setIsDocViewerOpen(false);
+        setPdfProgress(`Đang đọc trang ${page}/${count}`);
+      });
       if (version !== invoiceImportVersion.current) return;
 
       parsed.contractNo = contract.contractNo;
@@ -923,11 +933,20 @@ export default function SalesContractManagement({
   const [isDragging, setIsDragging] = useState(false);
   const [importLoading, setImportLoading] = useState(false);
   const [importPreview, setImportPreview] = useState(null);
+  const [pdfProgress, setPdfProgress] = useState("");
   const [invalidItem, setInvalidItem] = useState(false);
   const invoiceImportSave = useInvoiceImportSave();
   const [importError, setImportError] = useState("");
   const [selectedSupplierModal, setSelectedSupplierModal] = useState(null);
   const contractImportVersion = useRef(0);
+  const pdfSession = useRef(null);
+  useEffect(() => () => { contractImportVersion.current++; pdfSession.current?.dispose(); }, []);
+  useEffect(() => {
+    if (!isImportModalOpen) {
+      pdfSession.current?.dispose();
+      pdfSession.current = null;
+    }
+  }, [isImportModalOpen]);
   const [originalContractPdf, setOriginalContractPdf] = useState(null);
   const fileInputRef = useRef(null);
 
@@ -1694,6 +1713,9 @@ export default function SalesContractManagement({
   const handleFileSelected = async (file) => {
     if (!file) return;
     const version = ++contractImportVersion.current;
+    pdfSession.current?.dispose();
+    pdfSession.current = null;
+    setImportPreview(null);
     setOriginalContractPdf(null);
     setImportLoading(false);
 
@@ -1721,8 +1743,14 @@ export default function SalesContractManagement({
     setImportError("");
 
     setImportLoading(true);
+    const session = createPdfSession(file);
+    pdfSession.current = session;
     try {
-      const parsed = await salesContractService.parsePdf(file);
+      const parsed = await salesContractService.parsePdf(file, (page, count) => {
+        if (version !== contractImportVersion.current) return false;
+        setOriginalContractPdf(file);
+        setPdfProgress(`Đang đọc trang ${page}/${count}`);
+      }, session);
       if (version !== contractImportVersion.current) return;
 
       // Tự động đồng bộ số hợp đồng trích xuất từ tên file nếu nội dung thiếu hoặc chưa có
@@ -1772,6 +1800,8 @@ export default function SalesContractManagement({
         notify("success", `Đã đọc thành công file: ${file.name} với ${parsed.items?.length || 0} sản phẩm.`);
       }
     } catch (err) {
+      if (version !== contractImportVersion.current) return;
+      setImportError(err.message);
       console.error(err);
       notify("error", "Lỗi đọc file: " + (err.message || "Định dạng file không hợp lệ."));
     } finally {
@@ -1873,6 +1903,8 @@ export default function SalesContractManagement({
 
   const handleSaveImportedContract = async () => {
     if (!importPreview) return;
+    const issue = importReviewIssue(importPreview);
+    if (issue) return notify("error", issue);
     const cleanNo = (importPreview.contractNo || "").trim();
     if (!cleanNo) {
       return notify("error", "Vui lòng nhập Số hợp đồng (Contract No).");
@@ -1900,7 +1932,7 @@ export default function SalesContractManagement({
 
     try {
       const contractToSave = {
-        ...importPreview,
+        ...withoutPdfReview(importPreview),
         contractNo: cleanNo,
         status: "Confirmed",
         shortageNotes: "",
@@ -2910,6 +2942,7 @@ export default function SalesContractManagement({
             </div>
 
             <ImportPdfPanel file={originalContractPdf} bodyClassName="sc-modal-body">
+              {originalContractPdf && !importPreview && <div><ImportPdfToggle /> {importLoading && pdfProgress}</div>}
               {importError && (
                 <div style={{
                   marginBottom: "16px",
@@ -2926,7 +2959,7 @@ export default function SalesContractManagement({
                 }}>
                   <AlertCircle size={18} color="#dc2626" style={{ minWidth: "18px", marginTop: "2px" }} />
                   <div>
-                    <strong>Lỗi định dạng tên file:</strong>
+                    <strong>Lỗi nhập PDF:</strong>
                     <div>{importError}</div>
                   </div>
                 </div>
@@ -3412,6 +3445,7 @@ export default function SalesContractManagement({
                   )}
 
                   {/* Category Switcher Tabs: Piano | Phụ Kiện (Tách rõ như làm phiếu nhập kho) */}
+                  {!importPreview.pdfReview && <>
                   <div
                     className="sc-import-preview-category-tabs"
                     style={{
@@ -3561,9 +3595,10 @@ export default function SalesContractManagement({
                     </div>
                   </div>
 
+                  </>}
                   {/* Items Preview Table */}
                   <div className="sc-import-preview-table-shell">
-                    <ImportPianoReview draft={importPreview} items={importCategoryTab === "PIANO" ? paginatedPreviewItems : []}
+                    <ImportPianoReview session={pdfSession.current} draft={importPreview} items={importCategoryTab === "PIANO" ? paginatedPreviewItems : []}
                       onInvalid={setInvalidItem} onChange={setImportPreview}>
                     <div className="sc-import-preview-table-scroll">
                       <table className="sc-table" style={{ fontSize: "12px" }}>
@@ -3787,7 +3822,7 @@ export default function SalesContractManagement({
 
                     </ImportPianoReview>
                     {/* Import preview pagination */}
-                    {filteredPreviewItems.length > 0 && (
+                    {!importPreview.pdfReview && filteredPreviewItems.length > 0 && (
                       <div className="sc-pagination" style={{ borderTop: "1px solid #e2e8f0" }}>
                         <PaginationSummary count={Math.min(PREVIEW_PAGE_SIZE, Math.max(0, filteredPreviewItems.length - (previewPage - 1) * PREVIEW_PAGE_SIZE))} total={filteredPreviewItems.length} label="sản phẩm" />
                         <Pagination page={previewPage} totalPages={totalPreviewPages} onChange={setPreviewPage} pageSize={PREVIEW_PAGE_SIZE} onPageSizeChange={(size) => { setPreviewPageSize(size); setPreviewPage(1); }} />
@@ -3811,7 +3846,7 @@ export default function SalesContractManagement({
                   type="button"
                   className="sbm-btn sc-btn-primary"
                   onClick={handleSaveImportedContract}
-                  disabled={invalidItem || (isDuplicateContractNo && existingContractHasInvoice)}
+                  disabled={invalidItem || Boolean(importReviewIssue(importPreview)) || (isDuplicateContractNo && existingContractHasInvoice)}
                   style={
                     isDuplicateContractNo && existingContractHasInvoice
                       ? { opacity: 0.5, cursor: "not-allowed", backgroundColor: "#94a3b8", borderColor: "#94a3b8" }
@@ -5060,7 +5095,8 @@ export default function SalesContractManagement({
                   <span className="sc-rec-meta-v" style={{ color: "#166534", fontWeight: 700, fontSize: "13.5px" }}>¥{Number(invoiceModalContract.totalAmount || 0).toLocaleString()} JPY</span>
                 </div>
               </div>
-              {invoiceSource && <ImportPianoReview key={invoiceImportVersion.current} draft={invoiceModalPreview} reconciliation={invoiceModalReconcile}
+              {invoiceSource && !invoiceModalPreview && <p role="status">{pdfProgress}</p>}
+              {invoiceSource && invoiceModalPreview && <ImportPianoReview key={invoiceImportVersion.current} draft={invoiceModalPreview} reconciliation={invoiceModalReconcile}
                 onInvalid={setInvalidItem} disabled={invoiceImportSave.saving}
                 onChange={next => {
                   setInvoiceModalPreview(next);
@@ -5731,8 +5767,8 @@ export default function SalesContractManagement({
                   {reconciliationContractNo && <ChevronLeft size={16} />} {reconciliationContractNo ? "Quay lại" : "Đóng"}
                 </button>
 
-                {invoiceSource && <button type="button" className="sbm-btn sc-btn-primary"
-                  disabled={invalidItem || invoiceImportSave.saving || Boolean(importingContractId)} onClick={handleSaveInvoiceFromModal}>
+                {invoiceSource && invoiceModalPreview && <button type="button" className="sbm-btn sc-btn-primary"
+                  disabled={invalidItem || Boolean(importReviewIssue(invoiceModalPreview)) || invoiceImportSave.saving || Boolean(importingContractId)} onClick={handleSaveInvoiceFromModal}>
                   <Check size={16} /> Lưu Commercial Invoice
                 </button>}
                 {!invoiceSource && isActiveInvoice(invoiceModalPreview) && (invoiceModalContract.status === "PendingConfirmation_Discrepancy" ||

@@ -1,3 +1,4 @@
+import { importReviewIssue } from "../../services/pdfImportReview.js";
 import ImportPianoReview from "./ImportPianoReview.jsx";
 import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
 import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
@@ -597,6 +598,7 @@ export function InvoiceManagement({
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
   const invoiceImportVersion = useRef(0);
+  const [pdfProgress, setPdfProgress] = useState("");
   const [sourcePdf, setSourcePdf] = useState(null);
   const eligibleContracts = contracts.filter((contract) => isInvoiceImportAllowed(contract.status));
 
@@ -1002,7 +1004,11 @@ export function InvoiceManagement({
       let parsed;
       const lowerName = file.name.toLowerCase();
       if (lowerName.endsWith(".pdf") || file.type === "application/pdf") {
-        parsed = await invoiceService.parsePdf(file);
+        parsed = await invoiceService.parsePdf(file, (page, count) => {
+          if (version !== invoiceImportVersion.current) return false;
+          setSourcePdf(file);
+          setPdfProgress(`Đang đọc trang ${page}/${count}`);
+        });
       } else if (lowerName.endsWith(".csv") || lowerName.endsWith(".txt")) {
         const text = await file.text();
         parsed = invoiceService.parseCsv(text, file.name);
@@ -2294,6 +2300,7 @@ export function InvoiceManagement({
             </div>
 
             <ImportPdfPanel file={sourcePdf} bodyClassName="inv-modal-body">
+              {sourcePdf && !importPreview && <div><ImportPdfToggle /> {importLoading && pdfProgress}</div>}
               {/* Target Contract Selector */}
               <div
                 className="inv-import-target"
@@ -2475,6 +2482,7 @@ export function InvoiceManagement({
                     </div>
                   </div>
 
+                  {!importPreview.pdfReview && importReviewIssue(importPreview) && <p role="status">{importReviewIssue(importPreview)}</p>}
                   <ImportPianoReview draft={importPreview} reconciliation={importReconciliation}
                     onInvalid={setInvalidItem} disabled={invoiceImportSave.saving}
                     onChange={next => {
@@ -2511,7 +2519,7 @@ export function InvoiceManagement({
                 type="button"
                 className="sbm-btn sc-btn-primary"
                 style={{ background: "#7c3aed", borderColor: "#7c3aed" }}
-                disabled={!importPreview || invalidItem || invoiceImportSave.saving}
+                disabled={!importPreview || invalidItem || Boolean(importReviewIssue(importPreview)) || invoiceImportSave.saving}
                 onClick={handleSaveImportedInvoice}
               >
                 <Check size={16} /> Lưu Commercial Invoice &amp; Xác Nhận Đối Chiếu

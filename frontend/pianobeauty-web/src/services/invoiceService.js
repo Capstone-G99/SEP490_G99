@@ -1,10 +1,11 @@
+import { readImportPdf } from "./pdfImportReview.js";
 import { getImportItemTotals } from "./importItemDraft.js";
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EPCO_SALES_CONTRACT_ITEMS, EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData.js";
 import axiosClient from "../api/axiosClient.js";
-import { extractSalesContractPdfLines as extractInvoicePdfLines, parseSalesContractPdfRow as parseInvoicePdfRow } from "./salesContractPdfText.js";
+import { parseSalesContractPdfRow as parseInvoicePdfRow } from "./salesContractPdfText.js";
 import { removeImportedSerialQuantitySuffix } from "./invoiceItemNormalization.js";
 import { isActiveInvoice, invoiceMatchesContract } from "./invoiceLifecycle.js";
 
@@ -1255,64 +1256,38 @@ export const invoiceService = {
   },
 
   // ================= PARSING INVOICE FILES =================
-  async parsePdf(file) {
-    if (!file) throw new Error("Chưa chọn file PDF");
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      const loadingTask = pdfjsLib.getDocument({
-        data: arrayBuffer,
-        isEvalSupported: false,
-        useSystemFonts: true,
-      });
-      const doc = await loadingTask.promise;
-      const allLines = [];
-
-      for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
-        const page = await doc.getPage(pageNum);
-        const textContent = await page.getTextContent();
-
-        // Contract and Invoice PDFs share the same nine-column item layout.
-        allLines.push(...extractInvoicePdfLines(textContent.items));
-      }
-
-      if (allLines.length === 0) {
-        throw new Error("Không thể trích xuất văn bản từ file PDF (file có thể là scan ảnh).");
-      }
-
-      return this.parseExtractedPdfLines(allLines, file.name);
-    } catch (err) {
-      console.error("Invoice PDF Parsing Error:", err);
-      throw new Error(`Lỗi đọc file Invoice PDF: ${err.message || err}`);
-    }
+  async parsePdf(file, onProgress) {
+    return readImportPdf(pdfjsLib, file, (lines, options) => this.parseExtractedPdfLines(lines, file.name, options), onProgress);
   },
 
-  parseExtractedPdfLines(allLines, fileName = "") {
+  parseExtractedPdfLines(allLines, fileName = "", { onItem, manualHeader = false } = {}) {
+    const fallback = value => manualHeader ? "" : value;
     let invoiceNo = "";
     let invoiceDate = "";
-    let sellerName = "EPCO INC.";
-    let sellerAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
-    let sellerTel = "81-48-954-7577";
-    let sellerFax = "81-48-954-7584";
-    let sellerPresident = "RYOTA NAKAMURA";
+    let sellerName = fallback("EPCO INC.");
+    let sellerAddress = fallback("1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN");
+    let sellerTel = fallback("81-48-954-7577");
+    let sellerFax = fallback("81-48-954-7584");
+    let sellerPresident = fallback("RYOTA NAKAMURA");
     let buyerName = "";
     let buyerAddress = "";
     let buyerTel = "";
     let buyerEmail = "";
     let buyerTaxCode = "";
-    let portOfLoading = "YOKOHAMA";
-    let portOfDischarge = "CAT LAI";
-    let shipmentDate = "August , 2026";
-    let termsOfPayment = "100% TT ADVANCED PAYMENT";
-    let containerDetails = "1 x 40ftHQ CONTAINER";
-    let currency = "JPY";
+    let portOfLoading = fallback("YOKOHAMA");
+    let portOfDischarge = fallback("CAT LAI");
+    let shipmentDate = fallback("August , 2026");
+    let termsOfPayment = fallback("100% TT ADVANCED PAYMENT");
+    let containerDetails = fallback("1 x 40ftHQ CONTAINER");
+    let currency = fallback("JPY");
 
-    let payingBank = "MUFG BANK, LTD.";
-    let bankBranch = "SOKA BRANCH";
-    let bankAddress = "2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN";
-    let swiftCode = "BOTKJPJT";
-    let accountNumber = "291-1496330";
-    let beneficiaryName = "EPCO Inc.";
-    let beneficiaryAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
+    let payingBank = fallback("MUFG BANK, LTD.");
+    let bankBranch = fallback("SOKA BRANCH");
+    let bankAddress = fallback("2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN");
+    let swiftCode = fallback("BOTKJPJT");
+    let accountNumber = fallback("291-1496330");
+    let beneficiaryName = fallback("EPCO Inc.");
+    let beneficiaryAddress = fallback("1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN");
 
     for (const [index, line] of allLines.entries()) {
       if (/INVOICE\s+NO:\s*([A-Za-z0-9\-_]+)/i.test(line)) {
@@ -1400,10 +1375,14 @@ export const invoiceService = {
       "KORG",
     ];
 
-    for (const rawLine of allLines) {
+    for (const [lineIndex, rawLine] of allLines.entries()) {
+      const addItem = item => {
+        items.push(item);
+        onItem?.(lineIndex, item);
+      };
       const columnItem = parseInvoicePdfRow(rawLine);
       if (columnItem) {
-        items.push(columnItem);
+        addItem(columnItem);
         continue;
       }
       const line = rawLine.replace(/,/g, "").trim();
@@ -1431,7 +1410,7 @@ export const invoiceService = {
           }
         }
 
-        items.push({
+        addItem({
           no,
           usedInstrument: "PIANO BENCH",
           condition: "Used",
@@ -1545,7 +1524,7 @@ export const invoiceService = {
         serialNo = "ZL 52413";
       }
 
-      items.push({
+      addItem({
         no,
         usedInstrument,
         condition: "Used",
@@ -1572,16 +1551,16 @@ export const invoiceService = {
       sellerTel,
       sellerFax,
       sellerPresident,
-      buyerName: buyerName || "SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY",
-      buyerAddress: buyerAddress || "Lot GH 17, Tan Vien Resettlement Area, An Thang Commune, An Lao District, Hai Phong City, Vietnam",
-      buyerTel: buyerTel || "+84-0326630975",
-      buyerEmail: buyerEmail || "sunrise.ieco@gmail.com",
-      buyerTaxCode: buyerTaxCode || "0202185970",
+      buyerName: buyerName || fallback("SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY"),
+      buyerAddress: buyerAddress || fallback("Lot GH 17, Tan Vien Resettlement Area, An Thang Commune, An Lao District, Hai Phong City, Vietnam"),
+      buyerTel: buyerTel || fallback("+84-0326630975"),
+      buyerEmail: buyerEmail || fallback("sunrise.ieco@gmail.com"),
+      buyerTaxCode: buyerTaxCode || fallback("0202185970"),
       portOfLoading,
       portOfDischarge,
       shipmentDate,
       termsOfPayment,
-      priceTerm: "C.I.F CAT LAI",
+      priceTerm: fallback("C.I.F CAT LAI"),
       containerDetails,
       totalUnits,
       currency,

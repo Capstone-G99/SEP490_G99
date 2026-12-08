@@ -1,0 +1,85 @@
+# Nhập Sales Contract và Commercial Invoice từ PDF scan
+
+**Trạng thái: Đặc tả cho triển khai.** Áp dụng cho nhập Sales Contract, nhập Commercial Invoice trực tiếp và nhập Invoice từ Contract. Mục tiêu là nhân viên phát hiện được trang hoặc dòng bị bỏ sót, sửa đúng thông tin đàn và đối chiếu trước khi lưu. Tệp gốc chỉ tồn tại trong phiên import trên trình duyệt.
+
+## Điểm bắt đầu
+
+Hai hàm `parsePdf(file)` hiện đọc lớp chữ bằng PDF.js, gộp các dòng của mọi trang rồi mới phân tích chứng từ. Cả hai báo lỗi khi toàn bộ file không có chữ. Contract báo lỗi nếu không tìm được dòng hàng. Invoice có thể trả về danh sách rỗng và tổng bằng 0 khi chỉ đọc được tiêu đề. File gốc hiện được gắn vào panel sau khi parse thành công. Đặc tả này thay đổi bước đọc và rà soát trước khi lưu.
+
+## Luồng người dùng
+
+1. Người dùng chọn file theo quy tắc tên file, định dạng và liên kết hợp đồng hiện hành. Khi PDF mở được, panel cho **Mở PDF gốc** ngay cả khi chưa trích được dòng nào. PDF hỏng hoặc cần mật khẩu có thông báo riêng và cho chọn lại file.
+2. Hệ thống đánh giá **từng trang**. Trang có bảng và lớp chữ đọc được tiếp tục dùng bộ tách cột hiện tại. Trang có ảnh nhưng không đọc được bảng, trang chỉ đọc được tiêu đề bảng, hoặc trang có dấu hiệu mất dòng được đưa vào danh sách cần rà soát. Áp dụng cả với scan đã có lớp OCR ẩn. Sự hiện diện của số trang, tên nhà cung cấp hay một dòng hàng hợp lệ chưa đủ kết luận toàn bộ chứng từ đã đọc xong.
+3. Panel hiển thị tiến độ và số trang cụ thể, ví dụ **“Đã đọc trang 1 và 3. Trang 2 cần kiểm tra.”** Với trang chưa xác định, người dùng mở bản gốc, chọn **Nhận dạng trang**, **Nhập dòng thủ công** hoặc **Trang không có hàng**. Lựa chọn cuối dùng cho trang chữ ký, điều khoản hoặc trang trắng sau khi đã xem. Một trang có cả chữ và bảng ảnh cũng đi được qua luồng này.
+4. Sau OCR, bên trái hiển thị bảng **Thông tin trích xuất · Chọn ô để sửa**; bên phải hiển thị đúng file gốc. Từng dòng cho biết trang nguồn. Các ô đọc mờ, thiếu, mâu thuẫn hoặc khó phân biệt được đánh dấu **Cần kiểm tra**. Người dùng được sửa cả ô hệ thống đánh giá là khớp; Enter áp dụng, Esc hủy lần sửa. Đóng/mở PDF giữ bản nháp.
+5. Người dùng thêm dòng bị bỏ sót trên đúng trang, bỏ dòng OCR đọc trùng và xác nhận đã rà soát trang. Khi sửa số lượng hoặc giá, tính lại tổng. Khi sửa Invoice, chạy lại đối chiếu với Contract đã chọn. Giá trị tham chiếu từ Contract chỉ dùng để so sánh. Ví dụ, OCR đọc serial `0O172` còn Contract ghi `00172`; hiển thị cả hai để người dùng kiểm tra ký tự trên PDF.
+6. **Lưu** gửi bản nháp đã rà soát qua luồng nghiệp vụ hiện hành. Lỗi lưu giữ bản nháp để thử lại. Hủy phiên hoặc thay file giải phóng tài nguyên của file cũ. Tải lại trang yêu cầu chọn lại file.
+
+## Dữ liệu và điều kiện lưu
+
+### Thông tin đầu chứng từ từ ảnh
+
+Khi OCR trang 1, đọc thêm ngày chứng từ, bên bán, bên mua và tiền tệ từ vùng đầu trang cùng tiêu đề cột giá. Kết quả được điền vào các ô còn trống trong khu vực rà soát PDF theo trang. Ngày hợp lệ chuyển sang dạng ngày của biểu mẫu. Thiếu chữ hoặc tiền tệ xung đột thì giữ ô trống để người dùng nhập. Phân biệt ngày chứng từ và ngày giao hàng bằng nhãn trên ảnh.
+
+Các trường vẫn sửa được sau OCR. Khi nhận dạng lại, giữ dữ liệu đã sửa tay, kể cả khi người dùng chủ động xóa giá trị. Các ô đã có dữ liệu từ lớp chữ được bảo toàn. Kết quả OCR và phần chữ dùng đối chiếu chỉ nằm trong metadata của phiên nhập. Contract và Invoice dùng chung bộ nhận dạng, với ngày được đưa vào trường tương ứng của từng loại chứng từ.
+
+| Đối tượng trong phiên | Thông tin và quy tắc |
+|---|---|
+| Trang | Giữ số trang gốc từ 1, kết quả đọc lớp chữ, trạng thái đang đọc / cần kiểm tra / đã rà soát / đã xác nhận không có hàng. Phân biệt trang chưa xử lý với trang đã xem và không có sản phẩm. |
+| Dòng và ô | Mỗi dòng có định danh ổn định trong phiên, trang nguồn và phương thức đọc (lớp chữ, OCR hoặc nhập tay). Giữ giá trị nhận dạng và giá trị người dùng đã sửa riêng khi cần đối chiếu. Các từ OCR có tọa độ để gán đúng cột; ô trống giữa hàng vẫn giữ vị trí. |
+| Serial, số lượng, giá | Serial là chuỗi và giữ số 0 đầu. Số lượng phải là số nguyên dương. Đơn giá phải là số không âm; giá 0 in rõ trên chứng từ là hợp lệ. Giá trị chưa đọc được phải phân biệt với 0. Khi dùng kết quả OCR, không suy ra serial, số lượng hay đơn giá từ dữ liệu mẫu hoặc từ Contract. |
+| Tổng ghi trên PDF | Nếu đọc được tổng in trên chứng từ, so với tổng tính từ các dòng theo cùng đơn vị, loại hàng và tiền tệ. Nếu lệch, hiển thị hai giá trị và yêu cầu rà lại. Thiếu tổng in sẵn không cản việc rà soát thủ công. Sai lệch Invoice so với Contract vẫn được xử lý theo nghiệp vụ đối chiếu hiện hành. |
+| Cho phép lưu | Có ít nhất một dòng hàng hợp lệ, không còn trang hàng hóa chưa xử lý, lỗi số lượng/giá hoặc ô bắt buộc đang chờ kiểm tra. Trang OCR cần người dùng xác nhận đã đối chiếu với bản gốc. Mỗi lý do chặn lưu phải chỉ được trang, dòng hoặc ô cần xử lý. Tiếp tục áp dụng validation nghiệp vụ riêng của từng loại chứng từ. |
+
+## Ranh giới kỹ thuật
+
+- Dùng chung bước đọc trang trước hai bộ phân tích Contract và Invoice. Giữ số trang đến khi tạo bản nháp. Một trang lỗi không làm mất các trang đã đọc tốt. Nếu không đủ bằng chứng để phân loại, đưa trang vào danh sách rà soát.
+- Với trang cần OCR, dùng PDF.js render ra canvas, nhận dạng bằng Tesseract.js trong Web Worker và lấy kết quả theo từ kèm tọa độ. Chuẩn hóa tỷ lệ, chiều trục Y và góc xoay trước khi ghép từ vào chín cột hiện hành. Cần nhận được cả tiêu đề cột có nhiều từ. Không ghép chữ của toàn trang thành một chuỗi rồi đoán vị trí các trường.
+- Chỉ tải bộ OCR khi cần. Xử lý từng trang, hiển thị tiến độ, cho hủy và thử lại trang lỗi. Khi chạy lại OCR, giữ các sửa đổi thủ công và tránh thêm lại một dòng hai lần. Kết quả trả về muộn của phiên cũ không được ghi vào file mới.
+- PDF, ảnh trang và văn bản OCR thô ở trong bộ nhớ của trình duyệt. Không gửi chúng đến API, dịch vụ OCR bên ngoài hoặc ghi vào storage. Worker và dữ liệu ngôn ngữ có thể được phục vụ như tài nguyên tĩnh của ứng dụng. Giải phóng canvas, worker và blob URL khi kết thúc. Khi lưu chỉ gửi dữ liệu nghiệp vụ qua [hợp đồng API hiện hành](api-contracts.md#invoice-receiving-workflow).
+
+## Kế hoạch triển khai
+
+Ba màn nhập dùng chung panel rà soát. Người dùng có thể nhận dạng trang đang chọn hoặc toàn bộ các trang còn cần kiểm tra. OCR mở PDF bên cạnh bảng chỉnh sửa và cập nhật bản nháp sau từng trang. Hủy giữa chừng giữ các trang đã xong. Nhận dạng lại giữ các dòng đã sửa hoặc nhập tay và ghi nhớ dòng đã bỏ trong phiên. Sau OCR, người dùng xác nhận từng trang trước khi lưu. Invoice tính lại đối chiếu với Contract sau mỗi lần cập nhật.
+
+| Giai đoạn | Vị trí chính, tính từ frontend/pianobeauty-web/src | Kết quả bàn giao |
+|---|---|---|
+| 1. Đọc theo trang và rà thủ công | `services/salesContractService.js`, `services/invoiceService.js`, `services/salesContractPdfText.js`; hai màn import trong `components/admin` | Tách kết quả theo trang, mở được bản gốc khi parser không đọc được bảng, thêm/bỏ dòng thủ công và chặn lưu rỗng. Giai đoạn này dùng được khi chưa cài OCR. |
+| 2. Thử nghiệm OCR cục bộ | Bộ đọc trang dùng chung, worker OCR và bộ tách cột | Đo trên Contract và Invoice đã có đáp án thủ công. Ghi số dòng thiếu/thừa, tỷ lệ serial khớp chính xác, số ô sai số lượng/giá và thời gian mỗi trang trên máy thử. Dùng kết quả để chọn độ phân giải render, ngôn ngữ và ngưỡng cảnh báo; chưa ấn định ngưỡng khi chưa có số đo. |
+| 3. Hoàn thiện ba đường nhập | `components/admin/SalesContractManagement.jsx`, `InvoiceManagement.jsx`, `ImportPdfPanel.jsx`, `ImportPianoReview.jsx`, `services/importItemDraft.js` | Kết nối trạng thái trang, thao tác OCR/thử lại, xác nhận rà soát và điều kiện lưu; kiểm tra bảng chỉnh sửa còn nhìn thấy và thao tác được khi mở PDF. |
+
+## Kết quả thử nghiệm giai đoạn 2
+
+Chạy frontend ở chế độ dev và mở `/scripts/ocr-benchmark.html`. Chọn **Chạy bộ mẫu Contract và Invoice** để lặp lại phép đo, hoặc chọn PDF và số trang để thử chứng từ tại máy. Trang thử nghiệm hiển thị kết quả trong bộ nhớ. Worker, WASM và dữ liệu tiếng Anh đều tải từ cùng máy chủ với frontend.
+
+Phép đo dùng Chrome headless trên máy phát triển, gồm bốn PDF chỉ có ảnh với đáp án định trước. Hai mẫu kiểm tra năm dòng với serial có số 0 đầu, năm trống và giá 0. Hai mẫu còn lại dựng lại tiêu đề và ba dòng đầu của mỗi chứng từ EP-261003 từ tọa độ trong bộ fixture. Chưa đo trên giấy scan thực tế bị nghiêng, nhòe hoặc nén mạnh.
+
+| Mẫu | Số dòng chuẩn | Dòng thiếu / thừa ở 216 DPI | Serial đúng | Ô sai số lượng / giá | Giây mỗi trang ở 144 / 216 / 300 DPI |
+|---|---:|---|---|---|---|
+| Sales Contract | 2 | 0 / 0 | 2/2 | 0 / 0 | 1,28 / 1,08 / 1,35 |
+| Commercial Invoice | 3 | 0 / 0 | 2/3 | 0 / 0 | 1,25 / 1,22 / 1,48 |
+| Contract EP-261003 | 3 | 0 / 0 | 3/3 | 0 / 0 | 2,23 / 2,54 / 2,67 |
+| Invoice EP-261003 | 3 | 0 / 0 | 3/3 | 0 / 0 | 2,08 / 1,36 / 2,49 |
+
+Ba độ phân giải cho cùng số dòng và số ô đúng. Chọn mặc định 216 DPI vì có tổng thời gian thấp nhất trong lượt đo này. Chọn mô hình tiếng Anh theo ngôn ngữ tiêu đề và bảng của bộ mẫu. Đọc theo khối trước, khi chưa tìm thấy dòng thì đọc lại tiêu đề ở chế độ chữ thưa và ghép với phần thân ở cùng góc xoay. Bảng lưu chữ gốc và điểm tin cậy từng ô. Serial `0O172` bị đọc thành `00172` với điểm 95/100 ở 216 DPI. Mọi serial, số lượng và giá OCR được đánh dấu để đối chiếu; chưa dùng ngưỡng điểm để tự động chấp nhận ô.
+
+### Đối chiếu bổ sung trên Sales Contract 200007
+
+Trang thử nghiệm có hai chế độ: chọn một trang hoặc **Nhận dạng toàn bộ PDF**. Chế độ toàn bộ mở tài liệu một lần và xử lý tuần tự với cùng worker OCR. Kết quả chứa tổng số dòng, danh sách trang cần rà soát và các dòng theo từng trang nguồn. Trang không đọc được bảng có cảnh báo riêng. Các trang sau vẫn được xử lý; số thứ tự dòng được giữ như trên bản gốc.
+
+Ở 216 DPI, đối chiếu 9 cột trên 10 dòng của bảng có khung với bản gốc cho kết quả 90/90 ô khớp. Hai lỗi của lượt đọc cột là model dòng 2 và xuất xứ dòng 3. Đọc riêng từng ô trên ảnh render ở kích thước scan gốc nhận được `CN370GPMB` và `CHN`. Khi hai lượt khác nhau, bản thử chọn lượt đọc riêng nếu điểm đạt ít nhất 80 và cao hơn lượt đọc cột. Ví dụ lượt đọc riêng sai `CN338` có điểm 65 nên hệ thống giữ `CN33B`. Hai cách đọc đều được giữ trong phiên để rà soát. Ngưỡng này dùng để chọn giá trị gợi ý cho model và xuất xứ trên bảng có khung; người dùng vẫn cần đối chiếu với PDF.
+
+## Tiêu chí nghiệm thu
+
+| Ca thử | Kết quả phải quan sát được |
+|---|---|
+| PDF có chữ, gồm bản scan có lớp chữ tốt | Đọc đúng các dòng như trước; không khởi động OCR cho trang đã đọc tốt. |
+| Scan ảnh toàn bộ | Mở được bản gốc, chỉ rõ trang cần đọc, cho chọn OCR hoặc nhập tay. Chưa có dòng hợp lệ thì nút Lưu bị chặn và có lý do. |
+| Trang 1 và 3 có chữ, trang 2 là bảng ảnh | Trang 2 xuất hiện trong danh sách rà soát; sau xử lý, mỗi dòng xuất hiện một lần đúng thứ tự trang. |
+| Trang có tiêu đề dạng chữ nhưng thân bảng dạng ảnh | Không cho lưu Invoice rỗng hoặc âm thầm hoàn tất khi mới đọc được một phần bảng. |
+| Trang chữ ký hoặc điều khoản | Người dùng xác nhận không có hàng rồi tiếp tục với các trang còn lại; không tạo dòng hàng giả. |
+| Scan mờ hoặc xoay, thiếu năm, serial có số 0 đầu, đơn giá 0 | Ô nghi ngờ được chỉ ra; cột trống không làm lệch serial, số lượng hay giá. Sửa ô trong panel giữ PDF mở; lưu rồi mở lại thấy giá trị đã xác nhận. |
+| OCR thiếu hoặc lặp dòng | Thêm/bỏ dòng cập nhật tổng và đối chiếu; OCR lại trang không nhân đôi dòng hoặc ghi đè phần đã sửa. |
+| Đổi PDF A sang B khi OCR đang chạy; thử lại sau lỗi | Kết quả của A không xuất hiện trong B. Thử lại một trang giữ các trang khác và bản nháp. |
+| PDF hỏng hoặc cần mật khẩu | Thông báo đúng nguyên nhân khi xác định được, cho chọn file khác và không khởi chạy OCR như với scan ảnh. |
+| Kiểm tra Network và storage trên ba đường nhập | Mở, sửa, nhận dạng và hủy không gửi nội dung file ra ngoài và không ghi chứng từ. Chỉ nút Lưu mới gửi dữ liệu nghiệp vụ; lỗi lưu cho thử lại theo luồng hiện hành. |
