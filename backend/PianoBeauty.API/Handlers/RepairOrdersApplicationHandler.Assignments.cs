@@ -9,14 +9,12 @@ using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 
-namespace PianoBeauty.API.Controllers;
+using PianoBeauty.API.Controllers;
 
-public sealed partial class RepairOrdersController
+namespace PianoBeauty.API.Handlers;
+
+public sealed partial class RepairOrdersApplicationHandler
 {
-    public sealed record AssignmentInput(List<long> InstrumentIds, long TechnicianId, DateTimeOffset Deadline, string? Notes);
-    public sealed record OverdueInput(string Reason);
-    public sealed record ResolveOverdueInput(string Action, DateTimeOffset? Deadline, long? TechnicianId);
-
     [HttpGet("assignments/{id:long}/history")]
     [Authorize(Roles = "BUSINESS_OWNER,OWNER,ADMIN")]
     public async Task<IActionResult> GetAssignmentHistory(long id, [FromServices] PianoBeautyDbContext db, CancellationToken ct)
@@ -28,7 +26,7 @@ public sealed partial class RepairOrdersController
     [HttpPost("assignments")]
     [Authorize(Roles = "BUSINESS_OWNER,OWNER")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
-    public async Task<IActionResult> CreateAssignment(AssignmentInput input, [FromServices] PianoBeautyDbContext db, CancellationToken ct)
+    public async Task<IActionResult> CreateAssignment(RepairOrdersController.AssignmentInput input, [FromServices] PianoBeautyDbContext db, CancellationToken ct)
     {
         if (_actor.UserId is null) return Unauthorized();
         if (input.InstrumentIds is not { Count: > 0 } || input.InstrumentIds.Any(id => id <= 0)
@@ -80,7 +78,7 @@ public sealed partial class RepairOrdersController
     [HttpPost("assignments/{id:long}/overdue-request")]
     [Authorize(Roles = "REPAIR_TECHNICIAN")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
-    public async Task<IActionResult> RequestOverdue(long id, OverdueInput input, [FromServices] PianoBeautyDbContext db, CancellationToken ct)
+    public async Task<IActionResult> RequestOverdue(long id, RepairOrdersController.OverdueInput input, [FromServices] PianoBeautyDbContext db, CancellationToken ct)
     {
         if (_actor.UserId is not long actorId) return Unauthorized();
         var reason = input.Reason?.Trim();
@@ -108,7 +106,7 @@ public sealed partial class RepairOrdersController
     [HttpPost("assignments/{id:long}/overdue-resolution")]
     [Authorize(Roles = "BUSINESS_OWNER,OWNER")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
-    public async Task<IActionResult> ResolveOverdue(long id, ResolveOverdueInput input, [FromServices] PianoBeautyDbContext db, CancellationToken ct)
+    public async Task<IActionResult> ResolveOverdue(long id, RepairOrdersController.ResolveOverdueInput input, [FromServices] PianoBeautyDbContext db, CancellationToken ct)
     {
         if (_actor.UserId is not long actorId) return Unauthorized();
         if (input.Action is not ("extend" or "cancel" or "reassign" or "unassign"))

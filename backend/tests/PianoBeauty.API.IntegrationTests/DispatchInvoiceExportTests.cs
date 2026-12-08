@@ -44,7 +44,7 @@ public partial class BusinessOperationsTests
             TaxRate = decimal.Parse(taxRate, CultureInfo.InvariantCulture), DiscountRate = 5,
         });
         await Save(db);
-        var controller = As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF");
+        var controller = As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
         (await controller.ExportInvoice(id, default)).Should().BeOfType<ConflictObjectResult>();
 
         dispatch.Status = "Delivering";
@@ -136,7 +136,7 @@ public partial class BusinessOperationsTests
         });
         await Save(db);
 
-        var result = (await As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER")
+        var result = (await As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER")
             .ExportInvoice(id, default)).Should().BeOfType<FileContentResult>().Subject;
         using var archive = new ZipArchive(new MemoryStream(result.FileContents));
         var invoice = ReadWorkbookXml(archive, "xl/worksheets/sheet1.xml");
@@ -158,7 +158,7 @@ public partial class BusinessOperationsTests
             RecipientName = "Khách", RecipientAddress = "Địa chỉ",
         });
         await Save(db);
-        (await As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER").ExportInvoice(id, default))
+        (await As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER").ExportInvoice(id, default))
             .Should().BeOfType<UnprocessableEntityObjectResult>();
     }
 

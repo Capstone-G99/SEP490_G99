@@ -6,21 +6,19 @@ using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Services;
 using PianoBeauty.Domain.Entities;
 
-namespace PianoBeauty.API.Controllers;
+using PianoBeauty.API.Controllers;
 
-public partial class DispatchOrdersController
+namespace PianoBeauty.API.Handlers;
+
+public partial class DispatchOrdersApplicationHandler
 {
-    public record WarrantyRequestInput(int Revision, long InstrumentId, long TechnicianId, string IssueDescription, IReadOnlyList<long>? InstrumentIds = null);
-    public record WarrantyPartInput(long SparePartId, int Quantity);
-    public record WarrantyReportInput(int Revision, string Result, IReadOnlyList<WarrantyPartInput>? Parts);
-
     private static JsonObject WarrantyData(DispatchOrder dispatch) =>
         DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "WARRANTY")
         ?? new JsonObject { ["requests"] = new JsonArray() };
 
     [HttpPost("{id:long}/warranty")]
     [Authorize(Roles = "SALE_STAFF,SALE")]
-    public async Task<IActionResult> CreateWarranty(long id, WarrantyRequestInput input, CancellationToken ct)
+    public async Task<IActionResult> CreateWarranty(long id, DispatchOrdersController.WarrantyRequestInput input, CancellationToken ct)
     {
         if (actor.UserId is null) return Unauthorized();
         if (string.IsNullOrWhiteSpace(input.IssueDescription) || input.IssueDescription.Length > 2000
@@ -72,7 +70,7 @@ public partial class DispatchOrdersController
 
     [HttpPost("{id:long}/warranty/{requestId}/report")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
-    public async Task<IActionResult> ReportWarranty(long id, string requestId, WarrantyReportInput input, CancellationToken ct)
+    public async Task<IActionResult> ReportWarranty(long id, string requestId, DispatchOrdersController.WarrantyReportInput input, CancellationToken ct)
     {
         if (actor.UserId is null) return Unauthorized();
         if (input.Result is not ("Repaired" or "Unrepairable")) return BadRequest("Chọn kết quả sửa được hoặc không sửa được.");

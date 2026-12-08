@@ -34,7 +34,7 @@ public partial class BusinessOperationsTests
         string? payment = null, decimal? deposit = null, long? location = null, string role = "BUSINESS_OWNER")
     {
         var current = await db.DispatchOrders.AsNoTracking().SingleAsync(d => d.DispatchOrderId == id);
-        return await As(new DispatchOrdersController(db, new Actor(1)), role)
+        return await As(DispatchControllerFactory.Create(db, new Actor(1)), role)
             .Update(id, new(current.Revision, status, payment, deposit, location), default);
     }
 
@@ -127,7 +127,7 @@ public partial class BusinessOperationsTests
         var liquidation = await db.Instruments.AsNoTracking().SingleAsync(i => i.SerialNumber == "SER-3");
         liquidation.Condition.Should().Be("Unrepairable"); liquidation.Status.Should().Be("Scrapped"); liquidation.LocationId.Should().BeNull();
         (await db.CustomerReturns.CountAsync()).Should().Be(2); (await db.InventoryTransactions.CountAsync()).Should().Be(2);
-        var controller = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
+        var controller = As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
         (await controller.Update(id, new(1, "Returned", "Refunded"), default)).Should().BeOfType<ConflictObjectResult>();
         (await controller.Update(id, new(dispatch.Revision, "Returned", "Refunded"), default)).Should().BeOfType<OkObjectResult>();
         (await db.ReceivingRecords.CountAsync()).Should().Be(1); (await db.CustomerReturns.CountAsync()).Should().Be(2);

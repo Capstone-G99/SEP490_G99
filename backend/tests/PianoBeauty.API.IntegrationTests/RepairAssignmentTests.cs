@@ -22,13 +22,15 @@ public sealed class RepairAssignmentTests : IDisposable
         public bool IsAuthenticated => true;
     }
 
-    private RepairOrdersController Controller(long id, string role) => new(null!, new RepairOrderRepository(db), new Actor(id))
+    private RepairOrdersController Controller(long id, string role)
     {
-        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        var controller = RepairControllerFactory.Create(db, new Actor(id));
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"))
-        } }
-    };
+        } };
+        return controller;
+    }
     private RepairOrdersController Owner => Controller(1, "BUSINESS_OWNER");
     private RepairOrdersController Tech(long id = 7) => Controller(id, "REPAIR_TECHNICIAN");
 
@@ -50,7 +52,7 @@ public sealed class RepairAssignmentTests : IDisposable
 
     private async Task<RepairAssignment> AssignTwo()
     {
-        var response = Assert.IsType<ObjectResult>(await Owner.CreateAssignment(new([1, 2], 7, DateTimeOffset.UtcNow.AddHours(1), "Kiểm tra"), db, default));
+        var response = Assert.IsType<ObjectResult>(await Owner.CreateAssignment(new([1, 2], 7, DateTimeOffset.UtcNow.AddHours(1), "Kiểm tra"), default));
         response.StatusCode.Should().Be(201);
         return await db.Set<RepairAssignment>().Include(a => a.Items).ThenInclude(i => i.RepairOrder).SingleAsync();
     }
@@ -59,14 +61,14 @@ public sealed class RepairAssignmentTests : IDisposable
     public async Task AssignmentIsCreatedForAllInstrumentsOrNone()
     {
         await Seed();
-        Assert.IsType<BadRequestObjectResult>(await Owner.CreateAssignment(new([1, 2], 7, DateTimeOffset.UtcNow.AddHours(-1), null), db, default));
-        Assert.IsType<BadRequestObjectResult>(await Owner.CreateAssignment(new([1, 1], 7, DateTimeOffset.UtcNow.AddHours(1), null), db, default));
+        Assert.IsType<BadRequestObjectResult>(await Owner.CreateAssignment(new([1, 2], 7, DateTimeOffset.UtcNow.AddHours(-1), null), default));
+        Assert.IsType<BadRequestObjectResult>(await Owner.CreateAssignment(new([1, 1], 7, DateTimeOffset.UtcNow.AddHours(1), null), default));
         (await db.RepairOrders.CountAsync()).Should().Be(0);
         var assignment = await AssignTwo();
         var rows = await new RepairOrderRepository(db).GetAllAsync(technicianId: 7);
         rows.Select(order => order.InstrumentId).Should().BeEquivalentTo(new long[] { 1, 2 });
         rows.Select(order => RepairMappings.ToOrderDto(order).Deadline).Should().OnlyContain(deadline => deadline == assignment.Deadline);
-        Assert.IsType<ConflictObjectResult>(await Owner.CreateAssignment(new([1, 3], 7, DateTimeOffset.UtcNow.AddHours(1), null), db, default));
+        Assert.IsType<ConflictObjectResult>(await Owner.CreateAssignment(new([1, 3], 7, DateTimeOffset.UtcNow.AddHours(1), null), default));
         (await db.RepairOrders.CountAsync()).Should().Be(2);
         (await db.Instruments.FindAsync(3L))!.Status.Should().Be("Out-for-repair");
     }
@@ -79,7 +81,7 @@ public sealed class RepairAssignmentTests : IDisposable
     {
         await Seed();
         var assignment = await AssignTwo();
-        Assert.IsType<ConflictObjectResult>(await Tech().RequestOverdue(assignment.RepairAssignmentId, new("Chờ kiểm tra"), db, default));
+        Assert.IsType<ConflictObjectResult>(await Tech().RequestOverdue(assignment.RepairAssignmentId, new("Chờ kiểm tra"), default));
         assignment = await db.Set<RepairAssignment>().Include(a => a.Items).ThenInclude(i => i.RepairOrder).SingleAsync();
         var finished = assignment.Items.Single(i => i.RepairOrder.InstrumentId == 1).RepairOrder;
         var open = assignment.Items.Single(i => i.RepairOrder.InstrumentId == 2).RepairOrder;
@@ -89,14 +91,14 @@ public sealed class RepairAssignmentTests : IDisposable
         assignment.Deadline = DateTime.UtcNow.AddMinutes(-1);
         await db.SaveChangesAsync();
         Assert.IsType<ConflictObjectResult>(await Tech().Update(openId, new() { TechnicianId = 7, Status = "INSPECTING" }, default));
-        Assert.IsType<ForbidResult>(await Tech(8).RequestOverdue(assignmentId, new("Không được giao"), db, default));
-        Assert.IsType<BadRequestObjectResult>(await Tech().RequestOverdue(assignmentId, new(" "), db, default));
-        Assert.IsType<OkObjectResult>(await Tech().RequestOverdue(assignmentId, new("Chờ kiểm tra"), db, default));
-        Assert.IsType<ConflictObjectResult>(await Tech().RequestOverdue(assignmentId, new("Lặp yêu cầu"), db, default));
+        Assert.IsType<ForbidResult>(await Tech(8).RequestOverdue(assignmentId, new("Không được giao"), default));
+        Assert.IsType<BadRequestObjectResult>(await Tech().RequestOverdue(assignmentId, new(" "), default));
+        Assert.IsType<OkObjectResult>(await Tech().RequestOverdue(assignmentId, new("Chờ kiểm tra"), default));
+        Assert.IsType<ConflictObjectResult>(await Tech().RequestOverdue(assignmentId, new("Lặp yêu cầu"), default));
 
         var deadline = DateTimeOffset.UtcNow.AddDays(1);
         Assert.IsType<OkObjectResult>(await Owner.ResolveOverdue(assignmentId,
-            new(action, action == "cancel" ? null : deadline, action == "reassign" ? 8 : null), db, default));
+            new(action, action == "cancel" ? null : deadline, action == "reassign" ? 8 : null), default));
         var items = await db.RepairOrders.AsNoTracking().OrderBy(o => o.InstrumentId).ToListAsync();
         items[0].Status.Should().Be("COMPLETED");
         items[0].TechnicianId.Should().Be(7);
@@ -112,7 +114,7 @@ public sealed class RepairAssignmentTests : IDisposable
         events.Should().HaveCount(2);
         events[0].AfterValue.Should().Be("Chờ kiểm tra");
         events[1].Action.Should().Be(action switch { "extend" => "RepairDeadlineExtended", "reassign" => "RepairDeadlineReassigned", _ => "RepairDeadlineCancelled" });
-        Assert.IsType<ConflictObjectResult>(await Owner.ResolveOverdue(assignmentId, new(action, deadline, 8), db, default));
+        Assert.IsType<ConflictObjectResult>(await Owner.ResolveOverdue(assignmentId, new(action, deadline, 8), default));
     }
 
     [Fact]
@@ -123,26 +125,26 @@ public sealed class RepairAssignmentTests : IDisposable
         var id = assignment.RepairAssignmentId;
         var orderId = assignment.Items.First().RepairOrderId;
         var deadline = DateTimeOffset.UtcNow.AddHours(2);
-        Assert.IsType<ConflictObjectResult>(await Owner.ResolveOverdue(id, new("reassign", deadline, 8), db, default));
+        Assert.IsType<ConflictObjectResult>(await Owner.ResolveOverdue(id, new("reassign", deadline, 8), default));
         assignment = await db.Set<RepairAssignment>().Include(a => a.Items).ThenInclude(i => i.RepairOrder).SingleAsync();
         var order = assignment.Items.Single(i => i.RepairOrderId == orderId).RepairOrder;
         order.Status = "IN_PROGRESS";
         order.StartDate = DateTime.UtcNow.AddSeconds(-1);
         assignment.Deadline = DateTime.UtcNow.AddMinutes(-1);
         await db.SaveChangesAsync();
-        Assert.IsType<ConflictObjectResult>(await Owner.ResolveOverdue(id, new("extend", deadline, null), db, default));
-        Assert.IsType<BadRequestObjectResult>(await Owner.ResolveOverdue(id, new("reassign", deadline, 7), db, default));
-        Assert.IsType<BadRequestObjectResult>(await Owner.ResolveOverdue(id, new("reassign", null, 8), db, default));
-        Assert.IsType<OkObjectResult>(await Owner.ResolveOverdue(id, new("reassign", deadline, 8), db, default));
+        Assert.IsType<ConflictObjectResult>(await Owner.ResolveOverdue(id, new("extend", deadline, null), default));
+        Assert.IsType<BadRequestObjectResult>(await Owner.ResolveOverdue(id, new("reassign", deadline, 7), default));
+        Assert.IsType<BadRequestObjectResult>(await Owner.ResolveOverdue(id, new("reassign", null, 8), default));
+        Assert.IsType<OkObjectResult>(await Owner.ResolveOverdue(id, new("reassign", deadline, 8), default));
         Assert.IsType<ForbidResult>(await Tech().GetById(orderId, default));
-        Assert.IsType<ForbidResult>(await Tech().RequestOverdue(id, new("Lý do của KTV cũ"), db, default));
+        Assert.IsType<ForbidResult>(await Tech().RequestOverdue(id, new("Lý do của KTV cũ"), default));
 
         var rows = await new RepairOrderRepository(db).GetAllAsync(technicianId: 8);
         rows.Should().HaveCount(2);
         rows.Single(o => o.RepairOrderId == orderId).Status.Should().Be("IN_PROGRESS");
         rows.Select(o => RepairMappings.ToOrderDto(o).Deadline).Should().OnlyContain(date => date == deadline.UtcDateTime);
 
-        var response = Assert.IsType<OkObjectResult>(await Owner.GetAssignmentHistory(id, db, default));
+        var response = Assert.IsType<OkObjectResult>(await Owner.GetAssignmentHistory(id, default));
         var history = Assert.IsType<RepairHistoryReader.AssignmentResult>(response.Value);
         history.InstrumentCount.Should().Be(2);
         history.Events.Should().ContainSingle(e => e.Action == "Owner phân công đơn sửa chữa");
@@ -169,10 +171,10 @@ public sealed class RepairAssignmentTests : IDisposable
         assignment.Deadline = DateTime.UtcNow.AddMinutes(-1);
         await db.SaveChangesAsync();
 
-        Assert.IsType<OkObjectResult>(await Owner.ResolveOverdue(id, new("unassign", null, null), db, default));
+        Assert.IsType<OkObjectResult>(await Owner.ResolveOverdue(id, new("unassign", null, null), default));
         Assert.IsType<ForbidResult>(await Tech().GetById(openId, default));
-        Assert.IsType<ForbidResult>(await Tech().RequestOverdue(id, new("Xin gia hạn"), db, default));
-        Assert.IsType<ConflictObjectResult>(await Owner.ResolveOverdue(id, new("unassign", null, null), db, default));
+        Assert.IsType<ForbidResult>(await Tech().RequestOverdue(id, new("Xin gia hạn"), default));
+        Assert.IsType<ConflictObjectResult>(await Owner.ResolveOverdue(id, new("unassign", null, null), default));
         var repository = new RepairOrderRepository(db);
         var unassigned = RepairMappings.ToOrderDto((await repository.GetByIdAsync(openId))!);
         unassigned.IsUnassigned.Should().BeTrue();
@@ -182,7 +184,7 @@ public sealed class RepairAssignmentTests : IDisposable
         var oldWork = await repository.GetAllAsync(technicianId: 7);
         oldWork.Should().ContainSingle().Which.RepairOrderId.Should().Be(finished.RepairOrderId);
 
-        Assert.IsType<OkObjectResult>(await Owner.ResolveOverdue(id, new("reassign", DateTimeOffset.UtcNow.AddHours(2), 7), db, default));
+        Assert.IsType<OkObjectResult>(await Owner.ResolveOverdue(id, new("reassign", DateTimeOffset.UtcNow.AddHours(2), 7), default));
         (await repository.GetAllAsync(technicianId: 7)).Should().HaveCount(2);
         var history = await new RepairHistoryReader(db).ReadAssignment(id, default);
         history!.Events.Should().ContainSingle(e => e.Action == "Owner hủy phân công KTV");

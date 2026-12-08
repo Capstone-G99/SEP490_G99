@@ -19,11 +19,11 @@ public partial class BusinessOperationsTests
         db.SpareParts.Add(new SparePart { SparePartId = 22, PartCode = "W-22", PartName = "Dây đàn", Unit = "Cái", StockQuantity = 5 });
         db.SparePartLots.Add(new SparePartLot { SparePartLotId = 22, SparePartId = 22, ContainerName = "Lô", ReceivedQuantity = 5, RemainingQuantity = 5 });
         await Save(db);
-        var sale = As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF");
+        var sale = As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
         (await sale.CreateWarranty(id, new(0, instrument.InstrumentId, 1, "Hỏng dây"), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear(); dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
         var requestId = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "WARRANTY")!["requests"]![0]!["id"]!.ToString();
-        var technician = As(new DispatchOrdersController(db, new Actor(1)), "TECHNICIAN");
+        var technician = As(DispatchControllerFactory.Create(db, new Actor(1)), "TECHNICIAN");
         (await technician.ReportWarranty(id, requestId, new(1, "Repaired", [new(22, 2)]), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear();
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(3);
@@ -43,7 +43,7 @@ public partial class BusinessOperationsTests
         item.Instrument.WarrantyExpirationDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(returned ? 1 : -2));
         if (returned) item.Notes = "[CUSTOMER_RETURN_RECEIVED]";
         await Save(db);
-        (await As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF")
+        (await As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF")
             .CreateWarranty(id, new(0, item.InstrumentId, 1, "Hỏng"), default)).Should().BeOfType<ConflictObjectResult>();
     }
 
@@ -54,11 +54,11 @@ public partial class BusinessOperationsTests
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
         var instrument = dispatch.OutboundOrder.Items.Single().Instrument;
         instrument.WarrantyExpirationDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)); await Save(db);
-        (await As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF")
+        (await As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF")
             .CreateWarranty(id, new(0, instrument.InstrumentId, 1, "Lỗi"), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear(); dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
         var requestId = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "WARRANTY")!["requests"]![0]!["id"]!.ToString();
-        (await As(new DispatchOrdersController(db, new Actor(1)), "TECHNICIAN")
+        (await As(DispatchControllerFactory.Create(db, new Actor(1)), "TECHNICIAN")
             .ReportWarranty(id, requestId, new(1, "Unrepairable", []), default)).Should().BeOfType<OkObjectResult>();
     }
 
@@ -73,13 +73,13 @@ public partial class BusinessOperationsTests
             new SparePart { SparePartId = 31, PartCode = "W-31", PartName = "Phím", Unit = "Cái", StockQuantity = 3 },
             new SparePart { SparePartId = 32, PartCode = "W-32", PartName = "Dây", Unit = "Cái", StockQuantity = 1 });
         await Save(db);
-        (await As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF")
+        (await As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF")
             .CreateWarranty(id, new(0, instrument.InstrumentId, 1, "Lỗi"), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear(); dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
         var requestId = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "WARRANTY")!["requests"]![0]!["id"]!.ToString();
-        (await As(new DispatchOrdersController(db, new Actor(2)), "TECHNICIAN")
+        (await As(DispatchControllerFactory.Create(db, new Actor(2)), "TECHNICIAN")
             .ReportWarranty(id, requestId, new(1, "Unrepairable", []), default)).Should().BeOfType<ForbidResult>();
-        (await As(new DispatchOrdersController(db, new Actor(1)), "TECHNICIAN")
+        (await As(DispatchControllerFactory.Create(db, new Actor(1)), "TECHNICIAN")
             .ReportWarranty(id, requestId, new(1, "Repaired", [new(31, 1), new(32, 2)]), default)).Should().BeOfType<ConflictObjectResult>();
         db.ChangeTracker.Clear();
         (await db.SpareParts.SingleAsync(p => p.SparePartId == 31)).StockQuantity.Should().Be(3);

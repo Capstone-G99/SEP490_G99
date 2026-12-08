@@ -148,14 +148,14 @@ public partial class BusinessOperationsTests
         (await db.WarehouseLocations.SingleAsync()).LocationType = "INSTRUMENT";
         db.Add(new WarehouseLocation { LocationId = 2, LocationCode = "LIQ-2", Zone = "Thanh Lý", LocationName = "Thanh Lý", LocationType = "INSTRUMENT", IsActive = true });
         await Save(db);
-        var sale = As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF");
+        var sale = As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
         (await sale.Update(id, new(dispatch.Revision, ReturnLocationId: 2, ReceiveIntoLiquidation: true,
             InspectionLocationId: 1, ReturnInspectionTechnicianId: 1), default)).Should().BeOfType<OkObjectResult>();
         if (condition == "New")
         {
             (await UpdateDispatch(db, id, payment: "Refunded", role: "SALE_STAFF")).Should().BeOfType<ConflictObjectResult>();
             var received = await db.DispatchOrders.AsNoTracking().SingleAsync();
-            var technician = As(new DispatchOrdersController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+            var technician = As(DispatchControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
             (await technician.Update(id, new(received.Revision,
                 ReturnInspectionResults: [new(instrumentId, decision, decision == "Resale" ? 1 : 2, "Checked and stored")]), default))
                 .Should().BeOfType<OkObjectResult>();
@@ -181,7 +181,7 @@ public partial class BusinessOperationsTests
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddHours(-1):O}\"}}:DELIVERY_INFO]\n"
             + "[ON_SITE_REPAIR:{\"status\":\"Reported\",\"repairResult\":\"Unrepairable\",\"parts\":[]}:ON_SITE_REPAIR]";
         await Save(db);
-        var owner = As(new DispatchOrdersController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
         (await owner.Update(id, new(dispatch.Revision, Status: "Returned", PaymentStatus: ownerAlreadyRefunded ? "Refunded" : null, ReturnLocationId: 1,
             ReturnCondition: "Unrepairable", OnSiteRepair: "{\"status\":\"Approved\",\"repairResult\":\"Unrepairable\",\"parts\":[]}"), default))
             .Should().BeOfType<OkObjectResult>();
@@ -208,7 +208,7 @@ public partial class BusinessOperationsTests
         var report = $"{{\"status\":\"Approved\",\"staffId\":1,\"instrumentIds\":[{instrumentId}],"
             + $"\"repairResult\":\"Unrepairable\",\"reportNotes\":\"Cannot repair\",\"parts\":[],"
             + $"\"instrumentReports\":[{{\"instrumentId\":{instrumentId},\"repairResult\":\"Unrepairable\",\"reportNotes\":\"Cannot repair\",\"parts\":[]}}]}}";
-        var technician = As(new DispatchOrdersController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var technician = As(DispatchControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
 
         (await technician.Update(id, new(dispatch.Revision, ReturnLocationId: 2, OnSiteRepair: report), default)).Should().BeOfType<OkObjectResult>();
 
@@ -234,7 +234,7 @@ public partial class BusinessOperationsTests
             + $"[ON_SITE_REPAIR:{{\"status\":\"Assigned\",\"staffId\":1,\"instrumentIds\":[{instrumentId}],\"issuedParts\":[]}}:ON_SITE_REPAIR]";
         await Save(db);
         var report = $"{{\"status\":\"Approved\",\"staffId\":1,\"instrumentIds\":[{instrumentId}],\"repairResult\":\"Unrepairable\",\"reportNotes\":\"Cannot repair\",\"parts\":[]}}";
-        var technician = As(new DispatchOrdersController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var technician = As(DispatchControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
 
         (await technician.Update(id, new(dispatch.Revision, OnSiteRepair: report), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear();

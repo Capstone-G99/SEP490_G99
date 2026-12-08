@@ -20,7 +20,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
     private InventoryAuditTasksController Controller(long id, string role)
     {
-        var controller = new InventoryAuditTasksController(new InventoryAuditStore(db), db, new Actor(id));
+        var controller = InventoryAuditControllerFactory.Create(db, new Actor(id));
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
         { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test")) } };
         return controller;

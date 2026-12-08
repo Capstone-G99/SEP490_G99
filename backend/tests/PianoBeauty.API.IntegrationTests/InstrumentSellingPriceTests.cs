@@ -115,7 +115,7 @@ public partial class BusinessOperationsTests
         var owner = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
         await owner.SetPrice(new(1, "Used", 500), default);
         await owner.SetInstrumentPrice(1, new(450), default);
-        var inventory = As(new BusinessInventoryController(db, new Actor(1)), "BUSINESS_OWNER");
+        var inventory = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
         var result = (await inventory.InstrumentGroups(default)).Should().BeOfType<OkObjectResult>().Subject;
         var group = System.Text.Json.JsonSerializer.SerializeToElement(result.Value).EnumerateArray().Single();
         group.GetProperty("SellingPrice").GetDecimal().Should().Be(500);

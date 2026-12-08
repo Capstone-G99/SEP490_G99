@@ -17,6 +17,8 @@ using PianoBeauty.API.Services;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MediatR;
+using PianoBeauty.API.Handlers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -80,6 +82,8 @@ builder.Services.AddScoped<PianoBeauty.API.Services.WarehouseTransferTaskStore>(
 builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditStore>();
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
+builder.Services.AddMediatR(configuration =>
+    configuration.RegisterServicesFromAssemblyContaining<DispatchOrdersApplicationHandler>());
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddHostedService<DispatchOrderAutoCompletionService>();
 
