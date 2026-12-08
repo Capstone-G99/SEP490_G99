@@ -6,6 +6,7 @@ import * as XLSX from "xlsx";
 import { extractSalesContractPdfLines, parseSalesContractPdfRow } from "./salesContractPdfText.js";
 import { removeImportedSerialQuantitySuffix } from "./invoiceItemNormalization.js";
 import { editImportItem, parseItemEdit } from "./importItemDraft.js";
+import { changeImportRow, importReviewIssue, markImportPage, readImportPdf, withoutPdfReview } from "./pdfImportReview.js";
 import { findActiveInvoice, getInvoiceReconciliationKind, invoiceMatchesContract } from "./invoiceLifecycle.js";
 
 // Isolate browser-only PDF worker/HTTP imports while exercising the real service.
@@ -50,6 +51,60 @@ const invoiceFile = {
   arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(invoicePages)),
 };
 const contract = { items: contractItems };
+
+for (const [name, service, fixture] of [
+  ["Invoice", invoiceService, invoicePages], ["Contract", salesContractService, contractPages],
+]) {
+  test(`${name} keeps text rows and requires a decision for an image-only page`, async () => {
+    const file = { name: `${name === "Invoice" ? "Commercial Invoice" : "Sales Contract"} EP-261003.pdf`,
+      arrayBuffer: async () => new TextEncoder().encode(JSON.stringify([fixture[0], [], ...fixture.slice(1)])) };
+    const progress = [];
+    const draft = await service.parsePdf(file, n => { progress.push(n); });
+    assert.equal(progress.length, fixture.length + 1);
+    assert.equal(draft.items.length, contractItems.length);
+    assert.equal(draft.pdfReview.rows.length, draft.items.length);
+    assert.equal(draft.pdfReview.pages[1].status, "pending");
+    assert.match(importReviewIssue(draft), /trang.*2/i);
+    const added = changeImportRow(draft, 2);
+    const ix = added.pdfReview.rows.findIndex(row => row.page === 2);
+    assert.equal(added.items[ix].price, null);
+    assert.match(importReviewIssue(added), /Trang 2, dòng/);
+    let edited = editImportItem(added, ix, "usedInstrument", "DIGITAL PIANO");
+    edited = editImportItem(edited, ix, "quantity", 1);
+    edited = editImportItem(edited, ix, "price", 0);
+    edited = editImportItem(edited, ix, "serialNo", "00102");
+    assert.equal(edited.items[ix].serialNo, "00102");
+    edited = markImportPage(edited, 2, "reviewed");
+    for (const page of edited.pdfReview.pages.filter(page => page.status === "pending")) {
+      const hasItems = edited.pdfReview.rows.some(row => row.page === page.number);
+      edited = markImportPage(edited, page.number, hasItems ? "reviewed" : "empty");
+    }
+    assert.equal(importReviewIssue(edited), "");
+    const removed = changeImportRow(edited, 2, ix);
+    assert.deepEqual(removed.items, draft.items);
+    assert.equal(importReviewIssue(markImportPage(removed, 2, "empty")), "");
+    assert.equal(withoutPdfReview(edited).pdfReview, undefined);
+  });
+  test(`${name} creates a reviewable blank scan draft and blocks empty saves`, async () => {
+    const draft = await service.parsePdf({ ...invoiceFile, arrayBuffer: async () => new TextEncoder().encode("[[]]") });
+    assert.deepEqual(draft.items, []);
+    assert.equal(draft.sellerName, "");
+    assert.equal(draft.bankDetails.accountNumber, "");
+    assert.match(importReviewIssue(markImportPage(draft, 1, "empty")), /ít nhất một dòng/);
+  });
+}
+
+test("damaged and password-protected PDFs are distinguished and the loading task is released", async () => {
+  for (const [name, expected] of [["PasswordException", /mật khẩu/], ["InvalidPDFException", /bị hỏng/]]) {
+    let destroyed = false;
+    const pdf = { getDocument: () => ({
+      promise: Promise.reject(Object.assign(new Error(), { name })),
+      destroy: async () => { destroyed = true; },
+    }) };
+    await assert.rejects(readImportPdf(pdf, invoiceFile, () => {}), expected);
+    assert.ok(destroyed);
+  }
+});
 const legacyItems = contractItems.map((item) => ({
   ...item,
   modelNo: item.serialNo ? `${item.modelNo} ${item.serialNo} ${item.quantity}` : item.modelNo,

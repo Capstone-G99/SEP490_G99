@@ -25,10 +25,12 @@ export function parseItemEdit(field, input) {
 }
 
 export function getImportItemTotals(items) {
-  const totalAmount = items.reduce((sum, it) => sum + Number(it.price || 0) * Number(it.quantity || 1), 0);
+  // Explicit null marks an unread quantity in a PDF draft. Legacy items may omit quantity.
+  const quantity = item => item.quantity === null ? 0 : Number(item.quantity || 1);
+  const totalAmount = items.reduce((sum, it) => sum + Number(it.price || 0) * quantity(it), 0);
   const totalUnits = items.reduce((sum, it) =>
-    /bench|ghế|phụ kiện|accessory/i.test(it.usedInstrument) ? sum : sum + Number(it.quantity || 1), 0);
-  return { totalAmount, totalUnits: totalUnits || items.reduce((sum, it) => sum + Number(it.quantity || 1), 0) };
+    /bench|ghế|phụ kiện|accessory/i.test(it.usedInstrument) ? sum : sum + quantity(it), 0);
+  return { totalAmount, totalUnits: totalUnits || items.reduce((sum, it) => sum + quantity(it), 0) };
 }
 
 export function editImportItem(draft, index, field, value) {

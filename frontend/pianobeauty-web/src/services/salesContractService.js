@@ -1,10 +1,12 @@
+import { stripContainerTotal } from "./containerDescription.js";
+import { readImportPdf } from "./pdfImportReview.js";
 import { getImportItemTotals } from "./importItemDraft.js";
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData.js";
 import axiosClient from "../api/axiosClient.js";
-import { extractSalesContractPdfLines, parseSalesContractPdfRow } from "./salesContractPdfText.js";
+import { parseSalesContractPdfRow } from "./salesContractPdfText.js";
 import { findActiveInvoice, isActiveInvoice, clearContractInvoiceLink } from "./invoiceLifecycle.js";
 
 if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
@@ -38,7 +40,7 @@ export const toHalfWidth = (str) => {
 };
 
 export const cleanContainerName = (val) => {
-  const raw = String(val || "").trim();
+  const raw = stripContainerTotal(val);
   if (!raw) return "40ftHQ CONTAINER";
   // Bỏ phần quy cách số lượng container ở đầu: "1 x ", "1X ", "\d+ x "
   let cleaned = raw.replace(/^\s*\d+\s*[xX*]\s*/, "");
@@ -304,8 +306,8 @@ export const salesContractService = {
             originalTotalAmount: originalAmount,
             originalTotalUnits: originalUnits,
             currency: c.currency || "JPY",
-            containerDetails: c.containerInfo || "Container 1",
-            containerName: c.containerInfo || "Container 1",
+            containerDetails: stripContainerTotal(c.containerInfo) || "Container 1",
+            containerName: stripContainerTotal(c.containerInfo) || "Container 1",
             status,
             shortageNotes: c.shortageNotes || "",
             bankDetails,
@@ -507,65 +509,39 @@ export const salesContractService = {
   },
 
   // Parse PDF file (.pdf)
-  async parsePdf(file) {
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      const data = new Uint8Array(arrayBuffer);
-      const loadingTask = pdfjsLib.getDocument({
-        data,
-        useWorkerFetch: true,
-        isEvalSupported: false,
-        useSystemFonts: true,
-      });
-      const doc = await loadingTask.promise;
-      const allLines = [];
-
-      for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
-        const page = await doc.getPage(pageNum);
-        const textContent = await page.getTextContent();
-
-        allLines.push(...extractSalesContractPdfLines(textContent.items));
-      }
-
-      if (allLines.length === 0) {
-        throw new Error("Không thể trích xuất văn bản từ file PDF (file có thể là bản scan dạng hình ảnh).");
-      }
-
-      return this.parseExtractedPdfLines(allLines, file.name);
-    } catch (err) {
-      console.error("PDF Parsing Error:", err);
-      throw new Error(`Lỗi đọc file PDF: ${err.message || err}`);
-    }
+  async parsePdf(file, onProgress, session) {
+    return readImportPdf(pdfjsLib, file, (lines, options) => this.parseExtractedPdfLines(lines, file.name, options), onProgress, session);
   },
 
   // Parse extracted PDF text lines into structured Contract object
-  parseExtractedPdfLines(allLines, fileName = "") {
+  parseExtractedPdfLines(allLines, fileName = "", { onItem, manualHeader = false } = {}) {
+    const fallback = value => manualHeader ? "" : value;
     let contractNo = "";
     let contractDate = "";
-    let sellerName = "EPCO INC.";
-    let sellerAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
-    let sellerTel = "81-48-954-7577";
-    let sellerFax = "81-48-954-7584";
-    let sellerPresident = "RYOTA NAKAMURA";
+    let sellerName = fallback("EPCO INC.");
+    let sellerAddress = fallback("1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN");
+    let sellerTel = fallback("81-48-954-7577");
+    let sellerFax = fallback("81-48-954-7584");
+    let sellerPresident = fallback("RYOTA NAKAMURA");
     let buyerName = "";
     let buyerAddress = "";
     let buyerTel = "";
     let buyerEmail = "";
     let buyerTaxCode = "";
-    let portOfLoading = "YOKOHAMA";
-    let portOfDischarge = "CAT LAI";
-    let shipmentDate = "August ,2026";
-    let termsOfPayment = "100 % TT ADVANCED PAYMENT";
-    let containerDetails = "Container 1";
-    let currency = "JPY";
+    let portOfLoading = fallback("YOKOHAMA");
+    let portOfDischarge = fallback("CAT LAI");
+    let shipmentDate = fallback("August ,2026");
+    let termsOfPayment = fallback("100 % TT ADVANCED PAYMENT");
+    let containerDetails = fallback("Container 1");
+    let currency = fallback("JPY");
 
-    let payingBank = "MUFG BANK, LTD.";
-    let bankBranch = "SOKA BRANCH";
-    let bankAddress = "2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN";
-    let swiftCode = "BOTKJPJT";
-    let accountNumber = "291-1496330";
-    let beneficiaryName = "EPCO Inc.";
-    let beneficiaryAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
+    let payingBank = fallback("MUFG BANK, LTD.");
+    let bankBranch = fallback("SOKA BRANCH");
+    let bankAddress = fallback("2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN");
+    let swiftCode = fallback("BOTKJPJT");
+    let accountNumber = fallback("291-1496330");
+    let beneficiaryName = fallback("EPCO Inc.");
+    let beneficiaryAddress = fallback("1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN");
 
     // 1. Scan Metadata
     let inBuyerSection = false;
@@ -617,7 +593,7 @@ export const salesContractService = {
       }
       if (/TOTAL:\s*(.*)/i.test(line) && /CONTAINER/i.test(line)) {
         const m = line.match(/TOTAL:\s*(.*)/i);
-        if (m) containerDetails = cleanContainerName(m[1].trim());
+        if (m) containerDetails = cleanContainerName(stripContainerTotal(m[1]));
       }
       if (/Paying Bank\s+(.*)/i.test(line)) {
         const m = line.match(/Paying Bank\s+(.*)/i);
@@ -653,10 +629,10 @@ export const salesContractService = {
     if (!contractNo) {
       contractNo = validateContractFileName(fileName).contractNo || `SC-${Date.now()}`;
     }
-    if (!buyerName) {
+    if (!buyerName && !manualHeader) {
       buyerName = "SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY";
     }
-    if (!buyerAddress) {
+    if (!buyerAddress && !manualHeader) {
       buyerAddress = "Lot GH 17, Tan Vien Resettlement Area, An Thang Commune, An Lao District, Hai Phong City, Vietnam";
     }
 
@@ -686,10 +662,14 @@ export const salesContractService = {
       "KORG",
     ];
 
-    for (const line of allLines) {
+    for (const [lineIndex, line] of allLines.entries()) {
+      const addItem = item => {
+        items.push(item);
+        onItem?.(lineIndex, item);
+      };
       const columnItem = parseSalesContractPdfRow(line);
       if (columnItem) {
-        items.push(columnItem);
+        addItem(columnItem);
         continue;
       }
       const itemMatch = line.match(/^(\d+)\s+(.*)$/);
@@ -713,7 +693,7 @@ export const salesContractService = {
       if (/PIANO BENCH|BENCH/i.test(rest)) {
         const qtyMatch = rest.match(/(\d+)\s*$/);
         const qty = qtyMatch ? parseInt(qtyMatch[1], 10) : 60;
-        items.push({
+        addItem({
           no,
           usedInstrument: "PIANO BENCH",
           condition: "Used",
@@ -822,7 +802,7 @@ export const salesContractService = {
         serialNo = "ZL 52413";
       }
 
-      items.push({
+      addItem({
         no,
         usedInstrument,
         condition: "Used",
@@ -836,7 +816,7 @@ export const salesContractService = {
       });
     }
 
-    if (items.length === 0) {
+    if (!onItem && items.length === 0) {
       throw new Error("Không tìm thấy dòng sản phẩm trong file PDF. Vui lòng kiểm tra nội dung file.");
     }
     const totalAmount = items.reduce((sum, it) => sum + (it.price * it.quantity), 0);
@@ -845,7 +825,7 @@ export const salesContractService = {
     return {
       contractId: `SC-${Date.now()}`,
       contractNo,
-      contractDate: contractDate || new Date().toISOString().split("T")[0],
+      contractDate: contractDate || fallback(new Date().toISOString().split("T")[0]),
       sellerName,
       sellerAddress,
       sellerTel,
@@ -860,9 +840,9 @@ export const salesContractService = {
       portOfDischarge,
       shipmentDate,
       termsOfPayment,
-      priceTerm: `C.I.F ${portOfDischarge || "CAT LAI"}`,
-      containerName: containerDetails || "Container 1",
-          containerDetails: containerDetails || "Container 1",
+      priceTerm: portOfDischarge ? `C.I.F ${portOfDischarge}` : "",
+      containerName: containerDetails || fallback("Container 1"),
+          containerDetails: containerDetails || fallback("Container 1"),
       totalUnits: totalUnits || items.length,
       currency,
       totalAmount,
@@ -1059,7 +1039,7 @@ export const salesContractService = {
       if (rowStr.includes("TOTAL:") || rowStr.includes("C.I.F. TOTAL") || rowStr.includes("BANK DETAILS") || rowStr.includes("THE BUYER")) {
         if (rowStr.includes("TOTAL:") && rowStr.includes("CONTAINER")) {
           const m = rowStr.match(/(?:TOTAL:)\s*(.*)/i);
-          if (m) containerDetails = cleanContainerName(m[1].trim());
+          if (m) containerDetails = cleanContainerName(stripContainerTotal(m[1]));
         }
         continue;
       }
