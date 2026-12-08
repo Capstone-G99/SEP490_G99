@@ -1,3 +1,4 @@
+import { stripContainerTotal } from "../../services/containerDescription.js";
 import usePdfPassword from "./usePdfPassword.jsx";
 import { importReviewIssue } from "../../services/pdfImportReview.js";
 import ImportPianoReview from "./ImportPianoReview.jsx";
@@ -2787,7 +2788,7 @@ export function InvoiceManagement({
                       ))}
                     </div>
                     <div className="inv-mobile-document-total">
-                      <span>{viewingInvoice.containerDetails || "1 x 40ftHQ CONTAINER"}</span>
+                      <span>{stripContainerTotal(viewingInvoice.containerDetails) || "1 x 40ftHQ CONTAINER"}</span>
                       <span>Tổng số lượng: <b>{viewingInvoice.totalUnits || 0} cây</b></span>
                       <div><span>Tổng trị giá</span><div className="inv-mobile-total-money">{renderInvoiceTotal(viewingInvoice)}</div></div>
                     </div>
@@ -2835,7 +2836,7 @@ export function InvoiceManagement({
                   <tfoot>
                     <tr style={{ fontWeight: 800 }}>
                       <td colSpan={5} style={{ textAlign: "right" }}>
-                        TOTAL: {viewingInvoice.containerDetails || "1 x 40ftHQ CONTAINER"}
+                        TOTAL: {stripContainerTotal(viewingInvoice.containerDetails) || "1 x 40ftHQ CONTAINER"}
                       </td>
                       <td style={{ textAlign: "center" }}>{viewingInvoice.totalUnits} UNITS.</td>
                       <td colSpan={2} style={{ textAlign: "right" }}>C.I.F. TOTAL:</td>

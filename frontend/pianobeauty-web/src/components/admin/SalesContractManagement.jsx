@@ -1,3 +1,4 @@
+import { stripContainerTotal } from "../../services/containerDescription.js";
 import usePdfPassword from "./usePdfPassword.jsx";
 import { importReviewIssue, withoutPdfReview } from "../../services/pdfImportReview.js";
 import ImportPianoReview from "./ImportPianoReview.jsx";
@@ -4703,7 +4704,7 @@ export default function SalesContractManagement({
                   <tfoot>
                     <tr>
                       <td colSpan={6} style={{ fontWeight: "bold" }}>
-                        TOTAL: {selectedContract.containerDetails || "1 x 40ftHQ CONTAINER"} {selectedContract.totalUnits}UNITS.
+                        TOTAL: {stripContainerTotal(selectedContract.containerDetails) || "1 x 40ftHQ CONTAINER"} {selectedContract.totalUnits}UNITS.
                       </td>
                       <td colSpan={2} style={{ fontWeight: "bold", textAlign: "right" }}>C.I.F. TOTAL:</td>
                       <td colSpan={2} style={{ fontWeight: "bold", textAlign: "right", fontSize: "13px" }}>

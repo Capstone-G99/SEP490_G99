@@ -1,3 +1,4 @@
+import { stripContainerTotal } from "./containerDescription.js";
 import { readImportPdf } from "./pdfImportReview.js";
 import { getImportItemTotals } from "./importItemDraft.js";
 import * as XLSX from "xlsx";
@@ -1340,7 +1341,7 @@ export const invoiceService = {
       }
       if (/TOTAL:\s*(.*)/i.test(line) && /CONTAINER/i.test(line)) {
         const m = line.match(/TOTAL:\s*(.*)/i);
-        if (m) containerDetails = m[1].trim();
+        if (m) containerDetails = stripContainerTotal(m[1]);
       }
     }
 

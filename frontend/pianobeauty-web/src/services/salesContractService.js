@@ -1,3 +1,4 @@
+import { stripContainerTotal } from "./containerDescription.js";
 import { readImportPdf } from "./pdfImportReview.js";
 import { getImportItemTotals } from "./importItemDraft.js";
 import * as XLSX from "xlsx";
@@ -39,7 +40,7 @@ export const toHalfWidth = (str) => {
 };
 
 export const cleanContainerName = (val) => {
-  const raw = String(val || "").trim();
+  const raw = stripContainerTotal(val);
   if (!raw) return "40ftHQ CONTAINER";
   // Bỏ phần quy cách số lượng container ở đầu: "1 x ", "1X ", "\d+ x "
   let cleaned = raw.replace(/^\s*\d+\s*[xX*]\s*/, "");
@@ -305,8 +306,8 @@ export const salesContractService = {
             originalTotalAmount: originalAmount,
             originalTotalUnits: originalUnits,
             currency: c.currency || "JPY",
-            containerDetails: c.containerInfo || "Container 1",
-            containerName: c.containerInfo || "Container 1",
+            containerDetails: stripContainerTotal(c.containerInfo) || "Container 1",
+            containerName: stripContainerTotal(c.containerInfo) || "Container 1",
             status,
             shortageNotes: c.shortageNotes || "",
             bankDetails,
@@ -592,7 +593,7 @@ export const salesContractService = {
       }
       if (/TOTAL:\s*(.*)/i.test(line) && /CONTAINER/i.test(line)) {
         const m = line.match(/TOTAL:\s*(.*)/i);
-        if (m) containerDetails = cleanContainerName(m[1].trim());
+        if (m) containerDetails = cleanContainerName(stripContainerTotal(m[1]));
       }
       if (/Paying Bank\s+(.*)/i.test(line)) {
         const m = line.match(/Paying Bank\s+(.*)/i);
@@ -1038,7 +1039,7 @@ export const salesContractService = {
       if (rowStr.includes("TOTAL:") || rowStr.includes("C.I.F. TOTAL") || rowStr.includes("BANK DETAILS") || rowStr.includes("THE BUYER")) {
         if (rowStr.includes("TOTAL:") && rowStr.includes("CONTAINER")) {
           const m = rowStr.match(/(?:TOTAL:)\s*(.*)/i);
-          if (m) containerDetails = cleanContainerName(m[1].trim());
+          if (m) containerDetails = cleanContainerName(stripContainerTotal(m[1]));
         }
         continue;
       }
