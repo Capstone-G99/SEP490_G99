@@ -8,7 +8,7 @@ Hai hàm `parsePdf(file)` hiện đọc lớp chữ bằng PDF.js, gộp các d�
 
 ## Luồng người dùng
 
-1. Người dùng chọn file theo quy tắc tên file, định dạng và liên kết hợp đồng hiện hành. Khi PDF mở được, panel cho **Mở PDF gốc** ngay cả khi chưa trích được dòng nào. PDF hỏng hoặc cần mật khẩu có thông báo riêng và cho chọn lại file.
+1. Người dùng chọn file theo quy tắc tên file, định dạng và liên kết hợp đồng hiện hành. Khi PDF mở được, panel cho **Mở PDF gốc** ngay cả khi chưa trích được dòng nào. PDF hỏng có thông báo riêng và cho chọn lại file. Với PDF yêu cầu mật khẩu, xử lý theo [đặc tả panel nhập mật khẩu](inbound-pdf-password.md).
 2. Hệ thống đánh giá **từng trang**. Trang có bảng và lớp chữ đọc được tiếp tục dùng bộ tách cột hiện tại. Trang có ảnh nhưng không đọc được bảng, trang chỉ đọc được tiêu đề bảng, hoặc trang có dấu hiệu mất dòng được đưa vào danh sách cần rà soát. Áp dụng cả với scan đã có lớp OCR ẩn. Sự hiện diện của số trang, tên nhà cung cấp hay một dòng hàng hợp lệ chưa đủ kết luận toàn bộ chứng từ đã đọc xong.
 3. Panel hiển thị tiến độ và số trang cụ thể, ví dụ **“Đã đọc trang 1 và 3. Trang 2 cần kiểm tra.”** Với trang chưa xác định, người dùng mở bản gốc, chọn **Nhận dạng trang**, **Nhập dòng thủ công** hoặc **Trang không có hàng**. Lựa chọn cuối dùng cho trang chữ ký, điều khoản hoặc trang trắng sau khi đã xem. Một trang có cả chữ và bảng ảnh cũng đi được qua luồng này.
 4. Sau OCR, bên trái hiển thị bảng **Thông tin trích xuất · Chọn ô để sửa**; bên phải hiển thị đúng file gốc. Từng dòng cho biết trang nguồn. Các ô đọc mờ, thiếu, mâu thuẫn hoặc khó phân biệt được đánh dấu **Cần kiểm tra**. Người dùng được sửa cả ô hệ thống đánh giá là khớp; Enter áp dụng, Esc hủy lần sửa. Đóng/mở PDF giữ bản nháp.
@@ -81,5 +81,6 @@ Trang thử nghiệm có hai chế độ: chọn một trang hoặc **Nhận d�
 | Scan mờ hoặc xoay, thiếu năm, serial có số 0 đầu, đơn giá 0 | Ô nghi ngờ được chỉ ra; cột trống không làm lệch serial, số lượng hay giá. Sửa ô trong panel giữ PDF mở; lưu rồi mở lại thấy giá trị đã xác nhận. |
 | OCR thiếu hoặc lặp dòng | Thêm/bỏ dòng cập nhật tổng và đối chiếu; OCR lại trang không nhân đôi dòng hoặc ghi đè phần đã sửa. |
 | Đổi PDF A sang B khi OCR đang chạy; thử lại sau lỗi | Kết quả của A không xuất hiện trong B. Thử lại một trang giữ các trang khác và bản nháp. |
-| PDF hỏng hoặc cần mật khẩu | Thông báo đúng nguyên nhân khi xác định được, cho chọn file khác và không khởi chạy OCR như với scan ảnh. |
+| PDF hỏng | Thông báo lỗi cấp tài liệu và cho chọn file khác. |
+| PDF cần mật khẩu | Chờ người dùng nhập mật khẩu hoặc hủy. Phân tích trang sau khi mở thành công. |
 | Kiểm tra Network và storage trên ba đường nhập | Mở, sửa, nhận dạng và hủy không gửi nội dung file ra ngoài và không ghi chứng từ. Chỉ nút Lưu mới gửi dữ liệu nghiệp vụ; lỗi lưu cho thử lại theo luồng hiện hành. |

@@ -1,3 +1,4 @@
+import usePdfPassword from "./usePdfPassword.jsx";
 import { importReviewIssue } from "../../services/pdfImportReview.js";
 import ImportPianoReview from "./ImportPianoReview.jsx";
 import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
@@ -157,6 +158,7 @@ export function InvoiceManagement({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const pdfPassword = usePdfPassword(location.key);
 
   const lastLocationKeyRef = useRef(location.key);
 
@@ -603,6 +605,7 @@ export function InvoiceManagement({
   const eligibleContracts = contracts.filter((contract) => isInvoiceImportAllowed(contract.status));
 
   const resetImportPreview = () => {
+    pdfPassword.dispose();
     invoiceImportVersion.current++;
     setSourcePdf(null);
     setImportPreview(null);
@@ -1004,11 +1007,12 @@ export function InvoiceManagement({
       let parsed;
       const lowerName = file.name.toLowerCase();
       if (lowerName.endsWith(".pdf") || file.type === "application/pdf") {
+        const session = pdfPassword.create(file, { autoOcr: false, confirmOnSave: false });
         parsed = await invoiceService.parsePdf(file, (page, count) => {
           if (version !== invoiceImportVersion.current) return false;
           setSourcePdf(file);
           setPdfProgress(`Đang đọc trang ${page}/${count}`);
-        });
+        }, session);
       } else if (lowerName.endsWith(".csv") || lowerName.endsWith(".txt")) {
         const text = await file.text();
         parsed = invoiceService.parseCsv(text, file.name);
@@ -1029,6 +1033,7 @@ export function InvoiceManagement({
       setImportReconciliation(rec);
       notify("success", `Đã đọc file: ${file.name} với ${parsed.items?.length || 0} sản phẩm. Đối chiếu tự động đã sẵn sàng.`);
     } catch (err) {
+      if (err?.name === "AbortError") return;
       console.error(err);
       if (version === invoiceImportVersion.current) notify("error", "Lỗi đọc file Invoice: " + err.message);
     } finally {
@@ -1150,6 +1155,7 @@ export function InvoiceManagement({
 
   return (
     <div className={`inv-container ${viewingInvoice ? "inv-commercial-document-view" : ""}`}>
+      {pdfPassword.panel}
       {/* System toast notification */}
       {message.text && createPortal(
         <div
@@ -2483,7 +2489,7 @@ export function InvoiceManagement({
                   </div>
 
                   {!importPreview.pdfReview && importReviewIssue(importPreview) && <p role="status">{importReviewIssue(importPreview)}</p>}
-                  <ImportPianoReview draft={importPreview} reconciliation={importReconciliation}
+                  <ImportPianoReview session={pdfPassword.session.current} draft={importPreview} reconciliation={importReconciliation}
                     onInvalid={setInvalidItem} disabled={invoiceImportSave.saving}
                     onChange={next => {
                       setImportPreview(next);

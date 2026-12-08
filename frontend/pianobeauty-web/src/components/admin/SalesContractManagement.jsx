@@ -1,5 +1,5 @@
+import usePdfPassword from "./usePdfPassword.jsx";
 import { importReviewIssue, withoutPdfReview } from "../../services/pdfImportReview.js";
-import { createPdfSession } from "../../services/pdfOcrBatchProcessor.js";
 import ImportPianoReview from "./ImportPianoReview.jsx";
 import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
 import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
@@ -498,6 +498,7 @@ export default function SalesContractManagement({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const pdfPassword = usePdfPassword(location.key);
   const [contracts, setContracts] = useState([]);
   const [invoicesList, setInvoicesList] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -727,6 +728,7 @@ export default function SalesContractManagement({
     }
 
     setImportingContractId(contract.contractId);
+    const invoiceSession = pdfPassword.create(file, { autoOcr: false, confirmOnSave: false });
     try {
       const parsed = await invoiceService.parsePdf(file, (page, count) => {
         if (version !== invoiceImportVersion.current) return false;
@@ -736,7 +738,7 @@ export default function SalesContractManagement({
         setInvoiceSource(file);
         setIsDocViewerOpen(false);
         setPdfProgress(`Đang đọc trang ${page}/${count}`);
-      });
+      }, invoiceSession);
       if (version !== invoiceImportVersion.current) return;
 
       parsed.contractNo = contract.contractNo;
@@ -754,6 +756,7 @@ export default function SalesContractManagement({
       setInvoiceModalRecSearch("");
       onOpenReconciliation?.(contract);
     } catch (err) {
+      if (err?.name === "AbortError") return;
       if (version !== invoiceImportVersion.current) return;
       console.error("Lỗi khi import file Invoice:", err);
       notify("error", "Lỗi đọc / import file Invoice: " + (err.message || err));
@@ -838,6 +841,7 @@ export default function SalesContractManagement({
   const closeReconciliationDetail = () => {
     if (invoiceImportSave.saving) return;
     invoiceImportVersion.current++;
+    pdfPassword.dispose();
     setInvoiceSource(null);
     setInvoiceModalRecSearch("");
     if (reconciliationContractNo) {
@@ -1743,7 +1747,7 @@ export default function SalesContractManagement({
     setImportError("");
 
     setImportLoading(true);
-    const session = createPdfSession(file);
+    const session = pdfPassword.create(file);
     pdfSession.current = session;
     try {
       const parsed = await salesContractService.parsePdf(file, (page, count) => {
@@ -1800,6 +1804,7 @@ export default function SalesContractManagement({
         notify("success", `Đã đọc thành công file: ${file.name} với ${parsed.items?.length || 0} sản phẩm.`);
       }
     } catch (err) {
+      if (err?.name === "AbortError") return;
       if (version !== contractImportVersion.current) return;
       setImportError(err.message);
       console.error(err);
@@ -2270,6 +2275,7 @@ export default function SalesContractManagement({
 
   return (
     <div className={`sc-container ${reconciliationContractNo ? "sc-reconciliation-view" : ""} ${isDocViewerOpen ? "sc-contract-document-view" : ""}`}>
+      {pdfPassword.panel}
       {/* Hidden File Input for Direct Invoice Import */}
       <input
         type="file"
@@ -5096,7 +5102,7 @@ export default function SalesContractManagement({
                 </div>
               </div>
               {invoiceSource && !invoiceModalPreview && <p role="status">{pdfProgress}</p>}
-              {invoiceSource && invoiceModalPreview && <ImportPianoReview key={invoiceImportVersion.current} draft={invoiceModalPreview} reconciliation={invoiceModalReconcile}
+              {invoiceSource && invoiceModalPreview && <ImportPianoReview session={pdfPassword.session.current} key={invoiceImportVersion.current} draft={invoiceModalPreview} reconciliation={invoiceModalReconcile}
                 onInvalid={setInvalidItem} disabled={invoiceImportSave.saving}
                 onChange={next => {
                   setInvoiceModalPreview(next);

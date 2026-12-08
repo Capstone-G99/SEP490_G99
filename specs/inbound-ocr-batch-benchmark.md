@@ -21,7 +21,7 @@ Một lần chọn file tạo một phiên có mã riêng và một tài liệu 
 | `NATIVE_TEXT_USABLE` | Bảng chữ ghép được cột và dòng, độ phủ phù hợp vùng hàng hóa. Trang điều khoản có chữ rõ, xác định được chức năng, có thể ghi nhận riêng là trang phi hàng hóa. | Dùng chữ gốc. Tài liệu toàn chữ đạt yêu cầu khởi tạo 0 worker OCR. |
 | `SCAN_NO_TEXT` | Không thu được chữ có nghĩa trong khi trang có nội dung ảnh. | Tự xếp trang vào hàng đợi, kể cả khi cả tài liệu là scan. Trang trắng xác định được ghi trạng thái riêng để rà soát. |
 | `TEXT_LAYER_INCOMPLETE` | Ví dụ có tiêu đề chữ nhưng thân bảng là ảnh, thiếu dải dòng, cột lệch hoặc chỉ có số trang. Trang tiếp nối có thể thiếu tiêu đề lặp. | Giữ các giá trị chữ đã đọc tốt, OCR vùng thiếu hoặc cả trang khi chưa khoanh được vùng. Ghi lý do và nguồn cho giá trị bổ sung. |
-| `ANALYSIS_FAILED` | Lỗi lấy nội dung trang. PDF hỏng toàn bộ hoặc cần mật khẩu là lỗi cấp tài liệu. | Nếu render trang được, thử OCR có kiểm soát. Nếu render lỗi, giữ kết quả trang khác và cung cấp thử lại hoặc nhập tay. |
+| `ANALYSIS_FAILED` | Lỗi lấy nội dung của một trang. PDF hỏng toàn bộ được xử lý ở cấp tài liệu. PDF cần mật khẩu chờ [mở tài liệu](inbound-pdf-password.md) trước khi phân loại trang. | Nếu render trang được, thử OCR có kiểm soát. Nếu render lỗi, giữ kết quả trang khác và cung cấp thử lại hoặc nhập tay. |
 
 Số ký tự, từ có nghĩa, độ phủ, tiêu đề, dải dòng và tổng in trên chứng từ là các tín hiệu phối hợp. Chọn ngưỡng trên tập hiệu chỉnh. Ghi trang thiếu bằng chứng vào diện cần kiểm tra. PDF hỗn hợp chỉ tạo công việc OCR cho những trang cần xử lý.
 

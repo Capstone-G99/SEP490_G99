@@ -1,20 +1,26 @@
 // The modal owns this handle. OCR borrows the same document as native extraction.
-export function createPdfSession(file) {
-  let task, closed = false;
+export function createPdfSession(file, { onPassword, autoOcr = true, confirmOnSave = true } = {}) {
+  let task, closed = false, cancel;
+  const cancelled = new Promise((resolve, reject) => { cancel = () => reject(new DOMException("Đã hủy mở PDF", "AbortError")); });
+  cancelled.catch(() => {});
   return {
-    file,
+    file, autoOcr, confirmOnSave,
     async open(pdfjs) {
       if (!task) {
         const data = await file.arrayBuffer();
         if (closed) throw new DOMException("Phiên PDF đã đóng", "AbortError");
         task ??= pdfjs.getDocument({data:new Uint8Array(data), isEvalSupported:false, useSystemFonts:true});
       }
+      if (onPassword) task.onPassword = (updatePassword, reason) => {
+        if (!closed) onPassword({ file, incorrect: reason === 2, submit: updatePassword });
+      };
       if (closed) throw new DOMException("Phiên PDF đã đóng", "AbortError");
-      return task.promise;
+      return Promise.race([task.promise, cancelled]);
     },
     dispose() {
       if (closed) return;
       closed = true;
+      cancel();
       return task?.destroy?.();
     },
   };

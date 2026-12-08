@@ -40,7 +40,7 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
   }, [file]);
   const setPdfPage = pdf?.setPage;
   useEffect(() => {
-    if (!session || session.file !== file) return;
+    if (!session?.autoOcr || session.file !== file) return;
     const timer = setTimeout(() => {
       const pages = latest.current.draft?.pdfReview?.pages || [];
       recognize(pages.filter(p => p.classification !== "NATIVE_TEXT_USABLE" && p.status === "pending" && !p.ocrAttempted).map(p => p.number));

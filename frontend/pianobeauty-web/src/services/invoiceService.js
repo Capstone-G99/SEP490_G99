@@ -1256,8 +1256,8 @@ export const invoiceService = {
   },
 
   // ================= PARSING INVOICE FILES =================
-  async parsePdf(file, onProgress) {
-    return readImportPdf(pdfjsLib, file, (lines, options) => this.parseExtractedPdfLines(lines, file.name, options), onProgress);
+  async parsePdf(file, onProgress, session) {
+    return readImportPdf(pdfjsLib, file, (lines, options) => this.parseExtractedPdfLines(lines, file.name, options), onProgress, session);
   },
 
   parseExtractedPdfLines(allLines, fileName = "", { onItem, manualHeader = false } = {}) {

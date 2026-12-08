@@ -96,7 +96,7 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
     const printedAmount = total && draft.currency === (total[1] === "$" ? "USD" : "JPY")
       ? Number(total[2].replace(/,/g, "")) : null;
     return { ...draft, ...getImportItemTotals(draft.items),
-      pdfReview: { pages, rows, nextId: rows.length + 1, manualHeader, printedAmount, confirmOnSave:Boolean(session) } };
+      pdfReview: { pages, rows, nextId: rows.length + 1, manualHeader, printedAmount, confirmOnSave:Boolean(session?.confirmOnSave) } };
   } catch (error) {
     if (error.name === "PasswordException") throw new Error("PDF cần mật khẩu. Hãy chọn bản PDF đã mở khóa.");
     if (error.name === "InvalidPDFException") throw new Error("PDF bị hỏng hoặc không đúng định dạng. Hãy chọn lại file.");

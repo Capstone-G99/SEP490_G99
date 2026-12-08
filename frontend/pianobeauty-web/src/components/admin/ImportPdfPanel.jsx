@@ -55,6 +55,7 @@ export default function ImportPdfPanel({ file, bodyClassName, children }) {
               <a className="ocr-action" href={opened.url} target="_blank" rel="noopener noreferrer">Mở trong tab mới</a>
               <button type="button" className="ocr-action" onClick={toggle}>Đóng PDF</button>
             </div>
+            {file.pdfPasswordRequired && <p>Trình đọc của trình duyệt có thể yêu cầu nhập lại mật khẩu.</p>}
             <iframe src={`${opened.url}#page=${page}`} title={`PDF gốc — ${file.name}`} />
           </aside>
         )}
