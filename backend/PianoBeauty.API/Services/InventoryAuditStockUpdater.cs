@@ -18,6 +18,7 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static string Text(JsonObject value, string key) => value[key]?.ToString() ?? "";
     private static long? Id(JsonObject value, string key) => long.TryParse(Text(value, key), out var id) ? id : null;
+    private static bool IsNotFoundStatus(string? status) => status?.Trim().ToLowerInvariant() is "lost" or "không tìm thấy" or "bị mất";
     private static bool HasUnfoundInstrument(JsonObject task, JsonObject report) =>
         ((report["items"] ?? task["items"]) as JsonArray ?? new JsonArray()).OfType<JsonObject>()
             .Where(item => Text(item, "type") == "INSTRUMENT")
@@ -193,6 +194,8 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
                 move.Instrument.LocationId = move.To;
                 if (!move.To.HasValue)
                     move.Instrument.Status = "Lost";
+                else if (IsNotFoundStatus(move.Instrument.Status))
+                    move.Instrument.Status = "Available";
                 move.Instrument.UpdatedAt = now;
                 db.InventoryTransactions.Add(new InventoryTransaction
                 {

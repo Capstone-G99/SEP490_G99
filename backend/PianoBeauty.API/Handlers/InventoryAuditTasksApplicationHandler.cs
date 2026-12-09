@@ -252,10 +252,16 @@ public sealed partial class InventoryAuditTasksApplicationHandler(InventoryAudit
                 if (submitted == null || actor.UserId == null) return Error(409, "Không tìm thấy báo cáo để duyệt.");
                 try
                 {
-                    var applied = await new InventoryAuditStockUpdater(db).Apply(task, submitted, actor.UserId.Value);
+                    // Re-normalize legacy reports at approval time too. Older saved
+                    // drafts may have marked a displaced piano as absent with a
+                    // one-step trace; the current reciprocal trace is now derivable.
+                    var normalized = await new InventoryAuditLocationTrace(db).Normalize(task, submitted, true);
+                    var applied = await new InventoryAuditStockUpdater(db).Apply(task, normalized, actor.UserId.Value);
+                    submitted["instrumentResults"] = normalized["instrumentResults"]?.DeepClone();
                     InventoryAuditStockUpdater.Stamp(task, submitted, applied);
                 }
                 catch (InventoryAuditStockUpdater.StockConflict conflict) { db.ChangeTracker.Clear(); return Error(409, conflict.Message); }
+                catch (InventoryAuditLocationTrace.TraceConflict conflict) { db.ChangeTracker.Clear(); return Error(409, conflict.Message); }
             }
             task["status"] = requestedStatus;
             var fields = IsOwner

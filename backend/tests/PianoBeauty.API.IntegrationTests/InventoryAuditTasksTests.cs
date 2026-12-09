@@ -534,6 +534,32 @@ public sealed class InventoryAuditTasksTests : IDisposable
         return Task(await Controller(1, "BUSINESS_OWNER").Create(Input(), default))["id"]!.ToString();
     }
 
+    private async Task<string> AssignTwoPianoTraceTask()
+    {
+        await Seed();
+        var origin = await db.WarehouseLocations.SingleAsync();
+        origin.Zone = "Khu Đàn cơ"; origin.Aisle = "Dãy A"; origin.Rack = "1";
+        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 22, LocationCode = "TRACE-2", Zone = "Khu Đàn cơ", Aisle = "Dãy A", Rack = "2", IsActive = true });
+        db.Brands.Add(new Brand { BrandId = 1, BrandName = "Yamaha" });
+        db.InstrumentTypes.Add(new InstrumentType { InstrumentTypeId = 1, TypeName = "Piano" });
+        db.InstrumentModels.Add(new InstrumentModel { ModelId = 1, BrandId = 1, InstrumentTypeId = 1, ModelName = "U3" });
+        foreach (var (id, locationId) in new[] { (20, 21), (30, 22) })
+            db.Instruments.Add(new Instrument { InstrumentId = id, InventoryNumber = $"INS-{id}", SerialNumber = $"SERIAL-{id}",
+                ModelId = 1, InstrumentTypeId = 1, Condition = "Used", Status = "Available", LocationId = locationId });
+        await db.SaveChangesAsync();
+
+        var assignment = Input();
+        assignment["selectedLocations"] = new JsonArray(
+            new JsonObject { ["locationId"] = 21, ["locationCode"] = "A1-01" },
+            new JsonObject { ["locationId"] = 22, ["locationCode"] = "TRACE-2" });
+        (assignment["items"] as JsonArray)!.Add(new JsonObject
+        {
+            ["type"] = "INSTRUMENT", ["instrumentId"] = 30, ["modelName"] = "U3", ["serialNumber"] = "SERIAL-30",
+            ["condition"] = "Used", ["locationId"] = 22
+        });
+        return Task(await Controller(1, "BUSINESS_OWNER").Create(assignment, default))["id"]!.ToString();
+    }
+
     private static JsonObject TraceInput(bool found)
     {
         var input = JsonNode.Parse("""
@@ -638,6 +664,126 @@ public sealed class InventoryAuditTasksTests : IDisposable
                 && e.FromLocationId == (instrumentId == 20 ? 21 : 22) && e.ToLocationId == (instrumentId == 20 ? 22 : 21));
         }
         (await db.InventoryTransactions.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ObservingNormallyMarkedPianoInAnotherCellReconcilesOldCellBeforeSubmitAndApproval()
+    {
+        var id = await AssignTwoPianoTraceTask();
+        var input = JsonNode.Parse("""
+            {"instrumentResults":{
+              "20":{"conditionStatus":"normal"},
+              "30":{"conditionStatus":"wrong_location","locationTrace":{"enabled":true,"steps":[
+                {"locationId":22,"observation":"instrument","observedInstrumentId":20,"expectedLocationId":21},
+                {"locationId":21,"observation":"instrument","observedInstrumentId":30,"expectedLocationId":22}
+              ]}}
+            }}
+            """)!.AsObject();
+
+        var submitResult = await Controller(7, "WAREHOUSE_STAFF").Submit(id, input);
+        if (submitResult is ObjectResult { StatusCode: >= 400 } error) throw new Xunit.Sdk.XunitException($"Submit failed ({error.StatusCode}): {error.Value}");
+        var report = Task(submitResult);
+        report["instrumentResults"]!["20"]!["conditionStatus"]!.ToString().Should().Be("wrong_location");
+        var reciprocalTrace = report["instrumentResults"]!["20"]!["locationTrace"]!;
+        reciprocalTrace["outcome"]!.ToString().Should().Be("found");
+        reciprocalTrace["steps"]!.AsArray().Should().HaveCount(2);
+        reciprocalTrace["steps"]![0]!["locationId"]!.GetValue<long>().Should().Be(21);
+        reciprocalTrace["steps"]![0]!["observedInstrumentId"]!.GetValue<long>().Should().Be(30);
+        reciprocalTrace["steps"]![0]!["observedSerialNumber"]!.ToString().Should().Be("SERIAL-30");
+        reciprocalTrace["steps"]![1]!["locationId"]!.GetValue<long>().Should().Be(22);
+        reciprocalTrace["steps"]![1]!["observedInstrumentId"]!.GetValue<long>().Should().Be(20);
+        reciprocalTrace["steps"]![1]!["observedSerialNumber"]!.ToString().Should().Be("SERIAL-20");
+        report["instrumentResults"]!["30"]!["locationTrace"]!["outcome"]!.ToString().Should().Be("found");
+
+        // Simulate a report saved by the previous version, where the displaced
+        // piano had only a synthetic one-step "empty" trace.
+        var storedRow = await db.InventoryAuditTasks.SingleAsync();
+        var storedReports = JsonNode.Parse(storedRow.ReportsJson)!.AsArray();
+        storedReports[0]!["instrumentResults"]!["20"]!["locationTrace"] = new JsonObject
+        {
+            ["enabled"] = true,
+            ["steps"] = new JsonArray(new JsonObject { ["locationId"] = 21, ["observation"] = "empty" }),
+            ["outcome"] = "not_found"
+        };
+        storedRow.ReportsJson = storedReports.ToJsonString();
+        await db.SaveChangesAsync();
+
+        var approvalResult = await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "approved" });
+        if (approvalResult is ObjectResult { StatusCode: >= 400 } approvalError)
+            throw new Xunit.Sdk.XunitException($"Approval failed ({approvalError.StatusCode}): {approvalError.Value}");
+        Task(approvalResult);
+        db.ChangeTracker.Clear();
+        var instruments = await db.Instruments.OrderBy(instrument => instrument.InstrumentId).ToListAsync();
+        instruments.Single(instrument => instrument.InstrumentId == 20).LocationId.Should().Be(22);
+        instruments.Single(instrument => instrument.InstrumentId == 30).LocationId.Should().Be(21);
+        instruments.Select(instrument => instrument.Status).Should().OnlyContain(status => status == "Available");
+        var movements = await db.InventoryTransactions.OrderBy(movement => movement.InstrumentId).ToListAsync();
+        movements.Should().HaveCount(2);
+        movements.Select(movement => movement.FromLocationId).Should().Equal(21, 22);
+        movements.Select(movement => movement.ToLocationId).Should().Equal(22, 21);
+        var savedAfterApproval = Data(await Controller(1, "BUSINESS_OWNER").GetAll())["reports"]![0]!;
+        savedAfterApproval["instrumentResults"]!["20"]!["locationTrace"]!["outcome"]!.ToString().Should().Be("found");
+        savedAfterApproval["instrumentResults"]!["20"]!["locationTrace"]!["steps"]!.AsArray().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SubmitRejectsOnePianoObservedInTwoDifferentCells()
+    {
+        var id = await AssignTraceTask();
+        var input = JsonNode.Parse("""
+            {"instrumentResults":{
+              "20":{"conditionStatus":"wrong_location","locationTrace":{"enabled":true,"steps":[
+                {"locationId":21,"observation":"instrument","observedInstrumentId":30,"expectedLocationId":22},
+                {"locationId":22,"observation":"instrument","observedInstrumentId":20,"expectedLocationId":21},
+                {"locationId":23,"observation":"instrument","observedInstrumentId":30,"expectedLocationId":22}
+              ]}},
+              "30":{"conditionStatus":"wrong_location","locationTrace":{"enabled":true,"steps":[
+                {"locationId":22,"observation":"empty"}
+              ]}},
+              "40":{"conditionStatus":"normal"}
+            }}
+            """)!.AsObject();
+
+        var result = await Controller(7, "WAREHOUSE_STAFF").Submit(id, input);
+        Assert.IsType<ObjectResult>(result).StatusCode.Should().Be(400);
+    }
+
+    [Fact]
+    public async Task FoundLostPianoCanReplaceAuditedPianoAndBothLocationChangesAreRecorded()
+    {
+        var id = await AssignTraceTask();
+        var replacement = await db.Instruments.SingleAsync(instrument => instrument.InstrumentId == 30);
+        replacement.Status = "Lost";
+        replacement.LocationId = null;
+        await db.SaveChangesAsync();
+
+        var input = JsonNode.Parse("""
+            {"instrumentResults":{"20":{"conditionStatus":"wrong_location","locationTrace":{"enabled":true,"steps":[
+              {"locationId":21,"observation":"instrument","observedInstrumentId":30,"observedInstrumentStatus":"Lost","expectedLocationId":null}
+            ]}}}}
+            """)!.AsObject();
+        var submitted = Task(await Controller(7, "WAREHOUSE_STAFF").Submit(id, input));
+        submitted["instrumentResults"]!["20"]!["locationTrace"]!["outcome"]!.ToString().Should().Be("replacement_found");
+
+        Task(await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "approved" }));
+        db.ChangeTracker.Clear();
+        var instruments = await db.Instruments.OrderBy(instrument => instrument.InstrumentId).ToListAsync();
+        instruments.Single(instrument => instrument.InstrumentId == 20).LocationId.Should().BeNull();
+        instruments.Single(instrument => instrument.InstrumentId == 20).Status.Should().Be("Lost");
+        instruments.Single(instrument => instrument.InstrumentId == 30).LocationId.Should().Be(21);
+        instruments.Single(instrument => instrument.InstrumentId == 30).Status.Should().Be("Available");
+
+        var movements = await db.InventoryTransactions.OrderBy(movement => movement.InstrumentId).ToListAsync();
+        movements.Should().HaveCount(2);
+        movements.Select(movement => movement.TransactionType).Should().Equal("AuditLocationUnconfirmed", "AuditLocationCorrection");
+        movements.Select(movement => movement.FromLocationId).Should().Equal(21, null);
+        movements.Select(movement => movement.ToLocationId).Should().Equal(null, 21);
+        foreach (var (instrumentId, movementType) in new[] { (20, "AuditLocationUnconfirmed"), (30, "AuditLocationCorrection") })
+        {
+            var history = await new InventoryAuditItemHistory(db).Read(
+                new JsonObject { ["type"] = "INSTRUMENT", ["instrumentId"] = instrumentId }, default);
+            history.Events.Should().ContainSingle(e => e.Action == movementType && e.Actor == "Owner");
+        }
     }
 
     [Fact]

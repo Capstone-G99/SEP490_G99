@@ -50,6 +50,7 @@ export default function InstrumentLocationTrace({ instrument, location, trace, l
       observedInstrumentId: chosen.instrumentId,
       observedInstrumentName: chosen.modelName || chosen.model?.modelName || chosen.inventoryNumber,
       observedSerialNumber: chosen.serialNumber || '',
+      observedInstrumentStatus: chosen.status || '',
       expectedLocationId: chosen.locationId || null,
       expectedLocationLabel: nextLocation ? traceLocationLabel(nextLocation) : chosen.locationName || 'Chưa có vị trí lưu kho',
     }];
@@ -137,7 +138,7 @@ export default function InstrumentLocationTrace({ instrument, location, trace, l
                         id={`${id}-suggestion-${index}-${optionIndex}`} key={item.instrumentId} aria-selected={optionIndex === activeOption}
                         onMouseDown={event => event.preventDefault()}
                         onClick={() => chooseInstrument(index, String(item.instrumentId))}>
-                        {instrumentLabel(item)}
+                        {instrumentLabel(item)}{['lost', 'không tìm thấy', 'bị mất'].includes(String(item.status || '').toLowerCase()) ? ' · Không tìm thấy' : ''}
                       </button>)}
                       {!options.length && <p role="status">Không có đàn khớp với từ khóa.</p>}
                     </div>}
@@ -150,6 +151,7 @@ export default function InstrumentLocationTrace({ instrument, location, trace, l
       </ol>
       <p className={`ilt-outcome outcome-${state.outcome}`} role="status">
         {state.outcome === 'found' ? `Đã tìm thấy đàn đang kiểm kê tại: ${state.foundLocationLabel}.`
+          : state.outcome === 'replacement_found' ? `Đã ghi nhận đàn ${state.foundInstrumentName || ''} đang ở trạng thái Không tìm thấy tại vị trí này. Đàn đang kiểm kê sẽ được chuyển thành Không tìm thấy khi duyệt.`
           : state.outcome === 'not_found' ? 'Đối chiếu kết thúc ở ô trống. Đàn đang kiểm kê được ghi nhận Không tìm thấy.'
             : state.error || 'Chưa đối chiếu xong. Tiếp tục kiểm tra tại vị trí cuối cùng ở trên.'}
       </p>
