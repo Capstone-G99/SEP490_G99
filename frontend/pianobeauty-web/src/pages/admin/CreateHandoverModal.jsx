@@ -101,12 +101,27 @@ function AccessoryQuantityControl({ entry, onChange, controlId, maxQuantity, rem
 
 function AccessorySelect({ id, accessories, selectedIds, onToggle }) {
   const [query, setQuery] = useState('');
+  const detailsRef = useRef(null);
+  useEffect(() => {
+    const closeOutside = event => {
+      const details = detailsRef.current;
+      if (details?.open && !details.contains(event.target)) details.open = false;
+    };
+    document.addEventListener('pointerdown', closeOutside, true);
+    return () => document.removeEventListener('pointerdown', closeOutside, true);
+  }, []);
   const keyword = query.trim().toLocaleLowerCase('vi');
   const filteredAccessories = accessories.filter(accessory =>
     [accessory.accessoryName, accessory.accessoryCode, accessory.category, accessory.brand]
       .some(value => String(value || '').toLocaleLowerCase('vi').includes(keyword)));
 
-  return <details className="handover-accessory-combobox">
+  return <details ref={detailsRef} className="handover-accessory-combobox" onKeyDown={event => {
+    if (event.key === 'Escape' && detailsRef.current?.open) {
+      event.stopPropagation();
+      detailsRef.current.open = false;
+      detailsRef.current.querySelector('summary')?.focus();
+    }
+  }}>
     <summary id={id} className="handover-accessory-combobox-trigger">
       <span>+ Chọn phụ kiện cho cây đàn này</span><ChevronDown size={15} aria-hidden="true" />
     </summary>

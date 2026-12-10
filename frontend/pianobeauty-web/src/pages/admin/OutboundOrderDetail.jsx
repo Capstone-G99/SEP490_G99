@@ -46,6 +46,7 @@ import './OutboundOrderManagement.css';
 const OUTBOUND_MOBILE_VIEWPORT = '(max-width: 768px)';
 const MISSING_INSPECTION_OPTION = { value: 'missing', label: '❌ Còn thiếu / Bị mất' };
 const WAREHOUSE_PICKING_OPTIONS = [
+  { value: '', label: 'Chưa nhặt hàng' },
   { value: 'pass', label: 'Đã nhặt hàng' },
 ];
 const WAREHOUSE_PICKING_PLACEHOLDER = 'Chưa nhặt hàng';
@@ -63,16 +64,19 @@ const ACCESSORY_INSPECTION_OPTIONS = [
 function OutboundInspectionSelect({ isMobile, label, value, status, options, onChange, disabled, placeholder }) {
   const className = `outbound-inspection-select ${status || 'pending'}`;
   const selectedValue = placeholder && !options.some(option => option.value === value) ? '' : value;
+  const displayedOptions = placeholder && value && selectedValue === ''
+    ? options.map(option => option.value === '' ? { ...option, label: placeholder } : option)
+    : options;
   return isMobile ? (
     <div className="outbound-mobile-inspection">
       <MobileSelect label={label} value={selectedValue} triggerClassName={className}
-        options={options} onChange={onChange} disabled={disabled} placeholder={placeholder} />
+        options={displayedOptions} onChange={onChange} disabled={disabled} placeholder={placeholder} />
     </div>
   ) : (
     <select aria-label={label} value={selectedValue} className={className} disabled={disabled}
       onChange={event => onChange(event.target.value)}>
-      {placeholder && <option value="" disabled hidden>{placeholder}</option>}
-      {options.map(option => (
+      {placeholder && !options.some(option => option.value === '') && <option value="" disabled hidden>{placeholder}</option>}
+      {displayedOptions.map(option => (
         <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>
       ))}
     </select>

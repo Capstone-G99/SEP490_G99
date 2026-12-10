@@ -18,6 +18,15 @@
 .warranty-request-button { flex-shrink: 0; }
 .warranty-request-modal { max-width: 680px; }
 .warranty-request-modal .assign-repair-instrument-list { max-height: 240px; overflow-y: auto; }
+@media (max-width: 600px) {
+  .warranty-request-modal { max-height: min(90vh, calc(100dvh - 32px)); }
+  .warranty-request-modal .dispatch-modal-body { padding: 16px; }
+  .warranty-request-modal .dispatch-modal-header,
+  .warranty-request-modal .dispatch-modal-footer { padding: 14px 16px; }
+  .warranty-request-modal .assign-repair-instrument-list { max-height: 180px; }
+  .warranty-technician-field .sc-mobile-status-menu { top: auto; bottom: calc(100% + 6px); }
+  .warranty-request-modal .dispatch-modal-footer > button { flex: 1 1 0; min-width: 0; }
+}
 .warranty-form { display: grid; gap: 14px; padding: 18px; }
 .warranty-form label { display: grid; gap: 6px; color: #344054; font-weight: 600; }
 .warranty-form select, .warranty-form textarea, .warranty-form input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; color: #1e293b; }

@@ -4,6 +4,7 @@ import { businessPost, businessError } from '../../api/businessService';
 import axiosClient from '../../api/axiosClient';
 import sparePartService from '../../api/sparePartService';
 import { isWarrantyEligible } from '../../utils/warrantyEligibility';
+import MobileSelect from '../common/MobileSelect';
 import './WarrantyWorkflow.css';
 
 export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged, children }) {
@@ -15,6 +16,13 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 600px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 600px)');
+    const update = event => setIsMobile(event.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
   useEffect(() => {
     if (!message || refreshFailed) return undefined;
     const timer = window.setTimeout(() => setMessage(''), 5000);
@@ -28,6 +36,7 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
     event.preventDefault();
     if (busy) return;
     if (!instrumentIds.length) { setError('Vui lòng chọn ít nhất một đàn cần bảo hành.'); return; }
+    if (!technicianId) { setError('Vui lòng chọn kỹ thuật viên phụ trách.'); return; }
     setBusy(true); setError(''); setMessage(''); setRefreshFailed(false);
     try {
       await businessPost(`dispatch-orders/${order.dispatchOrderId}/warranty`, {
@@ -90,7 +99,7 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
               <legend>Chọn đàn cần bảo hành <span className="req">*</span><span className="assign-repair-count">Đã chọn {instrumentIds.length}/{eligible.length}</span></legend>
               <div className="assign-repair-instrument-list">{eligible.map(item => { const id = Number(item.instrumentId); const selected = instrumentIds.includes(id); return <label key={id} className={`assign-repair-instrument ${selected ? 'is-selected' : ''}`}><input type="checkbox" checked={selected} onChange={event => setInstrumentIds(current => event.target.checked ? [...current, id] : current.filter(value => value !== id))} /><span className="assign-repair-instrument-info"><strong>{[item.brandName, item.modelName].filter(Boolean).join(' ') || 'Đàn piano'}</strong><span>Serial: <b>{item.serialNumber || 'Chưa có'}</b></span></span>{selected && <span className="assign-repair-selected">Đã chọn</span>}</label>; })}</div>
             </fieldset>
-            <div className="dispatch-form-group"><label htmlFor="warranty-technician">Kỹ thuật viên phụ trách <span className="req">*</span></label><select id="warranty-technician" required value={technicianId} onChange={event => setTechnicianId(event.target.value)}><option value="">Chọn kỹ thuật viên</option>{technicianUsers.map(user => <option key={user.userId || user.id} value={user.userId || user.id}>{user.fullName || user.username}</option>)}</select></div>
+            <div className="dispatch-form-group warranty-technician-field"><label htmlFor="warranty-technician">Kỹ thuật viên phụ trách <span className="req">*</span></label>{isMobile ? <MobileSelect id="warranty-technician" label="Kỹ thuật viên phụ trách" value={technicianId} onChange={setTechnicianId} disabled={busy} options={[{ value: '', label: 'Chọn kỹ thuật viên' }, ...technicianUsers.map(user => ({ value: String(user.userId || user.id), label: user.fullName || user.username }))]} /> : <select id="warranty-technician" required value={technicianId} onChange={event => setTechnicianId(event.target.value)}><option value="">Chọn kỹ thuật viên</option>{technicianUsers.map(user => <option key={user.userId || user.id} value={user.userId || user.id}>{user.fullName || user.username}</option>)}</select>}</div>
           </div>
           <div className="dispatch-modal-footer"><button type="button" className="btn-secondary" onClick={() => setOpen(false)} disabled={busy}>Hủy</button><button type="submit" className="btn-primary" disabled={busy || !issue.trim()}><ShieldCheck size={16} /> {busy ? 'Đang gửi...' : 'Giao bảo hành'}</button></div>
         </form>
