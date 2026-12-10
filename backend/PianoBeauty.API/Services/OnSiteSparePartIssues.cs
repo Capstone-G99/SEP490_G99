@@ -14,6 +14,12 @@ internal static class OnSiteSparePartIssues
 
     public static JsonObject? WithParts(JsonObject? repair, IEnumerable<SparePartIssue>? issues)
     {
+        if (repair?["status"]?.ToString() is "Requested" or "Assigned")
+        {
+            foreach (var field in new[] { "sparePartIssueId", "pickingSlipCode", "issuedParts", "stockIssued", "issuedAt", "issuedByUserId", "issuedBy", "noPartsNeeded", "parts", "partsReturnedAt", "partsReturnedByUserId", "sparePartsReturned", "hasSurplusParts" })
+                repair.Remove(field);
+            return repair;
+        }
         var id = repair?["sparePartIssueId"]?.ToString();
         var code = repair?["pickingSlipCode"]?.ToString();
         var issue = id == null

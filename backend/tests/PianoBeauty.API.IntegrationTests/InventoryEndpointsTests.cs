@@ -390,7 +390,7 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
         body.GetProperty("status").GetString().Should().Be("Pending");
-        body.GetProperty("adjustmentCode").GetString().Should().MatchRegex(@"^ADJ-\d{8}-\d{4}$");
+        body.GetProperty("adjustmentCode").GetString().Should().MatchRegex(@"^ADJ-\d{4,}$");
         body.GetProperty("referenceTransactionId").ValueKind.Should().Be(JsonValueKind.Null);
 
         // Filing the header must not touch the append-only transaction log.

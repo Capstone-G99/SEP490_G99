@@ -73,8 +73,19 @@ public sealed class InvoiceReceiptRepository(PianoBeautyDbContext db) : IInvoice
         .Include(i => i.InstrumentType).Where(i => i.ReceivingRecordId == recordId && i.MaterialisedInstrumentId.HasValue)
         .OrderBy(i => i.ReceivingInstrumentId).ToListAsync(ct);
 
-    public Task SaveAsync(CancellationToken ct)
-        => db.SaveChangesAsync(ct);
+    public async Task SaveAsync(CancellationToken ct)
+    {
+        var newAccessories = db.ChangeTracker.Entries<Accessory>()
+            .Where(entry => entry.State != EntityState.Deleted
+                && entry.Entity.AccessoryCode.StartsWith(AccessoryCodeAllocator.TemporaryPrefix, StringComparison.Ordinal))
+            .Select(entry => entry.Entity).ToList();
+        await db.SaveChangesAsync(ct);
+        foreach (var accessory in newAccessories)
+        {
+            await AccessoryCodeAllocator.AssignAsync(db, accessory, ct);
+            await db.SaveChangesAsync(ct);
+        }
+    }
 
     public async Task<Result<CompletedReceiptDto>> ExecuteAsync(Func<Task<Result<CompletedReceiptDto>>> operation, CancellationToken ct)
     {

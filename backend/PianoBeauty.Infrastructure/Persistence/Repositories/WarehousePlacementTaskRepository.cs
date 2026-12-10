@@ -132,8 +132,19 @@ public sealed class WarehousePlacementTaskRepository : IWarehousePlacementTaskRe
         var now = DateTime.UtcNow;
         task.CreatedAt = now;
         task.UpdatedAt = now;
-        _context.WarehousePlacementTasks.Add(task);
-        await _context.SaveChangesAsync(cancellationToken);
+        await SequentialDocumentCode.SaveAsync(_context, () =>
+        {
+            _context.WarehousePlacementTasks.Add(task);
+            return Task.CompletedTask;
+        }, async () =>
+        {
+            var sequence = task.WarehousePlacementTaskId;
+            var code = $"WPT-{sequence:D4}";
+            while (await _context.WarehousePlacementTasks.AnyAsync(existing => existing.WarehousePlacementTaskId != task.WarehousePlacementTaskId
+                && existing.TaskCode == code, cancellationToken))
+                code = $"WPT-{++sequence:D4}";
+            task.TaskCode = code;
+        }, cancellationToken);
         return task;
     }
 

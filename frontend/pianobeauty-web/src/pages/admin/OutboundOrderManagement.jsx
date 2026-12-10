@@ -199,7 +199,7 @@ export default function OutboundOrderManagement() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
-  const [PAGE_SIZE, setPageSize] = useState(15);
+  const PAGE_SIZE = 10;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);
@@ -282,10 +282,8 @@ export default function OutboundOrderManagement() {
         Returning: 'RETURNING',
         PartiallyReturned: 'PARTIALLY_RETURNED',
         Returned: 'RETURNED',
-        PartiallyReturned: 'PARTIALLY_RETURNED',
         Failed: 'FAILED',
         Completed: 'COMPLETED',
-        Failed: 'FAILED',
         Cancelled: 'CANCELLED',
       };
       // Older API versions may omit the inspection summary.
@@ -315,7 +313,7 @@ export default function OutboundOrderManagement() {
         expectedDeliveryDate: order.expectedDeliveryDate,
         status: statusMap[effectiveOrderStatus(order)] || effectiveOrderStatus(order),
         instrumentCount: Number(order.itemCount || 0),
-        accessoryCount: 0,
+        accessoryCount: Number(order.accessoryCount || 0),
         itemCount: Number(order.itemCount || 0),
         createdAt: order.createdAt,
         updatedAt: order.updatedAt,
@@ -445,7 +443,7 @@ export default function OutboundOrderManagement() {
         orderCode: assignedOutbound.orderCode,
         outboundDate: assignedOutbound.outboundDate,
         status: 'Cancelled',
-        notes: reason ? `Lý do hủy đơn: ${reason}` : 'Đơn xuất hàng đã bị hủy bởi Sale Staff.',
+        notes: `Lý do hủy đơn: ${reason.trim()}`,
       });
       const cancelled = { ...beforeCancel, status: 'CANCELLED', cancellationReason: reason };
       const saleDisplayName = user?.fullName || user?.username || 'Sale Staff';
@@ -1065,7 +1063,7 @@ export default function OutboundOrderManagement() {
                             title={item.isWarrantyRepair ? 'Xem phiếu bảo hành' : item.isDispatchRepair ? 'Xem yêu cầu sửa chữa tận nơi' : `Xem đơn sửa chữa #${item.repairOrderId}`}
                             style={{ color: '#7c3aed' }}
                             onClick={() => navigate(item.isDispatchRepair || item.isWarrantyRepair
-                              ? `/outbound-orders?tab=dispatch&orderId=${item.outboundOrderIdRef}`
+                              ? `/after-sales?orderId=${item.outboundOrderIdRef}&type=${item.isWarrantyRepair ? 'warranty' : 'onsite'}&request=${encodeURIComponent(item.isWarrantyRepair ? item.warrantyRepairTicketId : item.orderCode)}`
                               : `/repair/${item.repairOrderId}`)}
                           >
                             <Wrench size={16} />
@@ -1136,7 +1134,7 @@ export default function OutboundOrderManagement() {
                           >
                             <Eye size={16} />
                           </button>
-                          {isSaleStaff && item.status === 'INSPECTED' && item.allInstrumentsMissing === false && (
+                          {isSaleStaff && item.status === 'INSPECTED' && (
                             <button
                               type="button"
                               title={exportingHandoverId === item.orderHandoverId ? 'Đang xuất hàng...' : 'Xuất hàng'}
@@ -1163,11 +1161,11 @@ export default function OutboundOrderManagement() {
                           {isSaleStaff && item.allInstrumentsMissing && currentUserId > 0 && Number(item.saleStaffId) === currentUserId && ['PICKING', 'INSPECTED'].includes(item.status) && (
                             <button type="button" className="danger" title="Hủy đơn có tất cả đàn không tìm thấy" aria-label={`Hủy đơn xuất hàng ${item.handoverCode}`}
                               disabled={deletingMissingOrderId != null} onClick={async () => {
-                                const confirmed = await modal.confirm({ title: 'Hủy đơn xuất hàng', message: `Tất cả đàn trong đơn ${item.handoverCode} đã được báo không tìm thấy. Hủy đơn và hoàn phụ kiện còn lại về kho?`, confirmText: 'Hủy đơn', variant: 'danger' });
-                                if (!confirmed) return;
+                                const reason = await modal.prompt({ title: 'Hủy đơn xuất hàng', message: `Tất cả đàn trong đơn ${item.handoverCode} đã được báo không tìm thấy. Nhập lý do hủy đơn và hoàn phụ kiện còn lại về kho.`, placeholder: 'Lý do hủy đơn xuất hàng...', required: true, confirmText: 'Hủy đơn', variant: 'danger' });
+                                if (reason === null) return;
                                 setDeletingMissingOrderId(item.orderHandoverId);
                                 try {
-                                  await outboundOrderService.cancelMissing(item.outboundOrderId);
+                                  await outboundOrderService.cancelMissing(item.outboundOrderId, reason);
                                   setStatusFilter('');
                                   setPage(1);
                                   await Promise.all([loadHandovers(), loadOrders()]);
@@ -1184,8 +1182,9 @@ export default function OutboundOrderManagement() {
                               onClick={async () => {
                                 const reason = await modal.prompt({
                                   title: 'Hủy đơn xuất hàng',
-                                  message: `Hủy đơn xuất hàng ${item.handoverCode}? Nhập lý do (tùy chọn):`,
+                                  message: <>Hủy đơn xuất hàng {item.handoverCode}? <span style={{ color: '#dc2626' }} aria-label="bắt buộc">*</span></>,
                                   placeholder: 'Lý do hủy đơn xuất hàng...',
+                                  required: true,
                                   variant: 'danger',
                                   confirmText: 'Xác nhận hủy',
                                 });
@@ -1247,7 +1246,12 @@ export default function OutboundOrderManagement() {
                       <td role="cell" data-label="Thao tác" style={{ textAlign: 'right' }}>
                         <div className="outbound-row-actions" style={{ justifyContent: 'flex-end' }}>
                           {activeTab === 'tasks' ? (
-                            ['Inspected', 'PendingDispatch', 'Dispatched', 'Completed'].includes(item.status) ? (
+                            isWarehouseStaff && Number(item.restockPendingCount) > 0 ? (
+                            <button type="button" className="action-btn primary-action" title="Mở chi tiết để xác nhận xếp lại kho"
+                              onClick={() => navigate(`/outbound-orders/${item.outboundOrderId}?mode=picking`)}>
+                              <Eye size={15} /><span>Xem chi tiết trả kho</span>
+                            </button>
+                            ) : ['Inspected', 'PendingDispatch', 'Dispatched', 'Completed'].includes(item.status) ? (
                             <button
                               type="button"
                               title="Xem chi tiết đơn xuất"
@@ -1334,7 +1338,7 @@ export default function OutboundOrderManagement() {
             {!loading && filteredItems.length > 0 && (
               <footer className="outbound-pagination">
                 <PaginationSummary count={items.length} total={filteredItems.length} label="đơn" />
-                <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
+                <Pagination page={page} totalPages={totalPages} onChange={setPage} />
               </footer>
             )}
           </section>
@@ -1486,7 +1490,13 @@ export default function OutboundOrderManagement() {
                 <div className="outbound-detail-grid">
                   <div>
                     <span>Đơn sửa chữa</span>
-                    <strong>#{partDetail.repairOrderId ?? partDetail.outboundOrderIdRef} (Đàn: {partDetail.instrumentSerial})</strong>
+                    <strong>{partDetail.isDispatchRepair || partDetail.isWarrantyRepair ? (partDetail.dispatchOrderCode || `Đơn xuất #${partDetail.outboundOrderIdRef}`) : `#${partDetail.repairOrderId}`}</strong>
+                  </div>
+                  <div>
+                    <span>Thông tin đàn</span>
+                    {partDetail.instruments?.length ? partDetail.instruments.map(instrument => <strong key={instrument.instrumentId} style={{ display: 'block' }}>
+                      {[instrument.brandName, instrument.modelName].filter(Boolean).join(' ') || 'Đàn'} · Serial: {instrument.serialNumber || 'Chưa có'}
+                    </strong>) : <strong>{[partDetail.instrumentBrandName, partDetail.instrumentModelName].filter(Boolean).join(' ') || 'Đàn'} · Serial: {partDetail.instrumentSerial || 'Chưa có'}</strong>}
                   </div>
                   <div>
                     <span>Trạng thái</span>
@@ -1669,7 +1679,7 @@ export default function OutboundOrderManagement() {
                     className="outbound-button secondary"
                     onClick={() => {
                       const path = partDetail.isDispatchRepair || partDetail.isWarrantyRepair
-                        ? `/outbound-orders?tab=dispatch&orderId=${partDetail.outboundOrderIdRef}`
+                        ? `/after-sales?orderId=${partDetail.outboundOrderIdRef}&type=${partDetail.isWarrantyRepair ? 'warranty' : 'onsite'}&request=${encodeURIComponent(partDetail.isWarrantyRepair ? partDetail.warrantyRepairTicketId : partDetail.orderCode)}`
                         : `/repair/${partDetail.repairOrderId}`;
                       setPartDetail(null);
                       navigate(path);

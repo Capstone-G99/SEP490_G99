@@ -21,7 +21,7 @@ public sealed class WarehouseTransferTasksController(WarehouseTransferTaskStore 
     private IActionResult Error(int status, string message) => StatusCode(status, new { error = new { message } });
 
     [HttpGet]
-    public Task<IActionResult> GetAll(CancellationToken ct = default) => store.ReadAsync<IActionResult>(tasks => Task.FromResult<IActionResult>(
+    public Task<IActionResult> GetAll(CancellationToken ct) => store.ReadAsync<IActionResult>(tasks => Task.FromResult<IActionResult>(
         Ok(tasks.Where(t => IsOwner || (CanArrange && t.Type == WarehouseTransferTask.ArrangementType)
             || t.AssignedStaffId == actor.UserId).OrderByDescending(t => t.AssignedAt).ToList())), ct);
 
@@ -72,7 +72,7 @@ public sealed class WarehouseTransferTasksController(WarehouseTransferTaskStore 
 
             var task = new WarehouseTransferTask
             {
-                TaskId = "TASK-WA-" + Guid.NewGuid().ToString("N"),
+                TaskId = PianoBeauty.Domain.BusinessDocumentCode.Create("TASK-WA"),
                 RequestId = requestId,
                 Type = WarehouseTransferTask.ArrangementType,
                 TypeLabel = input.Mode == "SMART" ? "Sắp xếp kho thông minh" : "Sắp xếp kho thủ công",
@@ -123,7 +123,7 @@ public sealed class WarehouseTransferTasksController(WarehouseTransferTaskStore 
                 return Error(409, "Ô đích đã có đàn hoặc đã được giao cho nhiệm vụ khác. Chọn ô trống khác.");
             var task = new WarehouseTransferTask
             {
-                TaskId = "TASK-TF-" + Guid.NewGuid().ToString("N"), InstrumentId = instrument.InstrumentId,
+                TaskId = PianoBeauty.Domain.BusinessDocumentCode.Create("TASK-TF"), InstrumentId = instrument.InstrumentId,
                 InventoryNumber = instrument.InventoryNumber, SerialNumber = instrument.SerialNumber ?? "",
                 InstrumentName = (instrument.Model?.Brand?.BrandName + " " + instrument.Model?.ModelName).Trim(),
                 FromLocationId = instrument.LocationId, PreviousLocationId = instrument.LocationId,

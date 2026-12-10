@@ -156,6 +156,7 @@ public sealed class WarehouseFloorPlanController(PianoBeautyDbContext db) : Cont
         foreach (var location in active.Where(l => locationsToDeactivate.Contains(l.LocationId))) location.IsActive = false;
 
         var pending = new Dictionary<FloorRow, List<WarehouseLocation>>();
+        var newLocations = new List<WarehouseLocation>();
         foreach (var row in document.Rows.Where(r => r.AreaId is not null))
         {
             var area = document.Areas.Single(a => a.Id == row.AreaId);
@@ -178,7 +179,6 @@ public sealed class WarehouseFloorPlanController(PianoBeautyDbContext db) : Cont
             }
             if (row.Count > row.LocationIds.Count)
             {
-                var prefix = $"WL-{Guid.NewGuid():N}"[..15].ToUpperInvariant();
                 var created = new List<WarehouseLocation>();
                 var existing = row.LocationIds.Select(id => byId[id]).ToList();
                 var rackLabels = existing.Select(l => l.Rack?.Trim().Normalize()).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -191,14 +191,14 @@ public sealed class WarehouseFloorPlanController(PianoBeautyDbContext db) : Cont
                     var label = isRack ? number++ : i + 1;
                     var loc = new WarehouseLocation
                     {
-                        LocationCode = $"{prefix}-{i + 1:000}",
+                        LocationCode = WarehouseLocationCodeAllocator.Temporary("WL"),
                         LocationName = noCells ? row.Name.Trim() : $"{(isRack ? "Kệ" : "Ô")} {label} - {row.Name.Trim()}",
                         LocationType = isRack ? "SPARE_PART" : "INSTRUMENT",
                         Zone = area.Name.Trim(), Aisle = row.Name.Trim(), Rack = noCells ? null : label.ToString(),
                         Description = $"[cat:{area.Category}]" + (area.Category is "ACOUSTIC" or "ELECTRIC" ? $" [grid:{i / 2},{i % 2}]" : ""),
                         QuantityBox = isRack ? row.Capacity : null, IsActive = true
                     };
-                    db.WarehouseLocations.Add(loc); created.Add(loc);
+                    db.WarehouseLocations.Add(loc); created.Add(loc); newLocations.Add(loc);
                 }
                 pending[row] = created;
             }
@@ -224,17 +224,19 @@ public sealed class WarehouseFloorPlanController(PianoBeautyDbContext db) : Cont
                  (l.Description?.Contains($"[cat:{area.Category}]", StringComparison.OrdinalIgnoreCase) ?? false))))
                 continue;
 
-            db.WarehouseLocations.Add(new WarehouseLocation
+            var newLocation = new WarehouseLocation
             {
-                LocationCode = $"{(area.Category == "ACCESSORY" ? "PK" : "TL")}-{Guid.NewGuid():N}",
+                LocationCode = WarehouseLocationCodeAllocator.Temporary(area.Category == "ACCESSORY" ? "PK" : "TL"),
                 LocationName = area.Name.Trim(), Zone = area.Name.Trim(),
                 LocationType = area.Category == "ACCESSORY" ? "ACCESSORY" : "INSTRUMENT",
                 Description = $"[cat:{area.Category}] {marker}", IsActive = true
-            });
+            };
+            db.WarehouseLocations.Add(newLocation); newLocations.Add(newLocation);
         }
 
         // Save new locations first so their assigned IDs can be included in the layout.
         await db.SaveChangesAsync(ct);
+        await WarehouseLocationCodeAllocator.AssignAsync(db, newLocations, ct);
         foreach (var (row, locations) in pending) row.LocationIds.AddRange(locations.Select(l => l.LocationId));
         document.Revision = Guid.NewGuid().ToString("N");
         if (saved is null) { saved = new WarehouseFloorPlan(); db.WarehouseFloorPlans.Add(saved); }

@@ -84,7 +84,7 @@ public sealed class CreateStockAdjustmentCommandTests
         result.Data.Quantity.Should().Be(1);
         result.Data.Reason.Should().Be("Water damage on the left pedal");
         result.Data.ReferenceTransactionId.Should().BeNull();
-        result.Data.AdjustmentCode.Should().MatchRegex(@"^ADJ-\d{8}-0003$");
+        result.Data.AdjustmentCode.Should().MatchRegex(@"^ADJ-[0-9A-Z]{10}$");
 
         // Creating the header must not touch the append-only transaction log.
         _transactions.Verify(t => t.AddAsync(

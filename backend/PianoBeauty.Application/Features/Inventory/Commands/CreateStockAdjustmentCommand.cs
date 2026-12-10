@@ -46,7 +46,7 @@ public class CreateStockAdjustmentCommandHandler
     ///   - Rule: <c>Reason</c> bắt buộc → 400.
     ///   - Rule: instrument đang có phiếu <c>Pending</c> chưa xử lý → 409, tránh
     ///     hai phiếu chờ duyệt trùng một nhạc cụ.
-    ///   - Side-effect: sinh mã <c>AdjustmentCode</c> dạng <c>ADJ-yyyyMMdd-NNNN</c> server-side
+    ///   - Side-effect: sinh mã <c>AdjustmentCode</c> với tiền tố <c>ADJ</c> server-side
     ///     (NNNN = số phiếu đã có trong ngày UTC + 1), giống <c>RCV-</c> của Receiving.
     ///   - Không ghi <see cref="InventoryTransaction"/> và không đổi
     ///     <c>Instrument.Status</c> — chờ bước duyệt.
@@ -101,9 +101,7 @@ public class CreateStockAdjustmentCommandHandler
                 "Nhạc cụ đang có phiếu điều chỉnh chờ duyệt", 409);
         }
 
-        // No explicit transaction is opened here, so the per-day code counter read
-        // is safe outside the execution strategy (same pattern as Receiving).
-        var created = await _uow.StockAdjustments.AddAsync(await BuildWithCodeAsync(
+        var created = await _uow.StockAdjustments.AddAsync(BuildWithCode(
             request.Dto.InstrumentId,
             adjustmentType!,
             reason!,
@@ -130,7 +128,7 @@ public class CreateStockAdjustmentCommandHandler
         }, 201);
     }
 
-    private async Task<StockAdjustment> BuildWithCodeAsync(
+    private StockAdjustment BuildWithCode(
         long instrumentId,
         string adjustmentType,
         string reason,
@@ -138,12 +136,9 @@ public class CreateStockAdjustmentCommandHandler
         CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        var todayCount = await _uow.StockAdjustments.CountForDateAsync(
-            DateOnly.FromDateTime(now), cancellationToken);
-
         return new StockAdjustment
         {
-            AdjustmentCode = $"ADJ-{now:yyyyMMdd}-{todayCount + 1:D4}",
+            AdjustmentCode = PianoBeauty.Domain.BusinessDocumentCode.Create("ADJ"),
             InstrumentId = instrumentId,
             AdjustmentType = adjustmentType,
             Quantity = 1,

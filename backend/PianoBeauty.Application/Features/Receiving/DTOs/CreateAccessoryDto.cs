@@ -18,7 +18,7 @@ public class CreateAccessoryDto
     public Accessory ToEntity()
     {
         var code = string.IsNullOrWhiteSpace(AccessoryCode)
-            ? $"ACC-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpper()}"
+            ? $"AUTO-PK-{Guid.NewGuid():N}"
             : AccessoryCode.Trim();
 
         return new Accessory

@@ -113,6 +113,17 @@ export const syncContractWithLinkedInvoice = (contract, invoice) => {
 export const salesContractService = {
   validateContractFileName,
   syncContractWithLinkedInvoice,
+  async saveOriginalPdf(contractId, file) {
+    const formData = new FormData();
+    formData.append("file", file);
+    const response = await axiosClient.post(
+      `/api/v1/sales-contracts/${encodeURIComponent(contractId)}/original-pdf`,
+      formData,
+      { headers: { "Content-Type": undefined } }
+    );
+    return response.data;
+  },
+
   async getOriginalPdf(contractNo) {
     if (!contractNo) return null;
     try {

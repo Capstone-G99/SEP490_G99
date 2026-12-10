@@ -246,7 +246,7 @@ export default function ReceivingRecordDetail() {
   const [expandedItems, setExpandedItems] = useState({});
   const [openFormItems, setOpenFormItems] = useState({});
   const [entryPages, setEntryPages] = useState({});
-  const [entryPageSize, setEntryPageSize] = useState(10);
+  const entryPageSize = 10;
   const [quantityDrafts, setQuantityDrafts] = useState({});
   const [sortDirections, setSortDirections] = useState({});
   const [editingEntryId, setEditingEntryId] = useState(null);
@@ -1133,7 +1133,7 @@ export default function ReceivingRecordDetail() {
     return filteredContainerGroups.reduce((sum, g) => sum + g.products.length, 0);
   }, [filteredContainerGroups]);
 
-  const [CONTAINER_PAGE_SIZE, setContainerPageSize] = useState(10);
+  const CONTAINER_PAGE_SIZE = 10;
 
   const totalContainerPages = Math.ceil(filteredContainerGroups.length / CONTAINER_PAGE_SIZE) || 1;
   const paginatedContainerGroups = useMemo(() => {
@@ -3763,7 +3763,7 @@ export default function ReceivingRecordDetail() {
                                   {totalEntries > 0 && (
                                     <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderTop: '1px solid #edf2f7', background: '#faf5ff', flexWrap: 'wrap', gap: '8px' }}>
                                       <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, totalEntries - (currentPage - 1) * PAGE_SIZE))} total={totalEntries} label="đợt nhận" />
-                                      <Pagination page={currentPage} totalPages={totalPages} onChange={(value) => setEntryPages(prev => ({ ...prev, [key]: value }))} pageSize={entryPageSize} onPageSizeChange={(size) => { setEntryPageSize(size); setEntryPages({}); }} />
+                                      <Pagination page={currentPage} totalPages={totalPages} onChange={(value) => setEntryPages(prev => ({ ...prev, [key]: value }))} />
                                     </div>
                                   )}
                                 </div>
@@ -3784,7 +3784,7 @@ export default function ReceivingRecordDetail() {
         {filteredContainerGroups.length > 0 && (
           <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 20px', background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', marginTop: '16px', flexWrap: 'wrap', gap: '10px', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
             <PaginationSummary count={Math.min(CONTAINER_PAGE_SIZE, Math.max(0, filteredContainerGroups.length - (containerPage - 1) * CONTAINER_PAGE_SIZE))} total={filteredContainerGroups.length} label="container" />
-            <Pagination page={containerPage} totalPages={totalContainerPages} onChange={setContainerPage} pageSize={CONTAINER_PAGE_SIZE} onPageSizeChange={(size) => { setContainerPageSize(size); setContainerPage(1); }} />
+            <Pagination page={containerPage} totalPages={totalContainerPages} onChange={setContainerPage} />
           </div>
         )}
       </section>

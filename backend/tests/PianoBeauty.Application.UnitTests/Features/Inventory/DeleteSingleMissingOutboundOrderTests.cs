@@ -23,7 +23,7 @@ public sealed class CancelMissingOutboundOrderTests
         uow.Setup(x => x.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
             .Returns<Func<CancellationToken, Task>, CancellationToken>((action, token) => action(token));
 
-        var result = await new CancelMissingOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1), default);
+        var result = await new CancelMissingOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1, "Không tìm thấy đàn"), default);
 
         result.IsSuccess.Should().BeTrue();
         order.Status.Should().Be("Cancelled");
@@ -42,7 +42,7 @@ public sealed class CancelMissingOutboundOrderTests
         var uow = new Mock<IUnitOfWork>();
         uow.SetupGet(x => x.OutboundOrders).Returns(orders.Object);
 
-        var result = await new CancelMissingOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1), default);
+        var result = await new CancelMissingOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1, "Không tìm thấy đàn"), default);
 
         result.StatusCode.Should().Be(409);
         uow.Verify(x => x.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -58,7 +58,7 @@ public sealed class CancelMissingOutboundOrderTests
         var uow = new Mock<IUnitOfWork>();
         uow.SetupGet(x => x.OutboundOrders).Returns(orders.Object);
 
-        var result = await new CancelMissingOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1), default);
+        var result = await new CancelMissingOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1, "Không tìm thấy đàn"), default);
 
         result.StatusCode.Should().Be(403);
         uow.Verify(x => x.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);

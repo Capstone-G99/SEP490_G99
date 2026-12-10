@@ -76,6 +76,61 @@
 .after-sales-return-details[open] .after-sales-return-summary { border-bottom: 1px solid #eeeaf5; }
 .after-sales-return-completed { margin: 0 24px 20px !important; }
 .after-sales-card-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 24px; background: #fcfbff; border-bottom: 1px solid #eeeaf5; }
+summary.after-sales-card-header, summary.after-sales-request-heading { cursor: pointer; list-style: none; }
+summary.after-sales-card-header::-webkit-details-marker, summary.after-sales-request-heading::-webkit-details-marker { display: none; }
+.after-sales-order-toggle { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: #6d28d9; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.after-sales-card > details:not([open]) > .after-sales-card-header { border-bottom: 0; }
+.after-sales-card > details[open] > .after-sales-card-header .after-sales-order-toggle svg, .after-sales-request-collapsible[open] > summary > svg { transform: rotate(180deg); }
+.after-sales-request-collapsible + .after-sales-request-collapsible { border-top: 1px solid #edf0f5; }
+.after-sales-request-collapsible > summary { margin-bottom: 0; }
+.after-sales-request-collapsible[open] > summary { margin-bottom: 12px; }
+.after-sales-request-collapsible > summary h3 { flex: 1; }
+.after-sales-request-collapsible > summary > svg { color: #667085; flex-shrink: 0; }
+.after-sales-service-group { margin: 16px 24px; overflow: hidden; border: 1px solid #ddd6fe; border-left: 4px solid #7c3aed; border-radius: 12px; background: #fff; }
+.after-sales-service-group.is-warranty { border-color: #a5f3fc; border-left-color: #0891b2; }
+.after-sales-service-group-header { display: flex; align-items: center; gap: 11px; padding: 13px 15px; color: #7c3aed; background: #f7f3ff; cursor: pointer; list-style: none; }
+.after-sales-service-group-header::-webkit-details-marker { display: none; }
+.is-warranty > .after-sales-service-group-header { color: #0891b2; background: #ecfeff; }
+.after-sales-service-group-icon { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border: 1px solid currentColor; border-radius: 10px; background: #fff; }
+.after-sales-service-group-title { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.after-sales-service-group-title small { font-size: 10px; font-weight: 800; }
+.after-sales-service-group-title strong { color: #172033; font-size: 14px; }
+.after-sales-service-group-count { padding: 4px 9px; border-radius: 999px; background: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.after-sales-service-group[open] > summary > svg { transform: rotate(180deg); }
+.after-sales-service-group-list > .after-sales-request + .after-sales-request { border-top: 1px solid #edf0f5; }
+.after-sales-service-group-list > .after-sales-request-highlight { background: #f8f5ff; border-radius: 8px; box-shadow: inset 3px 0 #7c3aed; padding-left: 12px !important; padding-right: 12px !important; }
+.is-warranty .after-sales-request-highlight { background: #f0fdfa; box-shadow: inset 3px 0 #0891b2; }
+.after-sales-service-group-list { padding: 0 15px; }
+.after-sales-service-group-list > .after-sales-request { padding: 16px 0; }
+.after-sales-service-group-list .after-sales-request-heading h3 { color: #172033; font-size: 16px; }
+.after-sales-service-issue > span { color: #667a98; font-size: 11px; font-weight: 700; }
+.after-sales-service-issue > p { margin: 7px 0 12px; color: #172033; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.after-sales-service-meta { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px dashed #e2e8f0; color: #667a98; font-size: 12px; }
+.after-sales-service-meta svg { color: #7c3aed; flex-shrink: 0; }
+.is-warranty .after-sales-service-meta svg { color: #0891b2; }
+.after-sales-order-count { margin-left: auto; padding: 6px 10px; border-radius: 999px; background: #f4f1ff; color: #6941c6; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.after-sales-service-group-header { min-height: 72px; transition: background .15s; }
+.after-sales-service-group-header:hover { background: #eee9ff; }
+.is-warranty > .after-sales-service-group-header:hover { background: #d9f8f8; }
+.after-sales-service-group-header:focus-visible { outline: 2px solid #7c3aed; outline-offset: -3px; }
+.after-sales-service-group-title strong { font-size: 15px; }
+.after-sales-service-group-title small { color: #667085; font-size: 12px; font-weight: 500; }
+.after-sales-service-group-count { border: 1px solid #e4e7ec; color: #475467; }
+.after-sales-close-label, .after-sales-service-group[open] .after-sales-open-label { display: none; }
+.after-sales-service-group[open] .after-sales-close-label { display: inline; }
+.after-sales-service-group-list > .after-sales-request { padding: 18px 4px; }
+.after-sales-service-group-list .after-sales-request-heading { margin-bottom: 4px; }
+.after-sales-service-date { display: flex; align-items: center; gap: 6px; margin: 5px 0 16px; color: #667085; font-size: 12px; }
+.after-sales-service-issue { padding: 12px 14px; border-radius: 8px; background: #f8fafc; }
+.after-sales-service-issue > p { margin-bottom: 0; line-height: 1.5; }
+.after-sales-service-meta { margin-top: 8px; padding: 10px 0 2px; }
+.after-sales-service-group-list .after-sales-report { margin-top: 12px; }
+@media (max-width: 600px) {
+  .after-sales-order-count { margin-left: 54px; }
+  .after-sales-service-group-header { gap: 9px; padding: 12px; }
+  .after-sales-service-group-count { font-size: 10px; }
+}
+@media (max-width: 600px) { .after-sales-service-group { margin: 12px 16px; } }
 .after-sales-order { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .after-sales-order-icon { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border: 1px solid #e9ddff; border-radius: 11px; color: #7c3aed; background: #f3edff; }
 .after-sales-caption { color: #98a2b3; font-size: 9px; font-weight: 700; letter-spacing: .7px; }
@@ -177,12 +232,38 @@
 .after-sales-service .after-sales-results { color: #667085; }
 .after-sales-service .after-sales-list { gap: 16px; }
 .after-sales-service .after-sales-card { box-shadow: 0 3px 14px #1d293907; }
+.after-sales-service .business-content .after-sales-card > details { margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+.after-sales-service .business-content .after-sales-card > details[open] > summary { margin-bottom: 0; }
+.after-sales-service .business-content .after-sales-service-group { padding: 0; box-shadow: none; }
+.after-sales-service .business-content .after-sales-service-group[open] > summary { margin-bottom: 0; }
 .after-sales-service .after-sales-card-header { background: #fff; }
+.after-sales-service .after-sales-list { gap: 10px; }
+.after-sales-service .after-sales-card-header { padding: 12px 16px; gap: 10px; }
+.after-sales-service .after-sales-order-icon { width: 36px; height: 36px; }
+.after-sales-service .after-sales-order h2 { font-size: 16px; margin-top: 2px; }
+.after-sales-service .after-sales-service-group { margin: 8px 16px; }
+.after-sales-service .after-sales-service-group-header { min-height: 52px; padding: 8px 12px; }
+.after-sales-service .after-sales-service-group-icon { width: 32px; height: 32px; }
+.after-sales-service .after-sales-service-group-list > .after-sales-request { padding: 12px 4px; }
+.after-sales-service .after-sales-service-date { margin: 4px 0 8px; }
+.after-sales-service .after-sales-service-issue { padding: 8px 10px; }
+.after-sales-service .after-sales-service-meta { margin-top: 4px; padding: 6px 0 2px; }
+.after-sales-service .after-sales-service-group-list .after-sales-report { margin-top: 8px; }
+@media (max-width: 600px) {
+  .after-sales-service .after-sales-card-header { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .after-sales-service .after-sales-customer { padding-left: 0; }
+  .after-sales-service .after-sales-service-group { margin: 8px; }
+}
 .after-sales-service .after-sales-request-heading h3 { font-size: 15px; }
 .after-sales-service .after-sales-badge { border-radius: 999px; padding: 5px 11px; }
 .after-sales-service .after-sales-key-grid { background: #f9fafc; }
 .after-sales-service .after-sales-key-grid p { white-space: pre-wrap; }
 .after-sales-service .after-sales-report > summary { min-height: 46px; font-size: 13px; }
+.business-content .after-sales-service-group-list details.after-sales-report { margin: 8px 0 0; padding: 0; box-shadow: none; }
+.business-content .after-sales-service-group-list details.after-sales-report > summary { min-height: 36px; margin: 0; padding: 8px 12px; }
+.business-content .after-sales-service-group-list details.after-sales-report > p,
+.business-content .after-sales-service-group-list details.after-sales-report > ul,
+.business-content .after-sales-service-group-list details.after-sales-report > section { margin: 8px 12px; }
 .after-sales-service .after-sales-report > p, .after-sales-service .after-sales-report > ul { color: #475467; font-size: 13px; line-height: 1.6; }
 .after-sales-service .after-sales-empty { padding: 56px 24px; }
 .after-sales-service .after-sales-empty p { max-width: 430px; line-height: 1.6; color: #667085; }

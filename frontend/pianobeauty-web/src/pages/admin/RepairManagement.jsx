@@ -249,7 +249,7 @@ export default function RepairManagement() {
   }, []);
   const now = useRepairClock();
   const [page, setPage] = useState(1);
-  const [GROUPS_PER_PAGE, setPageSize] = useState(12);
+  const GROUPS_PER_PAGE = 10;
 
   const loadRepairs = useCallback(async () => {
     setRepairsLoading(true);
@@ -552,7 +552,7 @@ export default function RepairManagement() {
               <footer className="repair-pagination">
                 <PaginationSummary count={Math.min(GROUPS_PER_PAGE, Math.max(0, groupedRepairs.length - (page - 1) * GROUPS_PER_PAGE))} total={groupedRepairs.length} label="đơn sửa chữa" />
 
-                <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={GROUPS_PER_PAGE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
+                <Pagination page={page} totalPages={totalPages} onChange={setPage} />
               </footer>
             )}
 

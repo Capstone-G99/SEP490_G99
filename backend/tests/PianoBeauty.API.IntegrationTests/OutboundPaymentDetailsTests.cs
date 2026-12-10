@@ -29,8 +29,10 @@ public partial class BusinessOperationsTests
         var created = await new CreateOrderHandoverCommandHandler(uow, new Actor(1), new UserRepository(db)).Handle(new(create), default);
         created.IsSuccess.Should().BeTrue(created.Error);
         var id = created.Data!.OutboundOrderId!.Value;
+        created.Data.OutboundOrderCode.Should().Be($"PXK-{id:D4}");
         db.ChangeTracker.Clear();
         var order = (await new OutboundOrderRepository(db).GetByIdAsync(id))!;
+        order.OrderCode.Should().Be($"PXK-{id:D4}");
         order.PaymentDetails!.CustomerBankAccountNumber.Should().Be("00123456789");
         order.PaymentDetails.TaxRate.Should().Be(8.25m);
         order.PaymentDetails.DiscountRate.Should().Be(5.5m);

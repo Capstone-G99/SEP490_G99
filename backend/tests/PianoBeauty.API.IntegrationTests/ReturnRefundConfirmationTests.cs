@@ -208,8 +208,9 @@ public partial class BusinessOperationsTests
         var report = $"{{\"status\":\"Approved\",\"staffId\":1,\"instrumentIds\":[{instrumentId}],"
             + $"\"repairResult\":\"Unrepairable\",\"reportNotes\":\"Cannot repair\",\"parts\":[],"
             + $"\"instrumentReports\":[{{\"instrumentId\":{instrumentId},\"repairResult\":\"Unrepairable\",\"reportNotes\":\"Cannot repair\",\"parts\":[]}}]}}";
-        var technician = As(DispatchControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var technician = As(new DispatchOrdersController(db, new Actor(1)), "REPAIR_TECHNICIAN");
 
+        (await technician.Update(id, new(dispatch.Revision, OnSiteRepair: report), default)).Should().BeOfType<BadRequestObjectResult>();
         (await technician.Update(id, new(dispatch.Revision, ReturnLocationId: 2, OnSiteRepair: report), default)).Should().BeOfType<OkObjectResult>();
 
         var saved = await db.DispatchOrders.AsNoTracking().Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
@@ -220,34 +221,5 @@ public partial class BusinessOperationsTests
         saved.ReturnReceivingRecordId.Should().NotBeNull();
         (await db.CustomerReturns.CountAsync()).Should().Be(1);
         (await db.InventoryTransactions.SingleAsync()).PerformedBy.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task TechnicianReportsUnrepairableBeforeChoosingLiquidationLocation()
-    {
-        await using var db = Database();
-        var id = await SeedDispatch(db, "Delivering", "New");
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
-        var instrumentId = dispatch.OutboundOrder.Items.Single().InstrumentId;
-        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 2, LocationCode = "TL-02", Zone = "Thanh lý", LocationName = "Khu thanh lý", LocationType = "INSTRUMENT", IsActive = true });
-        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddHours(-1):O}\"}}:DELIVERY_INFO]\n"
-            + $"[ON_SITE_REPAIR:{{\"status\":\"Assigned\",\"staffId\":1,\"instrumentIds\":[{instrumentId}],\"issuedParts\":[]}}:ON_SITE_REPAIR]";
-        await Save(db);
-        var report = $"{{\"status\":\"Approved\",\"staffId\":1,\"instrumentIds\":[{instrumentId}],\"repairResult\":\"Unrepairable\",\"reportNotes\":\"Cannot repair\",\"parts\":[]}}";
-        var technician = As(DispatchControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
-
-        (await technician.Update(id, new(dispatch.Revision, OnSiteRepair: report), default)).Should().BeOfType<OkObjectResult>();
-        db.ChangeTracker.Clear();
-        var afterReport = await db.DispatchOrders.AsNoTracking().Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
-        afterReport.Status.Should().Be("Delivering");
-        afterReport.OutboundOrder.Items.Single().Instrument.Status.Should().Be("Dispatching");
-        (await db.CustomerReturns.CountAsync()).Should().Be(0);
-
-        (await technician.StoreOnSiteFailure(id, new(afterReport.Revision, 2), default)).Should().BeOfType<OkResult>();
-        db.ChangeTracker.Clear();
-        var instrument = await db.Instruments.SingleAsync(i => i.InstrumentId == instrumentId);
-        instrument.LocationId.Should().Be(2);
-        instrument.Status.Should().Be("PendingDisposal");
-        (await db.CustomerReturns.CountAsync()).Should().Be(1);
     }
 }

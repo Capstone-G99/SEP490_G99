@@ -7,6 +7,7 @@ import { apiErrorMessage } from '../../api/apiError';
 import { formatCalendarDate, formatDateTime as formatDate } from '../../utils/dateUtils';
 import modal from '../../services/modalService';
 import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
+import AttachedAccessories from '../../components/orders/AttachedAccessories';
 import { UnifiedTableLoading } from '../../components/common/UnifiedLoading';
 import { getHandoverCancellationReason, getHandoverSaleNotes } from '../../utils/handoverCancellation';
 import { handoverDetailAccessories } from '../../utils/handoverDetailItems';
@@ -358,12 +359,7 @@ export default function HandoverDetailModal({
                         <td data-label="Tên sản phẩm">
                           <strong>{(isAccessory ? item.accessoryName : item.modelName || item.brandName) || '—'}</strong>
                           {!isAccessory && item.brandName && item.modelName && <div style={{ fontSize: 12, color: '#64748b' }}>{item.brandName}</div>}
-                          {attachedAccessories.length > 0 && <div style={{ fontSize: 12, color: '#6d28d9', marginTop: 4 }}>
-                            <span>Phụ kiện:</span>
-                            {attachedAccessories.map(accessory => <div key={accessory.displayKey}>
-                              {accessory.accessoryName || 'Phụ kiện'} × {accessory.quantity} {accessory.unit || ''}
-                            </div>)}
-                          </div>}
+                          {!isAccessory && <AttachedAccessories items={attachedAccessories} />}
                         </td>
                         <td data-label="Số lượng" style={{ textAlign: 'center', fontWeight: 700 }}>
                           {isAccessory ? `${Number(item.quantity || 1)} ${item.unit || ''}` : '1'}

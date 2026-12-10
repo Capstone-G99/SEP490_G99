@@ -13,7 +13,7 @@ export function getPaginationPages(page, totalPages) {
   return pages.flatMap((number, index) => index && number - pages[index - 1] > 1 ? [`gap-${number}`, number] : [number]);
 }
 
-export default function Pagination({ page, totalPages, onChange, pageSize, onPageSizeChange, disabled = false, label = 'Phân trang' }) {
+export default function Pagination({ page, totalPages, onChange, disabled = false, label = 'Phân trang' }) {
   const total = Math.max(1, totalPages);
   const current = Math.max(1, Math.min(page, total));
   return (
@@ -23,9 +23,6 @@ export default function Pagination({ page, totalPages, onChange, pageSize, onPag
         ? <button type="button" key={item} aria-label={`Trang ${item}`} aria-current={item === current ? 'page' : undefined} disabled={disabled} onClick={() => onChange(item)}>{item}</button>
         : <span key={item} aria-hidden="true">…</span>)}
       <button type="button" className="pb-pagination-arrow" aria-label="Trang sau" disabled={disabled || current === total} onClick={() => onChange(current + 1)}>›</button>
-      {onPageSizeChange && <select className="pb-pagination-size" aria-label="Số mục mỗi trang" value={pageSize} disabled={disabled} onChange={event => onPageSizeChange(Number(event.target.value))}>
-        {[...new Set([3, 5, 10, 12, 15, 20, 50, 100, pageSize])].sort((a, b) => a - b).map(size => <option key={size} value={size}>{size} / trang</option>)}
-      </select>}
     </nav>
   );
 }

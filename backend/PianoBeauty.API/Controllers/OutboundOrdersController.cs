@@ -110,11 +110,13 @@ public sealed class OutboundOrdersController : ControllerBase
 
     [HttpPost("{id:long}/cancel-missing")]
     [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF,SALE")]
-    public async Task<IActionResult> CancelMissing(long id, CancellationToken cancellationToken)
+    public async Task<IActionResult> CancelMissing(long id, [FromBody] CancelMissingRequest? input, CancellationToken cancellationToken)
     {
-        var result = await _mediator.Send(new CancelMissingOutboundOrderCommand(id), cancellationToken);
+        var result = await _mediator.Send(new CancelMissingOutboundOrderCommand(id, input?.Reason), cancellationToken);
         return result.IsSuccess ? NoContent() : StatusCode(result.StatusCode, Error(result.Error));
     }
+
+    public record CancelMissingRequest(string? Reason);
 
     private static object Error(string? message) => new { error = new { code = "OUTBOUND_ORDER_ERROR", message } };
 }

@@ -139,7 +139,10 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
         OnSiteSparePartIssues.WithParts(previous, previousIssue == null ? [] : [previousIssue]);
         repair.Remove("sparePartIssueId");
         var status = repair["status"]?.ToString();
-        var wasIssued = previous?["stockIssued"]?.ToString() == "true";
+        var wasIssued = status is not ("Requested" or "Assigned") && previous?["stockIssued"]?.ToString() == "true";
+        if (status is "Requested" or "Assigned") OnSiteSparePartIssues.WithParts(repair, []);
+        if (status == "Approved" && previous?["status"]?.ToString() == "Assigned" && !wasIssued)
+            return Conflict("Vui lòng chọn linh kiện mang theo hoặc xác nhận không cần linh kiện trước khi báo cáo.");
         if (status == "Approved" && previous != null && previous["status"]?.ToString() != "Approved")
         {
             var invalidReports = NormalizeInstrumentRepairReports(dispatch, previous, repair);
@@ -926,7 +929,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
                     if (dispatch.Status is not ("Delivering" or "Delivered") || !DispatchOrderCompletionPolicy.CanRequestReturn(order.WorkflowData, DateTime.UtcNow)
                         || existingReturn?["status"]?.ToString() is "ReturnRequested" or "ArrivedAtWarehouse" or "RepairAssigned"
                         || !assigningExisting && oldRepair != null && oldRepair["status"]?.ToString() is not ("Cancelled" or "Approved")
-                        || !assigningExisting && oldRepair?["status"]?.ToString() == "Approved" && (oldRepair["repairResult"]?.ToString() == "Unrepairable"
+                        || !assigningExisting && oldRepair?["status"]?.ToString() == "Approved" && (oldRepair["repairResult"]?.ToString() == "Unrepairable" && oldRepair["liquidationStoredAt"] == null
                             || oldRepair["hasSurplusParts"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) == true
                                 && oldRepair["sparePartsReturned"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) != true))
                     { failure = Conflict("Đơn đã hết thời hạn 7 ngày hoặc đang có yêu cầu xử lý."); return; }
@@ -966,7 +969,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
                     if (dispatch.Status is not ("Delivering" or "Delivered") || !DispatchOrderCompletionPolicy.CanRequestReturn(order.WorkflowData, DateTime.UtcNow)
                         || existingReturn?["status"]?.ToString() is "ReturnRequested" or "ArrivedAtWarehouse" or "RepairAssigned"
                         || oldRepair != null && oldRepair["status"]?.ToString() is not ("Cancelled" or "Approved")
-                        || oldRepair?["status"]?.ToString() == "Approved" && (oldRepair["repairResult"]?.ToString() == "Unrepairable"
+                        || oldRepair?["status"]?.ToString() == "Approved" && (oldRepair["repairResult"]?.ToString() == "Unrepairable" && oldRepair["liquidationStoredAt"] == null
                             || oldRepair["hasSurplusParts"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) == true
                                 && oldRepair["sparePartsReturned"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) != true))
                     { failure = Conflict("Đơn đã hết thời hạn 7 ngày hoặc đang có yêu cầu xử lý."); return; }
@@ -1273,7 +1276,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
                 if (input.ReceiveIntoLiquidation && returning.Any(i => InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) == "New"))
                     receiptNote = $"Nhập hoàn từ phiếu xuất {order.OrderCode}: đàn mới chuyển đàn cũ chờ KTV kiểm định; các đàn khác chuyển Chờ thanh lý.";
 
-                var receivingCode = $"RCV-RET-{dispatch.DispatchOrderId:D6}";
+                var receivingCode = $"RH-{dispatch.DispatchOrderId}";
                 if (await db.ReceivingRecords.AnyAsync(r => r.ReceivingCode == receivingCode, ct)) receivingCode += $"-{returning.First().OutboundOrderItemId}";
                 var receipt = new ReceivingRecord
                 {
@@ -1374,7 +1377,10 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
                 failure = await UpdateOnSiteStockAsync(dispatch, repairData, input.IssueOnSiteParts, ct);
                 if (failure != null) return;
                 var previousRepair = DispatchOrderCompletionPolicy.ReadSection(order.WorkflowData, "ON_SITE_REPAIR");
-                if (repairData["status"]?.ToString() is "Requested" or "Assigned" && previousRepair?["status"]?.ToString() == "Approved")
+                if ((repairData["status"]?.ToString() is "Requested" or "Assigned")
+                    && (previousRepair?["status"]?.ToString() == "Approved"
+                        || previousRepair?["status"]?.ToString() == "Cancelled"
+                            && !string.IsNullOrWhiteSpace(previousRepair["issueDescription"]?.ToString())))
                 {
                     var history = DispatchOrderCompletionPolicy.ReadSection(order.WorkflowData, "ON_SITE_REPAIR_HISTORY") ?? new JsonObject { ["requests"] = new JsonArray() };
                     if (history["requests"] is not JsonArray requests) { failure = Conflict("Lịch sử sửa chữa không hợp lệ."); return; }

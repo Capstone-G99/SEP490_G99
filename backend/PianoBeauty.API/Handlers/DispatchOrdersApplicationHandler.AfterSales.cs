@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Services;
 using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
+using PianoBeauty.Application.Features.Inventory.Queries;
 using System.Text.Json.Nodes;
 
 using PianoBeauty.API.Controllers;
@@ -44,7 +45,54 @@ public partial class DispatchOrdersApplicationHandler
                 || items.Any(i => i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]") == true || i.Instrument.Status is not ("Sold" or "Dispatching")))
             { failure = Conflict("Danh sách đàn không hợp lệ hoặc đã được nhận hoàn."); return; }
             var now = DateTime.UtcNow;
-            var receipt = new ReceivingRecord { ReceivingCode = $"RCV-ONSITE-{id:D6}-{input.Revision}", Status = "Completed",
+            var accessoryPlan = GetOutboundOrderByIdQueryHandler.ReadAccessories(dispatch.OutboundOrder.WorkflowData).ToList();
+            var returnedInstrumentIds = ids.Select(value => value!.Value).ToHashSet();
+            var attachedAccessories = accessoryPlan.Where(row =>
+            {
+                var match = System.Text.RegularExpressions.Regex.Match(row.Notes ?? "", @"\[ATTACHED_TO_INSTRUMENT:(\d+)\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return match.Success && long.TryParse(match.Groups[1].Value, out var instrumentId)
+                    && returnedInstrumentIds.Contains(instrumentId)
+                    && row.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
+                    && row.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) != true
+                    && row.Notes?.Contains("[CUSTOMER_RETURN_RESTOCKED]", StringComparison.Ordinal) != true
+                    && DispatchAccessoryQuantity(new OrderHandoverItem { Quantity = row.Quantity, Notes = row.Notes })
+                        > ReturnedAccessoryQuantity(new OrderHandoverItem { Quantity = row.Quantity, Notes = row.Notes });
+            }).ToList();
+            var accessoryIds = attachedAccessories.Select(row => row.AccessoryId).Distinct().ToList();
+            var selections = input.Accessories ?? [];
+            if (selections.Count != accessoryIds.Count || selections.Select(selection => selection.OrderHandoverItemId).Distinct().Count() != selections.Count
+                || selections.Any(selection => !accessoryIds.Contains(selection.OrderHandoverItemId)))
+            { failure = BadRequest("Chọn vị trí cất cho đầy đủ phụ kiện đi kèm đàn."); return; }
+            var locationIds = selections.Select(selection => selection.LocationId).Distinct().ToList();
+            var accessoryLocations = (await db.WarehouseLocations.Where(candidate => locationIds.Contains(candidate.LocationId)).ToListAsync(ct))
+                .Where(IsAccessoryReturnLocation).ToDictionary(candidate => candidate.LocationId);
+            if (selections.Any(selection => !accessoryLocations.ContainsKey(selection.LocationId)))
+            { failure = BadRequest("Vị trí cất phụ kiện phải là vị trí phụ kiện đang hoạt động."); return; }
+            var accessories = await db.Accessories.Where(accessory => accessoryIds.Contains(accessory.AccessoryId))
+                .ToDictionaryAsync(accessory => accessory.AccessoryId, ct);
+            foreach (var row in attachedAccessories)
+            {
+                if (!accessories.TryGetValue(row.AccessoryId, out var accessory))
+                { failure = Conflict("Không tìm thấy phụ kiện đi kèm đàn để hoàn kho."); return; }
+                var projected = new OrderHandoverItem { Quantity = row.Quantity, Notes = row.Notes };
+                var quantity = Math.Max(0, DispatchAccessoryQuantity(projected) - ReturnedAccessoryQuantity(projected));
+                if (quantity == 0) continue;
+                if ((long)accessory.StockQuantity + quantity > int.MaxValue)
+                { failure = BadRequest("Số lượng phụ kiện vượt giới hạn lưu trữ."); return; }
+                var stockBefore = accessory.StockQuantity;
+                accessory.StockQuantity += quantity; accessory.UpdatedAt = now;
+                accessory.LocationId = selections.Single(selection => selection.OrderHandoverItemId == row.AccessoryId).LocationId;
+                row.Notes = System.Text.RegularExpressions.Regex.Replace(row.Notes ?? "", @"\n?\[CUSTOMER_RETURN_QUANTITY:\d+\]", "")
+                    + $"\n[CUSTOMER_RETURN_QUANTITY:{ReturnedAccessoryQuantity(projected) + quantity}]\n[CUSTOMER_RETURN_RESTOCKED]";
+                db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "Accessory", EntityId = accessory.AccessoryId,
+                    Action = "CustomerReturn", BeforeValue = $"stock={stockBefore}",
+                    AfterValue = $"stock={accessory.StockQuantity}; quantity={quantity}; location={accessory.LocationId}; dispatch={id}; onsite=true",
+                    PerformedBy = actor.UserId.Value });
+            }
+            if (attachedAccessories.Count > 0)
+                dispatch.OutboundOrder.WorkflowData = UpsertSection(dispatch.OutboundOrder.WorkflowData, "ACCESSORY_ITEMS",
+                    System.Text.Json.JsonSerializer.Serialize(accessoryPlan, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+            var receipt = new ReceivingRecord { ReceivingCode = $"RO-{id}-{input.Revision}", Status = "Completed",
                 CreatedBy = actor.UserId.Value, ReceivedDate = now, CreatedAt = now, UpdatedAt = now,
                 Notes = $"Nhận đàn không thể sửa tận nơi từ đơn {dispatch.OutboundOrder.OrderCode} vào khu thanh lý." };
             foreach (var item in items)
@@ -188,7 +236,7 @@ public partial class DispatchOrdersApplicationHandler
                 && r.Status != "COMPLETED" && r.Status != "CANCELLED" && r.Status != "UNREPAIRABLE" && r.Status != "REJECTED", token))
                 return Conflict("Có đàn đang có nhiệm vụ sửa chữa chưa kết thúc.");
             var now = DateTime.UtcNow;
-            var receipt = new ReceivingRecord { ReceivingCode = $"RTN-DSP-{id}-{dispatch.Revision}", Status = "Completed",
+            var receipt = new ReceivingRecord { ReceivingCode = $"RT-{id}-{dispatch.Revision}", Status = "Completed",
                 CreatedBy = actor.UserId!.Value, AssignedTechnicianId = technician.UserId,
                 ReceivedDate = now, CreatedAt = now, UpdatedAt = now, Notes = $"Nhận hoàn từ {dispatch.OutboundOrder.OrderCode}, chờ sửa chữa và cất hàng." };
             db.ReceivingRecords.Add(receipt);

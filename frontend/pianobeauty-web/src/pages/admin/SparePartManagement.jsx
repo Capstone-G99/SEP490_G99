@@ -120,7 +120,7 @@ export default function SparePartManagement() {
 
   // Pagination & tree expansion
   const [page, setPage] = useState(1);
-  const [PAGE_SIZE, setPageSize] = useState(20);
+  const PAGE_SIZE = 10;
   const [expandedRows, setExpandedRows] = useState({});
   const isRowExpanded = (id) => expandedRows[id] ?? !isMobile;
 
@@ -933,7 +933,7 @@ export default function SparePartManagement() {
               {total > 0 && (
                 <div className="spm-pagination-bar">
                   <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, total - (page - 1) * PAGE_SIZE))} total={total} label="linh kiện" />
-                  <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
+                  <Pagination page={page} totalPages={totalPages} onChange={setPage} />
                 </div>
               )}
             </div>

@@ -31,7 +31,7 @@ export default function SparePartTab() {
   const [onlyBelowThreshold, setOnlyBelowThreshold] = useState(false);
 
   // Pagination
-  const [PAGE_SIZE, setPageSize] = useState(15);
+  const PAGE_SIZE = 10;
   const [page, setPage] = useState(1);
 
   const loadData = async () => {
@@ -237,7 +237,7 @@ export default function SparePartTab() {
         <div className="sbm-pagination-bar" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px", background: "#ffffff", borderTop: "1px solid #e2e8f0", flexWrap: "wrap", gap: "10px" }}>
           <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, items.length - (page - 1) * PAGE_SIZE))} total={items.length} label="linh kiện" />
           {items.length > 0 && (
-            <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
+            <Pagination page={page} totalPages={totalPages} onChange={setPage} />
           )}
         </div>
       )}

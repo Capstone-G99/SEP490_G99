@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attachedInstrumentIdFromAccessory, groupDispatchAccessories } from './dispatchAccessoryDisplay.js';
+import { attachedInstrumentIdFromAccessory, groupAccessoryInspectionSources, groupDispatchAccessories } from './dispatchAccessoryDisplay.js';
 
 test('groups identical accessories for display while preserving return totals and input rows', () => {
   const items = [
@@ -27,4 +27,17 @@ test('does not merge distinct accessories or units', () => {
     { accessoryId: 1, quantity: 1, unit: 'Bộ' },
     { quantity: 1 }, { quantity: 1 },
   ]).length, 5);
+});
+
+test('groups inspection rows across instruments while keeping removed items separate', () => {
+  const rows = [
+    { accessoryId: 1, quantity: 1, unit: 'Cái', notes: '[ATTACHED_TO_INSTRUMENT:10]' },
+    { accessoryId: 1, quantity: 2, unit: 'Cái', notes: '[ATTACHED_TO_INSTRUMENT:11]' },
+    { accessoryId: 1, quantity: 1, unit: 'Cái', notes: '[REMOVED_FROM_HANDOVER]' },
+    { accessoryId: 2, quantity: 1, unit: 'Cái' },
+  ];
+  const groups = groupAccessoryInspectionSources(rows);
+  assert.deepEqual(groups.map(group => group.length), [2, 1, 1]);
+  assert.equal(groups[0].reduce((sum, row) => sum + row.quantity, 0), 3);
+  assert.equal(groups[0][1], rows[1]);
 });

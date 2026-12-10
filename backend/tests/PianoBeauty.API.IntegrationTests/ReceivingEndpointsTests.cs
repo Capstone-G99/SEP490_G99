@@ -299,7 +299,7 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
         var recordId = record.GetProperty("receivingRecordId").GetInt64();
         record.GetProperty("status").GetString().Should().Be("Draft");
         record.GetProperty("receivingCode").GetString()
-            .Should().MatchRegex(@"^RCV-\d{8}-\d{4}$");
+            .Should().MatchRegex(@"^RCV-\d{4,}$");
         record.GetProperty("supplierName").GetString().Should().Be("Test Supplier");
 
         var line = await AddLineAsync(client, recordId, $"E2E-{Guid.NewGuid():N}");

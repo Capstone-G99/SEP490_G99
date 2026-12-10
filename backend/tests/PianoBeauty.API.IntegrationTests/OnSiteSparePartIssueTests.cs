@@ -9,6 +9,29 @@ namespace PianoBeauty.API.IntegrationTests;
 public partial class BusinessOperationsTests
 {
     [Fact]
+    public async Task NewOnSiteAssignment_DoesNotReusePreviousIssueAndRequiresPartsChoice()
+    {
+        await using var db = Database();
+        var id = await SeedDispatch(db, "Delivering");
+        var dispatch = await db.DispatchOrders.Include(item => item.OutboundOrder).ThenInclude(order => order.Items).SingleAsync();
+        var instrumentId = dispatch.OutboundOrder.Items.Single().InstrumentId;
+        dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddHours(-1):O}\"}}:DELIVERY_INFO]\n"
+            + $"[ON_SITE_REPAIR:{{\"status\":\"Assigned\",\"staffId\":1,\"instrumentIds\":[{instrumentId}],\"stockIssued\":true,\"noPartsNeeded\":true,\"pickingSlipCode\":\"OLD\",\"issuedParts\":[]}}:ON_SITE_REPAIR]";
+        await Save(db);
+        var technician = As(DispatchControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
+
+        var response = (OkObjectResult)await technician.GetAll(default);
+        var orders = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(response.Value))!.AsArray();
+        var repair = JsonNode.Parse(orders.Single()!["OnSiteRepair"]!.GetValue<string>())!;
+        repair["stockIssued"].Should().BeNull();
+        repair["pickingSlipCode"].Should().BeNull();
+        (await technician.Update(id, new(0, OnSiteRepair: "{\"status\":\"Approved\",\"repairResult\":\"Repaired\"}"), default))
+            .Should().BeOfType<ConflictObjectResult>();
+        (await technician.Update(id, new(0, OnSiteRepair: "{\"status\":\"MaterialsIssued\",\"noPartsNeeded\":true,\"issuedParts\":[]}", IssueOnSiteParts: true), default))
+            .Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
     public async Task OnSiteIssueStoresAllocationsAndReturnsUnusedPartsWithoutProcurementNote()
     {
         await using var db = Database();

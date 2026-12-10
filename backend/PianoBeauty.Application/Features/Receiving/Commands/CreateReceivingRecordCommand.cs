@@ -10,8 +10,7 @@ namespace PianoBeauty.Application.Features.Receiving.Commands;
 
 /// <summary>
 /// Creates a new <c>ReceivingRecord</c> header in <c>Draft</c> status
-/// (FE6.1 / UC-57). Generates a unique business code <c>RCV-yyyyMMdd-NNNN</c>
-/// based on the current UTC date and the existing record count for that date.
+/// (FE6.1 / UC-57). Generates a short business code.
 /// </summary>
 public record CreateReceivingRecordCommand(CreateReceivingRecordDto Dto) : IRequest<Result<ReceivingRecordDto>>;
 
@@ -35,7 +34,7 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
     /// Thực hiện tạo phiếu nhập kho (header) theo UC-57 trong specs/features.md.
     ///   - Rule: Warehouse bắt buộc tồn tại (active) → 404 nếu thiếu.
     ///   - Rule: Supplier và Batch là tuỳ chọn, nhưng nếu cung cấp phải tồn tại → 404.
-    ///   - Rule: Sinh <c>ReceivingCode</c> server-side theo format <c>RCV-yyyyMMdd-NNNN</c>,
+    ///   - Rule: Sinh <c>ReceivingCode</c> server-side với tiền tố <c>RCV</c>,
     ///     NNNN = <c>(count records trong ngày UTC) + 1</c>, padded 4 chữ số.
     ///   - Rule: Status khởi tạo = <c>Draft</c>, <c>CreatedBy</c> = current user.
     /// Trả 201 với DTO khi thành công, 401 nếu chưa đăng nhập, 404 nếu FK không hợp lệ.
@@ -79,10 +78,7 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
 
         var now = DateTime.UtcNow;
         var receivedDate = request.Dto.ReceivedDate?.ToUniversalTime() ?? now;
-        var todayCount = await _receivingRecords.CountForDateAsync(
-            DateOnly.FromDateTime(receivedDate), cancellationToken);
-        var sequence = todayCount + 1;
-        var receivingCode = $"RCV-{receivedDate:yyyyMMdd}-{sequence:D4}";
+        var receivingCode = PianoBeauty.Domain.BusinessDocumentCode.Create("RCV");
 
         var record = new ReceivingRecord
         {

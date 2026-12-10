@@ -32,6 +32,7 @@ public sealed class WarehouseFloorPlanTests : IDisposable
         var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(plan, default)).Value);
         var location = await db.WarehouseLocations.SingleAsync();
         Assert.Equal("ACCESSORY", location.LocationType);
+        Assert.Matches(@"^PK-\d{4,}$", location.LocationCode);
         Assert.Equal("Khu A", location.Zone);
         Assert.Contains("[cat:ACCESSORY]", location.Description);
         var id = location.LocationId;
@@ -51,8 +52,19 @@ public sealed class WarehouseFloorPlanTests : IDisposable
         Assert.IsType<OkObjectResult>(await Controller.Save(plan, default));
         var location = await db.WarehouseLocations.SingleAsync();
         Assert.Equal("INSTRUMENT", location.LocationType);
+        Assert.Matches(@"^TL-\d{4,}$", location.LocationCode);
         Assert.Equal("Khu A", location.Zone);
         Assert.Contains("[cat:LIQUIDATION]", location.Description);
+    }
+
+    [Fact]
+    public async Task Save_NewCellsUseDistinctShortCodes()
+    {
+        Assert.IsType<OkObjectResult>(await Controller.Save(Plan(), default));
+        var codes = await db.WarehouseLocations.Select(location => location.LocationCode).ToListAsync();
+        Assert.Equal(4, codes.Count);
+        Assert.Equal(4, codes.Distinct().Count());
+        Assert.All(codes, code => Assert.Matches(@"^WL-\d{4,}$", code));
     }
 
     [Fact]

@@ -22,7 +22,7 @@ namespace PianoBeauty.Application.UnitTests.Features.Receiving;
 ///   - Every instrument line must already carry an active INSTRUMENT target
 ///     location (400)
 ///   - At most one non-completed task may exist per receiving record (409)
-///   - The task code is generated server-side as WPT-yyyyMMdd-NNNN
+///   - The task code is generated server-side with the WPT prefix
 ///   - The placement items are generated server-side from the receiving aggregate;
 ///     the client cannot submit arbitrary items
 /// </summary>
@@ -197,7 +197,7 @@ public sealed class CreateWarehousePlacementTaskCommandHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         result.StatusCode.Should().Be(201);
-        result.Data!.TaskCode.Should().MatchRegex(@"^WPT-\d{8}-0001$");
+        result.Data!.TaskCode.Should().MatchRegex(@"^WPT-[0-9A-Z]{10}$");
         result.Data.ReceivingRecordId.Should().Be(1);
         result.Data.AssignedToUserId.Should().Be(StaffId);
         result.Data.Status.Should().Be("Assigned");
@@ -398,7 +398,7 @@ public sealed class CreateWarehousePlacementTaskCommandHandlerTests
 
         var result = await _sut.Handle(Command(), CancellationToken.None);
 
-        result.Data!.TaskCode.Should().MatchRegex(@"^WPT-\d{8}-0005$");
+        result.Data!.TaskCode.Should().MatchRegex(@"^WPT-[0-9A-Z]{10}$");
     }
 
     [Fact]

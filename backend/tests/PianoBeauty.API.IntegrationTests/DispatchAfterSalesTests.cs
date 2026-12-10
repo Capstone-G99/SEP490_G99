@@ -21,14 +21,18 @@ public partial class BusinessOperationsTests
         var id = await SeedDispatch(db, "Delivering", "New", "Repaired");
         db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 7, LocationCode = "TL-TEST",
             Zone = "Thanh lý", LocationType = "INSTRUMENT", IsActive = true });
+        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 8, LocationCode = "PK-TEST",
+            Zone = "Phụ kiện", LocationType = "ACCESSORY", IsActive = true });
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
         var ids = dispatch.OutboundOrder.Items.Select(i => i.InstrumentId).Order().ToArray();
+        db.Accessories.Add(new Accessory { AccessoryId = 90, AccessoryCode = "COVER-ONSITE", AccessoryName = "Cover", StockQuantity = 2, Unit = "Cái" });
         var repair = new JsonObject { ["status"] = "Approved", ["staffId"] = 1, ["repairResult"] = "Unrepairable",
             ["instrumentIds"] = new JsonArray(ids.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray()),
             ["instrumentReports"] = new JsonArray(new JsonObject { ["instrumentId"] = ids[0], ["repairResult"] = "Unrepairable" },
                 new JsonObject { ["instrumentId"] = ids[1], ["repairResult"] = "Repaired" }) };
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow:O}\"}}:DELIVERY_INFO]"
-            + $"[ON_SITE_REPAIR:{repair.ToJsonString()}:ON_SITE_REPAIR]";
+            + $"[ON_SITE_REPAIR:{repair.ToJsonString()}:ON_SITE_REPAIR]"
+            + $"[ACCESSORY_ITEMS:[{{\"accessoryId\":90,\"quantity\":1,\"notes\":\"[ATTACHED_TO_INSTRUMENT:{ids[0]}]\"}},{{\"accessoryId\":90,\"quantity\":1,\"notes\":\"[ATTACHED_TO_INSTRUMENT:{ids[1]}]\"}}]:ACCESSORY_ITEMS]";
         await Save(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
         (await sale.Update(id, new(0, Status: "Delivered"), default)).Should().BeOfType<ConflictObjectResult>();
@@ -36,7 +40,9 @@ public partial class BusinessOperationsTests
         (await other.StoreOnSiteFailure(id, new(0, 7), default)).Should().BeOfType<ForbidResult>();
         var tech = As(DispatchControllerFactory.Create(db, new Actor(1)), "TECHNICIAN");
         (await tech.StoreOnSiteFailure(id, new(0, 1), default)).Should().BeOfType<BadRequestObjectResult>();
-        (await tech.StoreOnSiteFailure(id, new(0, 7), default)).Should().BeOfType<OkResult>();
+        (await tech.StoreOnSiteFailure(id, new(0, 7), default)).Should().BeOfType<BadRequestObjectResult>();
+        (await tech.StoreOnSiteFailure(id, new(0, 7, [new(90, 1)]), default)).Should().BeOfType<BadRequestObjectResult>();
+        (await tech.StoreOnSiteFailure(id, new(0, 7, [new(90, 8)]), default)).Should().BeOfType<OkResult>();
         (await tech.StoreOnSiteFailure(id, new(1, 7), default)).Should().BeOfType<ConflictObjectResult>();
         db.ChangeTracker.Clear();
         var instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();
@@ -44,6 +50,11 @@ public partial class BusinessOperationsTests
         instruments[1].Status.Should().Be("Dispatching");
         (await db.CustomerReturns.CountAsync()).Should().Be(1);
         (await db.InventoryTransactions.CountAsync()).Should().Be(1);
+        (await db.Accessories.SingleAsync(accessory => accessory.AccessoryId == 90)).StockQuantity.Should().Be(3);
+        (await db.Accessories.SingleAsync(accessory => accessory.AccessoryId == 90)).LocationId.Should().Be(8);
+        var savedOrder = await db.OutboundOrders.SingleAsync();
+        var accessoryRows = PianoBeauty.Application.Features.Inventory.Queries.GetOutboundOrderByIdQueryHandler.ReadAccessories(savedOrder.WorkflowData);
+        accessoryRows.Should().ContainSingle(row => row.Notes!.Contains("[CUSTOMER_RETURN_RESTOCKED]"));
         (await sale.Update(id, new(1, Status: "Delivered"), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear();
         instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();

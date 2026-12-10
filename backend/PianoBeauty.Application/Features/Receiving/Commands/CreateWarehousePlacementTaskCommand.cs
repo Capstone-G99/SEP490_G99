@@ -49,7 +49,7 @@ public sealed class CreateWarehousePlacementTaskCommandHandler
     ///   - Rule: Mỗi phiếu nhập chỉ được có tối đa một phiếu xếp kho chưa Completed → 409.
     ///   - Rule: Client không được gửi danh sách item; backend tự sinh item từ receiving aggregate
     ///     và snapshot vị trí đích tại thời điểm tạo.
-    ///   - Rule: Sinh <c>TaskCode</c> server-side theo format <c>WPT-yyyyMMdd-NNNN</c>.
+    ///   - Rule: Sinh <c>TaskCode</c> server-side với tiền tố <c>WPT</c>.
     /// Trả 201 + DTO khi thành công, 401 khi chưa đăng nhập, 403 khi sai role,
     /// 404 khi thiếu phiếu nhập, 400 khi dữ liệu không hợp lệ, 409 khi trùng phiếu đang mở.
     /// </summary>
@@ -176,11 +176,7 @@ public sealed class CreateWarehousePlacementTaskCommandHandler
                 return;
             }
 
-            // Mã phiếu sinh server-side trong transaction để tránh trùng khi
-            // hai phiếu được tạo đồng thời trong cùng ngày UTC.
-            var todayCount = await _uow.WarehousePlacementTasks.CountForDateAsync(
-                DateOnly.FromDateTime(now), ct);
-            var taskCode = $"WPT-{now:yyyyMMdd}-{todayCount + 1:D4}";
+            var taskCode = BusinessDocumentCode.Create("WPT");
 
             var task = new WarehousePlacementTask
             {

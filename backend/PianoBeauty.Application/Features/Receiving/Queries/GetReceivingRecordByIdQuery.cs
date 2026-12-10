@@ -41,14 +41,9 @@ public class GetReceivingRecordByIdQueryHandler
 {
     private readonly IReceivingRecordRepository _receivingRecords;
 
-    private readonly IInboundDocumentRepository documents;
-    private readonly IInvoiceReceiptRepository receipts;
-
-    public GetReceivingRecordByIdQueryHandler(IReceivingRecordRepository receivingRecords, IInboundDocumentRepository documents, IInvoiceReceiptRepository receipts)
+    public GetReceivingRecordByIdQueryHandler(IReceivingRecordRepository receivingRecords)
     {
         _receivingRecords = receivingRecords;
-        this.documents = documents;
-        this.receipts = receipts;
     }
 
     public async Task<Result<ReceivingRecordDto>> Handle(
@@ -67,34 +62,7 @@ public class GetReceivingRecordByIdQueryHandler
             .ThenByDescending(i => i.ReceivingInspectionId)
             .FirstOrDefault();
 
-        var detail = MapToDto(record, latestInspection);
-        var ct = cancellationToken;
-        if (!string.IsNullOrWhiteSpace(detail.InvoiceNo))
-        {
-            var invoice = await documents.GetReceiptInvoiceAsync(detail.InvoiceNo, request.Id, ct);
-            if (string.IsNullOrWhiteSpace(detail.SupplierName) && !string.IsNullOrWhiteSpace(invoice?.SellerName))
-                detail.SupplierName = invoice.SellerName.Trim();
-
-            if (invoice is not null && invoice.ReceivingCode == detail.ReceivingCode)
-                detail.CanRecoverInvoiceDeduction = InvoiceReceiptSnapshot.IsInterruptedDeduction(detail.Status, detail.BatchId, invoice)
-                    && !await receipts.HasPlacementAsync(request.Id, ct);
-            if (detail.Status == ReceivingRecordStatus.Completed && !string.IsNullOrWhiteSpace(invoice?.ReceivingRecordJson))
-            {
-                try
-                {
-                    using var document = JsonDocument.Parse(invoice.ReceivingRecordJson);
-                    if (document.RootElement.ValueKind == JsonValueKind.Object
-                        && document.RootElement.TryGetProperty("items", out var items)
-                        && items.ValueKind == JsonValueKind.Array)
-                        detail.Items = items.Deserialize<List<InvoiceReceivedItemDto>>(InvoiceReceiptSnapshot.Json);
-                }
-                catch (JsonException)
-                {
-                    // A legacy snapshot can use a different shape; the base receipt remains available.
-                }
-            }
-        }
-        return Result<ReceivingRecordDto>.Success(detail);
+        return Result<ReceivingRecordDto>.Success(MapToDto(record, latestInspection));
     }
 
     internal static ReceivingRecordDto MapToDto(

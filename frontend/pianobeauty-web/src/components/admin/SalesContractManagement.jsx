@@ -553,7 +553,7 @@ export default function SalesContractManagement({
     typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches
   );
   const [isConfirmingWarehouseArrival, setIsConfirmingWarehouseArrival] = useState(false);
-  const [invoiceRecPageSize, setInvoiceRecPageSize] = useState(() => isMobileProductView ? 3 : 10);
+  const invoiceRecPageSize = 10;
   const invoiceModalFileInputRef = useRef(null);
 
   const invoiceModalFilteredRows = useMemo(() => {
@@ -731,16 +731,7 @@ export default function SalesContractManagement({
     setImportingContractId(contract.contractId);
     const invoiceSession = pdfPassword.create(file, { autoOcr: false, confirmOnSave: false });
     try {
-      const parsed = await invoiceService.parsePdf(file, (page, count) => {
-        if (version !== invoiceImportVersion.current) return false;
-        setInvoiceModalContract(contract);
-        setInvoiceModalPreview(null);
-        setInvoiceModalReconcile(null);
-        setInvoiceSource(file);
-        setIsDocViewerOpen(false);
-        setPdfProgress(`Đang đọc trang ${page}/${count}`);
-      }, invoiceSession);
-      if (version !== invoiceImportVersion.current) return;
+      const parsed = await invoiceService.parsePdf(file);
 
       parsed.contractNo = contract.contractNo;
       parsed.contractId = contract.contractId;
@@ -913,7 +904,7 @@ export default function SalesContractManagement({
   const docPageRef = useRef(null);
   const pdfWindowRef = useRef(null);
   const [pdfContractPending, setPdfContractPending] = useState(null);
-  const [DOC_PAGE_SIZE, setDocPageSize] = useState(10);
+  const DOC_PAGE_SIZE = 10;
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 768px)");
@@ -926,11 +917,11 @@ export default function SalesContractManagement({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [previewPage, setPreviewPage] = useState(1);
   const [previewSearch, setPreviewSearch] = useState("");
-  const [PREVIEW_PAGE_SIZE, setPreviewPageSize] = useState(() => isMobileProductView ? 3 : 10);
+  const PREVIEW_PAGE_SIZE = 10;
 
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [editItemsPage, setEditItemsPage] = useState(1);
-  const [EDIT_PAGE_SIZE, setEditPageSize] = useState(10);
+  const EDIT_PAGE_SIZE = 10;
 
   const [isPoModalOpen, setIsPoModalOpen] = useState(false);
 
@@ -1125,7 +1116,7 @@ export default function SalesContractManagement({
   }, [detailProductTab, detailCategorizedItems]);
 
   const showProductCards = isMobileProductView;
-  const [detailPageSize, setDetailPageSize] = useState(() => showProductCards ? 3 : 10);
+  const detailPageSize = 10;
   const totalDetailProductPages = Math.max(1, Math.ceil(detailVisibleItems.length / detailPageSize));
   const paginatedDetailItems = detailVisibleItems.slice(
     (detailProductPage - 1) * detailPageSize,
@@ -1441,7 +1432,7 @@ export default function SalesContractManagement({
     });
   }, [contracts, invoicesList, searchQuery, statusFilter]);
 
-  const [contractPageSize, setContractPageSize] = useState(() => isMobileProductView ? 3 : 10);
+  const contractPageSize = 10;
   const ContractOverview = isMobileProductView ? "div" : "table";
   const ContractOverviewBody = isMobileProductView ? "div" : "tbody";
   const ContractOverviewRow = isMobileProductView ? "article" : "tr";
@@ -1626,7 +1617,7 @@ export default function SalesContractManagement({
   // Shortage items pagination & search in Import Preview Modal (Page size = 6: 2 cột x 3 dòng)
   const [shortagePage, setShortagePage] = useState(1);
   const [shortageSearch, setShortageSearch] = useState("");
-  const SHORTAGE_PAGE_SIZE = 6;
+  const SHORTAGE_PAGE_SIZE = 10;
 
   useEffect(() => {
     setShortagePage(1);
@@ -1751,12 +1742,8 @@ export default function SalesContractManagement({
     const session = pdfPassword.create(file);
     pdfSession.current = session;
     try {
-      const parsed = await salesContractService.parsePdf(file, (page, count) => {
-        if (version !== contractImportVersion.current) return false;
-        setOriginalContractPdf(file);
-        setPdfProgress(`Đang đọc trang ${page}/${count}`);
-      }, session);
-      if (version !== contractImportVersion.current) return;
+      const parsed = await salesContractService.parsePdf(file);
+      setOriginalContractPdf(file);
 
       // Tự động đồng bộ số hợp đồng trích xuất từ tên file nếu nội dung thiếu hoặc chưa có
       if (validation.contractNo && (!parsed.contractNo || parsed.contractNo.trim() === "")) {
@@ -1936,6 +1923,7 @@ export default function SalesContractManagement({
       if (!ok) return;
     }
 
+    let saved;
     try {
       const contractToSave = {
         ...withoutPdfReview(importPreview),
@@ -1948,7 +1936,10 @@ export default function SalesContractManagement({
         await ensureSupplierExists(contractToSave);
       }
 
-      const saved = await salesContractService.save(contractToSave);
+      saved = await salesContractService.save(contractToSave);
+      if (originalContractPdf) {
+        await salesContractService.saveOriginalPdf(saved.contractId, originalContractPdf);
+      }
       setIsImportModalOpen(false);
       setImportPreview(null);
       setOriginalContractPdf(null);
@@ -1957,7 +1948,9 @@ export default function SalesContractManagement({
 
       notify("success", `Đã lưu hợp đồng số ${saved.contractNo} thành công!`);
     } catch (err) {
-      notify("error", "Không thể lưu hợp đồng: " + err.message);
+      notify("error", saved
+        ? `Hợp đồng số ${saved.contractNo} đã được lưu nhưng không thể lưu file PDF gốc. Vui lòng thử lại: ${err.message}`
+        : "Không thể lưu hợp đồng: " + err.message);
     }
   };
 
@@ -2924,7 +2917,7 @@ export default function SalesContractManagement({
         {filteredContracts.length > 0 && (
           <div className="sc-pagination">
             <PaginationSummary count={Math.min(contractPageSize, Math.max(0, filteredContracts.length - (contractPage - 1) * contractPageSize))} total={filteredContracts.length} label="hợp đồng" />
-            <Pagination page={contractPage} totalPages={totalContractPages} onChange={setContractPage} pageSize={contractPageSize} onPageSizeChange={(size) => { setContractPageSize(size); setContractPage(1); }} />
+            <Pagination page={contractPage} totalPages={totalContractPages} onChange={setContractPage} />
           </div>
         )}
       </div>
@@ -3832,7 +3825,7 @@ export default function SalesContractManagement({
                     {!importPreview.pdfReview && filteredPreviewItems.length > 0 && (
                       <div className="sc-pagination" style={{ borderTop: "1px solid #e2e8f0" }}>
                         <PaginationSummary count={Math.min(PREVIEW_PAGE_SIZE, Math.max(0, filteredPreviewItems.length - (previewPage - 1) * PREVIEW_PAGE_SIZE))} total={filteredPreviewItems.length} label="sản phẩm" />
-                        <Pagination page={previewPage} totalPages={totalPreviewPages} onChange={setPreviewPage} pageSize={PREVIEW_PAGE_SIZE} onPageSizeChange={(size) => { setPreviewPageSize(size); setPreviewPage(1); }} />
+                        <Pagination page={previewPage} totalPages={totalPreviewPages} onChange={setPreviewPage} />
                       </div>
                     )}
                   </div>
@@ -4279,7 +4272,7 @@ export default function SalesContractManagement({
               {(editingContract.items?.length || 0) > 0 && (
                 <div className="sc-pagination" style={{ border: "1px solid #e2e8f0", borderTop: "none", borderRadius: "0 0 10px 10px", marginBottom: "10px" }}>
                   <PaginationSummary count={Math.min(EDIT_PAGE_SIZE, Math.max(0, editingContract.items.length - (editItemsPage - 1) * EDIT_PAGE_SIZE))} total={editingContract.items.length} label="sản phẩm" />
-                  <Pagination page={editItemsPage} totalPages={Math.ceil(editingContract.items.length / EDIT_PAGE_SIZE)} onChange={setEditItemsPage} pageSize={EDIT_PAGE_SIZE} onPageSizeChange={(size) => { setEditPageSize(size); setEditItemsPage(1); }} />
+                  <Pagination page={editItemsPage} totalPages={Math.ceil(editingContract.items.length / EDIT_PAGE_SIZE)} onChange={setEditItemsPage} />
                 </div>
               )}
             </div>
@@ -4569,7 +4562,7 @@ export default function SalesContractManagement({
                     )}
                     <div className="sc-contract-detail-pagination">
                       <PaginationSummary count={Math.min(detailPageSize, Math.max(0, detailVisibleItems.length - (detailProductPage - 1) * detailPageSize))} total={detailVisibleItems.length} label="sản phẩm" />
-                      <Pagination page={detailProductPage} totalPages={totalDetailProductPages} onChange={setDetailProductPage} pageSize={detailPageSize} onPageSizeChange={(size) => { setDetailPageSize(size); setDetailProductPage(1); }} />
+                      <Pagination page={detailProductPage} totalPages={totalDetailProductPages} onChange={setDetailProductPage} />
                     </div>
                   </section>
                 </div>
@@ -4718,7 +4711,7 @@ export default function SalesContractManagement({
                 {!pdfContractPending && filteredDocItems.length > 0 && (
                   <div className="sc-pagination" style={{ margin: "12px 0 16px 0", border: "1px solid #cbd5e1", borderRadius: "8px" }}>
                     <PaginationSummary count={docViewAll ? filteredDocItems.length : Math.min(DOC_PAGE_SIZE, Math.max(0, filteredDocItems.length - (docPage - 1) * DOC_PAGE_SIZE))} total={filteredDocItems.length} label="sản phẩm" />
-                    <Pagination page={docPage} totalPages={totalDocPages} onChange={setDocPage} pageSize={DOC_PAGE_SIZE} onPageSizeChange={(size) => { setDocPageSize(size); setDocPage(1); }} disabled={docViewAll} />
+                    <Pagination page={docPage} totalPages={totalDocPages} onChange={setDocPage} disabled={docViewAll} />
                   </div>
                 )}
 
@@ -5659,7 +5652,7 @@ export default function SalesContractManagement({
                   {invoiceModalFilteredRows.length > 0 && (
                     <div className="sc-rec-pagination">
                       <PaginationSummary count={Math.min(invoiceRecPageSize, Math.max(0, invoiceModalFilteredRows.length - (invoiceModalRecPage - 1) * invoiceRecPageSize))} total={invoiceModalFilteredRows.length} label="mục đối chiếu" />
-                      <Pagination page={invoiceModalRecPage} totalPages={totalInvoiceModalRecPages} onChange={setInvoiceModalRecPage} pageSize={invoiceRecPageSize} onPageSizeChange={(size) => { setInvoiceRecPageSize(size); setInvoiceModalRecPage(1); }} />
+                      <Pagination page={invoiceModalRecPage} totalPages={totalInvoiceModalRecPages} onChange={setInvoiceModalRecPage} />
                     </div>
                   )}
                 </>

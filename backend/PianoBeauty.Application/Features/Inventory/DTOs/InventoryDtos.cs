@@ -70,6 +70,7 @@ public class OutboundOrderSummaryDto
     public string Status { get; set; } = null!;
     public string? ReturnStatus { get; set; }
     public int ItemCount { get; set; }
+    public int AccessoryCount { get; set; }
     public long CreatedBy { get; set; }
     public string? CreatedByName { get; set; }
     public string? CustomerName { get; set; }

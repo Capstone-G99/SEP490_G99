@@ -57,6 +57,40 @@ public class OutboundLifecycleTests
     }
 
     [Fact]
+    public async Task SaleAddingPianoAfterPickingPreservesAssigneesAndCompletedRepair()
+    {
+        var order = Order("pass");
+        order.Status = "Inspected";
+        order.AssignedTo = 5;
+        var pickedItem = order.Items.Single();
+        pickedItem.Instrument.Condition = "Used";
+        pickedItem.RepairOrderId = 9;
+        pickedItem.InventoryTransactionId = 10;
+        var completedRepair = new RepairOrder { RepairOrderId = 9, TechnicianId = 7, Status = "COMPLETED" };
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(repo => repo.GetByIdAsync(9, It.IsAny<CancellationToken>())).ReturnsAsync(completedRepair);
+        repairs.Setup(repo => repo.AddAsync(It.IsAny<RepairOrder>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((RepairOrder repair, CancellationToken _) => { repair.RepairOrderId = 20; return repair; });
+        uow.Setup(unit => unit.RepairOrders).Returns(repairs.Object);
+        orders.Setup(repo => repo.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        instruments.Setup(repo => repo.GetByIdAsync(2)).ReturnsAsync(new Instrument
+        {
+            InstrumentId = 2, InventoryNumber = "INS-2", Condition = "Used", Status = "Available", LocationId = 1
+        });
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1,
+            new UpdateOutboundOrderDto { OrderCode = "OUT", Status = "Inspected", InstrumentIds = [1, 2] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be("Assigned");
+        order.AssignedTo.Should().Be(5);
+        order.Items.Single(item => item.InstrumentId == 1).RepairOrderId.Should().Be(9);
+        order.Items.Single(item => item.InstrumentId == 1).Status.Should().Be("pass");
+        repairs.Verify(repo => repo.AddAsync(It.Is<RepairOrder>(repair => repair.InstrumentId == 2 && repair.TechnicianId == 7), It.IsAny<CancellationToken>()), Times.Once);
+        repairs.Verify(repo => repo.AddAsync(It.Is<RepairOrder>(repair => repair.InstrumentId == 1), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task SaleRemovingPianoWhilePickingKeepsCurrentStatus()
     {
         var order = Order("", "");

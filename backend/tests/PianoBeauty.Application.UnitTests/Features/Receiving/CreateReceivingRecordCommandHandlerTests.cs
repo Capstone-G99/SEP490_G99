@@ -13,7 +13,7 @@ namespace PianoBeauty.Application.UnitTests.Features.Receiving;
 ///   - Caller must be authenticated (401)
 ///   - Warehouse is mandatory and must exist (404)
 ///   - Optional Supplier / Batch must exist when supplied (404)
-///   - ReceivingCode is generated server-side as RCV-yyyyMMdd-NNNN
+///   - ReceivingCode is generated server-side with the RCV prefix
 ///   - New records always start in Draft status with the caller's user id
 /// </summary>
 public sealed class CreateReceivingRecordHandlerTests
@@ -149,6 +149,7 @@ public sealed class CreateReceivingRecordHandlerTests
             .ReturnsAsync((ReceivingRecord r, CancellationToken _) =>
             {
                 r.ReceivingRecordId = 42;
+                r.ReceivingCode = "RCV-0042";
                 r.CreatedAt = DateTime.UtcNow;
                 r.UpdatedAt = DateTime.UtcNow;
                 Persisted = r;
@@ -179,7 +180,6 @@ public sealed class CreateReceivingRecordHandlerTests
         _receivingRecords
             .Setup(r => r.BatchExistsAsync(4, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        // 5 records already exist for today, so this one must become 0006.
         _receivingRecords
             .Setup(r => r.CountForDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(5);
@@ -195,6 +195,7 @@ public sealed class CreateReceivingRecordHandlerTests
             .ReturnsAsync((ReceivingRecord rec, CancellationToken _) =>
             {
                 rec.ReceivingRecordId = 42;
+                rec.ReceivingCode = "RCV-0042";
                 rec.CreatedAt = DateTime.UtcNow;
                 rec.UpdatedAt = DateTime.UtcNow;
                 Persisted = rec;
@@ -212,8 +213,7 @@ public sealed class CreateReceivingRecordHandlerTests
         result.Data.CreatedByUsername.Should().Be("wh.manager");
 
         persisted.Should().NotBeNull();
-        persisted!.ReceivingCode.Should().MatchRegex(@"^RCV-\d{8}-\d{4}$");
-        persisted.ReceivingCode.Should().EndWith("-0006");
+        persisted!.ReceivingCode.Should().Be("RCV-0042");
         persisted.Status.Should().Be("Draft");
         persisted.CreatedBy.Should().Be(7);
         persisted.SupplierId.Should().Be(3);
@@ -248,6 +248,7 @@ public sealed class CreateReceivingRecordHandlerTests
             .ReturnsAsync((ReceivingRecord rec, CancellationToken _) =>
             {
                 rec.ReceivingRecordId = 1;
+                rec.ReceivingCode = "RCV-0001";
                 rec.CreatedAt = rec.UpdatedAt = DateTime.UtcNow;
                 Persisted = rec;
                 return rec;
@@ -266,7 +267,7 @@ public sealed class CreateReceivingRecordHandlerTests
 
         result.StatusCode.Should().Be(201);
         capturedDate.Should().Be(DateOnly.FromDateTime(receivedDate));
-        result.Data!.ReceivingCode.Should().Be("RCV-20260307-0001");
+        result.Data!.ReceivingCode.Should().Be("RCV-0001");
         result.Data.ReceivedDate.Should().Be(receivedDate);
     }
 }

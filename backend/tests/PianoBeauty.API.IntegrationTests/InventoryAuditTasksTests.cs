@@ -55,6 +55,20 @@ public sealed class InventoryAuditTasksTests : IDisposable
     }
 
     [Fact]
+    public async Task Assignment_UsesSequentialCodes()
+    {
+        await Seed();
+        var controller = Controller(1, "BUSINESS_OWNER");
+
+        var first = Task(await controller.Create(Input(), default));
+        var second = Task(await controller.Create(Input(), default));
+
+        first["id"]!.ToString().Should().Be("KK-0001");
+        second["id"]!.ToString().Should().Be("KK-0002");
+        (await db.InventoryAuditTasks.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
     public async Task Assignment_PersistsAcrossSessions_AndIsOnlyVisibleToAssignee()
     {
         var id = await Assign();

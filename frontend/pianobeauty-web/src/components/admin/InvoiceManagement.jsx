@@ -174,7 +174,7 @@ export function InvoiceManagement({
   // Pagination for main table
   const [currentPage, setCurrentPage] = useState(1);
   const [isMobileView, setIsMobileView] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches);
-  const [listPageSize, setListPageSize] = useState(() => isMobileView ? 3 : 10);
+  const listPageSize = 10;
   const InvoiceOverview = isMobileView ? "div" : "table";
   const InvoiceOverviewBody = isMobileView ? "div" : "tbody";
   const InvoiceOverviewRow = isMobileView ? "article" : "tr";
@@ -185,7 +185,7 @@ export function InvoiceManagement({
   const [viewingDocPage, setViewingDocPage] = useState(1);
   const [docSearch, setDocSearch] = useState("");
   const [isExportingOriginal, setIsExportingOriginal] = useState(false);
-  const [docPageSize, setDocPageSize] = useState(() => isMobileView ? 3 : 10);
+  const docPageSize = 10;
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 768px)");
@@ -1687,7 +1687,7 @@ export function InvoiceManagement({
         {filteredInvoices.length > 0 && (
           <div className="inv-pagination">
             <PaginationSummary count={Math.min(listPageSize, Math.max(0, filteredInvoices.length - (currentPage - 1) * listPageSize))} total={filteredInvoices.length} label="hóa đơn" />
-            <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} pageSize={listPageSize} onPageSizeChange={(size) => { setListPageSize(size); setCurrentPage(1); }} />
+            <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
           </div>
         )}
       </div>
@@ -2853,7 +2853,7 @@ export function InvoiceManagement({
                 {filteredDocItems.length > 0 && (
                   <div className="inv-doc-pagination">
                     <PaginationSummary count={paginatedDocItems.length} total={filteredDocItems.length} label="sản phẩm" />
-                    <Pagination page={viewingDocPage} totalPages={totalDocPages} onChange={setViewingDocPage} pageSize={docPageSize} onPageSizeChange={(size) => { setDocPageSize(size); setViewingDocPage(1); }} />
+                    <Pagination page={viewingDocPage} totalPages={totalDocPages} onChange={setViewingDocPage} />
                   </div>
                 )}
 

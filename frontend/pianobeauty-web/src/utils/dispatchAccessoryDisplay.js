@@ -4,6 +4,18 @@ export const attachedInstrumentIdFromAccessory = accessory => {
   return match ? Number(match[1]) : null;
 };
 
+export function groupAccessoryInspectionSources(items) {
+  const groups = new Map();
+  items.forEach((item, index) => {
+    const removed = String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]');
+    const identity = item.accessoryId != null ? `id:${item.accessoryId}` : `row:${index}`;
+    const key = removed ? `removed:${index}` : `${identity}:${item.unit || ''}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  });
+  return [...groups.values()];
+}
+
 // Aggregate for display only; return workflows continue to use the original rows.
 export function groupDispatchAccessories(accessories) {
   const groups = new Map();

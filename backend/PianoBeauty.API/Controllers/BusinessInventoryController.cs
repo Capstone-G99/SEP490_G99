@@ -27,11 +27,13 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
 
     [HttpGet("part-lot-sources")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public Task<IActionResult> LotSources(CancellationToken ct) => sender.Send(new GetPartLotSourcesRequest(User), ct);
+    public IActionResult LotSources(CancellationToken ct) => StatusCode(StatusCodes.Status410Gone,
+        "Nguồn lô theo Batch/PO đã được gỡ bỏ.");
 
     [HttpPost("part-lots/reconcile")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public Task<IActionResult> ReconcileLot(ReconcileLotInput input, CancellationToken ct) => sender.Send(new ReconcilePartLotRequest(input, User), ct);
+    public IActionResult ReconcileLot(ReconcileLotInput input, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status410Gone, "Đối chiếu lô theo Batch/PO đã được gỡ bỏ.");
 
     [HttpGet("repair-material-requests")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]

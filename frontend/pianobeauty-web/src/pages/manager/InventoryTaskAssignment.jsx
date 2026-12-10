@@ -214,7 +214,7 @@ export default function InventoryTaskAssignment() {
   const [expandedHistoryKey, setExpandedHistoryKey] = useState("");
   const [reviewItemFilter, setReviewItemFilter] = useState("all");
   const [reviewPage, setReviewPage] = useState(1);
-  const [MOBILE_REVIEW_PAGE_SIZE, setReviewPageSize] = useState(3);
+  const MOBILE_REVIEW_PAGE_SIZE = 10;
   const reviewItemsHeadingRef = useRef(null);
   const [managerNotes, setManagerNotes] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
@@ -2278,7 +2278,7 @@ export default function InventoryTaskAssignment() {
                         </tbody>
                       </table>
                     </div>
-                    {isMobile && visibleRows.length > 0 && <div className="pb-pagination-bar"><PaginationSummary count={pageRows.length} total={visibleRows.length} label="mục" /><Pagination page={currentPage} totalPages={pageCount} onChange={changeReviewPage} pageSize={MOBILE_REVIEW_PAGE_SIZE} onPageSizeChange={(size) => { setReviewPageSize(size); changeReviewPage(1); }} /></div>}
+                    {isMobile && visibleRows.length > 0 && <div className="pb-pagination-bar"><PaginationSummary count={pageRows.length} total={visibleRows.length} label="mục" /><Pagination page={currentPage} totalPages={pageCount} onChange={changeReviewPage} /></div>}
                   </div>
                 );
               })()}

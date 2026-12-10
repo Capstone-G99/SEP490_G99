@@ -22,7 +22,7 @@ namespace PianoBeauty.Domain.Entities
         public long WarehousePlacementTaskId { get; set; }
 
         /// <summary>
-        /// Human-friendly business code, format <c>WPT-yyyyMMdd-NNNN</c>.
+        /// Human-friendly business code with the <c>WPT</c> prefix.
         /// Unique within the system.
         /// </summary>
         public string TaskCode { get; set; } = null!;

@@ -26,7 +26,7 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
         IReadOnlyList<ReturnInspectionInput>? Items = null, long WarehouseStaffId = 0);
     public record StoreReturnInput(int Revision, IReadOnlyList<ReturnInspectionInput> Items,
         IReadOnlyList<AccessoryReturnInput>? Accessories = null);
-    public record StoreOnSiteFailureInput(int Revision, long LocationId);
+    public record StoreOnSiteFailureInput(int Revision, long LocationId, IReadOnlyList<AccessoryReturnInput>? Accessories = null);
     public record WarrantyRequestInput(int Revision, long InstrumentId, long TechnicianId, string IssueDescription,
         IReadOnlyList<long>? InstrumentIds = null);
     public record WarrantyPartInput(long SparePartId, int Quantity);

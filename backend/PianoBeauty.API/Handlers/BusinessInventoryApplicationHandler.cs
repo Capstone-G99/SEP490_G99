@@ -165,7 +165,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
     {
         var onlyMine = User.IsInRole("REPAIR_TECHNICIAN");
         var dispatches = await db.DispatchOrders.AsNoTracking()
-            .Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument)
+            .Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).ThenInclude(i => i.Model).ThenInclude(model => model.Brand)
             .Where(d => d.OutboundOrder.WorkflowData != null && d.OutboundOrder.WorkflowData.Contains("[ON_SITE_REPAIR:"))
             .OrderByDescending(d => d.UpdatedAt)
             .ToListAsync(ct);
@@ -235,7 +235,20 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
         var result = parsed.Select(entry =>
         {
             var (dispatch, repair, issued) = entry;
-            var firstItem = dispatch.OutboundOrder.Items.FirstOrDefault();
+            var selectedIds = (repair["instrumentIds"] as System.Text.Json.Nodes.JsonArray)?
+                .Select(node => long.TryParse(node?.ToString(), out var value) ? value : 0)
+                .Where(value => value > 0).ToHashSet();
+            var selectedInstruments = dispatch.OutboundOrder.Items
+                .Where(item => selectedIds == null || selectedIds.Contains(item.InstrumentId))
+                .Select(item => new
+                {
+                    item.InstrumentId,
+                    serialNumber = item.Instrument?.SerialNumber,
+                    inventoryNumber = item.Instrument?.InventoryNumber,
+                    modelName = item.Instrument?.Model?.ModelName,
+                    brandName = item.Instrument?.Model?.Brand?.BrandName
+                }).ToList();
+            var firstItem = selectedInstruments.FirstOrDefault();
             var usageRows = repair["parts"] as System.Text.Json.Nodes.JsonArray;
             var partsReturned = repair["sparePartsReturned"]?.ToString() == "true";
             var slipCode = repair["pickingSlipCode"]?.ToString() ?? $"XK-LK-DSP-{dispatch.OutboundOrderId}";
@@ -300,7 +313,8 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
                 outboundType = "SPARE_PART",
                 outboundDate = repair["issuedAt"]?.ToString() ?? dispatch.UpdatedAt.ToString("O"),
                 instrumentId = firstItem?.InstrumentId,
-                instrumentSerial = firstItem?.Instrument?.SerialNumber ?? $"#{firstItem?.InstrumentId}",
+                instrumentSerial = firstItem?.serialNumber ?? firstItem?.inventoryNumber,
+                instruments = selectedInstruments,
                 technicianId = staffId > 0 ? (long?)staffId : null,
                 technicianName = repair["staffName"]?.ToString() ?? repair["issuedBy"]?.ToString() ?? "Kỹ thuật viên",
                 approvedBy = "Hệ thống (Tự động duyệt)",

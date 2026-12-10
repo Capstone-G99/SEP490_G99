@@ -257,7 +257,7 @@ public sealed class WarehousePlacementTasksEndpointsTests : IAsyncLifetime
 
         var task = await CreateTaskAsync(client, recordId);
 
-        task.GetProperty("taskCode").GetString().Should().MatchRegex(@"^WPT-\d{8}-\d{4}$");
+        task.GetProperty("taskCode").GetString().Should().MatchRegex(@"^WPT-\d{4,}$");
         task.GetProperty("receivingRecordId").GetInt64().Should().Be(recordId);
         task.GetProperty("assignedToUserId").GetInt64().Should().Be(_factory.Seeded.PlacementStaffUserId);
         task.GetProperty("status").GetString().Should().Be("Assigned");

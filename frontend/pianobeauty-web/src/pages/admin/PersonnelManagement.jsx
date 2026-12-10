@@ -137,7 +137,7 @@ export default function PersonnelPage() {
   const [loadError, setLoadError] = useState("");
 
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const pageSize = 10;
   const [modalMode, setModalMode] = useState(null); // "add" | "view" | "edit"
   const [selectedStaff, setSelectedStaff] = useState(null);
   const [formData, setFormData] = useState({});
@@ -740,7 +740,7 @@ export default function PersonnelPage() {
             {filteredStaff.length > 0 && (
               <div className="personnel-pagination">
                 <PaginationSummary count={pagedStaff.length} total={filteredStaff.length} label="người dùng" />
-                <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} pageSize={pageSize} onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }} />
+                <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
               </div>
             )}
           </section>

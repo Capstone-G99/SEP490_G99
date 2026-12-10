@@ -78,7 +78,7 @@ public partial class DispatchOrdersApplicationHandler
                     IssueDescription = input.IssueDescription.Trim(), RequestedByUserId = actor.UserId.Value,
                     RequestedAt = DateTime.UtcNow
                 };
-                ticket.TicketCode = $"BH-{ticket.WarrantyRepairTicketId}";
+                ticket.TicketCode = PianoBeauty.Domain.BusinessDocumentCode.Create("BH");
                 db.WarrantyRepairTickets.Add(ticket);
             }
             dispatch.Revision++; dispatch.UpdatedAt = DateTime.UtcNow;

@@ -1482,36 +1482,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.ToTable("Permissions");
                 });
 
-            modelBuilder.Entity("PianoBeauty.Domain.Entities.PermissionGroup", b =>
-                {
-                    b.Property<long>("PermissionGroupId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("PermissionGroupId"));
-
-                    b.Property<string>("Description")
-                        .HasMaxLength(300)
-                        .HasColumnType("varchar(300)");
-
-                    b.Property<string>("GroupCode")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("varchar(50)");
-
-                    b.Property<string>("GroupName")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("varchar(100)");
-
-                    b.HasKey("PermissionGroupId");
-
-                    b.HasIndex("GroupCode")
-                        .IsUnique();
-
-                    b.ToTable("PermissionGroups");
-                });
-
             modelBuilder.Entity("PianoBeauty.Domain.Entities.ReceivingInspection", b =>
                 {
                     b.Property<long>("ReceivingInspectionId")
@@ -3619,17 +3589,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("PianoBeauty.Domain.Entities.Permission", b =>
-                {
-                    b.HasOne("PianoBeauty.Domain.Entities.PermissionGroup", "PermissionGroup")
-                        .WithMany("Permissions")
-                        .HasForeignKey("GroupCode")
-                        .HasPrincipalKey("GroupCode")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("PermissionGroup");
-                });
-
             modelBuilder.Entity("PianoBeauty.Domain.Entities.ReceivingInspection", b =>
                 {
                     b.HasOne("PianoBeauty.Domain.Entities.User", "Inspector")
@@ -4143,42 +4102,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("Task");
                 });
 
-            modelBuilder.Entity("PianoBeauty.Domain.Entities.WarrantyRepairTicket", b =>
-                {
-                    b.HasOne("PianoBeauty.Domain.Entities.OutboundOrderItem", "OutboundOrderItem")
-                        .WithMany()
-                        .HasForeignKey("OutboundOrderItemId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("PianoBeauty.Domain.Entities.User", null)
-                        .WithMany()
-                        .HasForeignKey("RequestedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("PianoBeauty.Domain.Entities.User", "Technician")
-                        .WithMany()
-                        .HasForeignKey("TechnicianId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("OutboundOrderItem");
-
-                    b.Navigation("Technician");
-                });
-
-            modelBuilder.Entity("PianoBeauty.Domain.Entities.RepairMaterialAllocation", b =>
-                {
-                    b.HasOne("PianoBeauty.Domain.Entities.RepairPart", "RepairPart")
-                        .WithMany()
-                        .HasForeignKey("RepairPartId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("RepairPart");
-                });
-
             modelBuilder.Entity("PianoBeauty.Domain.Entities.Inspection", b =>
                 {
                     b.Navigation("Items");
@@ -4201,11 +4124,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PianoBeauty.Domain.Entities.Permission", b =>
                 {
                     b.Navigation("RolePermissions");
-                });
-
-            modelBuilder.Entity("PianoBeauty.Domain.Entities.PermissionGroup", b =>
-                {
-                    b.Navigation("Permissions");
                 });
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.ReceivingRecord", b =>

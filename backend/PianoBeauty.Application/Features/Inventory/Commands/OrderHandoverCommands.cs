@@ -36,9 +36,10 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
             return Result<OrderHandoverSummaryDto>.Failure("Chưa đăng nhập", 401);
 
         var code = request.Dto.HandoverCode?.Trim();
+        var generateCode = string.IsNullOrWhiteSpace(code);
         if (string.IsNullOrWhiteSpace(code))
         {
-            code = $"BG-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+            code = BusinessDocumentCode.Create("BG");
         }
 
         if (await _uow.OutboundOrders.CodeExistsAsync($"PXK-{code}", cancellationToken: cancellationToken))
@@ -137,6 +138,17 @@ public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOr
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
             await _uow.OutboundOrders.AddAsync(outboundOrder, ct);
+            if (generateCode)
+            {
+                var sequence = outboundOrder.OutboundOrderId;
+                var generatedCode = $"PXK-{sequence:D4}";
+                while (await _uow.OutboundOrders.CodeExistsAsync(generatedCode, outboundOrder.OutboundOrderId, ct))
+                    generatedCode = $"PXK-{++sequence:D4}";
+                outboundOrder.OrderCode = generatedCode;
+                outboundOrder.WorkflowData = outboundOrder.WorkflowData?.Replace($"[Bàn giao #{code} từ Sale:",
+                    $"[Bàn giao #{generatedCode} từ Sale:", StringComparison.Ordinal);
+                handover.HandoverCode = generatedCode;
+            }
 
             foreach (var inst in instruments)
             {
@@ -814,6 +826,8 @@ public sealed class CancelOrderHandoverCommandHandler : IRequestHandler<CancelOr
             return Result<bool>.Failure("Không tìm thấy đơn bàn giao", 404);
 
         if (handover.Status == "CANCELLED") return Result<bool>.Success(true);
+        if (string.IsNullOrWhiteSpace(request.Reason))
+            return Result<bool>.Failure("Vui lòng nhập lý do hủy đơn xuất hàng", 400);
 
         var outbound = handover.OutboundOrderId.HasValue
             ? await _uow.OutboundOrders.GetByIdAsync(handover.OutboundOrderId.Value, cancellationToken)

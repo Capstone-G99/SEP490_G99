@@ -926,7 +926,21 @@
   padding-top: 10px;
   border-top: 1px solid #e9e5f2;
 }
-.handover-piano-accessories > label { color: #475569; font-size: 12px; font-weight: 700; }
+.handover-piano-accessories-label { color: #475569; font-size: 12px; font-weight: 700; }
+.handover-accessory-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid #d8d3e5;
+  border-radius: 8px;
+  background: #fff;
+  color: #312e81;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.handover-accessory-select:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 2px; }
 .handover-accessory-combobox { position: relative; min-width: 0; }
 .handover-accessory-combobox-trigger {
   display: flex;
@@ -947,8 +961,9 @@
   cursor: pointer;
 }
 .handover-accessory-combobox-trigger svg { flex-shrink: 0; transition: transform .16s ease; }
-.handover-accessory-combobox.is-open .handover-accessory-combobox-trigger { border-color: #8b5cf6; box-shadow: 0 0 0 3px #ede9fe; }
-.handover-accessory-combobox.is-open .handover-accessory-combobox-trigger svg { transform: rotate(180deg); }
+.handover-accessory-combobox[open] .handover-accessory-combobox-trigger { border-color: #8b5cf6; box-shadow: 0 0 0 3px #ede9fe; }
+.handover-accessory-combobox[open] .handover-accessory-combobox-trigger svg { transform: rotate(180deg); }
+.handover-accessory-combobox-trigger::-webkit-details-marker { display: none; }
 .handover-accessory-combobox-menu {
   position: absolute;
   z-index: 30;
@@ -995,9 +1010,10 @@
 }
 .handover-accessory-combobox-option:hover,
 .handover-accessory-combobox-option:focus-visible { outline: 0; background: #f5f3ff; }
-.handover-accessory-combobox-option:focus-within { outline: 2px solid #8b5cf6; outline-offset: -2px; background: #f5f3ff; }
-.handover-accessory-combobox-option input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: #7c3aed; cursor: pointer; }
-.handover-accessory-combobox-option span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.handover-accessory-combobox-option span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.handover-accessory-combobox-option input { flex-shrink: 0; accent-color: #7c3aed; }
+.handover-accessory-combobox-option span { flex: 1; }
+.handover-accessory-combobox-option:has(input:disabled) { opacity: .55; cursor: not-allowed; }
 .handover-accessory-combobox-option small { flex-shrink: 0; color: #64748b; font-size: 10px; }
 .handover-accessory-combobox-empty { padding: 18px 10px; color: #94a3b8; font-size: 12px; text-align: center; }
 .handover-piano-accessory-chips { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 6px; }
@@ -1080,6 +1096,7 @@
 }
 .handover-pill-btn:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 760px) {
+  .handover-accessory-select { min-height: 44px; font-size: 16px; }
   .handover-accessory-instrument-link { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .handover-accessory-instrument-link > select { min-height: 44px; font-size: 16px; }
   .handover-piano-accessories { grid-template-columns: minmax(0, 1fr); }

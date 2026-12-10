@@ -3,6 +3,14 @@ export const REPAIR_WORKSPACE_NAMES = {
   WORK_ELECTRIC: 'Khu vực sửa đàn điện',
 };
 
+export const storageLocationLabel = location => {
+  const code = String(location?.locationCode || '').trim().toLowerCase();
+  const parts = [location?.zone, location?.aisle, location?.rack, location?.locationName]
+    .map(value => String(value || '').trim())
+    .filter(value => value && value.toLowerCase() !== code);
+  return [...new Set(parts)].join(' / ') || 'Vị trí lưu kho';
+};
+
 const isLiquidationText = value => /thanh ly|liquidation/.test(
   String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
 );

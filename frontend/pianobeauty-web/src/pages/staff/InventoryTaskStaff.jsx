@@ -686,9 +686,6 @@ export default function InventoryTaskStaff() {
   const activeAisle = activeZone?.aisles.find(aisle =>
     aisle.locations.some(loc => String(loc.locationId) === String(activeLocation?.locationId)));
   const activeLocationIndex = orderedLocations.indexOf(activeLocation);
-  const nextIncompleteLocation = orderedLocations.find(loc => !progress.byLocation[String(loc.locationId)]?.isComplete
-    && String(loc.locationId) !== String(activeLocation?.locationId));
-
   const handleLocationTraceChange = (targetKey, trace) => {
     const otherSightings = new Map();
     for (const [resultKey, result] of Object.entries(instrumentResults)) {
@@ -760,6 +757,10 @@ export default function InventoryTaskStaff() {
       ).join(" "));
     } else setTraceAutoUpdateNotice("");
   };
+
+
+  const nextIncompleteLocation = orderedLocations.find(loc => !progress.byLocation[String(loc.locationId)]?.isComplete
+    && String(loc.locationId) !== String(activeLocation?.locationId));
 
   useEffect(() => {
     const query = normalizeWorkspaceSearch(workspaceSearch);

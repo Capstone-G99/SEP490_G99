@@ -20,7 +20,10 @@ public partial class BusinessInventoryApplicationHandler
                     issue.SparePartIssueId, detail.RepairOrderId, detail.RepairDetailId,
                     detail.RepairOrder.TechnicianId, detail.RepairOrder.Status,
                     TechnicianName = detail.RepairOrder.Technician.FullName ?? detail.RepairOrder.Technician.Username,
-                    detail.RepairOrder.Instrument.SerialNumber
+                    detail.RepairOrder.Instrument.SerialNumber,
+                    detail.RepairOrder.Instrument.InventoryNumber,
+                    detail.RepairOrder.Instrument.Model.ModelName,
+                    detail.RepairOrder.Instrument.Model.Brand.BrandName
                 }).ToListAsync(ct);
         var warranty = await (from issue in db.SparePartIssues.AsNoTracking()
                 join ticket in db.WarrantyRepairTickets on issue.WarrantyRepairTicketId equals ticket.WarrantyRepairTicketId
@@ -29,7 +32,10 @@ public partial class BusinessInventoryApplicationHandler
                 {
                     issue.SparePartIssueId, ticket.WarrantyRepairTicketId, ticket.TechnicianId,
                     TechnicianName = ticket.Technician.FullName ?? ticket.Technician.Username,
-                    ticket.OutboundOrderItem.OutboundOrderId, ticket.OutboundOrderItem.Instrument.SerialNumber
+                    ticket.OutboundOrderItem.OutboundOrderId, ticket.OutboundOrderItem.Instrument.SerialNumber,
+                    ticket.OutboundOrderItem.Instrument.InventoryNumber,
+                    ticket.OutboundOrderItem.Instrument.Model.ModelName,
+                    ticket.OutboundOrderItem.Instrument.Model.Brand.BrandName
                 }).ToListAsync(ct);
         var byRepair = workshop.ToDictionary(issue => issue.SparePartIssueId);
         var byWarranty = warranty.ToDictionary(issue => issue.SparePartIssueId);
@@ -51,6 +57,9 @@ public partial class BusinessInventoryApplicationHandler
                 OutboundOrderIdRef = ticket?.OutboundOrderId, WarrantyRepairTicketId = ticket?.WarrantyRepairTicketId,
                 IsWarrantyRepair = ticket != null, OutboundType = "SPARE_PART", OutboundDate = i.CreatedAt,
                 InstrumentSerial = repair?.SerialNumber ?? ticket?.SerialNumber,
+                InstrumentInventoryNumber = repair?.InventoryNumber ?? ticket?.InventoryNumber,
+                InstrumentModelName = repair?.ModelName ?? ticket?.ModelName,
+                InstrumentBrandName = repair?.BrandName ?? ticket?.BrandName,
                 TechnicianId = repair?.TechnicianId ?? ticket?.TechnicianId,
                 TechnicianName = repair?.TechnicianName ?? ticket?.TechnicianName,
                 Status = cancelled ? (returned ? "CANCELLED_PART_RETURNED" : "CANCELLED_PART_WASTED")

@@ -335,8 +335,15 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
 
     public async Task<WarehouseLocation> AddAsync(WarehouseLocation location)
     {
-        _context.WarehouseLocations.Add(location);
-        await _context.SaveChangesAsync();
+        if (location.LocationCode.StartsWith("AUTO-", StringComparison.Ordinal))
+            await SequentialDocumentCode.SaveAsync(_context,
+                () => { _context.WarehouseLocations.Add(location); return Task.CompletedTask; },
+                () => WarehouseLocationCodeAllocator.AssignAsync(_context, [location]), CancellationToken.None);
+        else
+        {
+            _context.WarehouseLocations.Add(location);
+            await _context.SaveChangesAsync();
+        }
         return location;
     }
 

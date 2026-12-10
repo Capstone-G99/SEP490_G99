@@ -110,7 +110,7 @@ export default function SupplierManagement() {
 
   // Pagination
   const [page, setPage] = useState(1);
-  const [PAGE_SIZE, setPageSize] = useState(10);
+  const PAGE_SIZE = 10;
 
   // Form Modal (Add / Edit)
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -898,7 +898,7 @@ export default function SupplierManagement() {
                 <div className="supplier-pagination-bar">
                   <PaginationSummary count={paginatedSuppliers.length} total={filteredSuppliers.length} label="nhà cung cấp" />
 
-                  <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
+                  <Pagination page={page} totalPages={totalPages} onChange={setPage} />
                 </div>
               )}
             </section>

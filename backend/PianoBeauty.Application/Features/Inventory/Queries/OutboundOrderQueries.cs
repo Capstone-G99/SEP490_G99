@@ -70,6 +70,9 @@ public sealed class GetOutboundOrdersQueryHandler
         Status = EffectiveStatus(order),
         ReturnStatus = GetReturnStatus(order),
         ItemCount = order.Items.Count(IsActiveItem),
+        AccessoryCount = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData)
+            .Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
+            .Sum(item => item.Quantity),
         AllInstrumentsMissing = order.Items.Any(IsActiveItem) && order.Items.Where(IsActiveItem).All(item => InventoryLifecycle.IsLostReport(item.Status)),
         CreatedBy = order.CreatedBy,
         CreatedByName = order.Creator?.FullName ?? order.Creator?.Username,
@@ -95,6 +98,7 @@ public sealed class GetOutboundOrdersQueryHandler
             string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
             || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
                 && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)))
+            + GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData).Count(item => item.Notes?.Contains("[RESTOCK_PENDING]", StringComparison.Ordinal) == true)
     };
 }
 
@@ -297,7 +301,8 @@ public sealed class GetOutboundOrderByIdQueryHandler
             RestockPendingCount = order.Items.Count(item =>
                 string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
                 || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase))),
+                    && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)))
+                + ReadAccessories(order.WorkflowData).Count(item => item.Notes?.Contains("[RESTOCK_PENDING]", StringComparison.Ordinal) == true),
             Items = activeDtos.ToArray(),
             AllItems = allDtos.ToArray()
         });

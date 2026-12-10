@@ -76,7 +76,8 @@ public sealed partial class InventoryAuditTasksApplicationHandler(InventoryAudit
         var owner = await db.Users.SingleAsync(u => u.UserId == actor.UserId, ct);
         var task = (JsonObject)input.DeepClone();
         task.Remove("selectedLocations");
-        task["id"] = importing && !string.IsNullOrWhiteSpace(Text(input, "id")) ? Text(input, "id") : "KK-" + Guid.NewGuid().ToString("N");
+        if (importing && !string.IsNullOrWhiteSpace(Text(input, "id"))) task["id"] = Text(input, "id");
+        else task.Remove("id");
         task["title"] = string.IsNullOrWhiteSpace(Text(input, "title")) ? "Kiểm kê kho hàng" : Text(input, "title").Trim();
         task["staffId"] = staff.UserId;
         task["staffName"] = staff.FullName;
@@ -106,7 +107,18 @@ public sealed partial class InventoryAuditTasksApplicationHandler(InventoryAudit
         if (!IsOwner || actor.UserId is null) return Forbid();
         var task = await BuildTask(input, false, ct);
         if (task is null) return Error(400, "Nhân viên, hạn hoàn thành hoặc vị trí kiểm kê không hợp lệ.");
-        return await store.Access<IActionResult>(state => { state.Tasks.Add(task); return Task.FromResult<IActionResult>(Ok(task)); }, true);
+        return await store.Access<IActionResult>(state =>
+        {
+            var highest = state.Tasks.Select(existing => Text(existing, "id"))
+                .Where(id => id.StartsWith("KK-", StringComparison.OrdinalIgnoreCase))
+                .Select(id => id[3..])
+                .Where(suffix => suffix.Length >= 4 && suffix.All(char.IsAsciiDigit))
+                .Select(suffix => long.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0)
+                .DefaultIfEmpty(0).Max();
+            task["id"] = $"KK-{checked(highest + 1):D4}";
+            state.Tasks.Add(task);
+            return Task.FromResult<IActionResult>(Ok(task));
+        }, true);
     }
 
     [HttpPost("import")]
@@ -371,7 +383,7 @@ public sealed partial class InventoryAuditTasksApplicationHandler(InventoryAudit
                 else if (condition == "lost") lost.Add(detail); else damaged.Add(detail);
             }
         }
-        report["id"] = "RP-" + Guid.NewGuid().ToString("N");
+        report["id"] = PianoBeauty.Domain.BusinessDocumentCode.Create("RP");
         report["taskId"] = taskId;
         report["taskTitle"] = Text(task, "title");
         report["submittedBy"] = Text(task, "staffName");

@@ -44,8 +44,17 @@ public sealed class AccessoryRepository(PianoBeautyDbContext context) : IAccesso
 
     public async Task AddAsync(Accessory item, CancellationToken ct)
     {
-        context.Accessories.Add(item);
-        await context.SaveChangesAsync(ct);
+        if (!item.AccessoryCode.StartsWith(AccessoryCodeAllocator.TemporaryPrefix, StringComparison.Ordinal))
+        {
+            context.Accessories.Add(item);
+            await context.SaveChangesAsync(ct);
+            return;
+        }
+        await SequentialDocumentCode.SaveAsync(context, () =>
+        {
+            context.Accessories.Add(item);
+            return Task.CompletedTask;
+        }, () => AccessoryCodeAllocator.AssignAsync(context, item, ct), ct);
     }
 
     public async Task RemoveAsync(Accessory item, CancellationToken ct)
