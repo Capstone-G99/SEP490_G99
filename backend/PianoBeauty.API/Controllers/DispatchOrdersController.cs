@@ -1,7 +1,9 @@
-using System.Security.Claims;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.Application.Features.Inventory.Commands;
+using PianoBeauty.Application.Features.Inventory.DTOs;
+using PianoBeauty.Application.Features.Inventory.Queries;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -10,89 +12,87 @@ namespace PianoBeauty.API.Controllers;
 [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,WAREHOUSE_STAFF,STAFF,ACCOUNTANT,REPAIR_TECHNICIAN,TECHNICIAN,SALE_STAFF,SALE")]
 public sealed class DispatchOrdersController(ISender sender) : ControllerBase
 {
-    public record AccessoryReturnInput(long OrderHandoverItemId, long LocationId);
-    public record ReturnInspectionInput(long InstrumentId, string Decision, long LocationId, string? Notes = null);
-    public record UpdateInput(int Revision, string? Status = null, string? PaymentStatus = null,
-        decimal? DepositAmount = null, long? ReturnLocationId = null,
-        string? ReturnCondition = null, string? ReturnStatus = null,
-        string? DeliveryInfo = null, string? OnSiteRepair = null,
-        string? DirectReturn = null, bool ReceiveIntoLiquidation = false, bool CancelReturn = false,
-        IReadOnlyList<AccessoryReturnInput>? AccessoryReturns = null, bool ReceiveReturnAccessoriesOnly = false,
-        long? InspectionLocationId = null, long? ReturnInspectionTechnicianId = null,
-        IReadOnlyList<ReturnInspectionInput>? ReturnInspectionResults = null, bool IssueOnSiteParts = false);
-    public record RefundItemsInput(int Revision, IReadOnlyList<long> InstrumentIds);
-    public record ReturnArrivalInput(int Revision);
-    public record AssignReturnInput(int Revision, long TechnicianId, long LocationId,
-        IReadOnlyList<ReturnInspectionInput>? Items = null, long WarehouseStaffId = 0);
-    public record StoreReturnInput(int Revision, IReadOnlyList<ReturnInspectionInput> Items,
-        IReadOnlyList<AccessoryReturnInput>? Accessories = null);
-    public record StoreOnSiteFailureInput(int Revision, long LocationId, IReadOnlyList<AccessoryReturnInput>? Accessories = null);
-    public record WarrantyRequestInput(int Revision, long InstrumentId, long TechnicianId, string IssueDescription,
-        IReadOnlyList<long>? InstrumentIds = null);
-    public record WarrantyPartInput(long SparePartId, int Quantity);
-    public record WarrantyReportInput(int Revision, string Result, IReadOnlyList<WarrantyPartInput>? Parts);
-
     [NonAction]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,ACCOUNTANT,SALE_STAFF,SALE")]
-    public Task<IActionResult> ConfirmRefundItems(long id, RefundItemsInput input, CancellationToken ct) =>
-        sender.Send(new ConfirmDispatchRefundRequest(id, input, User), ct);
+    public async Task<IActionResult> ConfirmRefundItems(long id, ConfirmDispatchRefundDto input, CancellationToken ct) =>
+        Map(await sender.Send(new ConfirmDispatchRefundCommand(id, input, Actor()), ct));
 
     [HttpGet]
-    public Task<IActionResult> GetAll(CancellationToken ct) =>
-        sender.Send(new GetDispatchOrdersRequest(User), ct);
+    public async Task<IActionResult> GetAll(CancellationToken ct) =>
+        Map(await sender.Send(new GetDispatchOrdersQuery(Actor()), ct));
 
     [HttpPut("{id:long}")]
-    public Task<IActionResult> Update(long id, UpdateInput input, CancellationToken ct) =>
-        sender.Send(new UpdateDispatchOrderRequest(id, input, User), ct);
+    public async Task<IActionResult> Update(long id, UpdateDispatchOrderDto input, CancellationToken ct)
+    {
+        if ((input.PaymentStatus != null || input.DepositAmount.HasValue)
+            && !new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT", "SALE_STAFF", "SALE" }
+                .Any(User.IsInRole)) return Forbid();
+        return Map(await sender.Send(new UpdateDispatchOrderCommand(id, input, Actor()), ct));
+    }
 
     [HttpGet("{id:long}/invoice-export")]
-    public Task<IActionResult> ExportInvoice(long id, CancellationToken ct, [FromQuery] bool includeSellerDetails = false) =>
-        sender.Send(new ExportDispatchInvoiceRequest(id, includeSellerDetails, User), ct);
+    public async Task<IActionResult> ExportInvoice(long id, CancellationToken ct, [FromQuery] bool includeSellerDetails = false) =>
+        Map(await sender.Send(new ExportDispatchInvoiceQuery(id, includeSellerDetails, Actor()), ct));
 
     [HttpPost("{id:long}/onsite-liquidation")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
-    public Task<IActionResult> StoreOnSiteFailure(long id, StoreOnSiteFailureInput input, CancellationToken ct) =>
-        sender.Send(new StoreOnSiteFailureRequest(id, input, User), ct);
+    public async Task<IActionResult> StoreOnSiteFailure(long id, StoreOnSiteFailureDto input, CancellationToken ct) =>
+        Map(await sender.Send(new StoreOnSiteFailureCommand(id, input, Actor()), ct));
 
     [HttpGet("{id:long}/return-tasks")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF")]
-    public Task<IActionResult> GetReturnTasks(long id, CancellationToken ct) =>
-        sender.Send(new GetDispatchReturnTasksRequest(id, User), ct);
+    public async Task<IActionResult> GetReturnTasks(long id, CancellationToken ct) =>
+        Map(await sender.Send(new GetDispatchReturnTasksQuery(id, Actor()), ct));
 
     [HttpPost("{id:long}/return-arrived")]
     [Authorize(Roles = "SALE_STAFF,SALE")]
-    public Task<IActionResult> ConfirmReturnArrival(long id, ReturnArrivalInput input, CancellationToken ct) =>
-        sender.Send(new ConfirmDispatchReturnArrivalRequest(id, input, User), ct);
+    public async Task<IActionResult> ConfirmReturnArrival(long id, ConfirmDispatchReturnArrivalDto input, CancellationToken ct) =>
+        Map(await sender.Send(new ConfirmDispatchReturnArrivalCommand(id, input, Actor()), ct));
 
     [HttpPost("{id:long}/assign-return")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public Task<IActionResult> AssignReturnedRepair(long id, AssignReturnInput input, CancellationToken ct) =>
-        sender.Send(new AssignDispatchReturnRequest(id, input, User), ct);
+    public async Task<IActionResult> AssignReturnedRepair(long id, AssignDispatchReturnDto input, CancellationToken ct) =>
+        Map(await sender.Send(new AssignDispatchReturnCommand(id, input, Actor()), ct));
 
     [HttpPost("{id:long}/store-return")]
     [Authorize(Roles = "WAREHOUSE_STAFF,STAFF")]
-    public Task<IActionResult> StoreReturnedRepair(long id, StoreReturnInput input, CancellationToken ct) =>
-        sender.Send(new StoreDispatchReturnRequest(id, input, User), ct);
+    public async Task<IActionResult> StoreReturnedRepair(long id, StoreDispatchReturnDto input, CancellationToken ct) =>
+        Map(await sender.Send(new StoreDispatchReturnCommand(id, input, Actor()), ct));
 
     [HttpPost("{id:long}/warranty")]
     [Authorize(Roles = "SALE_STAFF,SALE")]
-    public Task<IActionResult> CreateWarranty(long id, WarrantyRequestInput input, CancellationToken ct) =>
-        sender.Send(new CreateDispatchWarrantyRequest(id, input, User), ct);
+    public async Task<IActionResult> CreateWarranty(long id, CreateDispatchWarrantyDto input, CancellationToken ct) =>
+        Map(await sender.Send(new CreateDispatchWarrantyCommand(id, input, Actor()), ct));
 
     [HttpPost("{id:long}/warranty/{requestId}/report")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
-    public Task<IActionResult> ReportWarranty(long id, string requestId, WarrantyReportInput input, CancellationToken ct) =>
-        sender.Send(new ReportDispatchWarrantyRequest(id, requestId, input, User), ct);
-}
+    public async Task<IActionResult> ReportWarranty(long id, string requestId, ReportDispatchWarrantyDto input, CancellationToken ct) =>
+        Map(await sender.Send(new ReportDispatchWarrantyCommand(id, requestId, input, Actor()), ct));
 
-public sealed record ConfirmDispatchRefundRequest(long Id, DispatchOrdersController.RefundItemsInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record GetDispatchOrdersRequest(ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record UpdateDispatchOrderRequest(long Id, DispatchOrdersController.UpdateInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record ExportDispatchInvoiceRequest(long Id, bool IncludeSellerDetails, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record StoreOnSiteFailureRequest(long Id, DispatchOrdersController.StoreOnSiteFailureInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record GetDispatchReturnTasksRequest(long Id, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record ConfirmDispatchReturnArrivalRequest(long Id, DispatchOrdersController.ReturnArrivalInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record AssignDispatchReturnRequest(long Id, DispatchOrdersController.AssignReturnInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record StoreDispatchReturnRequest(long Id, DispatchOrdersController.StoreReturnInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record CreateDispatchWarrantyRequest(long Id, DispatchOrdersController.WarrantyRequestInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record ReportDispatchWarrantyRequest(long Id, string RequestId, DispatchOrdersController.WarrantyReportInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
+    private DispatchOrderActorDto Actor()
+    {
+        var roles = new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "WAREHOUSE_STAFF", "STAFF",
+            "ACCOUNTANT", "REPAIR_TECHNICIAN", "TECHNICIAN", "SALE_STAFF", "SALE" }
+            .Where(User.IsInRole).ToArray();
+        return new(roles, User.Identity?.Name ?? "Người dùng");
+    }
+
+    private IActionResult Map(PianoBeauty.Application.Common.Models.Result<DispatchOrderResponseDto> result)
+    {
+        if (!result.IsSuccess) return result.StatusCode switch
+        {
+            400 => BadRequest(result.Error),
+            401 => Unauthorized(result.Error),
+            403 => Forbid(),
+            404 => NotFound(),
+            409 => Conflict(result.Error),
+            _ => StatusCode(result.StatusCode, result.Error)
+        };
+        var response = result.Data!;
+        if (response.FileContents != null)
+            return File(response.FileContents, response.ContentType!, response.FileDownloadName);
+        if (result.StatusCode == 204) return NoContent();
+        if (result.StatusCode == 200) return response.IsEmpty ? Ok() : Ok(response.Value);
+        return StatusCode(result.StatusCode, response.Value);
+    }
+}

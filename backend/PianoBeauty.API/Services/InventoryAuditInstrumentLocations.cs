@@ -10,7 +10,7 @@ namespace PianoBeauty.API.Services;
 /// <summary>Plan the whole observed permutation before changing any location.</summary>
 public sealed class InventoryAuditInstrumentLocations(PianoBeautyDbContext db)
 {
-    public sealed record Move(Instrument Instrument, long? From, long? To);
+    public sealed record Move(Instrument Instrument, long? From, long? To, bool MarkLost = false);
     private static string Text(JsonObject item, string key) => item[key]?.ToString() ?? "";
     private static long? Id(JsonObject item, string key) => long.TryParse(Text(item, key), out var id) && id > 0 ? id : null;
     private static bool IsNotFoundStatus(string? status) => status?.Trim().ToLowerInvariant() is "lost" or "không tìm thấy" or "bị mất";
@@ -143,6 +143,14 @@ public sealed class InventoryAuditInstrumentLocations(PianoBeautyDbContext db)
         if (occupied || receiving)
             throw new InventoryAuditStockUpdater.StockConflict("Một ô đối chiếu đang có đàn khác hoặc đã được chọn để nhập kho. Cần kiểm kê lại.");
         return ids.Where(id => instruments[id].LocationId != destinations[id])
-            .Select(id => new Move(instruments[id], instruments[id].LocationId, destinations[id])).ToList();
+            .Select(id => new Move(
+                instruments[id],
+                instruments[id].LocationId,
+                destinations[id],
+                items.Any(item => Id(item, "instrumentId") == id
+                    && (report["instrumentResults"]?[Text(item, "instrumentId")]?["conditionStatus"]?.ToString() == "lost"
+                        || report["instrumentResults"]?[Text(item, "instrumentId")]?["locationTrace"]?["outcome"]?.ToString()
+                            == "replacement_found"))))
+            .ToList();
     }
 }

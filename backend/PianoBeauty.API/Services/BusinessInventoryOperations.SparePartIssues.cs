@@ -2,9 +2,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Domain.Entities;
 
-namespace PianoBeauty.API.Handlers;
+namespace PianoBeauty.API.Services;
 
-public partial class BusinessInventoryApplicationHandler
+public partial class BusinessInventoryOperations
 {
     public async Task<IActionResult> SparePartIssues(CancellationToken ct)
     {

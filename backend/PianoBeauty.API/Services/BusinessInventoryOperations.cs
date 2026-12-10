@@ -4,15 +4,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Services;
 using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 
 using PianoBeauty.API.Controllers;
 
-namespace PianoBeauty.API.Handlers;
+namespace PianoBeauty.API.Services;
 
-public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db, ICurrentUserService actor) : ControllerBase
+public partial class BusinessInventoryOperations(PianoBeautyDbContext db, ICurrentUserService actor) : ControllerBase
 {
     [HttpGet("part-lot-sources")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
@@ -21,7 +22,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("part-lots/reconcile")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public IActionResult ReconcileLot(BusinessInventoryController.ReconcileLotInput input, CancellationToken ct) =>
+    public IActionResult ReconcileLot(ReconcilePartLotDto input, CancellationToken ct) =>
         StatusCode(StatusCodes.Status410Gone, "Đối chiếu lô theo Batch/PO đã được gỡ bỏ.");
 
     [HttpGet("repair-material-requests")]
@@ -34,7 +35,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
     [HttpPost("repairs/{id:long}/issue-materials")]
     [Authorize(Roles = "WAREHOUSE_STAFF,STAFF,ADMIN,REPAIR_TECHNICIAN,BUSINESS_OWNER,MANAGER,WAREHOUSE_MANAGER")]
     public async Task<IActionResult> IssueMaterials(long id, CancellationToken ct,
-        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] BusinessInventoryController.IssueMaterialsInput? input = null)
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] IssueRepairMaterialsDto? input = null)
     {
         var overrideReason = input?.OverrideReason?.Trim();
         if (overrideReason != null && (overrideReason.Length is 0 or > 300 || input?.Picks is not { Count: > 0 }))
@@ -331,7 +332,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("repair-materials/{id:long}/usage")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,ADMIN")]
-    public async Task<IActionResult> MaterialUsage(long id, BusinessInventoryController.MaterialUsageInput input, CancellationToken ct)
+    public async Task<IActionResult> MaterialUsage(long id, UpdateMaterialUsageDto input, CancellationToken ct)
     {
         IActionResult? failure = null;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -404,7 +405,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPut("orders/{id:long}/prices")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public async Task<IActionResult> OrderPrices(long id, BusinessInventoryController.OrderPricingInput input, CancellationToken ct)
+    public async Task<IActionResult> OrderPrices(long id, UpdateOutboundOrderPricesDto input, CancellationToken ct)
     {
         if (!BusinessAccounting.IsSalesChannel(input.SalesChannel) || input.Items.Any(i => i.Price < 0 || i.Price > 9999999999999999m)
             || input.Items.Select(i => i.OutboundOrderItemId).Distinct().Count() != input.Items.Count) return BadRequest("Giá hoặc mô hình bán không hợp lệ.");
@@ -438,7 +439,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPut("instrument-groups/{id:long}/selling-price")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public async Task<IActionResult> SellingPrice(long id, BusinessInventoryController.PriceInput input, CancellationToken ct)
+    public async Task<IActionResult> SellingPrice(long id, UpdateSellingPriceDto input, CancellationToken ct)
     {
         await Task.CompletedTask;
         return StatusCode(StatusCodes.Status410Gone, "Chức năng giá bán theo phiên bản đã được gỡ bỏ.");
@@ -492,7 +493,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("assessments")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,ADMIN,BUSINESS_OWNER,MANAGER,WAREHOUSE_MANAGER")]
-    public async Task<IActionResult> Assessment(BusinessInventoryController.AssessmentInput input, CancellationToken ct)
+    public async Task<IActionResult> Assessment(CreateInstrumentAssessmentDto input, CancellationToken ct)
     {
         var instrument = await db.Instruments.FindAsync([input.InstrumentId], ct);
         if (instrument is null) return NotFound();
@@ -532,7 +533,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("assessments/{id:long}/review")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER")]
-    public async Task<IActionResult> ReviewAssessment(long id, BusinessInventoryController.ReviewInput input, CancellationToken ct)
+    public async Task<IActionResult> ReviewAssessment(long id, ReviewBusinessInventoryDto input, CancellationToken ct)
     {
         IActionResult? failure = null;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -636,7 +637,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("repair-orders/{repairOrderId:long}/review-unrepairable")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER")]
-    public async Task<IActionResult> ReviewUnrepairableOrder(long repairOrderId, BusinessInventoryController.ReviewInput input, CancellationToken ct)
+    public async Task<IActionResult> ReviewUnrepairableOrder(long repairOrderId, ReviewBusinessInventoryDto input, CancellationToken ct)
     {
         var assessment = await db.InstrumentAssessments.Include(a => a.Instrument)
             .Where(a => a.RepairOrderId == repairOrderId && a.IsUnrepairable && a.Status == "Pending")
@@ -674,7 +675,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("returns")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,ACCOUNTANT")]
-    public async Task<IActionResult> RequestReturn(BusinessInventoryController.ReturnInput input, CancellationToken ct)
+    public async Task<IActionResult> RequestReturn(CreateCustomerReturnDto input, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.RequestKey) || input.RequestKey.Length > 100 || string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 2000) return BadRequest();
         var item = await db.OutboundOrderItems.Include(i => i.Instrument).Include(i => i.OutboundOrder).SingleOrDefaultAsync(i => i.OutboundOrderItemId == input.OutboundOrderItemId, ct);
@@ -687,7 +688,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("returns/{id:long}/receive")]
     [Authorize(Roles = "WAREHOUSE_STAFF,STAFF,ADMIN")]
-    public async Task<IActionResult> ReceiveReturn(long id, BusinessInventoryController.ReceiveReturnInput input, CancellationToken ct)
+    public async Task<IActionResult> ReceiveReturn(long id, ReceiveCustomerReturnDto input, CancellationToken ct)
     {
         if (!await db.WarehouseLocations.AnyAsync(l => l.LocationId == input.LocationId && l.IsActive && l.LocationType == "INSTRUMENT", ct)) return BadRequest("Vị trí không hợp lệ.");
         IActionResult? failure = null;
@@ -714,7 +715,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("returns/{id:long}/inspect")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,ADMIN")]
-    public async Task<IActionResult> InspectReturn(long id, BusinessInventoryController.ReturnInspectionInput input, CancellationToken ct)
+    public async Task<IActionResult> InspectReturn(long id, InspectCustomerReturnDto input, CancellationToken ct)
     {
         if (input.Result is not ("Passed" or "NeedsRepair" or "Unrepairable")) return BadRequest();
         var record = await db.CustomerReturns.Include(r => r.Item).ThenInclude(i => i.Instrument).SingleOrDefaultAsync(r => r.CustomerReturnId == id, ct);
@@ -750,7 +751,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("stocktakes")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public async Task<IActionResult> CreateStocktake(BusinessInventoryController.StocktakeInput input, CancellationToken ct)
+    public async Task<IActionResult> CreateStocktake(CreateStocktakeDto input, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 200 || input.LocationIds.Count == 0) return BadRequest();
         if (!await db.Users.AnyAsync(u => u.UserId == input.AssignedTo && u.IsActive && (u.Role.RoleCode == "WAREHOUSE_STAFF" || u.Role.RoleCode == "STAFF"), ct)) return BadRequest("Nhân viên kho không hợp lệ.");
@@ -766,7 +767,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("stocktakes/{id:long}/submit")]
     [Authorize(Roles = "WAREHOUSE_STAFF,STAFF,ADMIN")]
-    public async Task<IActionResult> SubmitCount(long id, List<BusinessInventoryController.CountInput> input, CancellationToken ct)
+    public async Task<IActionResult> SubmitCount(long id, List<StocktakeCountDto> input, CancellationToken ct)
     {
         var session = await db.StocktakeSessions.Include(s => s.Lines).SingleOrDefaultAsync(s => s.StocktakeSessionId == id, ct);
         if (session is null) return NotFound();
@@ -785,7 +786,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
 
     [HttpPost("stocktakes/{id:long}/review")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public async Task<IActionResult> ReviewCount(long id, BusinessInventoryController.ReviewInput input, CancellationToken ct)
+    public async Task<IActionResult> ReviewCount(long id, ReviewBusinessInventoryDto input, CancellationToken ct)
     {
         IActionResult? failure = null;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>

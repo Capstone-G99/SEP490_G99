@@ -1,9 +1,9 @@
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using PianoBeauty.API.Controllers;
-using PianoBeauty.API.Handlers;
 using PianoBeauty.API.Services;
 using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application;
 using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.IntegrationTests;
@@ -17,8 +17,9 @@ internal static class InventoryAuditControllerFactory
         services.AddSingleton(actor);
         services.AddSingleton<ICurrentUserService>(actor);
         services.AddSingleton(new InventoryAuditStore(db));
-        services.AddMediatR(configuration =>
-            configuration.RegisterServicesFromAssemblyContaining<InventoryAuditTasksApplicationHandler>());
+        services.AddSingleton<InventoryAuditTaskOperations>();
+        services.AddSingleton<IInventoryAuditTaskWorkflow, InventoryAuditTaskWorkflowService>();
+        services.AddApplicationServices();
         return new InventoryAuditTasksController(services.BuildServiceProvider().GetRequiredService<ISender>());
     }
 }

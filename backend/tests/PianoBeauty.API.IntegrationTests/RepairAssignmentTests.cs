@@ -145,7 +145,7 @@ public sealed class RepairAssignmentTests : IDisposable
         rows.Select(o => RepairMappings.ToOrderDto(o).Deadline).Should().OnlyContain(date => date == deadline.UtcDateTime);
 
         var response = Assert.IsType<OkObjectResult>(await Owner.GetAssignmentHistory(id, default));
-        var history = Assert.IsType<RepairHistoryReader.AssignmentResult>(response.Value);
+        var history = Assert.IsType<RepairAssignmentHistoryDto>(response.Value);
         history.InstrumentCount.Should().Be(2);
         history.Events.Should().ContainSingle(e => e.Action == "Owner phân công đơn sửa chữa");
         var decision = history.Events.Should().ContainSingle(e => e.Action == "Owner giao lại đơn sửa chữa").Subject;

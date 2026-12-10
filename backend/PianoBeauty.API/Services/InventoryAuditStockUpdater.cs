@@ -18,6 +18,7 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static string Text(JsonObject value, string key) => value[key]?.ToString() ?? "";
     private static long? Id(JsonObject value, string key) => long.TryParse(Text(value, key), out var id) ? id : null;
+    private static bool IsNotFoundStatus(string? status) => status?.Trim().ToLowerInvariant() is "lost" or "không tìm thấy" or "bị mất";
     private static bool HasUnfoundInstrument(JsonObject task, JsonObject report) =>
         ((report["items"] ?? task["items"]) as JsonArray ?? new JsonArray()).OfType<JsonObject>()
             .Where(item => Text(item, "type") == "INSTRUMENT")
@@ -144,7 +145,7 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
             var legacyUnfoundItems = ((report["items"] ?? task["items"]) as JsonArray ?? new JsonArray()).OfType<JsonObject>()
                 .Where(item => Text(item, "type") == "INSTRUMENT")
                 .Where(item => report["instrumentResults"]?[Text(item, "instrumentId")] is JsonObject result
-                    && Text(result, "conditionStatus") is "wrong_location" or "lost"
+                    && Text(result, "conditionStatus") == "lost"
                     && Text(result["locationTrace"] as JsonObject ?? new JsonObject(), "outcome") != "found")
                 .Where(item => Id(item, "instrumentId") is long id && !plannedInstrumentIds.Contains(id))
                 .ToList();
@@ -165,7 +166,7 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
                     if (holds.Values.Any(hold => hold.InstrumentId == instrumentId)
                         || expectedLocationId.HasValue && holds.ContainsKey(expectedLocationId.Value))
                         throw new StockConflict("Đàn hoặc vị trí đang được giữ chỗ cho sửa chữa/soạn hàng. Cần kiểm kê lại.");
-                    locationMoves.Add(new InventoryAuditInstrumentLocations.Move(instrument, expectedLocationId, null));
+                    locationMoves.Add(new InventoryAuditInstrumentLocations.Move(instrument, expectedLocationId, null, true));
                 }
             }
 
@@ -191,8 +192,10 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
             foreach (var move in locationMoves)
             {
                 move.Instrument.LocationId = move.To;
-                if (!move.To.HasValue)
+                if (!move.To.HasValue && move.MarkLost)
                     move.Instrument.Status = "Lost";
+                else if (move.To.HasValue && IsNotFoundStatus(move.Instrument.Status))
+                    move.Instrument.Status = "Available";
                 move.Instrument.UpdatedAt = now;
                 db.InventoryTransactions.Add(new InventoryTransaction
                 {

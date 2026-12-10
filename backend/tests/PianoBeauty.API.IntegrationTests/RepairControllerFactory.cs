@@ -1,7 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using PianoBeauty.API.Controllers;
-using PianoBeauty.API.Handlers;
+using PianoBeauty.API.Services;
 using PianoBeauty.Application;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Infrastructure.Persistence;
@@ -17,10 +17,17 @@ internal static class RepairControllerFactory
         services.AddSingleton(db);
         services.AddSingleton(actor);
         services.AddSingleton<ICurrentUserService>(actor);
-        services.AddSingleton<IRepairOrderRepository>(new RepairOrderRepository(db, actor));
+        var orders = new RepairOrderRepository(db, actor);
+        services.AddSingleton<IRepairOrderRepository>(orders);
+        services.AddSingleton<IRepairDetailRepository>(new RepairDetailRepository(db));
+        services.AddSingleton<IRepairPartRepository>(new RepairPartRepository(db));
+        services.AddSingleton<IRepairHistoryRepository>(new RepairHistoryReader(db));
+        services.AddSingleton<IRepairableReportWorkflow>(new RepairableReportService(db, actor));
+        services.AddSingleton<IRepairWorkflow>(new RepairWorkflowService(db, actor));
         services.AddApplicationServices();
-        services.AddMediatR(configuration =>
-            configuration.RegisterServicesFromAssemblyContaining<RepairOrdersApplicationHandler>());
-        return new RepairOrdersController(services.BuildServiceProvider().GetRequiredService<ISender>());
+        return new RepairOrdersController(
+            services.BuildServiceProvider().GetRequiredService<ISender>(),
+            orders,
+            actor);
     }
 }

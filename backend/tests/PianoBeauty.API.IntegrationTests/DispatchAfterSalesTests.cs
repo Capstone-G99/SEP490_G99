@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Controllers;
 using PianoBeauty.API.Services;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Application.Features.Repairs.Commands;
 using PianoBeauty.Application.Features.Repairs.DTOs;
 using PianoBeauty.Domain;
@@ -99,7 +100,7 @@ public partial class BusinessOperationsTests
         await Save(db); return id;
     }
 
-    private static DispatchOrdersController.AssignReturnInput ReturnAssignment(int revision) => new(revision, 1, 0,
+    private static AssignDispatchReturnDto ReturnAssignment(int revision) => new(revision, 1, 0,
         [new(1, "Store", 3), new(2, "Store", 4)], 2);
 
     [Fact]
@@ -152,9 +153,9 @@ public partial class BusinessOperationsTests
         var tasks = await db.RepairOrders.OrderBy(r => r.RepairOrderId).ToListAsync();
         tasks.Should().HaveCount(2); tasks.Should().OnlyContain(t => t.TechnicianId == 1 && t.Status == "PENDING");
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.Condition == "Used" && i.Status == "Under-repair");
-        var items = tasks.Select(t => new DispatchOrdersController.ReturnInspectionInput(t.InstrumentId, "Store", t.InstrumentId + 4)).ToList();
+        var items = tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", t.InstrumentId + 4)).ToList();
         var accessoryId = await db.OrderHandoverItems.Select(i => i.OrderHandoverItemId).SingleAsync();
-        var storage = new DispatchOrdersController.StoreReturnInput(2, items, [new(accessoryId, 2)]);
+        var storage = new StoreDispatchReturnDto(2, items, [new(accessoryId, 2)]);
         (await As(DispatchControllerFactory.Create(db, new Actor(3)), "WAREHOUSE_STAFF")
             .StoreReturnedRepair(id, storage, default)).Should().BeOfType<ForbidResult>();
         (await wrongRole.StoreReturnedRepair(id, storage, default)).Should().BeOfType<ConflictObjectResult>();
@@ -167,14 +168,14 @@ public partial class BusinessOperationsTests
             (await handler.Handle(new(task.RepairOrderId, new CompleteRepairDto { Notes = "KTV completed repair" }), default)).IsSuccess.Should().BeTrue();
         }
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.Status == "PendingStorage" && !InventoryLifecycle.CanIssue(i));
-        var duplicateStorage = new DispatchOrdersController.StoreReturnInput(2,
-            tasks.Select(t => new DispatchOrdersController.ReturnInspectionInput(t.InstrumentId, "Store", 5)).ToList(), [new(accessoryId, 2)]);
+        var duplicateStorage = new StoreDispatchReturnDto(2,
+            tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", 5)).ToList(), [new(accessoryId, 2)]);
         (await wrongRole.StoreReturnedRepair(id, duplicateStorage, default)).Should().BeOfType<BadRequestObjectResult>();
-        var occupiedStorage = new DispatchOrdersController.StoreReturnInput(2,
-            tasks.Select(t => new DispatchOrdersController.ReturnInspectionInput(t.InstrumentId, "Store", t.InstrumentId + 2)).ToList(), [new(accessoryId, 2)]);
+        var occupiedStorage = new StoreDispatchReturnDto(2,
+            tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", t.InstrumentId + 2)).ToList(), [new(accessoryId, 2)]);
         (await wrongRole.StoreReturnedRepair(id, occupiedStorage, default)).Should().BeOfType<ConflictObjectResult>();
-        var invalidStorage = new DispatchOrdersController.StoreReturnInput(2,
-            tasks.Select(t => new DispatchOrdersController.ReturnInspectionInput(t.InstrumentId, "Store", 999)).ToList(), [new(accessoryId, 2)]);
+        var invalidStorage = new StoreDispatchReturnDto(2,
+            tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", 999)).ToList(), [new(accessoryId, 2)]);
         (await wrongRole.StoreReturnedRepair(id, invalidStorage, default)).Should().BeOfType<BadRequestObjectResult>();
         (await wrongRole.StoreReturnedRepair(id, storage, default)).Should().BeOfType<OkObjectResult>();
         (await wrongRole.StoreReturnedRepair(id, storage, default)).Should().BeOfType<ConflictObjectResult>();
@@ -213,7 +214,7 @@ public partial class BusinessOperationsTests
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.LocationId == 7 && i.Status == "PendingStorage");
 
         var accessoryId = await db.OrderHandoverItems.Select(i => i.OrderHandoverItemId).SingleAsync();
-        var items = tasks.Select(t => new DispatchOrdersController.ReturnInspectionInput(t.InstrumentId, "Store", 7)).ToList();
+        var items = tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", 7)).ToList();
         var staff = As(DispatchControllerFactory.Create(db, new Actor(2)), "WAREHOUSE_STAFF");
         (await staff.StoreReturnedRepair(id, new(2, items, [new(accessoryId, 2)]), default)).Should().BeOfType<OkObjectResult>();
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.LocationId == 7 && i.Status == "PendingDisposal");

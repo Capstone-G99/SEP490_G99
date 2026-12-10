@@ -18,7 +18,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediatR;
-using PianoBeauty.API.Handlers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -80,10 +79,18 @@ if (!builder.Environment.IsEnvironment("Testing"))
     builder.Services.AddHostedService<NotificationSocketRelay>();
 builder.Services.AddScoped<PianoBeauty.API.Services.WarehouseTransferTaskStore>();
 builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditStore>();
+builder.Services.AddScoped<PianoBeauty.API.Services.DispatchOrderOperations>();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IDispatchOrderWorkflow,
+    PianoBeauty.API.Services.DispatchOrderWorkflowService>();
+builder.Services.AddScoped<PianoBeauty.API.Services.BusinessInventoryOperations>();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IBusinessInventoryWorkflow,
+    PianoBeauty.API.Services.BusinessInventoryWorkflowService>();
+builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditTaskOperations>();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IInventoryAuditTaskWorkflow,
+    PianoBeauty.API.Services.InventoryAuditTaskWorkflowService>();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IRepairHistoryRepository, PianoBeauty.API.Services.RepairHistoryReader>();
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
-builder.Services.AddMediatR(configuration =>
-    configuration.RegisterServicesFromAssemblyContaining<DispatchOrdersApplicationHandler>());
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddHostedService<DispatchOrderAutoCompletionService>();
 

@@ -8,14 +8,15 @@ using PianoBeauty.Application.Features.Inventory.Queries;
 using System.Text.Json.Nodes;
 
 using PianoBeauty.API.Controllers;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 
-namespace PianoBeauty.API.Handlers;
+namespace PianoBeauty.API.Services;
 
-public partial class DispatchOrdersApplicationHandler
+public partial class DispatchOrderOperations
 {
     [HttpPost("{id:long}/onsite-liquidation")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
-    public async Task<IActionResult> StoreOnSiteFailure(long id, DispatchOrdersController.StoreOnSiteFailureInput input, CancellationToken ct)
+    public async Task<IActionResult> StoreOnSiteFailure(long id, StoreOnSiteFailureDto input, CancellationToken ct)
     {
         if (actor.UserId == null) return Unauthorized();
         IActionResult? failure = null;
@@ -181,7 +182,7 @@ public partial class DispatchOrdersApplicationHandler
 
     [HttpPost("{id:long}/return-arrived")]
     [Authorize(Roles = "SALE_STAFF,SALE")]
-    public Task<IActionResult> ConfirmReturnArrival(long id, DispatchOrdersController.ReturnArrivalInput input, CancellationToken ct) =>
+    public Task<IActionResult> ConfirmReturnArrival(long id, ConfirmDispatchReturnArrivalDto input, CancellationToken ct) =>
         ChangeAfterSales(id, input.Revision, async (dispatch, data, token) =>
         {
             if (!new[] { "SALE_STAFF", "SALE" }.Any(User.IsInRole)) return Forbid();
@@ -199,7 +200,7 @@ public partial class DispatchOrdersApplicationHandler
 
     [HttpPost("{id:long}/assign-return")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public Task<IActionResult> AssignReturnedRepair(long id, DispatchOrdersController.AssignReturnInput input, CancellationToken ct) =>
+    public Task<IActionResult> AssignReturnedRepair(long id, AssignDispatchReturnDto input, CancellationToken ct) =>
         ChangeAfterSales(id, input.Revision, async (dispatch, data, token) =>
         {
             if (!IsAfterSalesOwner()) return Forbid();
@@ -216,7 +217,7 @@ public partial class DispatchOrdersApplicationHandler
                 && !i.ReplacedByItemId.HasValue && i.WasIssued
                 && i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) != true).ToList();
             if (items.Count == 0 || items.Count != selected!.Count) return Conflict("Danh sách đàn hoàn không hợp lệ hoặc đã nhận hoàn.");
-            var plan = input.Items ?? items.Select(i => new DispatchOrdersController.ReturnInspectionInput(i.InstrumentId, "Store", input.LocationId)).ToList();
+            var plan = input.Items ?? items.Select(i => new DispatchReturnInspectionDto(i.InstrumentId, "Store", input.LocationId)).ToList();
             if (plan.Count != items.Count || plan.Select(i => i.InstrumentId).Distinct().Count() != items.Count
                 || plan.Any(p => !items.Any(i => i.InstrumentId == p.InstrumentId))
                 || plan.Select(i => i.LocationId).Distinct().Count() != items.Count)
@@ -277,7 +278,7 @@ public partial class DispatchOrdersApplicationHandler
 
     [HttpPost("{id:long}/store-return")]
     [Authorize(Roles = "WAREHOUSE_STAFF,STAFF")]
-    public Task<IActionResult> StoreReturnedRepair(long id, DispatchOrdersController.StoreReturnInput input, CancellationToken ct) =>
+    public Task<IActionResult> StoreReturnedRepair(long id, StoreDispatchReturnDto input, CancellationToken ct) =>
         ChangeAfterSales(id, input.Revision, async (dispatch, data, token) =>
         {
             var assignedStaffId = JsonInteger(data["warehouseStaffId"]);

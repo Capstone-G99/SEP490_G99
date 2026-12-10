@@ -6,10 +6,11 @@ using PianoBeauty.API.Services;
 using PianoBeauty.Domain.Entities;
 
 using PianoBeauty.API.Controllers;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 
-namespace PianoBeauty.API.Handlers;
+namespace PianoBeauty.API.Services;
 
-public partial class DispatchOrdersApplicationHandler
+public partial class DispatchOrderOperations
 {
     private IQueryable<WarrantyRepairTicket> WarrantyTickets() => db.WarrantyRepairTickets.AsNoTracking()
         .Include(t => t.OutboundOrderItem).Include(t => t.Technician)
@@ -35,7 +36,7 @@ public partial class DispatchOrdersApplicationHandler
 
     [HttpPost("{id:long}/warranty")]
     [Authorize(Roles = "SALE_STAFF,SALE")]
-    public async Task<IActionResult> CreateWarranty(long id, DispatchOrdersController.WarrantyRequestInput input, CancellationToken ct)
+    public async Task<IActionResult> CreateWarranty(long id, CreateDispatchWarrantyDto input, CancellationToken ct)
     {
         if (actor.UserId is null) return Unauthorized();
         if (string.IsNullOrWhiteSpace(input.IssueDescription) || input.IssueDescription.Length > 2000
@@ -92,7 +93,7 @@ public partial class DispatchOrdersApplicationHandler
 
     [HttpPost("{id:long}/warranty/{requestId}/report")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
-    public async Task<IActionResult> ReportWarranty(long id, string requestId, DispatchOrdersController.WarrantyReportInput input, CancellationToken ct)
+    public async Task<IActionResult> ReportWarranty(long id, string requestId, ReportDispatchWarrantyDto input, CancellationToken ct)
     {
         if (actor.UserId is null) return Unauthorized();
         if (input.Result is not ("Repaired" or "Unrepairable")) return BadRequest("Chọn kết quả sửa được hoặc không sửa được.");

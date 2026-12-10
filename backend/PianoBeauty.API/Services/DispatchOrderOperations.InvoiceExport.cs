@@ -5,9 +5,9 @@ using PianoBeauty.API.Services;
 using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Application.Features.Inventory.Queries;
 
-namespace PianoBeauty.API.Handlers;
+namespace PianoBeauty.API.Services;
 
-public partial class DispatchOrdersApplicationHandler
+public partial class DispatchOrderOperations
 {
     [HttpGet("{id:long}/invoice-export")]
     public async Task<IActionResult> ExportInvoice(long id, CancellationToken ct, [FromQuery] bool includeSellerDetails = false)

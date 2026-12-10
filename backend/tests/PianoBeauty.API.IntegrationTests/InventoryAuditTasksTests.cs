@@ -8,6 +8,7 @@ using Microsoft.Extensions.FileProviders;
 using PianoBeauty.API.Controllers;
 using PianoBeauty.API.Services;
 using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 
@@ -177,7 +178,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
     {
         await Seed();
         var task = Input(); task["id"] = "KK-LEGACY"; task["createdById"] = 1; task["status"] = "pending";
-        var input = new InventoryAuditTasksController.LegacyData([task], []);
+        var input = new InventoryAuditLegacyDataDto([task], []);
         await Controller(1, "BUSINESS_OWNER").Import(input, default);
         await Controller(7, "WAREHOUSE_STAFF").Update("KK-LEGACY", new() { ["status"] = "in_progress" });
         await Controller(1, "BUSINESS_OWNER").Import(input, default);

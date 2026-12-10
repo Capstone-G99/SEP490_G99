@@ -12,9 +12,9 @@ using PianoBeauty.Application.Features.Inventory.Queries;
 
 using PianoBeauty.API.Controllers;
 
-namespace PianoBeauty.API.Handlers;
+namespace PianoBeauty.API.Services;
 
-public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, ICurrentUserService actor) : ControllerBase
+public partial class DispatchOrderOperations(PianoBeautyDbContext db, ICurrentUserService actor) : ControllerBase
 {
     private static JsonObject? ItemRefund(DispatchOrder dispatch, long instrumentId) =>
         (DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "REFUND_CONFIRMATION")?["items"] as JsonArray)?
@@ -22,7 +22,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
 
     [NonAction]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,ACCOUNTANT,SALE_STAFF,SALE")]
-    public async Task<IActionResult> ConfirmRefundItems(long id, DispatchOrdersController.RefundItemsInput input, CancellationToken ct)
+    public async Task<IActionResult> ConfirmRefundItems(long id, ConfirmDispatchRefundDto input, CancellationToken ct)
     {
         if (actor.UserId == null) return Unauthorized();
         if (!new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT", "SALE_STAFF", "SALE" }.Any(User.IsInRole)) return Forbid();
@@ -642,7 +642,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
     }
 
     [HttpPut("{id:long}")]
-    public async Task<IActionResult> Update(long id, DispatchOrdersController.UpdateInput input, CancellationToken ct)
+    public async Task<IActionResult> Update(long id, UpdateDispatchOrderDto input, CancellationToken ct)
     {
         if (input.ReceiveIntoLiquidation) return Conflict("Sales xác nhận hàng về kho, sau đó Owner phân công tại Nhập lại hàng hoàn.");
         if (input.PaymentStatus != null || input.DepositAmount != null) return BadRequest("Thanh toán không thuộc phạm vi xử lý đơn xuất hàng.");
@@ -1027,7 +1027,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
             if (nextStatus == "Returned" && dispatch.Status is "Delivering" or "Returning" && !input.ReceiveIntoLiquidation
                 && !approvedOnsiteFailure && returning.Any(i => InventoryLifecycle.NormalizeCondition(i.IssuedCondition ?? i.Instrument.Condition) == "New"))
             { failure = Conflict("Đàn mới nhận hoàn phải chọn vị trí chờ kiểm tra và kỹ thuật viên phụ trách."); return; }
-            var inspectionDecisions = new List<(OutboundOrderItem Item, DispatchOrdersController.ReturnInspectionInput Result, WarehouseLocation Location)>();
+            var inspectionDecisions = new List<(OutboundOrderItem Item, DispatchReturnInspectionDto Result, WarehouseLocation Location)>();
             if (input.ReturnInspectionResults != null)
             {
                 var manager = new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(User.IsInRole);

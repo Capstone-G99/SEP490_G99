@@ -1,8 +1,10 @@
-using System.Security.Claims;
 using System.Text.Json.Nodes;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.Application.Features.Inventory.Commands;
+using PianoBeauty.Application.Features.Inventory.DTOs;
+using PianoBeauty.Application.Features.Inventory.Queries;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -11,51 +13,59 @@ namespace PianoBeauty.API.Controllers;
 [Authorize]
 public sealed class InventoryAuditTasksController(ISender sender) : ControllerBase
 {
-    public record LegacyData(List<JsonObject> Tasks, List<JsonObject> Reports);
-
     [HttpGet]
-    public Task<IActionResult> GetAll(CancellationToken ct = default) =>
-        sender.Send(new GetInventoryAuditTasksRequest(User), ct);
+    public async Task<IActionResult> GetAll(CancellationToken ct = default) =>
+        Map(await sender.Send(new GetInventoryAuditTasksQuery(Actor()), ct));
 
     [HttpPost]
-    public Task<IActionResult> Create(JsonObject input, CancellationToken ct) =>
-        sender.Send(new CreateInventoryAuditTaskRequest(input, User), ct);
+    public async Task<IActionResult> Create(JsonObject input, CancellationToken ct) =>
+        Map(await sender.Send(new CreateInventoryAuditTaskCommand(input, Actor()), ct));
 
     [HttpPost("import")]
-    public Task<IActionResult> Import(LegacyData input, CancellationToken ct) =>
-        sender.Send(new ImportInventoryAuditTasksRequest(input, User), ct);
+    public async Task<IActionResult> Import(InventoryAuditLegacyDataDto input, CancellationToken ct) =>
+        Map(await sender.Send(new ImportInventoryAuditTasksCommand(input, Actor()), ct));
 
     [HttpPost("{taskId}/extension-request")]
-    public Task<IActionResult> RequestExtension(string taskId, JsonObject input) =>
-        sender.Send(new RequestInventoryAuditExtensionRequest(taskId, input, User));
+    public async Task<IActionResult> RequestExtension(string taskId, JsonObject input, CancellationToken ct = default) =>
+        Map(await sender.Send(new RequestInventoryAuditExtensionCommand(taskId, input, Actor()), ct));
 
     [HttpPost("{taskId}/extension-request/reject")]
-    public Task<IActionResult> RejectExtension(string taskId) =>
-        sender.Send(new RejectInventoryAuditExtensionRequest(taskId, User));
+    public async Task<IActionResult> RejectExtension(string taskId, CancellationToken ct = default) =>
+        Map(await sender.Send(new RejectInventoryAuditExtensionCommand(taskId, Actor()), ct));
 
     [HttpPatch("{taskId}")]
-    public Task<IActionResult> Update(string taskId, JsonObject updates) =>
-        sender.Send(new UpdateInventoryAuditTaskRequest(taskId, updates, User));
+    public async Task<IActionResult> Update(string taskId, JsonObject updates, CancellationToken ct = default) =>
+        Map(await sender.Send(new UpdateInventoryAuditTaskCommand(taskId, updates, Actor()), ct));
 
     [HttpPost("{taskId}/report")]
-    public Task<IActionResult> Submit(string taskId, JsonObject input) =>
-        sender.Send(new SubmitInventoryAuditReportRequest(taskId, input, User));
+    public async Task<IActionResult> Submit(string taskId, JsonObject input, CancellationToken ct = default) =>
+        Map(await sender.Send(new SubmitInventoryAuditReportCommand(taskId, input, Actor()), ct));
 
     [HttpGet("{taskId}/items/{itemKey}/history")]
-    public Task<IActionResult> ItemHistory(string taskId, string itemKey, CancellationToken ct) =>
-        sender.Send(new GetInventoryAuditItemHistoryRequest(taskId, itemKey, User), ct);
+    public async Task<IActionResult> ItemHistory(string taskId, string itemKey, CancellationToken ct) =>
+        Map(await sender.Send(new GetInventoryAuditItemHistoryQuery(taskId, itemKey, Actor()), ct));
 
     [HttpDelete("{taskId}")]
-    public Task<IActionResult> Delete(string taskId) =>
-        sender.Send(new DeleteInventoryAuditTaskRequest(taskId, User));
-}
+    public async Task<IActionResult> Delete(string taskId, CancellationToken ct = default) =>
+        Map(await sender.Send(new DeleteInventoryAuditTaskCommand(taskId, Actor()), ct));
 
-public sealed record GetInventoryAuditTasksRequest(ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record CreateInventoryAuditTaskRequest(JsonObject Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record ImportInventoryAuditTasksRequest(InventoryAuditTasksController.LegacyData Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record RequestInventoryAuditExtensionRequest(string TaskId, JsonObject Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record RejectInventoryAuditExtensionRequest(string TaskId, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record UpdateInventoryAuditTaskRequest(string TaskId, JsonObject Updates, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record SubmitInventoryAuditReportRequest(string TaskId, JsonObject Input, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record GetInventoryAuditItemHistoryRequest(string TaskId, string ItemKey, ClaimsPrincipal User) : IRequest<IActionResult>;
-public sealed record DeleteInventoryAuditTaskRequest(string TaskId, ClaimsPrincipal User) : IRequest<IActionResult>;
+    private InventoryAuditActorDto Actor() => new(
+        User.IsInRole("BUSINESS_OWNER") || User.IsInRole("OWNER") || User.IsInRole("ADMIN"),
+        User.IsInRole("WAREHOUSE_STAFF") || User.IsInRole("STAFF"),
+        User.Identity?.Name ?? "Người dùng");
+
+    private IActionResult Map<T>(PianoBeauty.Application.Common.Models.Result<T> result) => result.IsSuccess
+        ? Ok(result.Data)
+        : ErrorResult(result.StatusCode, result.Error);
+
+    private IActionResult Map(PianoBeauty.Application.Common.Models.Result result) => result.IsSuccess
+        ? Ok()
+        : ErrorResult(result.StatusCode, result.Error);
+
+    private IActionResult ErrorResult(int statusCode, string? message) => statusCode switch
+    {
+        403 => Forbid(),
+        404 => NotFound(),
+        _ => StatusCode(statusCode, new { error = new { message } })
+    };
+}

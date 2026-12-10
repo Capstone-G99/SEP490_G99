@@ -5,13 +5,14 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Services;
 using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Infrastructure.Persistence;
 
 using PianoBeauty.API.Controllers;
 
-namespace PianoBeauty.API.Handlers;
+namespace PianoBeauty.API.Services;
 
-public sealed partial class InventoryAuditTasksApplicationHandler(InventoryAuditStore store, PianoBeautyDbContext db,
+public sealed class InventoryAuditTaskOperations(InventoryAuditStore store, PianoBeautyDbContext db,
     ICurrentUserService actor) : ControllerBase
 {
     private bool IsOwner => User.IsInRole("BUSINESS_OWNER") || User.IsInRole("OWNER") || User.IsInRole("ADMIN");
@@ -122,7 +123,7 @@ public sealed partial class InventoryAuditTasksApplicationHandler(InventoryAudit
     }
 
     [HttpPost("import")]
-    public async Task<IActionResult> Import(InventoryAuditTasksController.LegacyData input, CancellationToken ct)
+    public async Task<IActionResult> Import(InventoryAuditLegacyDataDto input, CancellationToken ct)
     {
         if (!IsOwner || actor.UserId is null) return Forbid();
         var valid = new List<JsonObject>();

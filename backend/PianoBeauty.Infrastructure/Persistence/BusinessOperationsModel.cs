@@ -122,7 +122,6 @@ internal static class BusinessOperationsModel
         model.Entity<SparePart>().Property(x => x.StockQuantity).IsConcurrencyToken();
         model.Entity<RepairOrder>().Property(x => x.UpdatedAt).IsConcurrencyToken();
         model.Entity<RepairOrder>().Property(x => x.IsMaterialsIssued).IsConcurrencyToken();
-        model.Entity<Batch>().Property(x => x.UpdatedAt).IsConcurrencyToken();
         model.Entity<ReceivingQuantityEntry>().Property(x => x.PurchaseUnitPrice).HasPrecision(18, 2);
         var businessTypes = new[] { typeof(SparePartLot), typeof(SparePartIssueAllocation),
             typeof(InstrumentAssessment), typeof(SalarySetting), typeof(PayrollEntry), typeof(CashEntry), typeof(OutboundOrderItem) };

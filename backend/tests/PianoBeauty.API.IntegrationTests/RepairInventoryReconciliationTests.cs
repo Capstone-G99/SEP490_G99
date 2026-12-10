@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Controllers;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Application.Features.Repairs.Commands;
+using PianoBeauty.Application.Features.Repairs.DTOs;
 using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
@@ -194,7 +196,7 @@ public partial class BusinessOperationsTests
         await Save(db);
 
         var tech = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
-        var assessment = new BusinessInventoryController.AssessmentInput(1, 1, true, 0, "Không thể sửa");
+        var assessment = new CreateInstrumentAssessmentDto(1, 1, true, 0, "Không thể sửa");
         if (hasPendingAssessment)
             (await tech.Assessment(assessment, default)).Should().BeOfType<OkResult>();
 
@@ -233,7 +235,7 @@ public partial class BusinessOperationsTests
         (await db.RepairOrders.SingleAsync()).Status = "INSPECTING";
         await Save(db);
 
-        var input = new RepairOrdersController.RepairableReportInput("Repairable", null, needsParts ? [new(1, 8)] : []);
+        var input = new RepairableReportDto("Repairable", null, needsParts ? [new(1, 8)] : []);
         var otherTech = As(RepairControllerFactory.Create(db, new Actor(2)), "REPAIR_TECHNICIAN");
         (await otherTech.SubmitRepairableReport(1, input, default)).Should().BeOfType<ForbidResult>();
         var tech = As(RepairControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
@@ -302,7 +304,7 @@ public partial class BusinessOperationsTests
         await stalePick.Should().ThrowAsync<BusinessRuleException>();
         (await db.RepairMaterialAllocations.CountAsync()).Should().Be(0);
 
-        var selection = new BusinessInventoryController.IssueMaterialsInput([
+        var selection = new IssueRepairMaterialsDto([
             new(1, 2, 1, LocationId: 1), new(1, null, 1, LegacySparePartId: 2, LocationId: 1)
         ], "  Thùng gần khu sửa chữa  ");
         (await technician.IssueMaterials(1, default, selection with { OverrideReason = " " }))

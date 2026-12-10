@@ -208,7 +208,7 @@ public partial class BusinessOperationsTests
         var report = $"{{\"status\":\"Approved\",\"staffId\":1,\"instrumentIds\":[{instrumentId}],"
             + $"\"repairResult\":\"Unrepairable\",\"reportNotes\":\"Cannot repair\",\"parts\":[],"
             + $"\"instrumentReports\":[{{\"instrumentId\":{instrumentId},\"repairResult\":\"Unrepairable\",\"reportNotes\":\"Cannot repair\",\"parts\":[]}}]}}";
-        var technician = As(new DispatchOrdersController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var technician = As(DispatchControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
 
         (await technician.Update(id, new(dispatch.Revision, OnSiteRepair: report), default)).Should().BeOfType<BadRequestObjectResult>();
         (await technician.Update(id, new(dispatch.Revision, ReturnLocationId: 2, OnSiteRepair: report), default)).Should().BeOfType<OkObjectResult>();

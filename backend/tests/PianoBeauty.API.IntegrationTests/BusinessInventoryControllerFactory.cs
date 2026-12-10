@@ -1,7 +1,8 @@
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using PianoBeauty.API.Controllers;
-using PianoBeauty.API.Handlers;
+using PianoBeauty.API.Services;
+using PianoBeauty.Application;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Infrastructure.Persistence;
 
@@ -15,8 +16,9 @@ internal static class BusinessInventoryControllerFactory
         services.AddSingleton(db);
         services.AddSingleton(actor);
         services.AddSingleton<ICurrentUserService>(actor);
-        services.AddMediatR(configuration =>
-            configuration.RegisterServicesFromAssemblyContaining<BusinessInventoryApplicationHandler>());
+        services.AddSingleton<BusinessInventoryOperations>();
+        services.AddSingleton<IBusinessInventoryWorkflow, BusinessInventoryWorkflowService>();
+        services.AddApplicationServices();
         return new BusinessInventoryController(services.BuildServiceProvider().GetRequiredService<ISender>());
     }
 }
