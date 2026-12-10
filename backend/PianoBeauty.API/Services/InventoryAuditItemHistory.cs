@@ -116,7 +116,7 @@ public sealed class InventoryAuditItemHistory(PianoBeautyDbContext db)
             var lotIds = lots.Select(l => l.SparePartLotId).ToList();
             var allocations = await db.RepairMaterialAllocations.AsNoTracking()
                 .Include(a => a.RepairPart).ThenInclude(p => p.RepairDetail).ThenInclude(d => d.RepairOrder)
-                .Where(a => lotIds.Contains(a.SparePartLotId)).ToListAsync(ct);
+                .Where(a => a.SparePartLotId.HasValue && lotIds.Contains(a.SparePartLotId.Value)).ToListAsync(ct);
             foreach (var allocation in allocations)
             {
                 var repair = allocation.RepairPart.RepairDetail.RepairOrder;

@@ -99,9 +99,16 @@ export function Header() {
         if (!isRepairTechnicianAccount && !isOwnerAccount) return;
         if (isRepairTechnicianAccount && userId == null) return;
 
-        const orders = await repairService.getOrders(
-          isRepairTechnicianAccount ? { technicianId: userId } : {}
-        );
+        const [orders, issues] = await Promise.all([
+          repairService.getOrders(isRepairTechnicianAccount ? { technicianId: userId } : {}),
+          isRepairTechnicianAccount ? businessGet("business-inventory/spare-part-issues").catch(() => []) : [],
+        ]);
+        const slipsByOrder = new Map();
+        for (const slip of issues || []) {
+          if (slip.repairOrderId && !slip.status?.startsWith("CANCELLED_") && !slipsByOrder.has(slip.repairOrderId)) {
+            slipsByOrder.set(slip.repairOrderId, slip.orderCode);
+          }
+        }
         for (const order of Array.isArray(orders) ? orders : []) {
           const orderId = order.repairOrderId ?? order.id;
           if (orderId == null) continue;
@@ -243,13 +250,8 @@ export function Header() {
             continue;
           }
 
-          const orderNotes = String(order.notes || "");
-          // The slip marker is persisted by the backend in Notes, so the assigned
-          // technician still receives this notification when logging in after the
-          // order has already moved from APPROVED to IN_PROGRESS.
-          const approvedWithParts = orderNotes.includes("PICKING_SLIP_JSON");
-          if (approvedWithParts) {
-            const slipCode = orderNotes.match(/"slipCode"\s*:\s*"([^"]+)"/)?.[1] || null;
+          const slipCode = slipsByOrder.get(orderId);
+          if (slipCode) {
             const serial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
             notificationService.add({
               dedupKey: `repair_order_approved_${orderId}_${slipCode || order.updatedAt || "latest"}`,

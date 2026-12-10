@@ -207,8 +207,10 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         (await db.InstrumentSellingPriceGroups.CountAsync()).Should().Be(0);
     }
 
-    [Fact]
-    public async Task AllocationUsesCheapestThenSmallestAndReturnsUnusedToSource()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AllocationUsesCheapestThenSmallestAndReturnsUnusedToSource(bool linkedToOutbound)
     {
         await using var db = Database(); await Seed(db);
         var spare = new SparePart { SparePartId = 1, PartCode = "P", PartName = "Part", Unit = "Cái", StockQuantity = 11 };
@@ -220,22 +222,35 @@ public partial class BusinessOperationsTests : IAsyncLifetime
             new SparePartLot { SparePartLotId = 1, SparePartId = 1, ContainerName = "Large", UnitCost = 10, ReceivedQuantity = 5, RemainingQuantity = 5 },
             new SparePartLot { SparePartLotId = 2, SparePartId = 1, ContainerName = "Small", UnitCost = 10, ReceivedQuantity = 2, RemainingQuantity = 2 },
             new SparePartLot { SparePartLotId = 3, SparePartId = 1, ContainerName = "Expensive", UnitCost = 20, ReceivedQuantity = 4, RemainingQuantity = 4 });
+        if (linkedToOutbound)
+            db.OutboundOrders.Add(new OutboundOrder
+            {
+                OrderCode = "XK-REPAIR-TEST", Status = "Assigned", CreatedBy = 1,
+                Items = [new OutboundOrderItem { Instrument = instrument, RepairOrder = order, FromLocationId = 1 }]
+            });
         await Save(db);
         var warehouse = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "WAREHOUSE_STAFF");
         (await warehouse.IssueMaterials(1, default)).Should().BeOfType<OkResult>();
-        order.IsMaterialsIssued.Should().BeTrue();
+        (await db.RepairOrders.SingleAsync()).IsMaterialsIssued.Should().BeTrue();
         (await warehouse.IssueMaterials(1, default)).Should().BeOfType<ConflictObjectResult>();
-        order.Status = "IN_PROGRESS"; await Save(db);
+        (await db.RepairOrders.SingleAsync()).Status = "IN_PROGRESS"; await Save(db);
         var allocations = await db.RepairMaterialAllocations.OrderBy(a => a.RepairMaterialAllocationId).ToListAsync();
+        var issue = await db.SparePartIssues.Include(i => i.Items).ThenInclude(i => i.Allocations).SingleAsync();
+        issue.Source.Should().Be(SparePartIssue.Workshop);
+        issue.RepairDetailId.Should().Be(detail.RepairDetailId);
+        issue.Items.Single().IssuedQuantity.Should().Be(5);
+        issue.Items.Single().Allocations.Count.Should().Be(2);
         allocations[0].SparePartLotId.Should().Be(2); allocations[0].Quantity.Should().Be(2);
         allocations[1].SparePartLotId.Should().Be(1); allocations[1].Quantity.Should().Be(3);
-        part.TotalCost.Should().Be(50); spare.StockQuantity.Should().Be(6);
+        (await db.RepairParts.SingleAsync()).TotalCost.Should().Be(50);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(6);
         var controller = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
         (await controller.MaterialUsage(allocations[0].RepairMaterialAllocationId, new(1), default)).Should().BeOfType<OkResult>();
         (await controller.MaterialUsage(allocations[1].RepairMaterialAllocationId, new(2), default)).Should().BeOfType<OkResult>();
-        spare.StockQuantity.Should().Be(8); part.TotalCost.Should().Be(30);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(8);
+        (await db.RepairParts.SingleAsync()).TotalCost.Should().Be(30);
         (await controller.MaterialUsage(allocations[0].RepairMaterialAllocationId, new(1), default)).Should().BeOfType<ConflictObjectResult>();
-        spare.StockQuantity.Should().Be(8);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(8);
     }
 
     [Fact]

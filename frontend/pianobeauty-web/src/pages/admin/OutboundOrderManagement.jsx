@@ -27,7 +27,6 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import outboundOrderService from '../../api/outboundOrderService';
-import repairOutboundService from '../../api/repairOutboundService';
 import repairService from '../../api/repairService';
 import orderHandoverService from '../../api/orderHandoverService';
 import {
@@ -218,7 +217,7 @@ export default function OutboundOrderManagement() {
   }, []);
 
   useEffect(() => {
-    if (!partDetail?.repairOrderId) {
+    if (!partDetail?.repairOrderId || partDetail.isDispatchRepair || partDetail.isWarrantyRepair) {
       setPartDetailMaterials([]);
       return;
     }
@@ -236,7 +235,7 @@ export default function OutboundOrderManagement() {
         if (active) setPartDetailMaterials([]);
       });
     return () => { active = false; };
-  }, [partDetail?.repairOrderId, partDetail?.repairDetailId]);
+  }, [partDetail?.repairOrderId, partDetail?.repairDetailId, partDetail?.isDispatchRepair, partDetail?.isWarrantyRepair]);
 
   const totalPartsReturned = useMemo(() => {
     if (!partDetail) return 0;
@@ -250,121 +249,22 @@ export default function OutboundOrderManagement() {
   }, [partDetail, partDetailMaterials]);
 
   const loadPartOrders = useCallback(async () => {
-    let localList = repairOutboundService.getAll();
     try {
-      const [mats, onSiteSlips] = await Promise.all([
+      const [materials, issues, onSiteIssues] = await Promise.all([
         businessGet('business-inventory/repair-materials'),
-        businessGet('business-inventory/on-site-repair-materials').catch(() => []),
+        businessGet('business-inventory/spare-part-issues'),
+        businessGet('business-inventory/on-site-repair-materials'),
       ]);
-      if (Array.isArray(mats)) {
-        setAllRepairMaterials(mats);
-
-        const groups = new Map();
-        mats.forEach(m => {
-          if (!m.repairOrderId) return;
-          const detailId = m.repairDetailId || 1;
-          const key = `${m.repairOrderId}_${detailId}`;
-          if (!groups.has(key)) groups.set(key, []);
-          groups.get(key).push(m);
-        });
-
-        for (const [key, allocs] of groups.entries()) {
-          const [orderIdStr, detailIdStr] = key.split('_');
-          const orderId = Number(orderIdStr);
-          const detailId = Number(detailIdStr);
-          const firstAlloc = allocs[0];
-
-          const exists = localList.some(o => 
-            Number(o.repairOrderId) === orderId && 
-            (Number(o.repairDetailId) === detailId || (typeof o.outboundOrderId === 'string' && o.outboundOrderId.endsWith(`-D${detailId}`)))
-          );
-
-          if (!exists) {
-            const roundNum = detailId;
-            const restoredRecord = {
-              outboundOrderId: `XK-LK-${orderId}-D${detailId}`,
-              orderCode: `XK-LK-${orderId} (Đợt ${roundNum})`,
-              repairOrderId: orderId,
-              repairDetailId: detailId,
-              roundNumber: roundNum,
-              outboundType: 'SPARE_PART',
-              outboundDate: firstAlloc.createdAt || new Date().toISOString(),
-              instrumentSerial: `#${orderId}`,
-              approvedBy: 'Manager',
-              status: 'TECHNICIAN_PICKED',
-              statusLabel: 'Kỹ thuật viên đã lấy hàng',
-              items: allocs.map(a => ({
-                partName: a.partName,
-                partCode: a.partCode || '',
-                quantity: a.quantity,
-                usedQuantity: a.usedQuantity,
-                returnedQuantity: a.returnedQuantity,
-                repairPartId: a.repairPartId,
-                repairDetailId: detailId,
-                sparePartLotId: a.sparePartLotId,
-                repairMaterialAllocationId: a.repairMaterialAllocationId,
-                unitCost: a.unitCost,
-                containerName: a.containerName || '1',
-                locationCode: a.locationCode || 'Chưa gán',
-                locationName: a.locationName || '',
-                note: a.returnedQuantity > 0 ? `Đã hoàn trả ${a.returnedQuantity} cái về kho`
-                  : a.usedQuantity != null ? 'Đã sử dụng' : ''
-              })),
-              remarks: `Lịch sử xuất linh kiện đợt ${roundNum} cho đơn #${orderId}`
-            };
-            localList.push(restoredRecord);
-          } else {
-            // RepairMaterialAllocation chỉ được tạo sau khi KTV thực sự nhận
-            // linh kiện qua API issue-materials. Đồng bộ trạng thái phiếu xuất
-            // từ backend thay vì yêu cầu Owner xác nhận thủ công.
-            localList = localList.map((record) => {
-              const matchesOrder = Number(record.repairOrderId) === orderId;
-              const matchesDetail = Number(record.repairDetailId) === detailId
-                || (typeof record.outboundOrderId === 'string' && record.outboundOrderId.endsWith(`-D${detailId}`));
-              const isCancelled = String(record.status || '').startsWith('CANCELLED_');
-              if (!matchesOrder || !matchesDetail || isCancelled) return record;
-              return {
-                ...record,
-                status: 'TECHNICIAN_PICKED',
-                statusLabel: 'Kỹ thuật viên đã lấy hàng',
-                pickedAt: record.pickedAt || firstAlloc.createdAt || new Date().toISOString(),
-              };
-            });
-          }
-        }
-
-        if (Array.isArray(onSiteSlips) && onSiteSlips.length > 0) {
-          onSiteSlips.forEach((slip) => {
-            const idx = localList.findIndex((record) =>
-              record.isDispatchRepair
-              && (String(record.outboundOrderId) === String(slip.outboundOrderId)
-                || (slip.outboundOrderIdRef && Number(record.outboundOrderIdRef) === Number(slip.outboundOrderIdRef)))
-            );
-            if (idx >= 0) {
-              localList[idx] = { ...localList[idx], ...slip, isDispatchRepair: true };
-            } else {
-              localList.push({ ...slip, isDispatchRepair: true });
-            }
-          });
-        }
-
-        localList = repairOutboundService.cleanAndDeduplicate(localList, mats);
-        repairOutboundService.saveAll(localList);
-      }
-    } catch (e) {
-      console.error('Error loading part orders:', e);
-      localList = repairOutboundService.cleanAndDeduplicate(localList, []);
-      repairOutboundService.saveAll(localList);
+      const records = [...(issues || []), ...(onSiteIssues || [])]
+        .sort((a, b) => new Date(b.outboundDate) - new Date(a.outboundDate));
+      setAllRepairMaterials(materials || []);
+      setPartOrders(records);
+      setPartDetail(current => current
+        ? records.find(record => record.outboundOrderId === current.outboundOrderId) || null
+        : null);
+    } catch (error) {
+      console.error('Error loading part orders:', error);
     }
-
-    setPartOrders(localList);
-    setPartDetail((current) => {
-      if (!current) return current;
-      return localList.find((record) =>
-        Number(record.repairOrderId) === Number(current.repairOrderId)
-        && Number(record.repairDetailId || 0) === Number(current.repairDetailId || 0)
-      ) || current;
-    });
   }, []);
 
   const loadHandovers = useCallback(async () => {
@@ -1117,7 +1017,7 @@ export default function OutboundOrderManagement() {
                       </td>
                       <td role="cell" data-label="Đơn sửa chữa / Đàn">
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                          <strong>#{item.repairOrderId}</strong>
+                          <strong>{item.isWarrantyRepair ? `Bảo hành · #${item.outboundOrderIdRef}` : `#${item.repairOrderId}`}</strong>
                           <span style={{ fontSize: '11px', color: '#667085' }}>Serial: {item.instrumentSerial}</span>
                         </div>
                       </td>
@@ -1162,9 +1062,9 @@ export default function OutboundOrderManagement() {
                           </button>
                           <button
                             type="button"
-                            title={item.isDispatchRepair ? 'Xem yêu cầu sửa chữa tận nơi' : `Xem đơn sửa chữa #${item.repairOrderId}`}
+                            title={item.isWarrantyRepair ? 'Xem phiếu bảo hành' : item.isDispatchRepair ? 'Xem yêu cầu sửa chữa tận nơi' : `Xem đơn sửa chữa #${item.repairOrderId}`}
                             style={{ color: '#7c3aed' }}
-                            onClick={() => navigate(item.isDispatchRepair
+                            onClick={() => navigate(item.isDispatchRepair || item.isWarrantyRepair
                               ? `/outbound-orders?tab=dispatch&orderId=${item.outboundOrderIdRef}`
                               : `/repair/${item.repairOrderId}`)}
                           >
@@ -1586,7 +1486,7 @@ export default function OutboundOrderManagement() {
                 <div className="outbound-detail-grid">
                   <div>
                     <span>Đơn sửa chữa</span>
-                    <strong>#{partDetail.repairOrderId} (Đàn: {partDetail.instrumentSerial})</strong>
+                    <strong>#{partDetail.repairOrderId ?? partDetail.outboundOrderIdRef} (Đàn: {partDetail.instrumentSerial})</strong>
                   </div>
                   <div>
                     <span>Trạng thái</span>
@@ -1768,12 +1668,15 @@ export default function OutboundOrderManagement() {
                     type="button"
                     className="outbound-button secondary"
                     onClick={() => {
-                      const rId = partDetail.repairOrderId;
+                      const path = partDetail.isDispatchRepair || partDetail.isWarrantyRepair
+                        ? `/outbound-orders?tab=dispatch&orderId=${partDetail.outboundOrderIdRef}`
+                        : `/repair/${partDetail.repairOrderId}`;
                       setPartDetail(null);
-                      navigate(`/repair/${rId}`);
+                      navigate(path);
                     }}
                   >
-                    <Wrench size={16} /> Đến đơn sửa chữa #{partDetail.repairOrderId}
+                    <Wrench size={16} /> {partDetail.isWarrantyRepair ? 'Xem phiếu bảo hành'
+                      : partDetail.isDispatchRepair ? 'Xem yêu cầu sửa chữa tận nơi' : `Đến đơn sửa chữa #${partDetail.repairOrderId}`}
                   </button>
                   <button
                     type="button"

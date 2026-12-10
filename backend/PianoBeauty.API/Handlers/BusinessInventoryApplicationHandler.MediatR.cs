@@ -11,6 +11,7 @@ public partial class BusinessInventoryApplicationHandler :
     IRequestHandler<GetRepairMaterialRequestsRequest, IActionResult>, IRequestHandler<IssueRepairMaterialsRequest, IActionResult>,
     IRequestHandler<GetRepairReviewRequest, IActionResult>, IRequestHandler<ApproveOrderIncidentsRequest, IActionResult>,
     IRequestHandler<GetRepairMaterialsRequest, IActionResult>, IRequestHandler<GetOnSiteRepairMaterialsRequest, IActionResult>,
+    IRequestHandler<GetSparePartIssuesRequest, IActionResult>,
     IRequestHandler<UpdateMaterialUsageRequest, IActionResult>, IRequestHandler<UpdateOrderPricesRequest, IActionResult>,
     IRequestHandler<GetInstrumentGroupsRequest, IActionResult>, IRequestHandler<UpdateSellingPriceRequest, IActionResult>,
     IRequestHandler<GetPartGroupsRequest, IActionResult>, IRequestHandler<GetPartRecommendationsRequest, IActionResult>,
@@ -32,6 +33,7 @@ public partial class BusinessInventoryApplicationHandler :
     public Task<IActionResult> Handle(ApproveOrderIncidentsRequest r, CancellationToken ct) { UseUser(r.User); return ApproveIncidents(r.Id, ct); }
     public Task<IActionResult> Handle(GetRepairMaterialsRequest r, CancellationToken ct) { UseUser(r.User); return RepairMaterials(ct, r.RepairOrderId); }
     public Task<IActionResult> Handle(GetOnSiteRepairMaterialsRequest r, CancellationToken ct) { UseUser(r.User); return OnSiteRepairMaterials(ct); }
+    public Task<IActionResult> Handle(GetSparePartIssuesRequest r, CancellationToken ct) { UseUser(r.User); return SparePartIssues(ct); }
     public Task<IActionResult> Handle(UpdateMaterialUsageRequest r, CancellationToken ct) { UseUser(r.User); return MaterialUsage(r.Id, r.Input, ct); }
     public Task<IActionResult> Handle(UpdateOrderPricesRequest r, CancellationToken ct) { UseUser(r.User); return OrderPrices(r.Id, r.Input, ct); }
     public Task<IActionResult> Handle(GetInstrumentGroupsRequest r, CancellationToken ct) { UseUser(r.User); return InstrumentGroups(ct); }

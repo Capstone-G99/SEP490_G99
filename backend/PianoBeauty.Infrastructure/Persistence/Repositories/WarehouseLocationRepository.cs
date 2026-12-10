@@ -48,7 +48,8 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                     change.ApprovedBy = reviewers.GetValueOrDefault(application.AppliedBy) ?? $"Người dùng #{application.AppliedBy}";
                     return change;
                 })).ToList();
-        var withdrawals = await _context.RepairMaterialAllocations.AsNoTracking().Where(a => allLotIds.Contains(a.SparePartLotId))
+        var withdrawals = await _context.RepairMaterialAllocations.AsNoTracking()
+            .Where(a => a.SparePartLotId.HasValue && allLotIds.Contains(a.SparePartLotId.Value))
             .Select(a => new { a.SparePartLotId, Value = new PartWithdrawalDto
             {
                 RepairMaterialAllocationId = a.RepairMaterialAllocationId,

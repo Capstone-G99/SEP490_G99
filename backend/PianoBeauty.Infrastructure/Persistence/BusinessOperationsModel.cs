@@ -35,12 +35,10 @@ internal static class BusinessOperationsModel
             b.HasOne(x => x.ReceivingQuantityEntry).WithMany().HasForeignKey(x => x.ReceivingQuantityEntryId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<WarehouseLocation>().WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict);
         });
+        SparePartIssueSchema.Configure(model);
         model.Entity<RepairMaterialAllocation>(b =>
         {
-            b.HasKey(x => x.RepairMaterialAllocationId);
-            b.Property(x => x.Revision).IsConcurrencyToken();
             b.HasOne(x => x.RepairPart).WithMany().HasForeignKey(x => x.RepairPartId).OnDelete(DeleteBehavior.Restrict);
-            b.HasOne(x => x.Lot).WithMany().HasForeignKey(x => x.SparePartLotId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<InstrumentAssessment>(b =>
         {
@@ -126,7 +124,7 @@ internal static class BusinessOperationsModel
         model.Entity<RepairOrder>().Property(x => x.IsMaterialsIssued).IsConcurrencyToken();
         model.Entity<Batch>().Property(x => x.UpdatedAt).IsConcurrencyToken();
         model.Entity<ReceivingQuantityEntry>().Property(x => x.PurchaseUnitPrice).HasPrecision(18, 2);
-        var businessTypes = new[] { typeof(SparePartLot), typeof(RepairMaterialAllocation),
+        var businessTypes = new[] { typeof(SparePartLot), typeof(SparePartIssueAllocation),
             typeof(InstrumentAssessment), typeof(SalarySetting), typeof(PayrollEntry), typeof(CashEntry), typeof(OutboundOrderItem) };
         foreach (var type in model.Model.GetEntityTypes().Where(t => businessTypes.Contains(t.ClrType)))
         foreach (var property in type.GetProperties().Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))

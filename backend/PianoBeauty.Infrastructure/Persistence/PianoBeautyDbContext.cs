@@ -144,6 +144,10 @@ namespace PianoBeauty.Infrastructure.Persistence
         }
         public DbSet<SparePartLot> SparePartLots => Set<SparePartLot>();
         public DbSet<RepairMaterialAllocation> RepairMaterialAllocations => Set<RepairMaterialAllocation>();
+        public DbSet<SparePartIssue> SparePartIssues => Set<SparePartIssue>();
+        public DbSet<SparePartIssueItem> SparePartIssueItems => Set<SparePartIssueItem>();
+        public DbSet<SparePartIssueAllocation> SparePartIssueAllocations => Set<SparePartIssueAllocation>();
+        public DbSet<WarrantyRepairTicket> WarrantyRepairTickets => Set<WarrantyRepairTicket>();
         public DbSet<InstrumentAssessment> InstrumentAssessments => Set<InstrumentAssessment>();
         public DbSet<MoneySource> MoneySources => Set<MoneySource>();
         public DbSet<SalarySetting> SalarySettings => Set<SalarySetting>();

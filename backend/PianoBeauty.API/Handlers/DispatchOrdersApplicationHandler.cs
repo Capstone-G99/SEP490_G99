@@ -131,6 +131,13 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
     private async Task<IActionResult?> UpdateOnSiteStockAsync(DispatchOrder dispatch, JsonObject repair, bool issueRequested, CancellationToken ct)
     {
         var previous = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "ON_SITE_REPAIR");
+        var previousIssueId = previous?["sparePartIssueId"]?.ToString();
+        var previousSlipCode = previous?["pickingSlipCode"]?.ToString();
+        var previousIssue = previousIssueId == null && previousSlipCode == null ? null : await OnSiteSparePartIssues.Query(db)
+            .SingleOrDefaultAsync(i => i.DispatchOrderId == dispatch.DispatchOrderId
+                && (previousIssueId == null ? i.SlipCode == previousSlipCode : i.SparePartIssueId == previousIssueId), ct);
+        OnSiteSparePartIssues.WithParts(previous, previousIssue == null ? [] : [previousIssue]);
+        repair.Remove("sparePartIssueId");
         var status = repair["status"]?.ToString();
         var wasIssued = previous?["stockIssued"]?.ToString() == "true";
         if (status == "Approved" && previous != null && previous["status"]?.ToString() != "Approved")
@@ -188,7 +195,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
                     firstLocationCode ??= loc?.LocationCode;
                     firstLocationName ??= loc?.LocationName;
                     allocations.Add(new JsonObject {
-                        ["lotId"] = lot.SparePartLotId, ["quantity"] = take, ["unitCost"] = lot.UnitCost,
+                        ["lotId"] = lot.SparePartLotId, ["quantity"] = (long)take, ["unitCost"] = lot.UnitCost,
                         ["locationId"] = lot.LocationId, ["containerName"] = lot.ContainerName,
                         ["locationCode"] = loc?.LocationCode, ["locationName"] = loc?.LocationName
                     });
@@ -200,7 +207,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
                     firstLocationCode ??= loc?.LocationCode;
                     firstLocationName ??= loc?.LocationName;
                     allocations.Add(new JsonObject {
-                        ["lotId"] = null, ["quantity"] = remaining, ["unitCost"] = part.UnitPrice,
+                        ["lotId"] = null, ["quantity"] = (long)remaining, ["unitCost"] = part.UnitPrice,
                         ["locationId"] = part.LocationId, ["containerName"] = (string?)null,
                         ["locationCode"] = loc?.LocationCode, ["locationName"] = loc?.LocationName
                     });
@@ -221,31 +228,32 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
             repair["issuedAt"] = DateTime.UtcNow; repair["issuedByUserId"] = actor.UserId!.Value;
             repair["pickingSlipCode"] = slipCode;
 
-            if (!noParts && plan.Count > 0 && !await db.SparePartNotes.AnyAsync(n => n.Title == slipCode, ct))
+            if (plan.Count > 0)
             {
-                var nowNote = DateTime.UtcNow;
-                var note = new SparePartNote
+                var issue = new SparePartIssue
                 {
-                    Title = slipCode,
-                    Description = $"Phiếu xuất linh kiện sửa chữa tận nơi cho đơn {dispatch.OutboundOrder.OrderCode} (DSP-{dispatch.DispatchOrderId})",
-                    Status = "Converted",
-                    CreatedBy = actor.UserId!.Value,
-                    CreatedAt = nowNote,
-                    UpdatedAt = nowNote,
+                    SlipCode = slipCode, Status = SparePartIssue.Issued, Source = SparePartIssue.OnSite,
+                    DispatchOrderId = dispatch.DispatchOrderId, TechnicianId = JsonInteger(previous?["staffId"]),
+                    CreatedByUserId = actor.UserId, IssuedByUserId = actor.UserId,
+                    CreatedAt = DateTime.UtcNow, IssuedAt = DateTime.UtcNow
                 };
                 foreach (var (part, quantity, row, _) in plan)
                 {
-                    note.Items.Add(new SparePartNoteItem
+                    var line = new SparePartIssueItem
                     {
-                        SparePartId = part.SparePartId,
-                        PartNameSnapshot = part.PartName,
-                        UnitSnapshot = part.Unit,
-                        RecommendedQuantity = quantity,
-                        EstimatedUnitPrice = row["unitCost"]?.GetValue<decimal>() ?? part.UnitPrice,
-                        Note = $"Xuất kho sửa chữa tận nơi {slipCode}"
-                    });
+                        SparePartId = part.SparePartId, RequestedQuantity = quantity, IssuedQuantity = quantity
+                    };
+                    foreach (var allocation in row["allocations"]!.AsArray())
+                        line.Allocations.Add(new SparePartIssueAllocation
+                        {
+                            SparePartLotId = JsonInteger(allocation?["lotId"]), LocationId = JsonInteger(allocation?["locationId"]),
+                            Quantity = (int)JsonInteger(allocation?["quantity"])!.Value,
+                            UnitCost = allocation!["unitCost"]!.GetValue<decimal>()
+                        });
+                    issue.Items.Add(line);
                 }
-                db.SparePartNotes.Add(note);
+                db.SparePartIssues.Add(issue);
+                repair["sparePartIssueId"] = issue.SparePartIssueId;
             }
         }
         else if (wasIssued)
@@ -254,6 +262,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
             repair["issuedParts"] = previous!["issuedParts"]!.DeepClone();
             repair["stockIssued"] = true; repair["issuedAt"] = previous["issuedAt"]?.DeepClone();
             repair["pickingSlipCode"] = previous["pickingSlipCode"]?.DeepClone();
+            if (previousIssue != null) repair["sparePartIssueId"] = previousIssue.SparePartIssueId;
             if (status == "Approved" && previous["status"]?.ToString() != "Approved")
             {
                 if (repair["repairResult"]?.ToString() is not ("Repaired" or "Unrepairable")) return BadRequest("Kết quả sửa chữa không hợp lệ.");
@@ -273,6 +282,21 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
                     hasSurplus |= quantity > used; report.Add(result);
                 }
                 repair["parts"] = report; repair["hasSurplusParts"] = hasSurplus; repair["sparePartsReturned"] = !hasSurplus;
+                if (previousIssue != null)
+                {
+                    foreach (var line in previousIssue.Items)
+                    {
+                        var reported = report.Single(p => JsonInteger(p?["sparePartId"]) == line.SparePartId);
+                        var remainingUsed = (int)JsonInteger(reported?["usedQuantity"])!.Value;
+                        foreach (var allocation in line.Allocations.OrderBy(a => a.RepairMaterialAllocationId))
+                        {
+                            var used = Math.Min(remainingUsed, allocation.Quantity);
+                            allocation.UsedQuantity = used; allocation.Revision++; remainingUsed -= used;
+                        }
+                    }
+                    previousIssue.Status = hasSurplus ? SparePartIssue.Issued : SparePartIssue.Closed;
+                    previousIssue.Revision++;
+                }
             }
             else if (previous["status"]?.ToString() == "Approved")
             {
@@ -311,11 +335,26 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
                             Action = "OnSiteSurplusReturn", BeforeValue = $"stock={before}", AfterValue = $"stock={part.StockQuantity}; location={location.LocationId}; dispatch={dispatch.DispatchOrderId}", PerformedBy = actor.UserId!.Value });
                     }
                     repair["partsReturnedAt"] = DateTime.UtcNow; repair["partsReturnedByUserId"] = actor.UserId!.Value;
+                    if (previousIssue != null)
+                    {
+                        foreach (var allocation in previousIssue.Items.SelectMany(i => i.Allocations))
+                        {
+                            allocation.ReturnedQuantity = allocation.Quantity - (allocation.UsedQuantity ?? 0);
+                            allocation.Revision++;
+                        }
+                        previousIssue.Status = SparePartIssue.Closed;
+                        previousIssue.Revision++;
+                    }
                 }
                 else repair["sparePartsReturned"] = previous["sparePartsReturned"]?.DeepClone();
             }
         }
         else repair.Remove("stockIssued");
+        if (repair["sparePartIssueId"] != null)
+        {
+            repair.Remove("issuedParts");
+            repair.Remove("parts");
+        }
         if (previous != null && status != "Assigned")
             foreach (var field in new[] { "staffId", "staffName", "assignedAt" })
                 repair[field] = previous[field]?.DeepClone();
@@ -462,7 +501,17 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
         return summary.ToJsonString();
     }
 
-    private object View(DispatchOrder d, OrderHandover? handover = null, Dictionary<long, decimal>? repairCosts = null) => new
+    private static JsonArray? OnSiteRepairHistory(DispatchOrder dispatch, IEnumerable<SparePartIssue>? issues)
+    {
+        var history = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "ON_SITE_REPAIR_HISTORY")?["requests"] as JsonArray;
+        if (history == null) return null;
+        foreach (var repair in history.OfType<JsonObject>())
+            OnSiteSparePartIssues.WithParts(repair, issues);
+        return history;
+    }
+
+    private object View(DispatchOrder d, OrderHandover? handover = null, Dictionary<long, decimal>? repairCosts = null,
+        IEnumerable<WarrantyRepairTicket>? warrantyTickets = null, IEnumerable<SparePartIssue>? onSiteIssues = null) => new
     {
         d.DispatchOrderId, DispatchCode = $"DSP-{d.OutboundOrderId:D6}", d.OutboundOrderId,
         d.OutboundOrder.OrderCode,
@@ -490,9 +539,10 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
             SaleStaffId = handover.SaleStaffId,
             SaleStaffName = handover.SaleStaff != null ? (handover.SaleStaff.FullName ?? handover.SaleStaff.Username) : null
         },
-        OnSiteRepair = ExtractSection(d.OutboundOrder.WorkflowData, "ON_SITE_REPAIR"),
-        OnSiteRepairHistory = DispatchOrderCompletionPolicy.ReadSection(d.OutboundOrder.WorkflowData, "ON_SITE_REPAIR_HISTORY")?["requests"]?.DeepClone(),
-        WarrantyRequests = DispatchOrderCompletionPolicy.ReadSection(d.OutboundOrder.WorkflowData, "WARRANTY")?["requests"]?.DeepClone(),
+        OnSiteRepair = OnSiteSparePartIssues.WithParts(
+            DispatchOrderCompletionPolicy.ReadSection(d.OutboundOrder.WorkflowData, "ON_SITE_REPAIR"), onSiteIssues)?.ToJsonString(),
+        OnSiteRepairHistory = OnSiteRepairHistory(d, onSiteIssues),
+        WarrantyRequests = warrantyTickets?.Select(WarrantyView).ToList() ?? [],
         DirectReturn = ExtractSection(d.OutboundOrder.WorkflowData, "DIRECT_RETURN"),
         Accessories = handover?.Items
             .Where(i => i.AccessoryId.HasValue
@@ -569,6 +619,13 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
             .Select(item => item.AccessoryId).Distinct().ToList();
         var accessories = await db.Accessories.AsNoTracking().Where(item => accessoryIds.Contains(item.AccessoryId))
             .ToDictionaryAsync(item => item.AccessoryId, ct);
+        var outboundIds = dispatches.Select(d => d.OutboundOrderId).ToList();
+        var tickets = (await WarrantyTickets().Where(t => outboundIds.Contains(t.OutboundOrderItem.OutboundOrderId))
+            .OrderBy(t => t.RequestedAt).ToListAsync(ct)).ToLookup(t => t.OutboundOrderItem.OutboundOrderId);
+        var dispatchIds = dispatches.Select(d => d.DispatchOrderId).ToList();
+        var onSiteIssues = (await OnSiteSparePartIssues.Query(db).AsNoTracking()
+            .Where(i => i.DispatchOrderId.HasValue && dispatchIds.Contains(i.DispatchOrderId.Value))
+            .ToListAsync(ct)).ToLookup(i => i.DispatchOrderId);
         var userIds = dispatches.Select(d => d.OutboundOrder.CreatedBy).Distinct().ToList();
         var users = await db.Users.AsNoTracking().Where(user => userIds.Contains(user.UserId))
             .ToDictionaryAsync(user => user.UserId, ct);
@@ -576,7 +633,7 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
         foreach (var dispatch in dispatches)
         {
             var handover = await OutboundProjectionAsync(dispatch.OutboundOrder, ct, accessories, users);
-            result.Add(View(dispatch, handover, repairCostMap));
+            result.Add(View(dispatch, handover, repairCostMap, tickets[dispatch.OutboundOrderId], onSiteIssues[dispatch.DispatchOrderId]));
         }
         return Ok(result);
     }
@@ -1364,6 +1421,10 @@ public partial class DispatchOrdersApplicationHandler(PianoBeautyDbContext db, I
                 repairCostMap[item.InstrumentId] = await InventoryValuation.SpentRepairCostAsync(db, item.InstrumentId, ct);
             }
         }
-        return failure ?? Ok(View(dispatch!, ho, repairCostMap));
+        if (failure != null) return failure;
+        var tickets = await WarrantyTickets().Where(t => t.OutboundOrderItem.OutboundOrderId == dispatch!.OutboundOrderId)
+            .OrderBy(t => t.RequestedAt).ToListAsync(ct);
+        var issues = await OnSiteSparePartIssues.Query(db).AsNoTracking().Where(i => i.DispatchOrderId == id).ToListAsync(ct);
+        return Ok(View(dispatch!, ho, repairCostMap, tickets, issues));
     }
 }

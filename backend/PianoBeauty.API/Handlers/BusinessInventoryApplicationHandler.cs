@@ -70,7 +70,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
             { failure = BadRequest("Vui lòng chọn vị trí và số lượng linh kiện cần lấy."); return; }
             if (input?.Picks != null && input.Picks.Any(p => !parts.Any(part => part.SparePartId.HasValue && part.RepairPartId == p.RepairPartId)))
             { failure = BadRequest("Dòng soạn linh kiện không thuộc đợt sửa chữa hiện tại."); return; }
-            foreach (var part in parts) await InventoryValuation.ConsumeAsync(db, part, ct, input?.Picks);
+            foreach (var part in parts) await InventoryValuation.ConsumeAsync(db, part, ct, input?.Picks, actor.UserId);
             if (overrideReason != null)
             {
                 db.BusinessAuditEntries.Add(new BusinessAuditEntry
@@ -169,13 +169,24 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
             .Where(d => d.OutboundOrder.WorkflowData != null && d.OutboundOrder.WorkflowData.Contains("[ON_SITE_REPAIR:"))
             .OrderByDescending(d => d.UpdatedAt)
             .ToListAsync(ct);
+        var dispatchIds = dispatches.Select(d => d.DispatchOrderId).ToList();
+        var issues = (await OnSiteSparePartIssues.Query(db).AsNoTracking()
+            .Where(i => i.DispatchOrderId.HasValue && dispatchIds.Contains(i.DispatchOrderId.Value)).ToListAsync(ct))
+            .ToLookup(i => i.DispatchOrderId);
 
         var locationIds = new HashSet<long>();
         var parsed = new List<(DispatchOrder Dispatch, System.Text.Json.Nodes.JsonObject Repair, System.Text.Json.Nodes.JsonArray Issued)>();
         foreach (var dispatch in dispatches)
         {
-            var repair = PianoBeauty.API.Services.DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "ON_SITE_REPAIR");
-            if (repair == null || repair["stockIssued"]?.ToString() != "true") continue;
+            var current = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "ON_SITE_REPAIR");
+            var history = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "ON_SITE_REPAIR_HISTORY")?["requests"]
+                as System.Text.Json.Nodes.JsonArray;
+            IEnumerable<System.Text.Json.Nodes.JsonObject> requests = history?.OfType<System.Text.Json.Nodes.JsonObject>() ?? [];
+            if (current != null) requests = requests.Prepend(current);
+            foreach (var request in requests)
+            {
+            var repair = OnSiteSparePartIssues.WithParts(request, issues[dispatch.DispatchOrderId])!;
+            if (repair["stockIssued"]?.ToString() != "true") continue;
             var issued = repair["issuedParts"] as System.Text.Json.Nodes.JsonArray;
             if (issued == null || issued.Count == 0) continue;
             if (onlyMine && repair["staffId"]?.ToString() != actor.UserId?.ToString()) continue;
@@ -191,6 +202,7 @@ public partial class BusinessInventoryApplicationHandler(PianoBeautyDbContext db
                 }
             }
             parsed.Add((dispatch, repair, issued));
+            }
         }
 
         var locations = locationIds.Count == 0

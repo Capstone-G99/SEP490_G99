@@ -217,6 +217,13 @@ public sealed partial class RepairOrdersApplicationHandler : ControllerBase
             order.MaterialsIssuedAt = null;
             order.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
+            var latestDetail = await db.RepairDetails.Where(d => d.RepairOrderId == id && d.Status == "APPROVED")
+                .OrderByDescending(d => d.RepairDetailId).Select(d => (long?)d.RepairDetailId).FirstOrDefaultAsync(ct);
+            var plannedParts = await db.RepairParts.Where(p => p.RepairDetailId == latestDetail && p.SparePartId.HasValue)
+                .ToListAsync(ct);
+            foreach (var part in plannedParts)
+                await WorkshopSparePartIssues.GetLineAsync(db, part, _actor.UserId, ct);
+            await db.SaveChangesAsync(ct);
             if (tx != null) await tx.CommitAsync(ct);
             return Ok(new { order.Status, order.UpdatedAt });
         });

@@ -60,6 +60,10 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]
     public Task<IActionResult> OnSiteRepairMaterials(CancellationToken ct) => sender.Send(new GetOnSiteRepairMaterialsRequest(User), ct);
 
+    [HttpGet("spare-part-issues")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]
+    public Task<IActionResult> SparePartIssues(CancellationToken ct) => sender.Send(new GetSparePartIssuesRequest(User), ct);
+
     [HttpPost("repair-materials/{id:long}/usage")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,ADMIN")]
     public Task<IActionResult> MaterialUsage(long id, MaterialUsageInput input, CancellationToken ct) =>
@@ -145,6 +149,7 @@ public sealed record GetRepairReviewRequest(long Id, ClaimsPrincipal User) : IRe
 public sealed record ApproveOrderIncidentsRequest(long Id, ClaimsPrincipal User) : IRequest<IActionResult>;
 public sealed record GetRepairMaterialsRequest(long? RepairOrderId, ClaimsPrincipal User) : IRequest<IActionResult>;
 public sealed record GetOnSiteRepairMaterialsRequest(ClaimsPrincipal User) : IRequest<IActionResult>;
+public sealed record GetSparePartIssuesRequest(ClaimsPrincipal User) : IRequest<IActionResult>;
 public sealed record UpdateMaterialUsageRequest(long Id, BusinessInventoryController.MaterialUsageInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
 public sealed record UpdateOrderPricesRequest(long Id, BusinessInventoryController.OrderPricingInput Input, ClaimsPrincipal User) : IRequest<IActionResult>;
 public sealed record GetInstrumentGroupsRequest(ClaimsPrincipal User) : IRequest<IActionResult>;

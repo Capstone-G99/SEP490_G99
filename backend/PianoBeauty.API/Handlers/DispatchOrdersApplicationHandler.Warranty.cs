@@ -1,5 +1,4 @@
 using System.Data;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -12,9 +11,27 @@ namespace PianoBeauty.API.Handlers;
 
 public partial class DispatchOrdersApplicationHandler
 {
-    private static JsonObject WarrantyData(DispatchOrder dispatch) =>
-        DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "WARRANTY")
-        ?? new JsonObject { ["requests"] = new JsonArray() };
+    private IQueryable<WarrantyRepairTicket> WarrantyTickets() => db.WarrantyRepairTickets.AsNoTracking()
+        .Include(t => t.OutboundOrderItem).Include(t => t.Technician)
+        .Include(t => t.Issue).ThenInclude(i => i!.Items).ThenInclude(i => i.SparePart)
+        .Include(t => t.Issue).ThenInclude(i => i!.Items).ThenInclude(i => i.Allocations);
+
+    private static object WarrantyView(WarrantyRepairTicket ticket) => new
+    {
+        Id = ticket.WarrantyRepairTicketId,
+        ticket.TicketCode,
+        ticket.OutboundOrderItem.InstrumentId,
+        ticket.TechnicianId,
+        TechnicianName = ticket.Technician.FullName ?? ticket.Technician.Username,
+        ticket.IssueDescription, ticket.Status, ticket.RequestedByUserId, ticket.RequestedAt,
+        ticket.Result, ticket.ReportedAt,
+        Parts = ticket.Issue?.Items.Select(item => new
+        {
+            item.SparePartId, item.SparePart.PartName, item.SparePart.PartCode, item.SparePart.Unit,
+            Quantity = item.IssuedQuantity,
+            Allocations = item.Allocations.Select(a => new { LotId = a.SparePartLotId, a.Quantity, a.UnitCost })
+        })
+    };
 
     [HttpPost("{id:long}/warranty")]
     [Authorize(Roles = "SALE_STAFF,SALE")]
@@ -49,16 +66,21 @@ public partial class DispatchOrdersApplicationHandler
             var technician = await db.Users.Include(u => u.Role).SingleOrDefaultAsync(u => u.UserId == input.TechnicianId, ct);
             if (technician?.IsActive != true || technician.Role.RoleCode is not ("TECHNICIAN" or "REPAIR_TECHNICIAN"))
             { failure = BadRequest("Chọn kỹ thuật viên đang hoạt động."); return; }
-            var data = WarrantyData(dispatch);
-            if (data["requests"] is not JsonArray requests) { failure = Conflict("Dữ liệu bảo hành không hợp lệ."); return; }
-            if (requests.Any(r => JsonInteger(r?["instrumentId"]) is long existingId && instrumentIds.Contains(existingId) && r?["status"]?.ToString() == "Assigned"))
+            var itemIds = items.Select(item => item.OutboundOrderItemId).ToList();
+            if (await db.WarrantyRepairTickets.AnyAsync(t => itemIds.Contains(t.OutboundOrderItemId)
+                && t.Status == "Assigned", ct))
             { failure = Conflict("Một đàn đã có yêu cầu bảo hành đang xử lý."); return; }
-            foreach (var instrumentId in instrumentIds)
-                requests.Add(new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["instrumentId"] = instrumentId,
-                    ["technicianId"] = input.TechnicianId, ["technicianName"] = technician.FullName ?? technician.Username,
-                    ["issueDescription"] = input.IssueDescription.Trim(), ["status"] = "Assigned",
-                    ["requestedByUserId"] = actor.UserId.Value, ["requestedAt"] = DateTime.UtcNow });
-            dispatch.OutboundOrder.WorkflowData = UpsertSection(dispatch.OutboundOrder.WorkflowData, "WARRANTY", data.ToJsonString());
+            foreach (var item in items)
+            {
+                var ticket = new WarrantyRepairTicket
+                {
+                    OutboundOrderItemId = item.OutboundOrderItemId, TechnicianId = input.TechnicianId,
+                    IssueDescription = input.IssueDescription.Trim(), RequestedByUserId = actor.UserId.Value,
+                    RequestedAt = DateTime.UtcNow
+                };
+                ticket.TicketCode = $"BH-{ticket.WarrantyRepairTicketId}";
+                db.WarrantyRepairTickets.Add(ticket);
+            }
             dispatch.Revision++; dispatch.UpdatedAt = DateTime.UtcNow;
             dispatch.OutboundOrder.Revision++; dispatch.OutboundOrder.UpdatedAt = dispatch.UpdatedAt;
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
@@ -90,16 +112,23 @@ public partial class DispatchOrdersApplicationHandler
             var dispatch = await Query().SingleOrDefaultAsync(d => d.DispatchOrderId == id, ct);
             if (dispatch == null) { failure = NotFound(); return; }
             if (dispatch.Revision != input.Revision) { failure = Conflict("Đơn đã thay đổi. Vui lòng tải lại."); return; }
-            var data = WarrantyData(dispatch);
-            var request = (data["requests"] as JsonArray)?.OfType<JsonObject>().SingleOrDefault(r => r["id"]?.ToString() == requestId);
-            if (request == null) { failure = NotFound(); return; }
-            if (JsonInteger(request["technicianId"]) != actor.UserId) { failure = Forbid(); return; }
-            if (request["status"]?.ToString() != "Assigned") { failure = Conflict("Yêu cầu đã có kết quả."); return; }
-            var instrumentId = JsonInteger(request["instrumentId"]);
-            if (!dispatch.OutboundOrder.Items.Any(i => i.InstrumentId == instrumentId
+            var ticket = await db.WarrantyRepairTickets.SingleOrDefaultAsync(t => t.WarrantyRepairTicketId == requestId
+                && t.OutboundOrderItem.OutboundOrderId == dispatch.OutboundOrderId, ct);
+            if (ticket == null) { failure = NotFound(); return; }
+            if (ticket.TechnicianId != actor.UserId) { failure = Forbid(); return; }
+            if (ticket.Status != "Assigned") { failure = Conflict("Yêu cầu đã có kết quả."); return; }
+            if (!dispatch.OutboundOrder.Items.Any(i => i.OutboundOrderItemId == ticket.OutboundOrderItemId
+                && !i.ReplacedByItemId.HasValue && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
                 && i.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) != true))
             { failure = Conflict("Đàn đã hoàn về kho hoặc không còn thuộc đơn."); return; }
-            var used = new JsonArray();
+            var now = DateTime.UtcNow;
+            var issue = new SparePartIssue
+            {
+                SlipCode = $"XK-{ticket.TicketCode}", Source = SparePartIssue.Warranty,
+                Status = SparePartIssue.Closed, WarrantyRepairTicketId = ticket.WarrantyRepairTicketId,
+                CreatedByUserId = actor.UserId, IssuedByUserId = actor.UserId,
+                TechnicianId = ticket.TechnicianId, CreatedAt = now, IssuedAt = now
+            };
             foreach (var entry in parts.OrderBy(p => p.SparePartId))
             {
                 var part = await db.SpareParts.SingleOrDefaultAsync(p => p.SparePartId == entry.SparePartId, ct);
@@ -110,24 +139,33 @@ public partial class DispatchOrdersApplicationHandler
                 if (lots.Sum(l => (long)l.RemainingQuantity) > part.StockQuantity)
                 { failure = Conflict("Tồn kho linh kiện và tồn theo lô chưa khớp."); return; }
                 var remaining = entry.Quantity;
-                var allocations = new JsonArray();
+                var line = new SparePartIssueItem
+                {
+                    SparePartId = part.SparePartId, RequestedQuantity = entry.Quantity, IssuedQuantity = entry.Quantity
+                };
                 foreach (var lot in lots)
                 {
                     var take = Math.Min(remaining, lot.RemainingQuantity);
                     if (take == 0) break;
                     lot.RemainingQuantity -= take; lot.Revision++; remaining -= take;
-                    allocations.Add(new JsonObject { ["lotId"] = lot.SparePartLotId, ["quantity"] = take, ["unitCost"] = lot.UnitCost });
+                    line.Allocations.Add(new SparePartIssueAllocation
+                    {
+                        SparePartLotId = lot.SparePartLotId, LocationId = lot.LocationId,
+                        Quantity = take, UsedQuantity = take, UnitCost = lot.UnitCost
+                    });
                 }
-                if (remaining > 0) allocations.Add(new JsonObject { ["lotId"] = null, ["quantity"] = remaining, ["unitCost"] = part.UnitPrice });
+                if (remaining > 0) line.Allocations.Add(new SparePartIssueAllocation
+                {
+                    LocationId = part.LocationId, Quantity = remaining, UsedQuantity = remaining, UnitCost = part.UnitPrice
+                });
                 var before = part.StockQuantity; part.StockQuantity -= entry.Quantity; part.UpdatedAt = DateTime.UtcNow;
-                used.Add(new JsonObject { ["sparePartId"] = part.SparePartId, ["partName"] = part.PartName,
-                    ["partCode"] = part.PartCode, ["quantity"] = entry.Quantity, ["unit"] = part.Unit, ["allocations"] = allocations });
+                issue.Items.Add(line);
                 db.BusinessAuditEntries.Add(new BusinessAuditEntry { EntityType = "SparePart", EntityId = part.SparePartId,
                     Action = "WarrantyUsed", BeforeValue = $"stock={before}", AfterValue = $"stock={part.StockQuantity}; quantity={entry.Quantity}; dispatch={id}; warranty={requestId}", PerformedBy = actor.UserId.Value });
             }
-            request["status"] = "Completed"; request["result"] = input.Result;
-            request["parts"] = used; request["reportedAt"] = DateTime.UtcNow;
-            dispatch.OutboundOrder.WorkflowData = UpsertSection(dispatch.OutboundOrder.WorkflowData, "WARRANTY", data.ToJsonString());
+            if (issue.Items.Count > 0) db.SparePartIssues.Add(issue);
+            ticket.Status = "Completed"; ticket.Result = input.Result;
+            ticket.ReportedAt = now; ticket.Revision++;
             dispatch.Revision++; dispatch.UpdatedAt = DateTime.UtcNow;
             dispatch.OutboundOrder.Revision++; dispatch.OutboundOrder.UpdatedAt = dispatch.UpdatedAt;
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
