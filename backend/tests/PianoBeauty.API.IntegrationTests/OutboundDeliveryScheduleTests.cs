@@ -27,9 +27,14 @@ public partial class BusinessOperationsTests
             CustomerName = "Khách", DeliveryAddress = "Địa chỉ", ExpectedDeliveryDate = initialDate,
             PaymentDetails = PaymentInput(), Items = [new() { InstrumentId = 1, SalePrice = 500 }],
         };
-        var created = await new CreateOrderHandoverCommandHandler(uow, new Actor(1), new UserRepository(db)).Handle(new(create), default);
+        var created = await new CreateOutboundOrderCommandHandler(uow, new Actor(1), new UserRepository(db)).Handle(new(new CreateOutboundOrderDto
+        {
+            CustomerName = create.CustomerName, DeliveryAddress = create.DeliveryAddress,
+            PaymentDetails = create.PaymentDetails, SalesChannel = create.SalesChannel,
+            ExpectedDeliveryDate = create.ExpectedDeliveryDate, Items = create.Items
+        }), default);
         created.IsSuccess.Should().BeTrue(created.Error);
-        var id = created.Data!.OrderHandoverId;
+        var id = created.Data!.OutboundOrderId;
         created.Data.ExpectedDeliveryDate.Should().Be(initialDate);
 
         var outboundRepository = new OutboundOrderRepository(db);

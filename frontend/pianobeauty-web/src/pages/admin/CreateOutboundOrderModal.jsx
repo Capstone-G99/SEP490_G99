@@ -29,7 +29,6 @@ import {
 } from 'lucide-react';
 import { businessGet, money } from '../../api/businessService';
 import { brandService, instrumentModelService, warehouseLocationService } from '../../api/masterDataService';
-import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
 import accessoryService from '../../api/accessoryService';
 import { apiErrorMessage } from '../../api/apiError';
@@ -39,7 +38,7 @@ import { normalizeVietnamPhone } from '../../services/phoneValidation';
 import MobileDatePicker from '../../components/common/MobileDatePicker';
 import MobileSelect from '../../components/common/MobileSelect';
 import DeliveryAddressPicker from '../../components/common/DeliveryAddressPicker';
-import './CreateHandoverModal.css';
+import './CreateOutboundOrderModal.css';
 
 
 const MOBILE_HANDOVER_VIEWPORT = '(max-width: 760px)';
@@ -139,8 +138,8 @@ const accessoryNotesWithInstrument = (notes, instrumentId) => {
 };
 const accessorySelectionKey = (accessoryId, instrumentId) => `${Number(instrumentId)}:${Number(accessoryId)}`;
 
-export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initialHandover = null }) {
-  const editingOutboundOrderId = initialHandover?.outboundOrderId || initialHandover?.orderHandoverId;
+export default function CreateOutboundOrderModal({ isOpen, onClose, onSuccess, initialOutboundOrder = null }) {
+  const editingOutboundOrderId = initialOutboundOrder?.outboundOrderId || initialOutboundOrder?.orderHandoverId;
   const isEditing = Boolean(editingOutboundOrderId);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -512,7 +511,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
       if (refreshing) return;
       refreshing = true;
       try {
-        const ids = await orderHandoverService.refreshSelection(session);
+        const ids = await outboundOrderService.refreshSelection(session);
         if (selectionSession.current === session) setHeldByOthers(new Set(ids));
       } catch {
         // The next refresh retries; the server still checks every selection.
@@ -527,7 +526,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
       selectionSession.current = null;
       pendingSelection.current = null;
       setSelectionBusy(false);
-      void orderHandoverService.releaseSelection(session).catch(() => {});
+      void outboundOrderService.releaseSelection(session).catch(() => {});
     };
   }, [isOpen, isEditing]);
 
@@ -541,10 +540,10 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
       pendingSelection.current = session;
       setSelectionBusy(true);
       try {
-        if (removing) await orderHandoverService.releaseSelection(session, id);
-        else await orderHandoverService.holdInstrument(session, id);
+        if (removing) await outboundOrderService.releaseSelection(session, id);
+        else await outboundOrderService.holdInstrument(session, id);
         if (selectionSession.current !== session) {
-          if (!removing) void orderHandoverService.releaseSelection(session, id).catch(() => {});
+          if (!removing) void outboundOrderService.releaseSelection(session, id).catch(() => {});
           return;
         }
         setError('');
@@ -751,13 +750,13 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
 
       const result = isEditing
         ? await outboundOrderService.update(editingOutboundOrderId, {
-            orderCode: initialHandover?.outboundOrderCode || initialHandover?.handoverCode,
+            orderCode: initialOutboundOrder?.outboundOrderCode || initialOutboundOrder?.handoverCode,
             expectedDeliveryDate: payload.expectedDeliveryDate,
-            status: initialHandover?.outboundStatus || ({
+            status: initialOutboundOrder?.outboundStatus || ({
               PENDING: 'PendingReview', WAITING_PICKING: 'Assigned', OUTBOUND_CREATED: 'Assigned', PICKING: 'Picking',
               INSPECTED: 'Inspected', PENDING_DISPATCH: 'PendingDispatch', CANCELLED: 'Cancelled', COMPLETED: 'Completed',
-            }[initialHandover?.status] || initialHandover?.status || 'PendingReview'),
-            assignedTo: initialHandover?.assignedTo || null,
+            }[initialOutboundOrder?.status] || initialOutboundOrder?.status || 'PendingReview'),
+            assignedTo: initialOutboundOrder?.assignedTo || null,
             instrumentIds: payload.items.filter(item => item.instrumentId).map(item => item.instrumentId),
             customerName: payload.customerName,
             customerPhone: payload.customerPhone,
@@ -769,7 +768,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               accessoryId: item.accessoryId, quantity: item.quantity, salePrice: item.salePrice, notes: item.notes,
             })),
           })
-        : await orderHandoverService.create(payload, selectionSession.current);
+        : await outboundOrderService.create(payload, selectionSession.current);
 
       // Gửi thông báo đến Owner
       try {

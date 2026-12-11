@@ -91,10 +91,21 @@ public class CreateOutboundOrderDto
     public string SalesChannel { get; set; } = "Retail";
     public bool IsLiquidation { get; set; }
     public List<long> InstrumentIds { get; set; } = [];
-    public string ReferenceDocument { get; set; } = null!;
+    public string? ReferenceDocument { get; set; }
     public long AssignedTo { get; set; }
     public long? HandoverId { get; set; }
     public long? TechnicianId { get; set; }
+    // UC3.1 sales-order fields. The legacy assignment fields above remain for
+    // compatibility with the warehouse-oriented create screen.
+    public string? HandoverCode { get; set; }
+    public string? CustomerName { get; set; }
+    public string? CustomerPhone { get; set; }
+    public string? DeliveryAddress { get; set; }
+    public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
+    public OutboundOrderPaymentDetailsDto? PaymentDetails { get; set; }
+    public DateTime? ExpectedDeliveryDate { get; set; }
+    public string? Notes { get; set; }
+    public List<CreateOrderHandoverItemDto> Items { get; set; } = [];
 }
 
 public class UpdateOutboundOrderDto

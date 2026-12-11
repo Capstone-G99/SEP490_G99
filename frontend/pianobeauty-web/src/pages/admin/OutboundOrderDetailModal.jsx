@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { CalendarDays, Hash, MapPin, PackageOpen, Phone, ShoppingBag, Truck, User, X } from 'lucide-react';
-import orderHandoverService from '../../api/orderHandoverService';
 import outboundOrderService from '../../api/outboundOrderService';
 import accessoryService from '../../api/accessoryService';
 import { apiErrorMessage } from '../../api/apiError';
@@ -15,8 +14,8 @@ import { attachedInstrumentIdFromAccessory, groupDispatchAccessories } from '../
 import { buildOutboundReadyForDispatchNotification } from '../../services/handoverNotificationRules';
 import { notificationService } from '../../services/notificationService';
 
-export default function HandoverDetailModal({
-  handoverSummary,
+export default function OutboundOrderDetailModal({
+  outboundOrderSummary,
   onClose,
   onCreateOutbound,
   onCancel,
@@ -25,7 +24,7 @@ export default function HandoverDetailModal({
   onEdit,
   onUpdated,
 }) {
-  const [detail, setDetail] = useState(handoverSummary);
+  const [detail, setDetail] = useState(outboundOrderSummary);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [submittingOutbound, setSubmittingOutbound] = useState(false);
@@ -34,19 +33,19 @@ export default function HandoverDetailModal({
   const cancellationReason = getHandoverCancellationReason(detail);
 
   useEffect(() => {
-    if (!handoverSummary?.orderHandoverId) return;
+    if (!outboundOrderSummary?.orderHandoverId) return;
     let active = true;
     setLoading(true);
     setError('');
 
     outboundOrderService
-      .getById(handoverSummary.outboundOrderId || handoverSummary.orderHandoverId)
+      .getById(outboundOrderSummary.outboundOrderId || outboundOrderSummary.orderHandoverId)
       .then(async (outbound) => {
         if (!active || !outbound) return;
-        const handovers = await orderHandoverService.getAll().catch(() => []);
+        const handovers = await outboundOrderService.getOrders().catch(() => []);
         const linked = (Array.isArray(handovers) ? handovers : []).find(item =>
           Number(item.outboundOrderId) === Number(outbound.outboundOrderId));
-        const handover = linked ? await orderHandoverService.getById(linked.orderHandoverId).catch(() => null) : null;
+        const handover = linked ? await outboundOrderService.getById(linked.outboundOrderId).catch(() => null) : null;
         const needsCatalog = !handover?.items?.some(item => item.accessoryId != null)
           && (outbound.accessories || []).length > 0;
         const catalog = needsCatalog ? await accessoryService.getAll().catch(() => []) : [];
@@ -76,16 +75,16 @@ export default function HandoverDetailModal({
         const accessoryItems = handoverDetailAccessories(outbound.accessories || [], handover?.items || [], Array.isArray(catalog) ? catalog : catalog?.items || []);
         const items = [...instrumentItems, ...accessoryItems];
         setDetail({
-          ...handoverSummary,
+          ...outboundOrderSummary,
           orderHandoverId: outbound.outboundOrderId,
           handoverCode: outbound.orderCode,
           outboundOrderId: outbound.outboundOrderId,
           outboundOrderCode: outbound.orderCode,
-          customerName: outbound.customerName || handoverSummary.customerName,
-          customerPhone: outbound.customerPhone || handoverSummary.customerPhone,
-          deliveryAddress: outbound.deliveryAddress || handoverSummary.deliveryAddress,
+          customerName: outbound.customerName || outboundOrderSummary.customerName,
+          customerPhone: outbound.customerPhone || outboundOrderSummary.customerPhone,
+          deliveryAddress: outbound.deliveryAddress || outboundOrderSummary.deliveryAddress,
           saleStaffId: outbound.createdBy,
-          saleStaffName: outbound.createdByName || handoverSummary.saleStaffName,
+          saleStaffName: outbound.createdByName || outboundOrderSummary.saleStaffName,
           salesChannel: outbound.salesChannel || 'Retail',
           expectedDeliveryDate: outbound.expectedDeliveryDate,
           createdAt: outbound.createdAt,
@@ -114,7 +113,7 @@ export default function HandoverDetailModal({
     return () => {
       active = false;
     };
-  }, [handoverSummary?.orderHandoverId]);
+  }, [outboundOrderSummary?.orderHandoverId]);
 
   const conditionTag = (condition) => {
     const normalized = String(condition || '').trim().toLowerCase();
@@ -175,7 +174,7 @@ export default function HandoverDetailModal({
     return <span className="sbm-badge sbm-badge-gray">Chưa soạn hàng</span>;
   };
 
-  if (!handoverSummary) return null;
+  if (!outboundOrderSummary) return null;
   const activeItems = (detail?.items || []).filter((item) => !item.removedFromHandover
     && !String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]'));
   const activeInstruments = activeItems.filter(item => !(item.itemType === 'ACCESSORY' || item.accessoryId));
@@ -224,7 +223,7 @@ export default function HandoverDetailModal({
     setSubmittingOutbound(true);
     setError('');
     try {
-      await orderHandoverService.finalize(detail.orderHandoverId);
+      await outboundOrderService.finalize(detail.outboundOrderId || detail.orderHandoverId);
       const notification = buildOutboundReadyForDispatchNotification({
         outboundOrderId: detail.outboundOrderId, orderCode: detail.outboundOrderCode || detail.handoverCode,
         status: 'PendingDispatch', updatedAt: new Date().toISOString(),
@@ -256,8 +255,8 @@ export default function HandoverDetailModal({
             <div>
               <span>CHI TIẾT ĐƠN XUẤT HÀNG</span>
               <div className="handover-detail-code-row">
-                <h2>{detail?.handoverCode || handoverSummary.handoverCode}</h2>
-                {formatHandoverStatus(detail?.status || handoverSummary.status)}
+                <h2>{detail?.handoverCode || outboundOrderSummary.handoverCode}</h2>
+                {formatHandoverStatus(detail?.status || outboundOrderSummary.status)}
               </div>
             </div>
           </div>

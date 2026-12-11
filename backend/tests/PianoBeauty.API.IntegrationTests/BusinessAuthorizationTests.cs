@@ -89,4 +89,29 @@ public class BusinessAuthorizationTests : IClassFixture<ApiFactory>
         using var client = Client("REPAIR_TECHNICIAN");
         (await client.PostAsJsonAsync("/api/v1/business-inventory/assessments/1/review", new { approve = true })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
+
+    [Fact]
+    public async Task AnonymousCannotCreateOutboundOrder()
+    {
+        using var client = factory.CreateClient();
+        (await client.PostAsJsonAsync("/api/v1/outbound-orders", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task AccountantCannotCreateOutboundOrder()
+    {
+        using var client = Client("ACCOUNTANT");
+        (await client.PostAsJsonAsync("/api/v1/outbound-orders", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task SaleStaffCanReachCreateOutboundOrderValidation()
+    {
+        using var client = Client("SALE_STAFF");
+        var response = await client.PostAsJsonAsync("/api/v1/outbound-orders", new { });
+        response.StatusCode.Should().NotBe(HttpStatusCode.Forbidden);
+        response.StatusCode.Should().NotBe(HttpStatusCode.Unauthorized);
+    }
 }

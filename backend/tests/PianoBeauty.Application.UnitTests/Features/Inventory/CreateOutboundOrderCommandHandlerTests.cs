@@ -556,50 +556,6 @@ public class CreateOutboundOrderCommandHandlerTests
     }
 
     /// <summary>
-    /// UTC029
-    /// </summary>
-    /// <returns></returns>
-    [Fact]
-    public async Task Handle_WhenHandoverExists_UpdatesHandover()
-    {
-        var instrument = CreateInstrument();
-
-        var handover = new OrderHandover
-        {
-            OrderHandoverId = 50,
-            HandoverCode = "BG-001",
-            Status = "PENDING"
-        };
-
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
-
-        _handovers.Setup(x => x.GetByIdAsync(
-                50,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(handover);
-
-        var result = await _handler.Handle(
-            CreateCommand(handoverId: 50),
-            CancellationToken.None);
-
-        result.IsSuccess.Should().BeTrue();
-        handover.Status.Should().Be("WAITING_PICKING");
-        handover.OutboundOrder.Should().NotBeNull();
-
-        _handovers.Verify(
-            x => x.UpdateAsync(
-                handover,
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-
-        _uow.Verify(
-            x => x.SaveChangesAsync(
-                It.IsAny<CancellationToken>()),
-            Times.Exactly(2));
-    }
-
-    /// <summary>
     /// UTC030
     /// </summary>
     /// <returns></returns>
@@ -608,7 +564,7 @@ public class CreateOutboundOrderCommandHandlerTests
     {
         var instrument = CreateInstrument(
             condition: "Unrepairable",
-            status: "Available");
+            status: "PendingDisposal");
 
         _instruments.Setup(x => x.GetByIdAsync(101))
             .ReturnsAsync(instrument);

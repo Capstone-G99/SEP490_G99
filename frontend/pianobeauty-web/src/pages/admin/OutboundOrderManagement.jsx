@@ -28,7 +28,6 @@ import {
 } from 'lucide-react';
 import outboundOrderService from '../../api/outboundOrderService';
 import repairService from '../../api/repairService';
-import orderHandoverService from '../../api/orderHandoverService';
 import {
   buildHandoverCancelledForOwnerNotification,
   buildHandoverCancelledNotification,
@@ -45,8 +44,8 @@ import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
 import MobileDatePicker from '../../components/common/MobileDatePicker';
 import MobileSelect from '../../components/common/MobileSelect';
-import CreateHandoverModal from './CreateHandoverModal';
-import HandoverDetailModal from './HandoverDetailModal';
+import CreateOutboundOrderModal from './CreateOutboundOrderModal';
+import OutboundOrderDetailModal from './OutboundOrderDetailModal';
 import DispatchOrders from '../business/DispatchOrders';
 import './OutboundOrderManagement.css';
 
@@ -173,8 +172,8 @@ export default function OutboundOrderManagement() {
   const [exportingHandoverId, setExportingHandoverId] = useState(null);
   const [deletingMissingOrderId, setDeletingMissingOrderId] = useState(null);
   const [selectedHandover, setSelectedHandover] = useState(null);
-  const [showCreateHandoverModal, setShowCreateHandoverModal] = useState(false);
-  const [editingHandover, setEditingHandover] = useState(null);
+  const [showCreateOutboundOrderModal, setShowCreateOutboundOrderModal] = useState(false);
+  const [editingOutboundOrder, setEditingOutboundOrder] = useState(null);
 
   const rawHandoverId = searchParams.get('handoverId');
   useEffect(() => {
@@ -392,11 +391,11 @@ export default function OutboundOrderManagement() {
       const data = await outboundOrderService.getById(orderId);
       let normalized = data;
       if (['Picking', 'Inspected'].includes(data?.status)) {
-        const handovers = await orderHandoverService.getAll().catch(() => []);
+        const handovers = await outboundOrderService.getOrders().catch(() => []);
         const handover = (Array.isArray(handovers) ? handovers : [])
           .find((item) => Number(item.outboundOrderId) === Number(orderId));
         const handoverDetail = handover?.orderHandoverId
-          ? await orderHandoverService.getById(handover.orderHandoverId).catch(() => null)
+          ? await outboundOrderService.getById(handover.outboundOrderId).catch(() => null)
           : null;
         const instrumentsComplete = (data.items || []).every((item) => isFinalInspectionStatus(item.status));
         const accessoryItems = (handoverDetail?.items || []).filter((item) => item.itemType === 'ACCESSORY' || item.accessoryId);
@@ -491,7 +490,7 @@ export default function OutboundOrderManagement() {
     setExportingHandoverId(handover.orderHandoverId);
     setError('');
     try {
-      await orderHandoverService.finalize(handover.orderHandoverId);
+      await outboundOrderService.finalize(handover.outboundOrderId || handover.orderHandoverId);
       const notification = buildOutboundReadyForDispatchNotification({
         outboundOrderId: handover.outboundOrderId,
         orderCode: handover.outboundOrderCode || handover.handoverCode,
@@ -730,7 +729,7 @@ export default function OutboundOrderManagement() {
                 <button
                   type="button"
                   className="outbound-button primary"
-                  onClick={() => setShowCreateHandoverModal(true)}
+                  onClick={() => setShowCreateOutboundOrderModal(true)}
                   aria-label="Tạo đơn xuất hàng"
                 >
                   <Plus size={18} /><span className="outbound-create-full">Tạo đơn xuất hàng</span><span className="outbound-create-short">Tạo đơn</span>
@@ -1151,8 +1150,8 @@ export default function OutboundOrderManagement() {
                               title="Chỉnh sửa đơn xuất hàng"
                               aria-label={`Chỉnh sửa đơn xuất hàng ${item.handoverCode}`}
                               onClick={() => {
-                                setEditingHandover(item);
-                                setShowCreateHandoverModal(true);
+                                setEditingOutboundOrder(item);
+                                setShowCreateOutboundOrderModal(true);
                               }}
                             >
                               <Pencil size={16} />
@@ -1346,14 +1345,14 @@ export default function OutboundOrderManagement() {
           )}
 
           {/* Create Handover Modal */}
-          {showCreateHandoverModal && isSaleStaff && (
-            <CreateHandoverModal
-              isOpen={showCreateHandoverModal}
-              initialHandover={editingHandover}
-              onClose={() => { setShowCreateHandoverModal(false); setEditingHandover(null); }}
+          {showCreateOutboundOrderModal && isSaleStaff && (
+            <CreateOutboundOrderModal
+              isOpen={showCreateOutboundOrderModal}
+              initialOutboundOrder={editingOutboundOrder}
+              onClose={() => { setShowCreateOutboundOrderModal(false); setEditingOutboundOrder(null); }}
               onSuccess={async () => {
-                setShowCreateHandoverModal(false);
-                setEditingHandover(null);
+                setShowCreateOutboundOrderModal(false);
+                setEditingOutboundOrder(null);
                 await Promise.all([loadHandovers(), loadOrders()]);
               }}
             />
@@ -1361,16 +1360,16 @@ export default function OutboundOrderManagement() {
 
           {/* Handover Detail Modal */}
           {selectedHandover && (
-            <HandoverDetailModal
-              handoverSummary={selectedHandover}
+            <OutboundOrderDetailModal
+              outboundOrderSummary={selectedHandover}
               onClose={closeHandoverDetail}
               isOwnerOrAdmin={isOwnerOrAdmin}
               isSaleStaff={isSaleStaff}
               currentUserId={currentUserId}
               onEdit={(handover) => {
                 closeHandoverDetail();
-                setEditingHandover(handover);
-                setShowCreateHandoverModal(true);
+                setEditingOutboundOrder(handover);
+                setShowCreateOutboundOrderModal(true);
               }}
               onUpdated={async () => {
                 setStatusFilter('');

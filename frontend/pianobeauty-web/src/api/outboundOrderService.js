@@ -9,9 +9,20 @@ const outboundOrderService = {
     return data;
   },
 
-  async create(payload) {
-    const { data } = await axiosClient.post(url, payload);
+  async create(payload, selectionSession) {
+    const { data } = await axiosClient.post(url, payload, { params: { selectionSession } });
     return data;
+  },
+  async refreshSelection(session) {
+    const { data } = await axiosClient.post(`${url}/selection/${session}`);
+    return data;
+  },
+  async holdInstrument(session, instrumentId) {
+    await axiosClient.put(`${url}/selection/${session}/${instrumentId}`);
+  },
+  async releaseSelection(session, instrumentId) {
+    const path = `${url}/selection/${session}`;
+    await axiosClient.delete(instrumentId == null ? path : `${path}/${instrumentId}`);
   },
   async getById(id) {
     const { data } = await axiosClient.get(`${url}/${id}`);
@@ -27,6 +38,10 @@ const outboundOrderService = {
   },
   async confirmRestock(id) {
     const { data } = await axiosClient.post(`${url}/${id}/confirm-restock`);
+    return data;
+  },
+  async finalize(id) {
+    const { data } = await axiosClient.post(`${url}/${id}/finalize`);
     return data;
   },
   async remove(id) {

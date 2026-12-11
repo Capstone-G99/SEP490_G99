@@ -17,213 +17,59 @@ public record UpdateOrderHandoverCommand(long Id, UpdateOrderHandoverDto Dto) : 
 public record CancelOrderHandoverCommand(long Id, string? Reason = null) : IRequest<Result<bool>>;
 public record FinalizeOrderHandoverCommand(long Id) : IRequest<Result<bool>>;
 
-public sealed class CreateOrderHandoverCommandHandler : IRequestHandler<CreateOrderHandoverCommand, Result<OrderHandoverSummaryDto>>
+public sealed class CreateOrderHandoverCommandHandler
+    : IRequestHandler<CreateOrderHandoverCommand, Result<OrderHandoverSummaryDto>>
 {
-    private readonly IUnitOfWork _uow;
-    private readonly ICurrentUserService _currentUser;
-    private readonly IUserRepository _users;
+    private readonly IMediator _mediator;
 
-    public CreateOrderHandoverCommandHandler(IUnitOfWork uow, ICurrentUserService currentUser, IUserRepository users)
+    public CreateOrderHandoverCommandHandler(IMediator mediator) => _mediator = mediator;
+
+    public async Task<Result<OrderHandoverSummaryDto>> Handle(
+        CreateOrderHandoverCommand request, CancellationToken cancellationToken)
     {
-        _uow = uow;
-        _currentUser = currentUser;
-        _users = users;
-    }
-
-    public async Task<Result<OrderHandoverSummaryDto>> Handle(CreateOrderHandoverCommand request, CancellationToken cancellationToken)
-    {
-        if (!_currentUser.IsAuthenticated || !_currentUser.UserId.HasValue)
-            return Result<OrderHandoverSummaryDto>.Failure("Chưa đăng nhập", 401);
-
-        var code = request.Dto.HandoverCode?.Trim();
-        var generateCode = string.IsNullOrWhiteSpace(code);
-        if (string.IsNullOrWhiteSpace(code))
+        var dto = request.Dto;
+        var result = await _mediator.Send(new CreateOutboundOrderCommand(new CreateOutboundOrderDto
         {
-            code = BusinessDocumentCode.Create("BG");
-        }
+            HandoverCode = dto.HandoverCode,
+            CustomerName = dto.CustomerName,
+            CustomerPhone = dto.CustomerPhone,
+            DeliveryAddress = dto.DeliveryAddress,
+            DeliveryInfo = dto.DeliveryInfo,
+            PaymentDetails = dto.PaymentDetails,
+            SalesChannel = dto.SalesChannel,
+            ExpectedDeliveryDate = dto.ExpectedDeliveryDate,
+            Notes = dto.Notes,
+            Items = dto.Items
+        }), cancellationToken);
+        if (!result.IsSuccess)
+            return Result<OrderHandoverSummaryDto>.Failure(result.Error!, result.StatusCode);
 
-        if (await _uow.OutboundOrders.CodeExistsAsync($"PXK-{code}", cancellationToken: cancellationToken))
-            return Result<OrderHandoverSummaryDto>.Failure($"Mã đơn bàn giao '{code}' đã tồn tại", 409);
-
-        if (request.Dto.Items == null || request.Dto.Items.Count == 0)
-            return Result<OrderHandoverSummaryDto>.Failure("Đơn bàn giao phải có ít nhất 1 sản phẩm", 400);
-
-        if (request.Dto.Items.Any(item => item.InstrumentId.HasValue == item.AccessoryId.HasValue || item.Quantity < 1))
-            return Result<OrderHandoverSummaryDto>.Failure("Mỗi dòng phải chọn đúng một đàn hoặc phụ kiện với số lượng hợp lệ", 400);
-        if (request.Dto.Items.Any(item => item.InstrumentId.HasValue && item.InstrumentId.Value <= 0))
-            return Result<OrderHandoverSummaryDto>.Failure("Mã nhạc cụ không hợp lệ", 400);
-        var instrumentIds = request.Dto.Items.Where(x => x.InstrumentId.HasValue).Select(x => x.InstrumentId!.Value).Distinct().ToList();
-        var instruments = new List<Instrument>();
-
-        foreach (var id in instrumentIds)
-        {
-            var inst = await _uow.Instruments.GetByIdAsync(id);
-            if (inst == null)
-                return Result<OrderHandoverSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
-            if (inst.Status is "Reserved" or "Dispatching" or "Sold" or "Lost" or "Scrapped")
-                return Result<OrderHandoverSummaryDto>.Failure($"Nhạc cụ ID {id} không còn khả dụng để xuất kho.", 409);
-            instruments.Add(inst);
-        }
-        var accessoryRequests = request.Dto.Items.Where(item => item.AccessoryId.HasValue)
-            .GroupBy(item => item.AccessoryId!.Value)
-            .Select(group => new { AccessoryId = group.Key, Quantity = group.Sum(item => item.Quantity), Items = group.ToList() }).ToList();
-        var accessories = new List<Accessory>();
-        foreach (var requestItem in accessoryRequests)
-        {
-            var accessory = await _uow.Accessories.GetByIdAsync(requestItem.AccessoryId, cancellationToken);
-            if (accessory is null) return Result<OrderHandoverSummaryDto>.Failure($"Không tìm thấy phụ kiện ID {requestItem.AccessoryId}", 404);
-            if (accessory.StockQuantity < requestItem.Quantity)
-                return Result<OrderHandoverSummaryDto>.Failure($"Phụ kiện '{accessory.AccessoryName}' chỉ còn {accessory.StockQuantity} {accessory.Unit}.", 409);
-            accessories.Add(accessory);
-        }
-
-        var now = DateTime.UtcNow;
-        var staff = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
-
-        var outboundOrderCode = $"PXK-{code}";
-        if (await _uow.OutboundOrders.CodeExistsAsync(outboundOrderCode, null, cancellationToken))
-        {
-            outboundOrderCode = $"PXK-{code}-{now:ss}";
-        }
-
-        var outboundOrder = new OutboundOrder
-        {
-            OrderCode = outboundOrderCode,
-            OutboundDate = request.Dto.ExpectedDeliveryDate ?? now,
-            Status = "Assigned", // Sale tạo đơn xong: chờ Owner phân công và kho soạn hàng
-            SalesChannel = string.IsNullOrWhiteSpace(request.Dto.SalesChannel) ? "Retail" : request.Dto.SalesChannel.Trim(),
-            IsLiquidation = instruments.Any(i => InventoryLifecycle.NormalizeCondition(i.Condition) == "Unrepairable"),
-            WorkflowData = $"[Bàn giao #{code} từ Sale: {staff?.FullName ?? staff?.Username ?? "Sale Staff"}]\n" +
-                      $"Khách hàng: {request.Dto.CustomerName.Trim()}" +
-                      (string.IsNullOrWhiteSpace(request.Dto.CustomerPhone) ? "" : $" - SĐT: {request.Dto.CustomerPhone.Trim()}") +
-                      (string.IsNullOrWhiteSpace(request.Dto.DeliveryAddress) ? "" : $"\nĐịa chỉ nhận: {request.Dto.DeliveryAddress.Trim()}") +
-                      (string.IsNullOrWhiteSpace(request.Dto.Notes) ? "" : $"\nGhi chú từ Sale: {request.Dto.Notes.Trim()}"),
-            CreatedBy = _currentUser.UserId.Value,
-            AssignedTo = null, // Chờ Owner xem xét và phân công nhân viên
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-
-        outboundOrder.WorkflowData = OrderHandoverDeliveryInfo.Apply(outboundOrder.WorkflowData, request.Dto);
-        OutboundDeliverySchedule.Write(outboundOrder, request.Dto.ExpectedDeliveryDate);
-        OutboundOrderPaymentDetailsMapping.Apply(outboundOrder, request.Dto.PaymentDetails);
-        if (accessoryRequests.Count > 0)
-        {
-            var accessoryData = request.Dto.Items.Where(item => item.AccessoryId.HasValue).Select(item => new
-            {
-                accessoryId = item.AccessoryId!.Value,
-                item.Quantity,
-                item.SalePrice,
-                notes = item.Notes?.Trim()
-            });
-            outboundOrder.WorkflowData +=
-                $"\n[ACCESSORY_ITEMS:{System.Text.Json.JsonSerializer.Serialize(accessoryData)}:ACCESSORY_ITEMS]";
-        }
-
-        var handover = new OrderHandover
-        {
-            HandoverCode = code,
-            SaleStaffId = _currentUser.UserId.Value,
-            CustomerName = request.Dto.CustomerName.Trim(),
-            CustomerPhone = request.Dto.CustomerPhone?.Trim(),
-            DeliveryAddress = request.Dto.DeliveryAddress?.Trim(),
-            SalesChannel = outboundOrder.SalesChannel,
-            ExpectedDeliveryDate = request.Dto.ExpectedDeliveryDate,
-            Status = "WAITING_PICKING",
-            Notes = request.Dto.Notes?.Trim(),
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-
-        await _uow.ExecuteInTransactionAsync(async ct =>
-        {
-            await _uow.OutboundOrders.AddAsync(outboundOrder, ct);
-            if (generateCode)
-            {
-                var sequence = outboundOrder.OutboundOrderId;
-                var generatedCode = $"PXK-{sequence:D4}";
-                while (await _uow.OutboundOrders.CodeExistsAsync(generatedCode, outboundOrder.OutboundOrderId, ct))
-                    generatedCode = $"PXK-{++sequence:D4}";
-                outboundOrder.OrderCode = generatedCode;
-                outboundOrder.WorkflowData = outboundOrder.WorkflowData?.Replace($"[Bàn giao #{code} từ Sale:",
-                    $"[Bàn giao #{generatedCode} từ Sale:", StringComparison.Ordinal);
-                handover.HandoverCode = generatedCode;
-            }
-
-            foreach (var inst in instruments)
-            {
-                var itemDto = request.Dto.Items.FirstOrDefault(x => x.InstrumentId == inst.InstrumentId);
-                outboundOrder.Items.Add(new OutboundOrderItem
-                {
-                    InstrumentId = inst.InstrumentId,
-                    FromLocationId = inst.LocationId ?? 1,
-                    SalePrice = inst.SellingPrice ?? itemDto?.SalePrice,
-                    CostPrice = inst.CurrentCostPrice
-                });
-
-                inst.Status = "Reserved";
-                inst.UpdatedAt = now;
-                await _uow.Instruments.UpdateAsync(inst, ct);
-            }
-            foreach (var requestItem in accessoryRequests)
-            {
-                var accessory = accessories.Single(item => item.AccessoryId == requestItem.AccessoryId);
-                accessory.StockQuantity -= requestItem.Quantity;
-                accessory.UpdatedAt = now;
-                await _uow.Accessories.UpdateAsync(accessory, ct);
-            }
-
-            await _uow.SaveChangesAsync(ct);
-
-            handover.OutboundOrderId = outboundOrder.OutboundOrderId;
-            handover.OutboundOrder = outboundOrder;
-
-            foreach (var itemDto in request.Dto.Items)
-            {
-                var inst = itemDto.InstrumentId.HasValue ? instruments.First(x => x.InstrumentId == itemDto.InstrumentId.Value) : null;
-                var accessory = itemDto.AccessoryId.HasValue ? accessories.First(x => x.AccessoryId == itemDto.AccessoryId.Value) : null;
-                handover.Items.Add(new OrderHandoverItem
-                {
-                    InstrumentId = inst?.InstrumentId,
-                    AccessoryId = accessory?.AccessoryId,
-                    Quantity = itemDto.Quantity,
-                    SalePrice = inst?.SellingPrice ?? itemDto.SalePrice ?? accessory?.UnitPrice,
-                    Notes = itemDto.Notes?.Trim()
-                });
-            }
-
-            // OrderHandovers and OrderHandoverItems are no longer physical tables.
-            // The Sale request is persisted directly through OutboundOrder and its items.
-            await _uow.SaveChangesAsync(ct);
-        }, cancellationToken);
-
-        var totalAmount = handover.Items.Sum(i => (i.SalePrice ?? 0) * i.Quantity);
-
+        var order = result.Data!;
         return Result<OrderHandoverSummaryDto>.Success(new OrderHandoverSummaryDto
         {
-            OrderHandoverId = outboundOrder.OutboundOrderId,
-            HandoverCode = handover.HandoverCode,
-            SaleStaffId = handover.SaleStaffId,
-            SaleStaffName = staff?.FullName ?? staff?.Username ?? "Sale Staff",
-            CustomerName = handover.CustomerName,
-            CustomerPhone = handover.CustomerPhone,
-            DeliveryAddress = handover.DeliveryAddress,
-            DeliveryInfo = OrderHandoverDeliveryInfo.Read(outboundOrder.WorkflowData),
-            PaymentDetails = OutboundOrderPaymentDetailsMapping.Read(outboundOrder),
-            SalesChannel = handover.SalesChannel,
-            ExpectedDeliveryDate = handover.ExpectedDeliveryDate,
-            Status = handover.Status,
-            Notes = handover.Notes,
-            OutboundOrderId = outboundOrder.OutboundOrderId,
-            OutboundOrderCode = outboundOrder.OrderCode,
-            ItemCount = handover.Items.Count,
-            TotalAmount = totalAmount,
-            CreatedAt = handover.CreatedAt,
-            UpdatedAt = handover.UpdatedAt
+            OrderHandoverId = order.OutboundOrderId,
+            HandoverCode = order.OrderCode,
+            SaleStaffId = order.CreatedBy,
+            SaleStaffName = order.CreatedByName ?? "Sale Staff",
+            CustomerName = order.CustomerName ?? dto.CustomerName,
+            CustomerPhone = order.CustomerPhone ?? dto.CustomerPhone,
+            DeliveryAddress = order.DeliveryAddress ?? dto.DeliveryAddress,
+            DeliveryInfo = dto.DeliveryInfo,
+            PaymentDetails = order.PaymentDetails,
+            SalesChannel = order.SalesChannel,
+            ExpectedDeliveryDate = order.ExpectedDeliveryDate,
+            Status = order.Status == "Assigned" ? "WAITING_PICKING" : order.Status.ToUpperInvariant(),
+            Notes = dto.Notes,
+            OutboundOrderId = order.OutboundOrderId,
+            OutboundOrderCode = order.OrderCode,
+            ItemCount = order.ItemCount + order.AccessoryCount,
+            InstrumentCount = order.ItemCount,
+            AccessoryCount = order.AccessoryCount,
+            CreatedAt = order.CreatedAt,
+            UpdatedAt = order.UpdatedAt
         }, 201);
     }
 }
-
 public sealed class FinalizeOrderHandoverCommandHandler : IRequestHandler<FinalizeOrderHandoverCommand, Result<bool>>
 {
     private readonly IUnitOfWork _uow;
@@ -940,6 +786,15 @@ public sealed class OrderHandoverInputValidator : AbstractValidator<CreateOrderH
         RuleFor(x => x.CustomerName).NotEmpty().WithMessage("Tên khách hàng không được để trống");
         RuleFor(x => x.DeliveryAddress).NotEmpty().WithMessage("Địa chỉ giao hàng không được để trống");
         RuleFor(x => x.Items).NotEmpty().WithMessage("Cần chọn ít nhất 1 sản phẩm");
+        RuleFor(x => x.Items).Must(items => items.All(item =>
+                item.InstrumentId.HasValue != item.AccessoryId.HasValue
+                && item.Quantity > 0
+                && (!item.InstrumentId.HasValue || item.Quantity == 1)))
+            .WithMessage("Mỗi dòng phải chọn đúng một sản phẩm; số lượng đàn phải bằng 1.");
+        RuleFor(x => x.Items).Must(items => items.Where(item => item.InstrumentId.HasValue)
+                .Select(item => item.InstrumentId!.Value).Distinct().Count()
+                == items.Count(item => item.InstrumentId.HasValue))
+            .WithMessage("Không được chọn trùng nhạc cụ.");
         RuleFor(x => x.PaymentDetails).NotNull().WithMessage("Vui lòng nhập thông tin thanh toán và thuế suất.");
         RuleFor(x => x.PaymentDetails!).SetValidator(new OutboundOrderPaymentDetailsValidator())
             .When(x => x.PaymentDetails != null);

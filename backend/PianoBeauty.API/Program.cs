@@ -97,6 +97,7 @@ builder.Services.AddHostedService<DispatchOrderAutoCompletionService>();
 // ============================================================
 // MVC / Web API Configuration
 // ============================================================
+builder.Services.AddScoped<PianoBeauty.API.Services.OutboundOrderSelectionService>();
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -229,12 +230,12 @@ using (var schemaScope = app.Services.CreateScope())
     {
         await schemaDb.Database.ExecuteSqlRawAsync(InventoryAuditTaskSchema.CreateSql);
         await schemaDb.Database.ExecuteSqlRawAsync(WarehouseFloorPlanSchema.CreateSql);
+        await schemaDb.Database.ExecuteSqlRawAsync(SalesContractOriginalPdfSchema.CreateSql);
     }
     await RepairAssignmentSchema.EnsureAsync(schemaDb);
     await InstrumentSellingPriceSchema.EnsureAsync(schemaDb);
     await OutboundOrderWorkflowDataSchema.EnsureAsync(schemaDb);
     await OutboundOrderPaymentSchema.EnsureAsync(schemaDb);
-    await schemaDb.Database.ExecuteSqlRawAsync(SalesContractOriginalPdfSchema.CreateSql);
     var recoveredRepairs = await new DetachedRepairRecovery(schemaDb,
         schemaScope.ServiceProvider.GetRequiredService<PianoBeauty.Application.Common.Interfaces.IRepairPartRepository>())
         .RunAsync();
