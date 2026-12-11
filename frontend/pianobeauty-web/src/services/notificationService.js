@@ -257,18 +257,20 @@ export const notificationService = {
     return newNotif;
   },
 
-  markAsRead(id) {
+  markAsRead(id, userId) {
     const list = this.getAll();
     const selected = list.find(n => String(n.id) === String(id));
     if (!selected) return;
-    const updated = list.map(n => notificationKey(n) === notificationKey(selected) ? { ...n, isRead: true } : n);
+    const updated = list.map(n => notificationKey(n) === notificationKey(selected)
+      ? (userId != null && String(userId) ? { ...n, readBy: { ...n.readBy, [String(userId)]: true } } : { ...n, isRead: true }) : n);
     this.saveAll(updated);
   },
 
-  markAllAsRead(ids) {
+  markAllAsRead(ids, userId) {
     const list = this.getAll();
     const keys = ids && new Set(list.filter(n => ids.includes(n.id)).map(notificationKey));
-    const updated = list.map(n => !keys || keys.has(notificationKey(n)) ? { ...n, isRead: true } : n);
+    const updated = list.map(n => !keys || keys.has(notificationKey(n))
+      ? (userId != null && String(userId) ? { ...n, readBy: { ...n.readBy, [String(userId)]: true } } : { ...n, isRead: true }) : n);
     this.saveAll(updated);
   },
 

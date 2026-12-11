@@ -16,7 +16,6 @@ import {
   Building,
   Truck,
   Music,
-  Minus,
   PackageOpen,
   Plus,
   Phone,
@@ -45,8 +44,8 @@ import './CreateHandoverModal.css';
 
 const MOBILE_HANDOVER_VIEWPORT = '(max-width: 760px)';
 
-function HandoverInfoSection({ id, title, icon: Icon, isMobile, collapsed, onToggle, onReveal, children }) {
-  const isCollapsed = isMobile && collapsed;
+function HandoverInfoSection({ id, title, icon: Icon, collapsed, onToggle, onReveal, children }) {
+  const isCollapsed = collapsed;
   return <section className={`handover-section-card ${isCollapsed ? 'is-collapsed' : ''}`} aria-labelledby={`${id}-title`}
     onInvalidCapture={() => {
       // Reveal required fields before the browser focuses an invalid control.
@@ -55,48 +54,13 @@ function HandoverInfoSection({ id, title, icon: Icon, isMobile, collapsed, onTog
     <div className="handover-section-header">
       <Icon size={16} aria-hidden="true" />
       <span id={`${id}-title`}>{title}</span>
-      {isMobile && <button type="button" className="handover-section-toggle" onClick={onToggle}
+      <button type="button" className="handover-section-toggle" onClick={onToggle}
         aria-expanded={!isCollapsed} aria-controls={`${id}-content`} aria-label={`${isCollapsed ? 'Mở rộng' : 'Thu gọn'} ${title.toLowerCase()}`}>
         {isCollapsed ? 'Mở rộng' : 'Thu gọn'}<ChevronDown size={16} className={isCollapsed ? '' : 'is-expanded'} aria-hidden="true" />
-      </button>}
+      </button>
     </div>
     <div id={`${id}-content`} className="handover-section-content" hidden={isCollapsed}>{children}</div>
   </section>;
-}
-
-function AccessoryQuantityControl({ entry, onChange, controlId, maxQuantity, remainingQuantity }) {
-  const stock = Number(entry.accessory.stockQuantity || 0);
-  const availableLimit = Math.max(0, Number(maxQuantity ?? stock));
-  const quantity = Number(entry.quantity);
-  const remaining = Math.max(0, Number(remainingQuantity ?? (stock - quantity)));
-  const invalid = !Number.isInteger(quantity) || quantity < 1 || quantity > availableLimit;
-  const invalidMessage = !Number.isInteger(quantity) || quantity < 1
-    ? 'Số lượng phải là số nguyên lớn hơn 0'
-    : `Tổng số lượng đã chọn vượt tồn kho ${stock} ${entry.accessory.unit || 'cái'}`;
-  const name = entry.accessory.accessoryName;
-  return (
-    <div className="handover-accessory-quantity">
-      <div className="handover-accessory-quantity-row">
-        <label htmlFor={controlId}>Số lượng</label>
-        <div className={`handover-quantity-stepper ${invalid ? 'invalid' : ''}`}>
-          <button type="button" aria-label={`Giảm số lượng ${name}`} disabled={quantity <= 1}
-            onClick={() => onChange(Math.max(1, (quantity || 1) - 1))}><Minus size={15} /></button>
-          <input id={controlId} type="number" min="1" max={availableLimit} step="1" inputMode="numeric"
-            value={entry.quantity} aria-label={`Số lượng ${name}`} aria-invalid={invalid}
-            aria-describedby={`${controlId}-hint`}
-            onChange={event => onChange(event.target.value === '' ? '' : Number(event.target.value))} />
-          <button type="button" aria-label={`Tăng số lượng ${name}`} disabled={quantity >= availableLimit}
-            onClick={() => onChange(Math.min(availableLimit, (quantity || 0) + 1))}><Plus size={15} /></button>
-        </div>
-        <span className="handover-quantity-unit">{entry.accessory.unit || 'cái'}</span>
-      </div>
-      <small id={`${controlId}-hint`} className={invalid ? 'handover-quantity-error' : 'handover-quantity-hint'}>
-        {invalid
-          ? invalidMessage
-          : `Còn lại ${remaining} ${entry.accessory.unit || 'cái'} trong kho`}
-      </small>
-    </div>
-  );
 }
 
 function AccessorySelect({ id, accessories, selectedIds, onToggle }) {
@@ -219,6 +183,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
   const [conditionFilter, setConditionFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
   const [pickerPage, setPickerPage] = useState(1);
+  const [selectedPage, setSelectedPage] = useState(1);
   const PICKER_PAGE_SIZE = 10;
 
   const [loading, setLoading] = useState(false);
@@ -244,6 +209,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
     setLoading(true);
     setError('');
     setAccessoryNotice('');
+    setSelectedPage(1);
     setSelectedItems(new Map());
     setSelectedAccessories(new Map());
     setPickerType('INSTRUMENT');
@@ -622,6 +588,10 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
   };
 
   const selectedList = useMemo(() => Array.from(selectedItems.values()), [selectedItems]);
+  const selectedTotalPages = Math.max(1, Math.ceil(selectedList.length / 5));
+  const currentSelectedPage = Math.min(selectedPage, selectedTotalPages);
+  const pagedSelectedList = selectedList.slice((currentSelectedPage - 1) * 5, currentSelectedPage * 5);
+  useEffect(() => { if (selectedPage > selectedTotalPages) setSelectedPage(selectedTotalPages); }, [selectedPage, selectedTotalPages]);
   const selectedAccessoryList = useMemo(() => Array.from(selectedAccessories.values()), [selectedAccessories]);
   const accessoriesWithRemainingStock = useMemo(() => accessories.map(accessory => {
     const selectedQuantity = selectedAccessoryList
@@ -629,20 +599,6 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
       .reduce((sum, entry) => sum + Number(entry.quantity || 0), 0);
     return { ...accessory, stockQuantity: Math.max(0, Number(accessory.stockQuantity || 0) - selectedQuantity) };
   }), [accessories, selectedAccessoryList]);
-  const getAccessoryLimitForSelection = (accessoryId, selectionKey) => {
-    const accessory = accessories.find(item => Number(item.accessoryId) === Number(accessoryId));
-    const selectedByOthers = [...selectedAccessories]
-      .filter(([key, entry]) => key !== selectionKey && Number(entry.accessory.accessoryId) === Number(accessoryId))
-      .reduce((sum, [, entry]) => sum + Number(entry.quantity || 0), 0);
-    return Math.max(0, Number(accessory?.stockQuantity || 0) - selectedByOthers);
-  };
-  const getAccessoryRemainingQuantity = accessoryId => {
-    const accessory = accessories.find(item => Number(item.accessoryId) === Number(accessoryId));
-    const selectedQuantity = selectedAccessoryList
-      .filter(entry => Number(entry.accessory.accessoryId) === Number(accessoryId))
-      .reduce((sum, entry) => sum + Number(entry.quantity || 0), 0);
-    return Math.max(0, Number(accessory?.stockQuantity || 0) - selectedQuantity);
-  };
   useEffect(() => {
     if (selectedList.length === 0 && pickerType === 'ACCESSORY') setPickerType('INSTRUMENT');
   }, [selectedList.length, pickerType]);
@@ -935,9 +891,10 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
           <div className="handover-modal-body">
             {/* Left Column: Customer & Delivery Info */}
             <div className="handover-col-left">
+              <div className="handover-column-heading"><span>01</span><div><h3>Thông tin đơn hàng</h3><p>Khách hàng và giao hàng</p></div></div>
               {/* Customer Information Card */}
               <HandoverInfoSection id="handover-customer" title="Thông tin khách hàng" icon={User}
-                isMobile={isMobile} collapsed={customerCollapsed} onToggle={() => setCustomerCollapsed(value => !value)}
+                collapsed={customerCollapsed} onToggle={() => setCustomerCollapsed(value => !value)}
                 onReveal={() => setCustomerCollapsed(false)}>
                 <div className="handover-input-grid">
                   <label className="handover-field-label">
@@ -1017,7 +974,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               </HandoverInfoSection>
 
               <HandoverInfoSection id="handover-delivery" title="Thông tin giao hàng" icon={Truck}
-                isMobile={isMobile} collapsed={deliveryCollapsed} onToggle={() => setDeliveryCollapsed(value => !value)}
+                collapsed={deliveryCollapsed} onToggle={() => setDeliveryCollapsed(value => !value)}
                 onReveal={() => setDeliveryCollapsed(false)}>
                 <div className="handover-input-grid">
 
@@ -1134,12 +1091,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
             <div className="handover-col-right">
               {/* Filter Toolbar */}
               <div className="handover-filter-toolbar">
-                <div className="handover-pills-row handover-product-tabs">
-                  <button type="button" className={`handover-pill-btn ${pickerType === 'INSTRUMENT' ? 'active' : ''}`} onClick={() => setPickerType('INSTRUMENT')}>Đàn piano ({stockInstruments.length})</button>
-                  <button type="button" className={`handover-pill-btn ${pickerType === 'ACCESSORY' ? 'active' : ''}`}
-                    disabled={selectedList.length === 0} title={selectedList.length === 0 ? 'Chọn đàn trước khi thêm phụ kiện đi kèm' : ''}
-                    onClick={() => setPickerType('ACCESSORY')}>Phụ kiện đi kèm ({accessories.length})</button>
-                </div>
+                <div className="handover-column-heading"><span>02</span><div><h3>Chọn sản phẩm</h3><p>Tìm và thêm sản phẩm từ kho</p></div></div>
                 <div className="handover-search-row">
                   <div className="handover-search-input-wrap">
                     <Search size={16} className="search-icon" />
@@ -1225,11 +1177,7 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                           {entry ? <Check size={15} /> : <Plus size={15} />}{entry ? 'Đã thêm' : 'Thêm'}
                         </button>
                       </div>
-                      {entry ? <AccessoryQuantityControl entry={entry} controlId={`catalog-accessory-${item.accessoryId}`}
-                        maxQuantity={getAccessoryLimitForSelection(item.accessoryId, selectionKey)}
-                        remainingQuantity={getAccessoryRemainingQuantity(item.accessoryId)}
-                        onChange={quantity => updateAccessorySelection(selectionKey, { quantity })} />
-                        : <div className="handover-accessory-stock">Có thể chọn: <strong>{item.stockQuantity} {item.unit || 'cái'}</strong></div>}
+                      {!entry && <div className="handover-accessory-stock">Có thể chọn: <strong>{item.stockQuantity} {item.unit || 'cái'}</strong></div>}
                       {entry && <label className="handover-accessory-instrument-link" htmlFor={`catalog-accessory-instrument-${item.accessoryId}`}>
                         <span>Đi kèm cây đàn</span>
                         <select id={`catalog-accessory-instrument-${item.accessoryId}`} value={entry.attachedInstrumentId || ''}
@@ -1308,8 +1256,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
               </div>}
 
               {/* Selected Pianos Bottom Drawer */}
-              {(selectedList.length > 0 || selectedAccessoryList.length > 0) && (
-                <div className="handover-selected-drawer">
+              <div className="handover-selected-drawer">
+                  <div className="handover-column-heading"><span>03</span><div><h3>Sản phẩm đã chọn</h3><p>Kiểm tra và thêm phụ kiện</p></div></div>
                   <div className="handover-selected-drawer-head">
                     <div className="handover-selected-title">
                       <CheckCircle2 size={16} />
@@ -1318,8 +1266,9 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                   </div>
 
                   <div className="handover-selected-list">
+                    {selectedList.length === 0 && <div className="handover-selection-empty"><Music size={22} /><strong>Chưa có sản phẩm</strong><span>Chọn đàn từ danh sách để bắt đầu.</span></div>}
                     {selectedList.length > 0 && <div className="handover-selected-group" role="group" aria-label="Đàn đã chọn">
-                    {selectedList.map((entry, idx) => {
+                    {pagedSelectedList.map((entry, idx) => {
                       const m = models.find((model) => Number(model.modelId) === Number(entry.instrument.modelId));
                       return (
                         <div key={entry.instrument.instrumentId} className="handover-selected-product piano">
@@ -1341,6 +1290,8 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                           >
                             <Trash2 size={13} />
                           </button>
+                          <details className="handover-piano-details">
+                            <summary>Phụ kiện đi kèm <span>{selectedAccessoryList.filter(accessory => Number(accessory.attachedInstrumentId) === Number(entry.instrument.instrumentId)).reduce((sum, accessory) => sum + Number(accessory.quantity || 0), 0)} món</span><ChevronDown size={16} /></summary>
                           <div className="handover-piano-accessories">
                             <span className="handover-piano-accessories-label">Phụ kiện đi kèm</span>
                             <AccessorySelect id={`piano-accessory-${entry.instrument.instrumentId}`}
@@ -1359,32 +1310,30 @@ export default function CreateHandoverModal({ isOpen, onClose, onSuccess, initia
                                   .filter(candidate => Number(candidate.accessory.accessoryId) === Number(accessory.accessory.accessoryId))
                                   .reduce((sum, candidate) => sum + Number(candidate.quantity || 0), 0);
                                 const invalidQuantity = !Number.isInteger(quantity) || quantity <= 0 || totalSelected > stockQuantity;
-                                const selectionKey = accessorySelectionKey(accessory.accessory.accessoryId, entry.instrument.instrumentId);
                                 return <div key={accessory.accessory.accessoryId} className={`handover-piano-accessory-item ${invalidQuantity ? 'invalid' : ''}`}>
                                   <div className="handover-accessory-card-head">
                                     <PackageOpen size={16} className="handover-selection-icon" />
-                                    <div className="handover-selection-info"><strong>{accessory.accessory.accessoryName}</strong><small>{accessory.accessory.accessoryCode || 'Phụ kiện'}</small></div>
+                                    <div className="handover-selection-info"><strong>{accessory.accessory.accessoryName}{quantity > 1 && ` × ${quantity}`}</strong><small>{accessory.accessory.accessoryCode || 'Phụ kiện'}</small></div>
                                     <button type="button" className="handover-pill-delete-btn" title="Gỡ phụ kiện"
                                       aria-label={`Gỡ ${accessory.accessory.accessoryName} khỏi đàn ${entry.instrument.serialNumber || ''}`}
                                       onClick={() => removeAccessoryFromInstrument(accessory.accessory.accessoryId, entry.instrument.instrumentId)}><Trash2 size={13} /></button>
                                   </div>
-                                  <AccessoryQuantityControl entry={accessory}
-                                    controlId={`piano-${entry.instrument.instrumentId}-accessory-${accessory.accessory.accessoryId}`}
-                                    maxQuantity={getAccessoryLimitForSelection(accessory.accessory.accessoryId, selectionKey)}
-                                    remainingQuantity={getAccessoryRemainingQuantity(accessory.accessory.accessoryId)}
-                                    onChange={quantity => updateAccessorySelection(selectionKey, { quantity })} />
                                 </div>;
                               })}
                               {!selectedAccessoryList.some(accessory => Number(accessory.attachedInstrumentId) === Number(entry.instrument.instrumentId)) && <small>Chưa chọn phụ kiện đi kèm</small>}
                             </div>
                           </div>
+                          </details>
                         </div>
                       );
                     })}
                     </div>}
                   </div>
                 </div>
-              )}
+                  {selectedList.length > 0 && <div className="handover-selected-pagination">
+                    <PaginationSummary count={pagedSelectedList.length} total={selectedList.length} label="đàn" />
+                    <Pagination page={currentSelectedPage} totalPages={selectedTotalPages} onChange={setSelectedPage} label="Phân trang đàn đã chọn" />
+                  </div>}
             </div>
           </div>
 

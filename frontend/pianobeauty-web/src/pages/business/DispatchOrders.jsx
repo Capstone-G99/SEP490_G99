@@ -3778,7 +3778,7 @@ export default function DispatchOrders({ embedded = false }) {
                 returnRequestSaved = true;
               }
               let completionSaved = false;
-              if (changes.status === 'Delivered') {
+              if (changes.status === 'Delivered' || changes.status === 'Delivering') {
                 completionSaved = await state.run(() => businessPut(`dispatch-orders/${item.dispatchOrderId}`, {
                   revision: item.revision, ...changes,
                 }));
@@ -3794,6 +3794,7 @@ export default function DispatchOrders({ embedded = false }) {
                 if (changes.status === 'Delivering') {
                   if (saleStaffId) {
                     notificationService.add({
+                      dedupKey: `dispatch_delivering_${item.dispatchOrderId}_${item.revision}_sale_${saleStaffId}`,
                       type: 'DISPATCH_ORDER_DELIVERING',
                       role: 'SALE_STAFF',
                       targetUserId: saleStaffId,
@@ -3805,6 +3806,7 @@ export default function DispatchOrders({ embedded = false }) {
                     });
                   }
                   notificationService.add({
+                    dedupKey: `dispatch_delivering_${item.dispatchOrderId}_${item.revision}_owner`,
                     type: 'DISPATCH_ORDER_DELIVERING',
                     role: 'OWNER',
                     title: 'Đơn hàng đang được giao',

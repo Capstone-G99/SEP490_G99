@@ -33,3 +33,10 @@ test('real timestamps replace stale "just now" labels and sort newest first', ()
   assert.equal(notificationTimeLabel(recent, Date.parse('2026-11-11T03:15:00Z')), 'Vừa xong');
   assert.deepEqual(visibleNotificationsFor([old, recent], { id: 7 }).map(n => n.id), ['new', 'old']);
 });
+
+test('picking notifications for the same order and sale recipient are shown once', () => {
+  const make = (id, targetUserId, updatedAt) => ({ id, type: 'OUTBOUND_ORDER_INSPECTED', role: 'SALE_STAFF', targetUserId, dedupKey: `outbound_picked_sale_42_${updatedAt}`, data: { outboundOrderId: 42 } });
+  const events = [make('one', 7, 'first'), make('two', 7, 'second'), make('other', 8, 'first')];
+  assert.equal(visibleNotificationsFor(events, { userId: 7 }).length, 1);
+  assert.equal(visibleNotificationsFor(events, { userId: 8 }).length, 1);
+});

@@ -23,6 +23,7 @@ import { notificationKey, visibleNotificationsFor } from "../../services/notific
 import { deleteReadNotifications, deletedNotificationStorageKey, readDeletedNotificationKeys } from "../../services/deletedNotifications";
 import { subscribeNotificationChanges } from "../../services/notificationRealtime";
 import { buildSalePickingCompletedNotification } from "../../services/outboundPickingNotification";
+import { buildCustomerReceivedNotification } from "../../services/dispatchNotificationRules";
 import "./Header.css";
 
 export function Header() {
@@ -361,6 +362,10 @@ export function Header() {
         const parse = value => { try { return typeof value === 'string' ? JSON.parse(value) : value; } catch { return null; } };
         const orders = await getDispatchOrdersOnce();
         for (const order of Array.isArray(orders) ? orders : []) {
+          if (isOwnerAccount) {
+            const receivedNotification = buildCustomerReceivedNotification(order);
+            if (receivedNotification) notificationService.add(receivedNotification);
+          }
           const returned = parse(order.directReturn); const repair = parse(order.onSiteRepair);
           const ownerRequest = isOwnerAccount && returned?.status === 'ArrivedAtWarehouse';
           const storageTask = isWarehouseStaffAccount && returned?.status === 'RepairAssigned' && Number(returned.warehouseStaffId) === Number(userId);
@@ -508,7 +513,7 @@ export function Header() {
   }, []);
 
   const markAllAsRead = () => {
-    notificationService.markAllAsRead(visibleNotifications.map(n => n.id));
+    notificationService.markAllAsRead(visibleNotifications.map(n => n.id), user?.userId ?? user?.id);
   };
 
   const userRole = (user?.role || user?.roleCode || user?.roleName || "").trim().toUpperCase().replace(/\s+/g, "_");
@@ -526,12 +531,12 @@ export function Header() {
 
   const handleNotificationClick = (n) => {
     if (n.type === 'AFTER_SALES_TASK' || n.type === 'AFTER_SALES_ASSIGNED' || n.type === 'RETURN_ARRIVED' || n.type === 'AFTER_SALES_REPAIR_REQUESTED') {
-      notificationService.markAsRead(n.id);
+      notificationService.markAsRead(n.id, user?.userId ?? user?.id);
       setShowNotifications(false);
       navigate(n.data?.url || '/customer-returns');
       return;
     }
-    notificationService.markAsRead(n.id);
+    notificationService.markAsRead(n.id, user?.userId ?? user?.id);
     if (n.id === 1 || n.title?.includes("Lô hàng") || n.type === "BATCH_ARRIVED" || n.type === "BATCH_CREATED") {
       setShowNotifications(false);
       navigate("/supplier-batch-management?tab=receiving");
