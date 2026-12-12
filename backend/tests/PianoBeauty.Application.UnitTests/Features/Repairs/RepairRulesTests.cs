@@ -17,6 +17,7 @@ public sealed class RepairRulesTests
     [InlineData("IN_PROGRESS")]
     [InlineData("PENDING_QA")]
     [InlineData("COMPLETED")]
+    [InlineData("UNREPAIRABLE")]
     [InlineData("CANCELLED")]
     [InlineData("pending")]
     [InlineData("  IN_PROGRESS  ")]
@@ -56,6 +57,14 @@ public sealed class RepairRulesTests
     [InlineData("REJECTED", "APPROVED", false)]
     [InlineData("CANCELLED", "PENDING", false)]
     [InlineData("PENDING", "PENDING", true)]
+    [InlineData("INSPECTING", "CANCELLED", true)]
+    [InlineData("PENDING_REVIEW", "INSPECTING", true)]
+    [InlineData("APPROVED", "PENDING_REVIEW", true)]
+    [InlineData("IN_PROGRESS", "CANCELLED", true)]
+    [InlineData("PENDING_QA", "INSPECTING", true)]
+    [InlineData("PENDING_QA", "CANCELLED", true)]
+    [InlineData("NOT_FOUND", "INSPECTING", false)]
+    [InlineData("UNREPAIRABLE", "IN_PROGRESS", false)]
     public void CanTransition_EnforcesLifecycleStateMachine(
         string current, string next, bool expected)
     {
@@ -106,6 +115,7 @@ public sealed class RepairRulesTests
     [InlineData(1.00, 369.197, 369.20)]
     [InlineData(2.00, 369.195, 738.39)]
     [InlineData(5.00, 0.00, 0.00)]
+    [InlineData(1.00, 1.005, 1.01)]
     public void CalculateRepairPartTotal_RoundsAwayFromZero(
         decimal quantity, decimal unitCost, decimal expected)
     {

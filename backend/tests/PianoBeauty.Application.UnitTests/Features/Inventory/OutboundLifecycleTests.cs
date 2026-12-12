@@ -15,6 +15,9 @@ public class OutboundLifecycleTests
     private readonly Mock<ICurrentUserService> actor = new();
     public OutboundLifecycleTests()
     {
+        var repairOrders = new Mock<IRepairOrderRepository>();
+        repairOrders.Setup(r => r.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), default)).ReturnsAsync([]);
+        uow.SetupGet(u => u.RepairOrders).Returns(repairOrders.Object);
         uow.Setup(x => x.OutboundOrders).Returns(orders.Object); uow.Setup(x => x.Instruments).Returns(instruments.Object);
         uow.Setup(x => x.InventoryTransactions).Returns(movements.Object); actor.Setup(x => x.UserId).Returns(5);
         uow.Setup(x => x.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
@@ -146,7 +149,7 @@ public class OutboundLifecycleTests
             .ReturnsAsync(new List<RepairOrder> { repair });
         uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
         var parts = new Mock<IRepairPartRepository>();
-        parts.Setup(x => x.GetAllAsync(null, 9, null, It.IsAny<CancellationToken>()))
+        parts.Setup(x => x.GetAllAsync(null, 9, null, default))
             .ReturnsAsync(needsParts ? new List<RepairPart> { new() } : new List<RepairPart>());
 
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object, repairParts: parts.Object)
@@ -339,23 +342,19 @@ public class OutboundLifecycleTests
     }
 
     [Theory]
-    [InlineData("", 409)]
-    [InlineData("pass", 200)]
-    public async Task WarehouseMustInspectEveryItemBeforeSendingResults(string status, int expectedCode)
+    [InlineData("", "Picking")]
+    [InlineData("pass", "Inspected")]
+    public async Task SubmittingPartialInspectionKeepsOrderInPicking(string status, string expectedStatus)
     {
         var order = Order(status, "missing");
         order.Status = "Picking";
-        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        orders.Setup(x => x.GetByIdAsync(1, default)).ReturnsAsync(order);
 
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(Complete("Inspected"), default);
 
-        result.StatusCode.Should().Be(expectedCode);
-        if (expectedCode == 409) order.Status.Should().Be("Picking");
-        else
-        {
-            order.Status.Should().Be("Inspected");
-            order.DispatchOrder.Should().BeNull();
-        }
+        result.StatusCode.Should().Be(200);
+        order.Status.Should().Be(expectedStatus);
+        order.DispatchOrder.Should().BeNull();
     }
 
     [Theory]
@@ -381,7 +380,7 @@ public class OutboundLifecycleTests
         repairs.Setup(x => x.GetByIdAsync(10, It.IsAny<CancellationToken>())).ReturnsAsync(repair);
         uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
         var parts = new Mock<IRepairPartRepository>();
-        parts.Setup(x => x.GetAllAsync(null, 10, null, It.IsAny<CancellationToken>()))
+        parts.Setup(x => x.GetAllAsync(null, 10, null, default))
             .ReturnsAsync(new[] { new RepairPart { RepairPartId = 20 } });
         var command = new UpdateOutboundOrderCommand(1, new UpdateOutboundOrderDto
         {
@@ -409,24 +408,7 @@ public class OutboundLifecycleTests
         var order = Order("pass");
         order.Status = "Picking";
         orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
-        var handover = new OrderHandover
-        {
-            OrderHandoverId = 1, OutboundOrderId = 1,
-            Items = [
-                new() { OrderHandoverItemId = 10, AccessoryId = 1, Quantity = 2 },
-                new() { OrderHandoverItemId = 11, AccessoryId = 1, Quantity = 1,
-                    Notes = "[OUTBOUND_PICKING:status=pass;available=1]\n[REMOVED_FROM_HANDOVER]\n[RESTOCK_PENDING]" },
-                new() { OrderHandoverItemId = 12, AccessoryId = 2, Quantity = 1,
-                    Notes = "[REMOVED_FROM_HANDOVER]" }
-            ]
-        };
-        var handovers = new Mock<IOrderHandoverRepository>();
-        handovers.Setup(x => x.GetByOutboundOrderIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(handover);
-        uow.Setup(x => x.OrderHandovers).Returns(handovers.Object);
-        var repairs = new Mock<IRepairOrderRepository>();
-        repairs.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<RepairOrder>());
-        uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
+        order.WorkflowData = """[ACCESSORY_ITEMS:[{"accessoryId":10,"quantity":2}]:ACCESSORY_ITEMS]""";
         var command = new UpdateOutboundOrderCommand(1, new UpdateOutboundOrderDto
         {
             OrderCode = "OUT", Status = "Inspected",
@@ -440,8 +422,6 @@ public class OutboundLifecycleTests
         result.IsSuccess.Should().BeTrue();
         result.Data!.Status.Should().Be(expectedStatus);
         order.Status.Should().Be(expectedStatus);
-        handover.Items.Single(i => i.OrderHandoverItemId == 11).Notes.Should().Contain("[RESTOCK_PENDING]");
-        handover.Items.Single(i => i.OrderHandoverItemId == 12).Notes.Should().Be("[REMOVED_FROM_HANDOVER]");
     }
 
     [Theory]

@@ -346,6 +346,7 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory
             var technician = new User
             {
                 UserId = 20,
+                Role = new Role { RoleCode = "REPAIR_TECHNICIAN" },
                 Username = "technician01",
                 FullName = "Nguyễn Sỹ Hùng"
             };
@@ -478,6 +479,7 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory
                     Technician = new User
                     {
                         FullName = "Nguyễn Văn Sửa",
+                        Role = new Role { RoleCode = "REPAIR_TECHNICIAN" },
                         Username = "technician03"
                     }
                 }

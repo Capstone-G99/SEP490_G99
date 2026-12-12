@@ -6,7 +6,9 @@ namespace PianoBeauty.Domain.UnitTests;
 public class BusinessRulesTests
 {
     [Theory]
-    [InlineData("Used", "Out-for-repair", false, false)]
+    // Outbound preparation accepts used stock and creates the technician task before picking.
+    [InlineData("Used", "Out-for-repair", false, true)]
+    [InlineData("Repaired", "Out-for-repair", false, true)]
     [InlineData("New", "Available", false, true)]
     [InlineData("Repaired", "Available", false, true)]
     [InlineData("Used", "Repaired", false, true)]

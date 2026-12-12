@@ -15,6 +15,10 @@ public sealed class ConfirmOutboundRestockCommandHandlerTests
 
     public ConfirmOutboundRestockCommandHandlerTests()
     {
+        var locations = new Mock<IWarehouseLocationRepository>();
+        locations.Setup(r => r.GetByIdForUpdateAsync(It.IsAny<long>(), default))
+            .ReturnsAsync((long id, CancellationToken _) => new WarehouseLocation { LocationId = id, IsActive = true, LocationType = "INSTRUMENT" });
+        _uow.SetupGet(u => u.WarehouseLocations).Returns(locations.Object);
         _uow.SetupGet(x => x.OutboundOrders).Returns(_orders.Object);
         _uow.SetupGet(x => x.OrderHandovers).Returns(_handovers.Object);
         _uow.SetupGet(x => x.Instruments).Returns(_instruments.Object);

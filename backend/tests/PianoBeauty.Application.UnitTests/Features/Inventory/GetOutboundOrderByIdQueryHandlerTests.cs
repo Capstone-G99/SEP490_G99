@@ -98,7 +98,7 @@ public sealed class GetOutboundOrderByIdQueryHandlerTests
             RepairOrderId = 50,
             InstrumentId = 101,
             TechnicianId = 7,
-            Technician = new User { UserId = 7, Username = "tech", FullName = "KTV A" },
+            Technician = new User { UserId = 7, Username = "tech", FullName = "KTV A", Role = new Role { RoleCode = "REPAIR_TECHNICIAN" } },
             Status = "COMPLETED",
             Instrument = item.Instrument
         }]);
@@ -118,9 +118,7 @@ public sealed class GetOutboundOrderByIdQueryHandlerTests
             .ReturnsAsync(repairs ?? []);
         _handovers.Setup(x => x.GetByOutboundOrderIdAsync(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync((OrderHandover?)null);
-        foreach (var id in (repairs ?? []).Select(x => x.RepairOrderId))
-            _parts.Setup(x => x.GetAllAsync(null, id, null, It.IsAny<CancellationToken>()))
-                .ReturnsAsync([]);
+        _parts.Setup(r => r.GetByRepairOrderIdsAsync(It.IsAny<IReadOnlyCollection<long>>(), default)).ReturnsAsync([]);
     }
 
     private static OutboundOrder OrderWithItems(params OutboundOrderItem[] items) => new()

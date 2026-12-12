@@ -13,7 +13,7 @@ public sealed class GetAllRepairOrdersQueryHandlerTests
     [Fact]
     public async Task Handle_WhenRepositoryIsEmpty_ReturnsEmptyList()
     {
-        Arrange([], [], []);
+        Arrange([], []);
         var handler = new GetAllRepairOrdersQueryHandler(_repairs.Object, _outbounds.Object, _details.Object);
 
         var result = await handler.Handle(new(), default);
@@ -26,7 +26,7 @@ public sealed class GetAllRepairOrdersQueryHandlerTests
     [Fact]
     public async Task Handle_WhenStatusHasWhitespace_NormalizesStatusBeforeQuerying()
     {
-        Arrange([], [], []);
+        Arrange([], []);
         var handler = new GetAllRepairOrdersQueryHandler(_repairs.Object, _outbounds.Object, _details.Object);
 
         await handler.Handle(new(Status: " pending_review "), default);
@@ -44,15 +44,7 @@ public sealed class GetAllRepairOrdersQueryHandlerTests
             OrderCode = "PXK-20",
             Items = [new OutboundOrderItem { InstrumentId = repair.InstrumentId, RepairOrderId = repair.RepairOrderId }]
         };
-        var handover = new OrderHandover
-        {
-            OrderHandoverId = 30,
-            HandoverCode = "BG-30",
-            OutboundOrderId = 20,
-            OutboundOrder = outbound,
-            CustomerName = "Customer"
-        };
-        Arrange([repair], [outbound], [handover]);
+        Arrange([repair], [outbound]);
         var handler = new GetAllRepairOrdersQueryHandler(_repairs.Object, _outbounds.Object, _details.Object);
 
         var result = await handler.Handle(new(), default);
@@ -74,7 +66,7 @@ public sealed class GetAllRepairOrdersQueryHandlerTests
             OrderCode = "PXK-20",
             Items = [new OutboundOrderItem { InstrumentId = repair.InstrumentId, RepairOrderId = repair.RepairOrderId }]
         };
-        Arrange([repair], [outbound], []);
+        Arrange([repair], [outbound]);
         var handler = new GetAllRepairOrdersQueryHandler(_repairs.Object, _outbounds.Object, _details.Object);
 
         var result = await handler.Handle(new(), default);
@@ -83,14 +75,11 @@ public sealed class GetAllRepairOrdersQueryHandlerTests
         result.Data!.Single().SourceHandoverCode.Should().BeNull();
     }
 
-    private void Arrange(IReadOnlyList<RepairOrder> repairs, IReadOnlyList<OutboundOrder> outbounds,
-        IReadOnlyList<OrderHandover> handovers)
+    private void Arrange(IReadOnlyList<RepairOrder> repairs, IReadOnlyList<OutboundOrder> outbounds)
     {
         _repairs.Setup(x => x.GetAllAsync(It.IsAny<long?>(), It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(repairs);
-        _outbounds.Setup(x => x.GetByRepairOrderIdsAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(outbounds);
-        _details.Setup(x => x.GetLatestTypesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<long, string?>());
+        _outbounds.Setup(x => x.GetByRepairOrderIdsAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync(outbounds);
+        _details.Setup(x => x.GetLatestTypesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<long, string?>());
     }
 }

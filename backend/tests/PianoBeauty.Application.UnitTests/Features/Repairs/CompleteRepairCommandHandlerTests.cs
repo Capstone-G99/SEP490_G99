@@ -85,7 +85,7 @@ public sealed class CompleteRepairCommandHandlerTests
         var result = await _sut.Handle(Command(), CancellationToken.None);
 
         result.StatusCode.Should().Be(409);
-        result.Error.Should().Contain("PENDING_QA");
+        result.Error.Should().Contain("Chỉ đơn chờ QC");
     }
 
     [Fact]

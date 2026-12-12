@@ -701,4 +701,67 @@ public sealed class InspectReceivingRecordCommandTests
         // PO batch chưa được đóng: chờ đàn vào kho + Owner xác nhận nhập kho.
         _uow.Verify(u => u.Batches.GetByIdAsync(It.IsAny<long>()), Times.Never);
     }
+
+    [Theory]
+    [InlineData("Inspecting", 0, "-0001")] // UT-INSP-007, UT-INSP-036
+    [InlineData("AwaitingManager", 999, "-1000")] // UT-INSP-008, UT-INSP-037
+    public async Task SinglePassingLine_CreatesOneReceiptWithNextDailyNumber(string status, int dailyCount, string suffix)
+    {
+        SetupInspectorExists();
+        var line = BuildLine(11, null!); // UT-INSP-031
+        SetupRecord(BuildRecord(status, line));
+        _instruments.Setup(r => r.CountForDateAsync(It.IsAny<DateOnly>(), default)).ReturnsAsync(dailyCount);
+        var result = await _sut.Handle(Command((11, "Passed", null)), default);
+        result.StatusCode.Should().Be(200);
+        _instruments.Verify(r => r.AddAsync(It.Is<Instrument>(i => i.InventoryNumber.EndsWith(suffix)
+            && i.SerialNumber == null && i.Status == "Available"), default), Times.Once);
+        _instruments.Verify(r => r.ExistsBySerialNumberAsync(It.IsAny<string>(), null, default), Times.Never);
+        _inventoryTransactions.Verify(r => r.AddAsync(It.Is<InventoryTransaction>(t =>
+            t.TransactionType == "Receipt" && t.ReferenceId == 1 && t.InstrumentId == line.MaterialisedInstrumentId), default), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("inactive")] // UT-INSP-033
+    [InlineData("spare part")] // UT-INSP-034
+    [InlineData("occupied")] // UT-INSP-035, UT-REC-079
+    [InlineData("duplicate")] // UT-INSP-032, UT-REC-078
+    public async Task InvalidPlacement_BlocksInspectionBeforeCreatingStock(string scenario)
+    {
+        SetupInspectorExists();
+        var first = BuildLine(11, "SN-1");
+        first.LocationId = 5;
+        var second = BuildLine(12, "SN-2");
+        second.LocationId = scenario == "duplicate" ? 5 : null;
+        SetupRecord(BuildRecord("Draft", first, second));
+        var locations = new Mock<IWarehouseLocationRepository>();
+        locations.Setup(r => r.GetByStatusAsync(true)).ReturnsAsync(scenario == "inactive" ? [] :
+            [new WarehouseLocation { LocationId = 5, IsActive = true, LocationType = scenario == "spare part" ? "SPARE_PART" : "INSTRUMENT" }]);
+        _uow.SetupGet(u => u.WarehouseLocations).Returns(locations.Object);
+        _instruments.Setup(r => r.GetOccupiedLocationIdsAsync(It.IsAny<IEnumerable<long>>(), null, default))
+            .ReturnsAsync(scenario == "occupied" ? new HashSet<long> { 5 } : new HashSet<long>());
+        var result = await _sut.Handle(Command((11, "Passed", null), (12, "Passed", null)), default);
+        result.StatusCode.Should().Be(409);
+        _instruments.Verify(r => r.AddAsync(It.IsAny<Instrument>(), default), Times.Never);
+        _inventoryTransactions.Verify(r => r.AddAsync(It.IsAny<InventoryTransaction>(), default), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(null, "#11:Vỡ kính; #12:Nứt")] // UT-INSP-017, UT-INSP-019, UT-INSP-021
+    [InlineData("Hàng hỏng khi nhận", "Hàng hỏng khi nhận")] // UT-INSP-020
+    public async Task AllFailedLines_RecordTrimmedReasonsAndSummaryWithoutCreatingStock(string? summary, string expected)
+    {
+        SetupInspectorExists();
+        var first = BuildLine(11, "SN-11");
+        var second = BuildLine(12, "SN-12");
+        SetupRecord(BuildRecord("Draft", first, second));
+        var command = Command((11, "Failed", " Vỡ kính "), (12, "Failed", "Nứt"));
+        command.Dto.Result = "Failed";
+        command.Dto.DiscrepancySummary = summary;
+        var result = await _sut.Handle(command, default);
+        result.StatusCode.Should().Be(200);
+        result.Data!.Status.Should().Be("Discrepancy");
+        first.DiscrepancyReason.Should().Be("Vỡ kính");
+        _receivingInspections.Verify(r => r.AddAsync(It.Is<ReceivingInspection>(i => i.DiscrepancySummary == expected), default), Times.Once);
+        _instruments.Verify(r => r.AddAsync(It.IsAny<Instrument>(), default), Times.Never);
+    }
 }

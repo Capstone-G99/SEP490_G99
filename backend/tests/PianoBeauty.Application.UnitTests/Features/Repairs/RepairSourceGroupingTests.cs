@@ -10,27 +10,21 @@ public class RepairSourceGroupingTests
     [InlineData("APPROVED")]
     [InlineData("COMPLETED")]
     [InlineData("CANCELLED")]
-    public async Task RemovedRepairStaysWithRecordedOldOrderInsteadOfCurrentSaleOrder(string status)
+    public async Task RemovedRepairWithoutLinkedOutboundRemainsUngrouped(string status)
     {
         var now = DateTime.UtcNow;
         var repair = new RepairOrder { RepairOrderId = 111, InstrumentId = 411, Status = status, CreatedAt = now,
             Notes = "Tiếp tục kiểm định độc lập sau khi Sale xóa đàn khỏi đơn bàn giao BG-OLD." };
-        var old = new OrderHandover { HandoverCode = "BG-OLD", OutboundOrderId = 10,
-            CreatedAt = now.AddMinutes(-30), UpdatedAt = now, Status = "CANCELLED" };
-        var current = new OrderHandover { HandoverCode = "BG-CURRENT", OutboundOrderId = 20,
-            CreatedAt = now, UpdatedAt = now, Items = [new() { InstrumentId = 411 }] };
         var repairs = new Mock<IRepairOrderRepository>();
         repairs.Setup(x => x.GetAllAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RepairOrder> { repair });
         var outbounds = new Mock<IOutboundOrderRepository>();
-        outbounds.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<OutboundOrder>());
+        outbounds.Setup(x => x.GetByRepairOrderIdsAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new List<OutboundOrder>());
         var details = new Mock<IRepairDetailRepository>();
         details.Setup(x => x.GetLatestTypesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<long> ids, CancellationToken _) =>
                 ids.Contains(111) ? new Dictionary<long, string?> { [111] = "REPAIRABLE" } : []);
 
-        outbounds.Setup(x => x.GetByRepairOrderIdsAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<OutboundOrder>());
         var result = await new GetAllRepairOrdersQueryHandler(repairs.Object, outbounds.Object, details.Object)
             .Handle(new(), default);
 
