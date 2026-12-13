@@ -204,8 +204,7 @@
 .sc-table-responsive {
   width: 100%;
   min-width: 0;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow-x: hidden;
 }
 
 .sc-contract-cards-panel {
@@ -683,7 +682,10 @@
 }
 .sc-contract-overview-table .sc-actions-cell > button {
   flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   min-height: 36px;
+  white-space: normal !important;
 }
 
 .sc-import-preview-category-tabs {
