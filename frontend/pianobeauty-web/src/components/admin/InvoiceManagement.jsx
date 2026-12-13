@@ -1,7 +1,7 @@
 import { stripContainerTotal } from "../../services/containerDescription.js";
 import usePdfPassword from "./usePdfPassword.jsx";
 import { importReviewIssue } from "../../services/pdfImportReview.js";
-import ImportPianoReview from "./ImportPianoReview.jsx";
+import ImportPianoReview, { focusImportReview } from "./ImportPianoReview.jsx";
 import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
 import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
 import { isInvoiceImportAllowed } from "../../services/invoiceLifecycle.js";
@@ -159,7 +159,7 @@ export function InvoiceManagement({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const pdfPassword = usePdfPassword(location.key);
+  const pdfPassword = usePdfPassword(location.pathname);
 
   const lastLocationKeyRef = useRef(location.key);
 
@@ -1008,7 +1008,7 @@ export function InvoiceManagement({
       let parsed;
       const lowerName = file.name.toLowerCase();
       if (lowerName.endsWith(".pdf") || file.type === "application/pdf") {
-        const session = pdfPassword.create(file, { autoOcr: false, confirmOnSave: false });
+        const session = pdfPassword.create(file, { autoOcr: true, confirmOnSave: false });
         parsed = await invoiceService.parsePdf(file, (page, count) => {
           if (version !== invoiceImportVersion.current) return false;
           setSourcePdf(file);
@@ -1067,7 +1067,8 @@ export function InvoiceManagement({
   };
 
   // Save imported invoice
-  const handleSaveImportedInvoice = async () => {
+  const handleSaveImportedInvoice = async (event) => {
+    if (importReviewIssue(importPreview)) { focusImportReview(event); return; }
     if (!importPreview) return;
     if (targetContract && targetContract.status === "Cancelled") {
       notify("error", `Hợp đồng ${targetContract.contractNo} đã bị hủy.`);
@@ -2306,7 +2307,7 @@ export function InvoiceManagement({
               </button>
             </div>
 
-            <ImportPdfPanel file={sourcePdf} bodyClassName="inv-modal-body">
+            <ImportPdfPanel session={pdfPassword.session.current} file={sourcePdf} bodyClassName="inv-modal-body">
               {sourcePdf && !importPreview && <div><ImportPdfToggle /> {importLoading && pdfProgress}</div>}
               {/* Target Contract Selector */}
               <div
@@ -2526,7 +2527,7 @@ export function InvoiceManagement({
                 type="button"
                 className="sbm-btn sc-btn-primary"
                 style={{ background: "#7c3aed", borderColor: "#7c3aed" }}
-                disabled={!importPreview || invalidItem || Boolean(importReviewIssue(importPreview)) || invoiceImportSave.saving}
+                disabled={!importPreview || invalidItem || invoiceImportSave.saving}
                 onClick={handleSaveImportedInvoice}
               >
                 <Check size={16} /> Lưu Commercial Invoice &amp; Xác Nhận Đối Chiếu

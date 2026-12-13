@@ -64,6 +64,8 @@ for (const [name, service, fixture] of [
     assert.equal(draft.items.length, contractItems.length);
     assert.equal(draft.pdfReview.rows.length, draft.items.length);
     assert.equal(draft.pdfReview.pages[1].status, "pending");
+    // This fixture exercises page review. Supply the required header date when absent.
+    if (name === "Invoice" && !draft.invoiceDate) draft.invoiceDate = "2026-10-03";
     assert.match(importReviewIssue(draft), /trang.*2/i);
     const added = changeImportRow(draft, 2);
     const ix = added.pdfReview.rows.findIndex(row => row.page === 2);
