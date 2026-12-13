@@ -20,6 +20,7 @@ public sealed class JwtTokenServiceTests
             UserId = 1,
             Username = "admin",
             Email = "admin@pianobeauty.local",
+            PasswordHash = "test-password-hash",
             Role = new Role { RoleCode = "ADMIN", RoleName = "Administrator" }
         };
 
@@ -28,5 +29,18 @@ public sealed class JwtTokenServiceTests
 
         token.Issuer.Should().Be(JwtOptions.DefaultIssuer);
         token.Audiences.Should().ContainSingle(JwtOptions.DefaultAudience);
+    }
+
+    [Fact]
+    public void SessionStamp_ChangesOnlyWhenPasswordOrSigningKeyChanges_AndDoesNotExposePasswordHash()
+    {
+        const string passwordHash = "test-stored-bcrypt-hash";
+        const string signingKey = "test-jwt-secret-must-be-at-least-32-characters-long";
+        var original = SessionSecurityStamp.Create(passwordHash, signingKey);
+        SessionSecurityStamp.Create(passwordHash, signingKey).Should().Be(original);
+        SessionSecurityStamp.Create("new-stored-bcrypt-hash", signingKey).Should().NotBe(original);
+        SessionSecurityStamp.Create(passwordHash, signingKey + "changed").Should().NotBe(original);
+        original.Should().NotContain(passwordHash);
+        original.Length.Should().Be(64);
     }
 }

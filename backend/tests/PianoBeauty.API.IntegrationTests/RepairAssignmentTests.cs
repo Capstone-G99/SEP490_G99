@@ -109,7 +109,7 @@ public sealed class RepairAssignmentTests : IDisposable
         var saved = await db.Set<RepairAssignment>().SingleAsync();
         saved.OverdueReason.Should().BeNull();
         if (action != "cancel") saved.Deadline.Should().Be(deadline.UtcDateTime);
-        var events = await db.BusinessAuditEntries.AsNoTracking().Where(e => e.Action != "RepairDeadlineCreated")
+        var events = await db.BusinessAuditEntries.AsNoTracking().Where(e => e.EntityType == "RepairOrder" && e.Action != "RepairDeadlineCreated")
             .OrderBy(e => e.BusinessAuditEntryId).ToListAsync();
         events.Should().HaveCount(2);
         events[0].AfterValue.Should().Be("Chờ kiểm tra");

@@ -227,7 +227,7 @@ public sealed class CreateReceivingRecordHandlerTests
     }
 
     [Fact]
-    public async Task Handle_UsesReceivedDate_ForCodeDateAndSequence()
+    public async Task Handle_PreservesReceivedDate_AndGeneratesReceivingCode()
     {
         Authenticate();
         _receivingRecords
@@ -238,17 +238,11 @@ public sealed class CreateReceivingRecordHandlerTests
             .ReturnsAsync(true);
 
         var receivedDate = new DateTime(2026, 3, 7, 8, 30, 0, DateTimeKind.Utc);
-        var capturedDate = (DateOnly?)null;
-        _receivingRecords
-            .Setup(r => r.CountForDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .Callback<DateOnly, CancellationToken>((d, _) => capturedDate = d)
-            .ReturnsAsync(0);
         _receivingRecords
             .Setup(r => r.AddAsync(It.IsAny<ReceivingRecord>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ReceivingRecord rec, CancellationToken _) =>
             {
                 rec.ReceivingRecordId = 1;
-                rec.ReceivingCode = "RCV-0001";
                 rec.CreatedAt = rec.UpdatedAt = DateTime.UtcNow;
                 Persisted = rec;
                 return rec;
@@ -266,8 +260,8 @@ public sealed class CreateReceivingRecordHandlerTests
             CancellationToken.None);
 
         result.StatusCode.Should().Be(201);
-        capturedDate.Should().Be(DateOnly.FromDateTime(receivedDate));
-        result.Data!.ReceivingCode.Should().Be("RCV-0001");
+        Persisted!.ReceivingCode.Should().MatchRegex("^RCV-[0-9A-Z]{10}$");
+        result.Data!.ReceivingCode.Should().Be(Persisted.ReceivingCode);
         result.Data.ReceivedDate.Should().Be(receivedDate);
     }
 }

@@ -125,7 +125,7 @@ public class CancelOrderHandoverTests
         parts.Setup(x => x.GetAllAsync(null, 9, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(needsParts ? new List<RepairPart> { new() } : new List<RepairPart>());
         var result = await new CancelOrderHandoverCommandHandler(uow.Object,
-            Mock.Of<ICurrentUserService>(), repairParts: parts.Object).Handle(new(1), default);
+            Mock.Of<ICurrentUserService>(), repairParts: parts.Object).Handle(new(1, "Customer cancelled"), default);
 
         result.IsSuccess.Should().BeTrue();
         repair.Status.Should().Be(expected);
@@ -146,7 +146,7 @@ public class CancelOrderHandoverTests
     public async Task CannotCancelAfterWarehouseIssue(string status)
     {
         order.Status = status;
-        var result = await new CancelOrderHandoverCommandHandler(uow.Object, Mock.Of<ICurrentUserService>()).Handle(new(1), default);
+        var result = await new CancelOrderHandoverCommandHandler(uow.Object, Mock.Of<ICurrentUserService>()).Handle(new(1, "Customer cancelled"), default);
         result.StatusCode.Should().Be(409);
         accessory.StockQuantity.Should().Be(5);
         handover.Status.Should().Be("PENDING");

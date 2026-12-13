@@ -75,7 +75,7 @@ public class AccessoryCommandTests
         { AccessoryName = " Bench ", AccessoryCode = code, Brand = brand, Unit = unit, StockQuantity = 0 }), default);
         result.StatusCode.Should().Be(201);
         result.Data!.AccessoryName.Should().Be("Bench");
-        if (code == null) result.Data.AccessoryCode.Should().MatchRegex(@"^ACC-\d{8}-[A-F0-9]{6}$");
+        if (code == null) result.Data.AccessoryCode.Should().MatchRegex(@"^AUTO-PK-[a-f0-9]{32}$");
         else result.Data.AccessoryCode.Should().Be("ACC");
         result.Data.Brand.Should().Be(brand?.Trim());
         result.Data.Unit.Should().Be(unit?.Trim() ?? "Cái");

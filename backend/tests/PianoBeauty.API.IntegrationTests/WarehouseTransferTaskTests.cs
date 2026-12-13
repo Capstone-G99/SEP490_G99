@@ -51,9 +51,9 @@ public sealed class WarehouseTransferTaskTests : IDisposable
         assigned.AssignedStaffUsername.Should().Be("actual-staff");
         assigned.Status.Should().Be("Pending");
         (await db.Instruments.FindAsync(20L))!.LocationId.Should().Be(11);
-        Tasks(await Controller(7, "WAREHOUSE_STAFF").GetAll()).Should().ContainSingle(t => t.TaskId == assigned.TaskId);
-        Tasks(await Controller(8, "WAREHOUSE_STAFF").GetAll()).Should().BeEmpty();
-        Tasks(await Controller(1, "BUSINESS_OWNER").GetAll()).Should().ContainSingle();
+        Tasks(await Controller(7, "WAREHOUSE_STAFF").GetAll(default)).Should().ContainSingle(t => t.TaskId == assigned.TaskId);
+        Tasks(await Controller(8, "WAREHOUSE_STAFF").GetAll(default)).Should().BeEmpty();
+        Tasks(await Controller(1, "BUSINESS_OWNER").GetAll(default)).Should().ContainSingle();
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class WarehouseTransferTaskTests : IDisposable
         await Seed();
         var result = await Controller(1, "BUSINESS_OWNER").Assign(new(20, 21, 999, null), default);
         Assert.IsType<ObjectResult>(result).StatusCode.Should().Be(400);
-        Tasks(await Controller(1, "BUSINESS_OWNER").GetAll()).Should().BeEmpty();
+        Tasks(await Controller(1, "BUSINESS_OWNER").GetAll(default)).Should().BeEmpty();
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class WarehouseTransferTaskTests : IDisposable
         var assigned = (WarehouseTransferTask)((OkObjectResult)result).Value!;
         Assert.IsType<ForbidResult>(await Controller(8, "WAREHOUSE_STAFF").Complete(assigned.TaskId, new(null), default));
         Assert.IsType<ForbidResult>(await Controller(1, "BUSINESS_OWNER").Complete(assigned.TaskId, new(null), default));
-        Tasks(await Controller(7, "WAREHOUSE_STAFF").GetAll()).Single().Status.Should().Be("Pending");
+        Tasks(await Controller(7, "WAREHOUSE_STAFF").GetAll(default)).Single().Status.Should().Be("Pending");
     }
 
     private async Task SeedArrangement()
@@ -105,8 +105,8 @@ public sealed class WarehouseTransferTaskTests : IDisposable
         task.Moves.Should().HaveCount(2);
         (await db.Instruments.FindAsync(20L))!.LocationId.Should().Be(11);
         (await db.Instruments.FindAsync(30L))!.LocationId.Should().Be(12);
-        Tasks(await Controller(7, "WAREHOUSE_STAFF").GetAll()).Should().ContainSingle(item => item.TaskId == task.TaskId);
-        Tasks(await Controller(8, "WAREHOUSE_STAFF").GetAll()).Should().BeEmpty();
+        Tasks(await Controller(7, "WAREHOUSE_STAFF").GetAll(default)).Should().ContainSingle(item => item.TaskId == task.TaskId);
+        Tasks(await Controller(8, "WAREHOUSE_STAFF").GetAll(default)).Should().BeEmpty();
         Assert.IsType<ForbidResult>(await Controller(8, "WAREHOUSE_STAFF").Complete(task.TaskId, new(null), default));
         var staff = Controller(7, "WAREHOUSE_STAFF");
         Assert.IsType<OkObjectResult>(await staff.Complete(task.TaskId, new("Done"), default));
@@ -140,7 +140,7 @@ public sealed class WarehouseTransferTaskTests : IDisposable
         (await db.Instruments.FindAsync(40L))!.LocationId.Should().Be(15);
         (await db.InventoryTransactions.CountAsync()).Should().Be(0);
         Assert.IsType<OkObjectResult>(await manager.Cancel(task.TaskId, default));
-        Tasks(await manager.GetAll()).Single().Status.Should().Be("Cancelled");
+        Tasks(await manager.GetAll(default)).Single().Status.Should().Be("Cancelled");
     }
 
     public void Dispose() { db.Dispose(); if (Directory.Exists(root)) Directory.Delete(root, true); }

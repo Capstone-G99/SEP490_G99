@@ -73,13 +73,13 @@ public sealed class InventoryAuditTasksTests : IDisposable
     public async Task Assignment_PersistsAcrossSessions_AndIsOnlyVisibleToAssignee()
     {
         var id = await Assign();
-        var assigned = Data(await Controller(7, "WAREHOUSE_STAFF").GetAll())["tasks"]!.AsArray().Single()!;
+        var assigned = Data(await Controller(7, "WAREHOUSE_STAFF").GetAll(default))["tasks"]!.AsArray().Single()!;
         assigned["id"]!.ToString().Should().Be(id);
         assigned["staffName"]!.ToString().Should().Be("Staff");
         assigned["staffUsername"]!.ToString().Should().Be("staff7");
         assigned["status"]!.ToString().Should().Be("pending");
-        Data(await Controller(8, "WAREHOUSE_STAFF").GetAll())["tasks"]!.AsArray().Should().BeEmpty();
-        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]!.AsArray().Should().ContainSingle();
+        Data(await Controller(8, "WAREHOUSE_STAFF").GetAll(default))["tasks"]!.AsArray().Should().BeEmpty();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll(default))["tasks"]!.AsArray().Should().ContainSingle();
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         Assert.IsType<ObjectResult>(await Controller(1, "BUSINESS_OWNER").Create(input, default)).StatusCode.Should().Be(400);
         input = Input(); input["selectedLocations"] = new JsonArray(new JsonObject { ["locationId"] = 999 });
         Assert.IsType<ObjectResult>(await Controller(1, "BUSINESS_OWNER").Create(input, default)).StatusCode.Should().Be(400);
-        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]!.AsArray().Should().BeEmpty();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll(default))["tasks"]!.AsArray().Should().BeEmpty();
     }
 
     [Fact]
@@ -113,8 +113,8 @@ public sealed class InventoryAuditTasksTests : IDisposable
             """)!.AsObject()));
         report["findings"]!["damagedCount"]!.GetValue<int>().Should().Be(1);
         report["findings"]!["lostCount"]!.GetValue<int>().Should().Be(0);
-        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["reports"]!.AsArray().Should().ContainSingle();
-        Data(await Controller(8, "WAREHOUSE_STAFF").GetAll())["reports"]!.AsArray().Should().BeEmpty();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll(default))["reports"]!.AsArray().Should().ContainSingle();
+        Data(await Controller(8, "WAREHOUSE_STAFF").GetAll(default))["reports"]!.AsArray().Should().BeEmpty();
         Assert.IsType<ObjectResult>(await Controller(7, "WAREHOUSE_STAFF").Update(id, new() { ["status"] = "approved" })).StatusCode.Should().Be(409);
         Task(await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "approved", ["approvedAt"] = "2026-10-30T00:00:00Z" }))["status"]!.ToString().Should().Be("approved");
     }
@@ -128,7 +128,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "rejected", ["rejectionReason"] = "Kiểm lại", ["deadline"] = DateTimeOffset.UtcNow.AddHours(1).ToString("O") });
         Task(await Controller(7, "WAREHOUSE_STAFF").Update(id, new() { ["status"] = "in_progress" }))["status"]!.ToString().Should().Be("in_progress");
         await Controller(7, "WAREHOUSE_STAFF").Submit(id, input);
-        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["reports"]!.AsArray().Should().ContainSingle();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll(default))["reports"]!.AsArray().Should().ContainSingle();
         await Controller(1, "BUSINESS_OWNER").Update(id, new() { ["status"] = "approved" });
         Assert.IsType<ObjectResult>(await Controller(7, "WAREHOUSE_STAFF").Submit(id, input)).StatusCode.Should().Be(409);
     }
@@ -155,7 +155,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
             await db.SaveChangesAsync();
         }
         var response = await owner.Update(id, new() { ["status"] = "approved" });
-        var saved = Data(await owner.GetAll())["tasks"]!.AsArray().Single()!;
+        var saved = Data(await owner.GetAll(default))["tasks"]!.AsArray().Single()!;
         if (stockMoved)
         {
             Assert.IsType<ObjectResult>(response).StatusCode.Should().Be(409);
@@ -182,7 +182,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         await Controller(1, "BUSINESS_OWNER").Import(input, default);
         await Controller(7, "WAREHOUSE_STAFF").Update("KK-LEGACY", new() { ["status"] = "in_progress" });
         await Controller(1, "BUSINESS_OWNER").Import(input, default);
-        var tasks = Data(await Controller(7, "WAREHOUSE_STAFF").GetAll())["tasks"]!.AsArray();
+        var tasks = Data(await Controller(7, "WAREHOUSE_STAFF").GetAll(default))["tasks"]!.AsArray();
         tasks.Should().ContainSingle();
         tasks[0]!["status"]!.ToString().Should().Be("in_progress");
     }
@@ -210,11 +210,11 @@ public sealed class InventoryAuditTasksTests : IDisposable
         second["items"]!.AsArray().Should().ContainSingle();
         second["review"].Should().BeNull();
         second["submittedById"]!.GetValue<long>().Should().Be(7);
-        var task = Data(await owner.GetAll())["tasks"]!.AsArray().Single()!;
+        var task = Data(await owner.GetAll(default))["tasks"]!.AsArray().Single()!;
         task["history"]!.AsArray().Select(e => e!["action"]!.ToString()).Should()
             .Equal("assigned", "in_progress", "submitted", "rejected", "submitted");
         await owner.Update(id, new() { ["status"] = "approved", ["managerNotes"] = "Đã đối chiếu" });
-        var saved = Data(await owner.GetAll())["reports"]!.AsArray().Single()!;
+        var saved = Data(await owner.GetAll(default))["reports"]!.AsArray().Single()!;
         saved["review"]!["status"]!.ToString().Should().Be("approved");
         saved["previousReports"]![0]!["review"]!["status"]!.ToString().Should().Be("rejected");
     }
@@ -276,7 +276,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         Assert.IsType<ObjectResult>(await Controller(1, "BUSINESS_OWNER").Create(Input(), default)).StatusCode.Should().Be(400);
         var old = Input(); old["id"] = "KK-HISTORY"; old["createdById"] = 1; old["status"] = "approved";
         await Controller(1, "BUSINESS_OWNER").Import(new([old], []), default);
-        var tasks = Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]!.AsArray();
+        var tasks = Data(await Controller(1, "BUSINESS_OWNER").GetAll(default))["tasks"]!.AsArray();
         tasks.Should().ContainSingle();
         tasks[0]!["status"]!.ToString().Should().Be("approved");
     }
@@ -294,7 +294,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         row.CreatedById.Should().Be(1);
         row.Status.Should().Be("submitted");
         JsonNode.Parse(row.ReportsJson)!.AsArray().Should().ContainSingle();
-        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["reports"]!.AsArray().Should().ContainSingle();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll(default))["reports"]!.AsArray().Should().ContainSingle();
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
             """{"tasks":[{"id":"STALE-FILE","staffId":7,"createdById":1}],"reports":[]}""");
         db.InventoryAuditTasks.RemoveRange(db.InventoryAuditTasks);
         await db.SaveChangesAsync();
-        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]!.AsArray().Should().BeEmpty();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll(default))["tasks"]!.AsArray().Should().BeEmpty();
         (await db.Users.CountAsync()).Should().Be(3);
     }
 
@@ -321,7 +321,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         var task = Task(await owner.Create(input, default));
         task["deadline"]!.ToString().Should().Be(deadline.ToString("O"));
         (await db.InventoryAuditTasks.SingleAsync()).Deadline.Should().Be(deadline.UtcDateTime);
-        var listed = Data(await owner.GetAll())["tasks"]!.AsArray().Single()!;
+        var listed = Data(await owner.GetAll(default))["tasks"]!.AsArray().Single()!;
         listed["isOverdue"]!.GetValue<bool>().Should().BeTrue();
         listed["status"]!.ToString().Should().Be("pending");
     }
@@ -374,11 +374,11 @@ public sealed class InventoryAuditTasksTests : IDisposable
         requested["extensionRequest"]!["requestedById"]!.GetValue<long>().Should().Be(7);
         requested["extensionRequest"]!["requestedBy"]!.ToString().Should().Be("Staff");
         requested["status"]!.ToString().Should().Be("pending");
-        var visible = Data(await owner.GetAll())["tasks"]!.AsArray().Single()!;
+        var visible = Data(await owner.GetAll(default))["tasks"]!.AsArray().Single()!;
         visible["extensionRequest"]!["status"]!.ToString().Should().Be("pending");
         Assert.IsType<ObjectResult>(await staff.RequestExtension(id, new() { ["reason"] = "Gửi lại" })).StatusCode.Should().Be(409);
         Assert.IsType<ObjectResult>(await staff.Submit(id, report)).StatusCode.Should().Be(409);
-        Data(await owner.GetAll())["reports"]!.AsArray().Should().BeEmpty();
+        Data(await owner.GetAll(default))["reports"]!.AsArray().Should().BeEmpty();
         var extended = Task(await owner.Update(id, new()
         {
             ["deadline"] = DateTimeOffset.UtcNow.AddHours(1).ToString("O"), ["extensionReason"] = "Đồng ý gia hạn"
@@ -386,7 +386,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         extended["extensionRequest"]!["status"]!.ToString().Should().Be("approved");
         extended["deadlineExtensions"]![0]!["request"]!["requestedById"]!.GetValue<long>().Should().Be(7);
         Task(await staff.Submit(id, report))["taskId"]!.ToString().Should().Be(id);
-        var saved = Data(await owner.GetAll())["tasks"]!.AsArray().Single()!;
+        var saved = Data(await owner.GetAll(default))["tasks"]!.AsArray().Single()!;
         saved["history"]!.AsArray().Select(e => e!["action"]!.ToString()).Should()
             .Equal("assigned", "extension_requested", "deadline_extended", "submitted");
     }
@@ -406,7 +406,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         await db.SaveChangesAsync();
         foreach (var reason in new[] { "  ", new string('x', 501) })
             Assert.IsType<ObjectResult>(await staff.RequestExtension(id, new() { ["reason"] = reason })).StatusCode.Should().Be(400);
-        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]![0]!["extensionRequest"].Should().BeNull();
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll(default))["tasks"]![0]!["extensionRequest"].Should().BeNull();
         foreach (var status in new[] { "submitted", "approved", "completed", "cancelled" })
         {
             task["status"] = status;
@@ -445,7 +445,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         rejected["task"]!["extensionRequest"]!["status"]!.ToString().Should().Be("rejected");
         Assert.IsType<ObjectResult>(await owner.RejectExtension(id)).StatusCode.Should().Be(409);
         Assert.IsType<ObjectResult>(await staff.Submit(id, new())).StatusCode.Should().Be(409);
-        var state = Data(await owner.GetAll());
+        var state = Data(await owner.GetAll(default));
         state["reports"]!.AsArray().Should().ContainSingle();
         state["tasks"]![0]!["history"]!.AsArray().Select(e => e!["action"]!.ToString()).Should()
             .Equal("assigned", "extension_requested", "extension_rejected", "submitted");
@@ -479,9 +479,9 @@ public sealed class InventoryAuditTasksTests : IDisposable
         (await db.InventoryAuditTasks.SingleAsync()).Deadline.Should().Be(deadline.UtcDateTime);
         task["recheckRequests"]![0]!["oldDeadline"]!.ToString().Should().Be(previousDeadline);
         task["recheckRequests"]![0]!["newDeadline"]!.ToString().Should().Be(deadline.ToUniversalTime().ToString("O"));
-        var staffTask = Data(await staff.GetAll())["tasks"]![0]!;
+        var staffTask = Data(await staff.GetAll(default))["tasks"]![0]!;
         staffTask["isOverdue"]!.GetValue<bool>().Should().BeFalse();
-        var report = Data(await owner.GetAll())["reports"]![0]!;
+        var report = Data(await owner.GetAll(default))["reports"]![0]!;
         report["review"]!["previousDeadline"]!.ToString().Should().Be(previousDeadline);
         report["review"]!["note"]!.ToString().Should().Be("Đối chiếu lại số lượng");
         await staff.Update(id, new() { ["status"] = "in_progress" });
@@ -496,14 +496,14 @@ public sealed class InventoryAuditTasksTests : IDisposable
         var id = await Assign();
         await Controller(7, "WAREHOUSE_STAFF").Submit(id, JsonNode.Parse("""{"instrumentResults":{"20":{"conditionStatus":"normal"}}}""")!.AsObject());
         var owner = Controller(1, "BUSINESS_OWNER");
-        var previousDeadline = Data(await owner.GetAll())["tasks"]![0]!["deadline"]!.ToString();
+        var previousDeadline = Data(await owner.GetAll(default))["tasks"]![0]!["deadline"]!.ToString();
         foreach (var deadline in new string?[] { null, "invalid", DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O") })
         {
             var update = new JsonObject { ["status"] = "rejected", ["rejectionReason"] = "Kiểm kê lại" };
             if (deadline != null) update["deadline"] = deadline;
             Assert.IsType<ObjectResult>(await owner.Update(id, update)).StatusCode.Should().Be(400);
         }
-        var state = Data(await owner.GetAll());
+        var state = Data(await owner.GetAll(default));
         state["tasks"]![0]!["status"]!.ToString().Should().Be("submitted");
         state["tasks"]![0]!["deadline"]!.ToString().Should().Be(previousDeadline);
         state["tasks"]![0]!["recheckRequests"].Should().BeNull();
@@ -621,7 +621,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         movements.Select(t => t.ToLocationId).Should().Equal(found ? 23 : null, 21, 22);
         movements.Should().OnlyContain(t => t.PerformedBy == 1 && t.ReferenceType == "InventoryAudit" && t.Notes!.Contains(id));
         movements[0].TransactionType.Should().Be(found ? "AuditLocationCorrection" : "AuditLocationUnconfirmed");
-        var stored = Data(await Controller(1, "BUSINESS_OWNER").GetAll());
+        var stored = Data(await Controller(1, "BUSINESS_OWNER").GetAll(default));
         var approved = stored["tasks"]!.AsArray().Single()!.AsObject();
         var savedReport = stored["reports"]!.AsArray().Single()!.AsObject();
         await new InventoryAuditStockUpdater(db).Apply(approved, savedReport, 1);
@@ -659,7 +659,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         (await db.Instruments.OrderBy(i => i.InstrumentId).Select(i => i.LocationId).ToListAsync()).Should().Equal(before);
         (await db.InventoryTransactions.CountAsync()).Should().Be(0);
         (await db.InventoryAuditStockApplications.CountAsync()).Should().Be(0);
-        Data(await Controller(1, "BUSINESS_OWNER").GetAll())["tasks"]![0]!["status"]!.ToString().Should().Be("submitted");
+        Data(await Controller(1, "BUSINESS_OWNER").GetAll(default))["tasks"]![0]!["status"]!.ToString().Should().Be("submitted");
     }
 
     [Fact]
@@ -842,7 +842,7 @@ public sealed class InventoryAuditTasksTests : IDisposable
         if (scenario == "duplicate") steps[1]!["observedInstrumentId"] = 30;
         if (scenario == "origin") steps[0]!["observedInstrumentId"] = 20;
         Assert.IsType<ObjectResult>(await Controller(7, "WAREHOUSE_STAFF").Submit(id, input)).StatusCode.Should().Be(400);
-        var saved = Data(await Controller(1, "BUSINESS_OWNER").GetAll());
+        var saved = Data(await Controller(1, "BUSINESS_OWNER").GetAll(default));
         saved["reports"]!.AsArray().Should().BeEmpty();
         saved["tasks"]![0]!["status"]!.ToString().Should().Be("pending");
     }

@@ -82,9 +82,8 @@ public class CreateOutboundOrderCommandHandlerTests
 
     private void ArrangeStock(params Instrument[] stock)
     {
-        _instruments.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<long> ids, CancellationToken _) =>
-                stock.Where(i => ids.Contains(i.InstrumentId)).ToArray());
+        _instruments.Setup(r => r.GetByIdAsync(It.IsAny<long>()))
+            .ReturnsAsync((long id) => stock.SingleOrDefault(i => i.InstrumentId == id));
     }
 
     private static Instrument CreateInstrument(
@@ -195,7 +194,7 @@ public class CreateOutboundOrderCommandHandlerTests
         result.Error.Should().Be("Mã phiếu xuất đã tồn tại");
 
         _instruments.Verify(
-            x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<long>>(), default),
+            x => x.GetByIdAsync(It.IsAny<long>()),
             Times.Never);
     }
 
@@ -667,7 +666,7 @@ public class CreateOutboundOrderCommandHandlerTests
         result.Data!.ItemCount.Should().Be(1);
 
         _instruments.Verify(
-            x => x.GetByIdsAsync(It.Is<IReadOnlyCollection<long>>(ids => ids.SequenceEqual(new long[] { 101 })), default),
+            x => x.GetByIdAsync(101),
             Times.Once);
     }
 
