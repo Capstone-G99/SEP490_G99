@@ -40,6 +40,11 @@ public sealed class InboundDocumentRepository(PianoBeautyDbContext db) : IInboun
     public void AddSupplier(Supplier supplier)
         => db.Suppliers.Add(supplier);
 
+    /// <summary>Finds active invoice links by stable contract ID or document number; cancelled/deleted invoices do not lock a new lifecycle.</summary>
+    public Task<bool> HasActiveContractInvoiceAsync(long contractId, string contractNo, CancellationToken ct)
+        => db.CommercialInvoices.AnyAsync(invoice => (invoice.ContractId == contractId || invoice.ContractNo == contractNo)
+            && invoice.Status != "Cancelled" && invoice.Status != "Deleted", ct);
+
     public async Task<SalesContract?> FindContractForSaveAsync(SalesContract contract, CancellationToken ct)
     {
         SalesContract? existing;

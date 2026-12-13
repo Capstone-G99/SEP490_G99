@@ -10,6 +10,8 @@ public interface IInboundDocumentRepository
     Task<bool> SupplierCodeExistsAsync(string code, CancellationToken ct);
     void AddSupplier(Supplier supplier);
     Task<SalesContract?> FindContractForSaveAsync(SalesContract contract, CancellationToken ct);
+    /// <summary>Checks current non-cancelled invoice links before allowing a contract reimport to mutate agreement data.</summary>
+    Task<bool> HasActiveContractInvoiceAsync(long contractId, string contractNo, CancellationToken ct);
     void AddContract(SalesContract contract);
     Task<CommercialInvoice?> FindInvoiceForImportAsync(CommercialInvoice invoice, CancellationToken ct);
     void AddInvoice(CommercialInvoice invoice);

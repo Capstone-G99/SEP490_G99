@@ -1220,6 +1220,7 @@ export default function SupplierBatchManagement() {
 
   const handleAddExtraItem = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    e?.stopPropagation?.();
 
     const cat = extraItemForm.category || detectItemCategory({
       usedInstrument: extraItemForm.usedInstrument,

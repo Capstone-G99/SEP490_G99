@@ -18,15 +18,16 @@ public sealed class SaveSalesContractCommandValidator : AbstractValidator<SaveSa
 
 public sealed class SaveSalesContractCommandHandler(IInboundDocumentRepository store) : IRequestHandler<SaveSalesContractCommand, Result<SalesContractDto>>
 {
-    /// <summary>Save the inbound document and preserve its import lifecycle. A new document returns 201.</summary>
+    /// <summary>UC-56: saves a new agreement (201) or pre-invoice reimport (200); active invoice linkage rejects mutation with409 before any supplier/document change.</summary>
     public async Task<Result<SalesContractDto>> Handle(SaveSalesContractCommand request, CancellationToken ct)
     {
         var contract = request.Document.Adapt<SalesContract>();
 
-        // Tự động lưu nhà cung cấp vào hệ thống nếu chưa tồn tại
-        await EnsureSupplierExistsAsync(contract.SellerName, contract.SellerPhone, contract.SellerAddress, ct);
-
         var existing = await store.FindContractForSaveAsync(contract, ct);
+        if (existing != null && await store.HasActiveContractInvoiceAsync(existing.ContractId, existing.ContractNo, ct))
+            return Result<SalesContractDto>.Failure("Không thể ghi đè hợp đồng đã có Commercial Invoice đang hoạt động", 409);
+
+        await EnsureSupplierExistsAsync(contract.SellerName, contract.SellerPhone, contract.SellerAddress, ct);
 
         if (existing != null)
         {
