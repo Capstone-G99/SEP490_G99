@@ -10,18 +10,27 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/auth")]
-[AllowAnonymous]
+[Authorize]
 public sealed class AuthController : ControllerBase
 {
     private readonly IMediator _mediator;
     private readonly ICurrentUserService _currentUser;
     private readonly IUserRepository _users;
+    private readonly ISecurityActivityLog _securityActivity;
 
-    public AuthController(IMediator mediator, ICurrentUserService currentUser, IUserRepository users)
+    public AuthController(IMediator mediator, ICurrentUserService currentUser, IUserRepository users, ISecurityActivityLog securityActivity)
     {
         _mediator = mediator;
         _currentUser = currentUser;
         _users = users;
+        _securityActivity = securityActivity;
+    }
+
+    [HttpGet("activity")]
+    public async Task<IActionResult> GetActivity(CancellationToken cancellationToken)
+    {
+        if (_currentUser.UserId is not long userId) return Unauthorized();
+        return Ok(await _securityActivity.GetOwnAsync(userId, cancellationToken));
     }
 
     [HttpGet("me")]
@@ -55,6 +64,8 @@ public sealed class AuthController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new ChangeOwnPasswordCommand(dto), cancellationToken);
+        if (result.IsSuccess && _currentUser.UserId is long actorId)
+            await _securityActivity.RecordAsync(actorId, "PasswordChange.Success", cancellationToken);
         return result.IsSuccess
             ? Ok(new { message = "Đổi mật khẩu thành công" })
             : StatusCode(result.StatusCode, new { error = new { code = "PASSWORD_ERROR", message = result.Error } });
@@ -70,6 +81,10 @@ public sealed class AuthController : ControllerBase
         var result = await _mediator.Send(
             new LoginCommand(dto),
             cancellationToken);
+
+        var account = result.IsSuccess || string.IsNullOrWhiteSpace(dto.Email) ? null : await _users.GetByEmailAsync(dto.Email.Trim().ToLowerInvariant(), cancellationToken);
+        await _securityActivity.RecordAsync(result.IsSuccess ? result.Data!.User.Id : account?.UserId ?? 0,
+            result.IsSuccess ? "Login.Success" : "Login.Failure", cancellationToken);
 
         return result.IsSuccess
             ? Ok(result.Data)

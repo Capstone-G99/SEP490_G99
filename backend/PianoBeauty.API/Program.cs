@@ -144,6 +144,24 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var subject = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                if (!long.TryParse(subject, out var userId))
+                {
+                    context.Fail("Invalid session.");
+                    return;
+                }
+                var repository = context.HttpContext.RequestServices.GetRequiredService<PianoBeauty.Application.Common.Interfaces.IUserRepository>();
+                var user = await repository.GetByIdAsync(userId, context.HttpContext.RequestAborted);
+                if (user is null || !user.IsActive
+                    || context.Principal?.FindFirst("session_stamp")?.Value != SessionSecurityStamp.Create(user.PasswordHash, jwtSecret)
+                    || context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value != user.Role.RoleCode)
+                    context.Fail("Session is no longer valid. Please sign in again.");
+            }
+        };
     });
 
 builder.Services.AddAuthorization(options =>

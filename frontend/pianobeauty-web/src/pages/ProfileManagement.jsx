@@ -137,7 +137,7 @@ export default function ProfileManagement() {
             <div className="profile-hero">
               <div className="profile-avatar" aria-hidden="true">{initial}</div>
               <div>
-                <p className="profile-eyebrow">Hồ sơ cá nhân</p>
+                <p className="profile-eyebrow">Hồ sơ cá nhân</p><a href="/security-activity">Nhật ký bảo mật của tôi</a>
                 <h1 id="profile-title">{displayName}</h1>
                 <span className="profile-status">Đang hoạt động</span>
               </div>

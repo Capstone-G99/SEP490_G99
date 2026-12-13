@@ -41,6 +41,7 @@ public sealed class JwtTokenService : IJwtTokenService
             new Claim(JwtRegisteredClaimNames.Sub, user.UserId.ToString()),
             new Claim(JwtRegisteredClaimNames.UniqueName, user.Username),
             new Claim(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
+            new Claim("session_stamp", SessionSecurityStamp.Create(user.PasswordHash, _options.Secret)),
             new Claim(ClaimTypes.Role, user.Role.RoleCode),
             new Claim("role", user.Role.RoleCode)
         };

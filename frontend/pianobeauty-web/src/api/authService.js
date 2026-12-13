@@ -13,7 +13,7 @@ export const login = async (identifier, password, remember = false) => {
 
     const { accessToken, user } = response.data;
     if (!accessToken || !user) throw new Error('Phản hồi đăng nhập không hợp lệ.');
-    
+
     saveSession(accessToken, user, remember);
 
     // Return the user object so the auth context can set it
@@ -38,7 +38,7 @@ export const resetPasswordWithToken = async (token, newPassword) => {
 };
 
 export const getMyProfile = async () => {
-  const { data } = await axiosClient.get(`${API_ENDPOINTS.auth}/me`);
+  const { data } = await axiosClient.get(`${API_ENDPOINTS.auth}/me`, { deduplicate: false });
   return data;
 };
 

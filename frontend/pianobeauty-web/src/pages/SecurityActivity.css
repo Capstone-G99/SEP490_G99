@@ -1,0 +1,31 @@
+.security-activity-page {
+  min-height: calc(100vh - 64px);
+  padding: 28px;
+  background: #f6f7fb;
+}
+
+.security-activity-card {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.security-activity-card h1 { margin: 0 0 12px; }
+.security-activity-card p { margin-bottom: 16px; }
+.security-activity-table { margin-top: 24px; overflow-x: auto; }
+.security-activity-table table { width: 100%; border-collapse: collapse; }
+.security-activity-table th, .security-activity-table td {
+  padding: 12px 16px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid #e2e8f0;
+}
+.security-activity-table th { background: #f8fafc; }
+
+@media (max-width: 640px) {
+  .security-activity-page { padding: 16px; }
+  .security-activity-card { padding: 16px; }
+}

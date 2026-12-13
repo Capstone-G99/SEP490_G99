@@ -35,6 +35,7 @@ public static class DependencyInjection
         services.AddScoped<IPermissionRepository, PermissionRepository>();
         services.AddScoped<IPasswordHasher, BCryptPasswordHasher>();
         services.AddScoped<IJwtTokenService, JwtTokenService>();
+        services.AddScoped<ISecurityActivityLog, SecurityActivityLog>();
         services.AddScoped<IEmailService, SmtpEmailService>();
 
         // Repositories

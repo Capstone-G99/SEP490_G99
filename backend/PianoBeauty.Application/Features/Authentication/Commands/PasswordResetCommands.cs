@@ -39,7 +39,7 @@ public sealed class RequestPasswordResetCommandHandler : IRequestHandler<Request
         }
         if (await _requests.GetPendingByUserIdAsync(user.UserId, ct) is null)
             await _requests.AddAsync(NewRequest(user.UserId, now, PasswordResetRequestStatuses.Pending), ct);
-        return Result<PasswordResetRequestResponse>.Success(new("Yêu cầu đã được gửi và đang chờ Admin phê duyệt.", true));
+        return Result<PasswordResetRequestResponse>.Success(new(genericMessage, false));
     }
 
     private static PasswordResetRequest NewRequest(long userId, DateTime now, string status) =>
