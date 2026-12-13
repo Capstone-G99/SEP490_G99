@@ -12,6 +12,8 @@ Hai hàm `parsePdf(file)` hiện đọc lớp chữ bằng PDF.js, gộp các d�
 2. Hệ thống đánh giá **từng trang**. Trang có bảng và lớp chữ đọc được tiếp tục dùng bộ tách cột hiện tại. Trang có ảnh nhưng không đọc được bảng, trang chỉ đọc được tiêu đề bảng, hoặc trang có dấu hiệu mất dòng được đưa vào danh sách cần rà soát. Áp dụng cả với scan đã có lớp OCR ẩn. Sự hiện diện của số trang, tên nhà cung cấp hay một dòng hàng hợp lệ chưa đủ kết luận toàn bộ chứng từ đã đọc xong.
 3. Panel hiển thị tiến độ và số trang cụ thể, ví dụ **“Đã đọc trang 1 và 3. Trang 2 cần kiểm tra.”** Với trang chưa xác định, người dùng mở bản gốc, chọn **Nhận dạng trang**, **Nhập dòng thủ công** hoặc **Trang không có hàng**. Lựa chọn cuối dùng cho trang chữ ký, điều khoản hoặc trang trắng sau khi đã xem. Một trang có cả chữ và bảng ảnh cũng đi được qua luồng này.
 4. Sau OCR, bên trái hiển thị bảng **Thông tin trích xuất · Chọn ô để sửa**; bên phải hiển thị đúng file gốc. Từng dòng cho biết trang nguồn. Các ô đọc mờ, thiếu, mâu thuẫn hoặc khó phân biệt được đánh dấu **Cần kiểm tra**. Người dùng được sửa cả ô hệ thống đánh giá là khớp; Enter áp dụng, Esc hủy lần sửa. Đóng/mở PDF giữ bản nháp.
+Bảng trích xuất dùng chung dữ liệu của toàn bộ tài liệu, gồm cả trang có lớp chữ và trang OCR, theo thứ tự trang nguồn rồi thứ tự dòng. STT liên tục từ 1 và phân trang 10/20/50 dòng trên toàn bộ danh sách. Bộ chọn trang PDF phục vụ đối chiếu, nhận dạng lại và xác nhận trang. Khi đổi trang PDF, danh sách trong bảng vẫn giữ đầy đủ. Chọn sửa một dòng chuyển bản gốc tới trang nguồn của dòng đó. Thêm hoặc bỏ dòng cập nhật đúng trang nguồn, tổng chứng từ và vị trí phân trang của bảng chung.
+
 5. Người dùng thêm dòng bị bỏ sót trên đúng trang, bỏ dòng OCR đọc trùng và xác nhận đã rà soát trang. Khi sửa số lượng hoặc giá, tính lại tổng. Khi sửa Invoice, chạy lại đối chiếu với Contract đã chọn. Giá trị tham chiếu từ Contract chỉ dùng để so sánh. Ví dụ, OCR đọc serial `0O172` còn Contract ghi `00172`; hiển thị cả hai để người dùng kiểm tra ký tự trên PDF.
 6. **Lưu** gửi bản nháp đã rà soát qua luồng nghiệp vụ hiện hành. Lỗi lưu giữ bản nháp để thử lại. Hủy phiên hoặc thay file giải phóng tài nguyên của file cũ. Tải lại trang yêu cầu chọn lại file.
 
@@ -84,3 +86,21 @@ Trang thử nghiệm có hai chế độ: chọn một trang hoặc **Nhận d�
 | PDF hỏng | Thông báo lỗi cấp tài liệu và cho chọn file khác. |
 | PDF cần mật khẩu | Chờ người dùng nhập mật khẩu hoặc hủy. Phân tích trang sau khi mở thành công. |
 | Kiểm tra Network và storage trên ba đường nhập | Mở, sửa, nhận dạng và hủy không gửi nội dung file ra ngoài và không ghi chứng từ. Chỉ nút Lưu mới gửi dữ liệu nghiệp vụ; lỗi lưu cho thử lại theo luồng hiện hành. |
+
+
+## Sửa Invoice trực tiếp trong bảng đối chiếu
+
+Trong phiên import Invoice từ Contract, các ô Hãng, Model, Loại đàn, Serial, Số lượng và Đơn giá thuộc phần THÔNG TIN COMMERCIAL INVOICE cho phép chỉnh sửa bản nháp. Enter hoặc rời ô áp dụng giá trị hợp lệ, Escape hủy lần sửa. Số lượng phải là số nguyên dương, đơn giá là số từ 0 trở lên. Giá trị không hợp lệ có lỗi cạnh ô và chặn ghi nhận. Sau khi sửa, tính lại tổng chứng từ và đối chiếu bằng dữ liệu bản nháp mới. Ghi nhận sử dụng các giá trị đã sửa. Các ô này dùng cùng luồng trên bảng desktop và thẻ đối chiếu điện thoại.
+
+
+## Điều kiện OCR tự động
+
+Chỉ tự động OCR trang được xác định SCAN_NO_TEXT và chưa chạy OCR. Trang có text layer dùng kết quả trích xuất trực tiếp, kể cả khi thiếu trường hoặc được phân loại TEXT_LAYER_INCOMPLETE. Người dùng có thể chọn nhận dạng thủ công cho các trang này. Với tài liệu nhiều trang gồm cả chữ và scan, chỉ các trang không có text layer được đưa vào lượt OCR tự động.
+
+
+Bảng đối chiếu của bản nháp Invoice có nút Thêm dòng Invoice ở cuối và icon xóa trên từng dòng thuộc phía Invoice. Thêm dòng mở bộ lọc Tất cả và chuyển tới trang chứa dòng mới. Thêm/xóa tính lại tổng và đối chiếu, giữ trang nguồn và danh sách loại bỏ để nhận dạng lại không khôi phục dòng đã xóa. Dòng mới thiếu trường bắt buộc được chặn ghi nhận đến khi hoàn thiện.
+
+
+## Xác nhận nhắc nhở giao thiếu
+
+Thông báo giao thiếu từ đợt trước có nút Đã đọc, không nhắc lại trên toast và khung nhắc nhở. Cùng trường hợp chỉ phát toast một lần trong phiên màn hình. Khi xác nhận, ẩn cả toast và khung nhắc nhở của trường hợp đó, ghi nhớ theo tài khoản trong localStorage của trình duyệt. Trường hợp mới được phân biệt bằng nhà cung cấp, hợp đồng hoặc nguồn phát sinh và dữ liệu giao thiếu. Khi lưu tùy chọn thất bại, thông báo rõ lựa chọn chỉ có hiệu lực trong phiên hiện tại.

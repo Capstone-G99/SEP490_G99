@@ -111,8 +111,8 @@ export function importReviewIssue(draft) {
   if (!draft.items?.length) return "Cần ít nhất một dòng hàng để lưu chứng từ.";
   if (!draft.pdfReview) return "";
   const { pages, rows } = draft.pdfReview;
-  if (draft.pdfReview.manualHeader && (!draft.sellerName?.trim() || !draft.currency?.trim() ||
-    !(draft.contractDate || draft.invoiceDate))) return "Điền bên bán, ngày chứng từ và tiền tệ theo PDF gốc.";
+  if (!draft.sellerName?.trim() || !draft.currency?.trim() ||
+    !(draft.contractDate || draft.invoiceDate)) return "Điền bên bán, ngày chứng từ và tiền tệ theo PDF gốc.";
   const bad = draft.items.findIndex(it => !it.usedInstrument?.trim() ||
     !Number.isSafeInteger(Number(it.quantity)) || Number(it.quantity) < 1 ||
     it.price == null || String(it.price).trim() === "" || !Number.isFinite(Number(it.price)) || Number(it.price) < 0);
@@ -210,4 +210,18 @@ export function mergeImportOcrPage(draft, number, result) {
       !Object.values(e.meta.cells || {}).some(c => c.alternative || c.suggestions?.length)),
     reason: result.warning || "Đã nhận dạng. Đối chiếu với PDF gốc trước khi xác nhận."} : p);
   return {...draft, items, ...getImportItemTotals(items), pdfReview: {...review, nextId, pages, rows: ordered.map(e => e.meta)}};
+}
+
+
+export function hasScannedPdfContent(review) {
+  return Boolean(review && (review.manualHeader || review.headerOcr ||
+    review.pages?.some(page => page.classification === "SCAN_NO_TEXT" || page.ocrAttempted) ||
+    review.rows?.some(row => row.method === "ocr")));
+}
+
+
+export function getAutomaticOcrPages(draft) {
+  return (draft?.pdfReview?.pages || [])
+    .filter(page => page.classification === "SCAN_NO_TEXT" && !page.nonGoods && !page.ocrAttempted)
+    .map(page => page.number);
 }

@@ -3,7 +3,7 @@
 }
 .import-pdf-panel.is-open {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  grid-template-columns: minmax(0, var(--import-split, 50%)) 8px minmax(0, 1fr);
   flex: 1 1 auto;
   min-height: 0;
   height: 70dvh;
@@ -39,7 +39,7 @@
   border-radius: 10px;
 }
 .import-page-review legend {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: #334155;
   padding-inline: 6px;
@@ -106,10 +106,11 @@
   box-sizing: border-box;
 }
 .import-review-table {
-  min-width: 960px;
-  width: 100%;
+  min-width: 0;
+  table-layout: auto;
+  width: max-content;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 10px;
 }
 .import-review-table caption {
   text-align: left;
@@ -121,14 +122,15 @@
   padding: 6px;
   text-align: left;
   vertical-align: top;
+  overflow-wrap: anywhere;
 }
 .import-review-table th {
   background: #f1f5f9;
-  white-space: nowrap;
+  white-space: normal;
 }
 .import-review-table input, .import-review-table select {
   width: 100%;
-  min-width: 8ch;
+  min-width: 0;
   min-height: 32px;
   box-sizing: border-box;
   border: 1px solid #a5b4fc;
@@ -139,10 +141,20 @@
 .import-review-table small {
   display: block;
   color: #92400e;
-  min-width: 10ch;
+  min-width: 0;
   margin-top: 4px;
   overflow-wrap: anywhere;
 }
+
+.ocr-review-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+
+
+
 .ocr-action, .ocr-candidate, .ocr-cell-edit {
   box-sizing: border-box;
   font: inherit;
@@ -273,23 +285,6 @@
     width: 100%;
   }
 }
-@media (max-width: 1199px) {
-  .import-pdf-panel.is-open {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-    overflow-y: auto;
-    display: block;
-  }
-  .import-pdf-panel.is-open > :first-child {
-    overflow: visible;
-  }
-  .import-pdf-source {
-    height: 60dvh;
-    min-height: 280px;
-    border-inline-start: 0;
-    border-top: 1px solid #cbd5e1;
-  }
-}
 @media (pointer: coarse) {
   .ocr-action, .ocr-cell-edit, .ocr-candidate, .import-pdf-toggle, .import-page-review :is(input, select) {
     min-height: 44px;
@@ -332,3 +327,235 @@
 .pdf-password-actions button[type="submit"] { background: #4f46e5; color: white; }
 .pdf-password-actions button[type="submit"]:enabled:hover { background: #4338ca; }
 .pdf-password-dialog [role="alert"] { color: #b91c1c; }
+
+/* Size the summary from its pane, including when the PDF is alongside it. */
+.import-pdf-panel > :first-child { container: import-pane / inline-size; }
+.import-pdf-panel.is-open > :first-child { box-sizing: border-box; }
+@container import-pane (max-width: 900px) {
+  .import-pdf-panel .sc-import-preview-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    gap: 14px;
+  }
+  .import-pdf-panel .sc-import-preview-summary-grid .sc-preview-col {
+    display: flex;
+    grid-row: auto;
+    grid-column: auto;
+  }
+  .import-pdf-panel .sc-import-preview-summary-grid .sc-preview-col-buyer {
+    border-left: 0;
+    border-top: 1px dashed #cbd5e1;
+    padding: 12px 0 0;
+  }
+  .import-pdf-panel .sc-import-preview-summary-header > * { min-width: 0; max-width: 100%; }
+  .import-pdf-panel .sc-import-preview-summary { min-width: 0; overflow-wrap: anywhere; }
+}
+
+.import-pdf-panel.is-open > :first-child {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+.import-pdf-panel .sc-import-preview {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.import-pdf-panel.is-open .sc-import-preview-summary-grid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
+}
+.import-pdf-panel.is-open .sc-import-preview-summary-grid .sc-preview-col {
+  display: flex;
+  grid-row: auto;
+  grid-column: auto;
+}
+.import-pdf-panel.is-open .sc-import-preview-summary-grid .sc-preview-col-buyer {
+  border-left: 0;
+  border-top: 1px dashed #cbd5e1;
+  padding: 12px 0 0;
+}
+.import-pdf-panel .sc-import-preview-summary {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.import-pdf-panel.is-open .sc-preview-item {
+  flex-wrap: wrap;
+}
+.import-pdf-panel.is-open .sc-preview-item > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Keep horizontal scrolling inside the extracted-data table. */
+.ocr-table-scroll { min-width: 0; max-width: 100%; }
+.import-review-table :is(th, td, .ocr-cell-edit, .ocr-candidate) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.import-review-table :is(input, select) { min-width: 10ch; }
+.import-review-table small { white-space: normal; }
+.import-review-table .ocr-action-danger {
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px;
+}
+@media (pointer: coarse) {
+  .import-review-table .ocr-action-danger {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.import-pdf-panel.is-open { overflow: hidden; }
+.import-pdf-source { min-width: 0; min-height: 0; overflow: hidden; }
+.import-pdf-source iframe { width: 100%; border: 0; }
+.import-pdf-divider {
+  background: #e2e8f0;
+  cursor: col-resize;
+  touch-action: none;
+  border-inline: 2px solid white;
+}
+.import-pdf-divider:hover, .import-pdf-divider:focus-visible { background: #818cf8; }
+.import-pdf-divider:focus-visible { outline: 2px solid #4f46e5; outline-offset: -2px; }
+.import-pdf-mobile-viewer { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.import-pdf-page-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px; font-size: 11px; }
+.import-pdf-page-tools label { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.import-pdf-page-tools select { min-width: 0; min-height: 32px; max-width: 100%; }
+.import-pdf-canvas-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y pinch-zoom; padding: 8px; }
+.import-pdf-canvas-scroll canvas { display: block; }
+@media (max-width: 768px) {
+  .import-pdf-panel.is-open {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, var(--import-split, 50%)) 8px minmax(0, 1fr);
+    height: 70dvh;
+    flex: 1 1 auto;
+  }
+  .import-pdf-panel.is-open > :first-child { overflow-y: auto; min-height: 0; }
+  .import-pdf-divider { cursor: row-resize; border-inline: 0; border-block: 2px solid white; }
+  .import-pdf-source { height: auto; min-height: 0; }
+  .import-pdf-toolbar { gap: 4px; padding: 4px; }
+  .import-pdf-toolbar .ocr-action { padding: 5px 8px; min-height: 32px; font-size: 11px; }
+}
+
+.import-review-table { border-collapse: separate; border-spacing: 0; }
+.import-review-table :is(th, td) { text-align: center; vertical-align: middle; padding: 3px 5px; }
+.import-review-table :is(.ocr-cell-edit, input, select, .ocr-candidate) { text-align: center; font-size: 10px; }
+.import-review-table .ocr-cell-edit { width: auto; min-width: 0; padding: 3px; }
+.import-review-table :is(input, select) { width: 11ch; min-width: 0; }
+.import-review-table small { display: block; text-align: center; }
+.import-review-table .ocr-candidate { display: block; width: max-content; margin: 4px auto 0; font-size: 10px; padding: 3px 5px; }
+.import-review-table :is(th, td):nth-child(-n+3) { position: sticky; z-index: 2; background: #fff; }
+.import-review-table th:nth-child(-n+3) { background: #f1f5f9; z-index: 3; }
+.import-review-table :is(th, td):first-child { left: 0; }
+.import-review-table :is(th, td):nth-child(2) { left: var(--stt-width, 30px); }
+.import-review-table :is(th, td):nth-child(3) { left: var(--maker-offset, 90px); box-shadow: 2px 0 3px rgb(15 23 42 / 12%); }
+.import-pdf-mobile-viewer { overflow: hidden; }
+.import-pdf-canvas-scroll { min-height: 80px; -webkit-overflow-scrolling: touch; }
+@media (max-width: 768px) {
+  .import-pdf-panel.is-open { flex: 0 0 70dvh; }
+  .import-pdf-panel.is-open > .import-pdf-source { display: flex; overflow: hidden; align-self: stretch; }
+  .import-pdf-source > .import-pdf-toolbar { flex: 0 0 auto; }
+}
+
+.ocr-table-scroll { max-height: none; overflow-x: auto; scroll-padding-top: 64px; }
+.import-review-table caption { position: sticky; top: 0; height: 32px; box-sizing: border-box; padding: 8px 4px; line-height: 16px; z-index: 6; background: white; }
+.import-review-table thead th { position: sticky; top: 32px; z-index: 4; background: #f1f5f9; }
+.import-review-table thead th:nth-child(-n+3) { z-index: 5; }
+.ocr-row-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 0; font-size: 12px; }
+.ocr-row-pagination label { display: flex; align-items: center; gap: 6px; }
+.ocr-row-pagination select { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px; background: white; }
+.import-header-missing { color: #b91c1c; }
+.import-page-review .import-header-missing input { border: 1px solid #dc2626; background: #fff7f7; }
+.import-header-missing small { display: block; margin-top: 4px; }
+.import-header-missing input:focus-visible { outline: 2px solid #dc2626; outline-offset: 2px; }
+
+@media (min-width: 769px) {
+  .import-pdf-panel:not(.is-open) .import-review-table {
+    width: 100%;
+  }
+}
+
+/* Follow the pane's vertical scroll while the table keeps its own horizontal scroll. */
+.import-review-table caption,
+.import-review-table thead th {
+  transform: translateY(var(--review-heading-offset, 0px));
+}
+
+.pdf-password-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) 16px;
+  overflow-y: auto;
+  background: rgb(15 23 42 / 55%);
+  touch-action: pan-y;
+}
+.pdf-password-overlay .pdf-password-dialog {
+  display: block;
+  position: relative;
+  margin: 0;
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  background: white;
+  padding: 20px;
+}
+.pdf-password-overlay .pdf-password-dialog input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  font-size: 16px;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pdf-password-overlay .pdf-password-actions button { min-height: 44px; }
+
+.invoice-ocr-loading { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid #c7d2fe; border-radius: 10px; background: #eef2ff; color: #3730a3; margin-block: 12px; }
+.invoice-ocr-loading p { margin: 4px 0 0; font-size: 12px; }
+.invoice-ocr-spinner { flex-shrink: 0; animation: invoice-ocr-spin 1s linear infinite; }
+@keyframes invoice-ocr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .invoice-ocr-spinner { animation: none; } }
+
+.invoice-edit-cell { vertical-align: middle; border-right: 1px solid #e2e8f0; }
+.invoice-edit-value { display: inline-block; min-width: 0; max-width: 100%; }
+.invoice-edit-cell-maker { color: #1e293b; font-weight: 600; }
+.invoice-edit-cell-maker .invoice-edit-value[data-field="maker"] { margin-right: 0.3em; }
+.invoice-edit-cell-maker .invoice-edit-value[data-field="usedInstrument"] { display: block; font-size: 10.5px; font-weight: 400; color: #64748b; }
+.invoice-edit-cell-serialNo { font-family: monospace; font-weight: 600; }
+.invoice-edit-cell-quantity { text-align: center; font-weight: 600; }
+.invoice-edit-cell-price { text-align: right; color: #334155; border-right: 0; }
+.invoice-edit-value .ocr-cell-edit {
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+}
+.invoice-edit-value input { min-width: 0; width: 11ch; max-width: 100%; box-sizing: border-box; padding: 3px; border: 1px solid #6366f1; border-radius: 4px; font: inherit; text-align: inherit; }
+.invoice-edit-value input[aria-invalid="true"] { border-color: #dc2626; }
+.invoice-edit-value small { display: block; color: #b91c1c; font-family: inherit; font-weight: 400; }
+@media (max-width: 768px) {
+  .invoice-edit-value input { font-size: 16px; min-height: 44px; }
+  .invoice-edit-cell .ocr-cell-edit { min-height: 44px; }
+}
+
+.invoice-comparison-footer { display: flex; justify-content: flex-end; padding-block: 12px; }
+.invoice-edit-cell .invoice-remove-row { display: inline-flex; min-height: 30px; padding: 5px; margin-inline-start: 8px; vertical-align: middle; }
+@media (pointer: coarse) { .invoice-edit-cell .invoice-remove-row { min-height: 44px; min-width: 44px; } }

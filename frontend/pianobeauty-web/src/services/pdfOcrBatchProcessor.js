@@ -5,6 +5,7 @@ export function createPdfSession(file, { onPassword, autoOcr = true, confirmOnSa
   cancelled.catch(() => {});
   return {
     file, autoOcr, confirmOnSave,
+    get isClosed() { return closed; },
     async open(pdfjs) {
       if (!task) {
         const data = await file.arrayBuffer();
