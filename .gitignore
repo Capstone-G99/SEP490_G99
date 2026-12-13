@@ -80,3 +80,38 @@ CoverageReport/
 /tmp/socketio-smoke-bin/
 /tmp/socketio-smoke/
 /tmp/socketio-test-bin/
+
+# Generated test/evidence artifacts
+/outputs/
+**/outputs/
+/.codex-tmp/
+**/TestResults/
+**/test-results/
+**/playwright-report/
+
+# Generated browser authentication state (may contain session secrets)
+/frontend/pianobeauty-web/e2e/playwright/.auth/
+
+# Generated Excel/PDF exports are covered by the output directories above.
+# Keep source templates and intentional documents trackable elsewhere.
+
+# Local test plans, evidence specifications and reports
+/adrs/0004-fe9-fe10-session-and-report-access.md
+/docs/testing/
+/specs/bf01-playwright-coverage.csv
+/specs/bf01-playwright-system-test-spec.md
+/specs/fe9-fe10-coverage.csv
+/specs/fe9-fe10-legacy-map.csv
+/specs/fe9-fe10-playwright-test-spec.md
+/specs/integration-test-case-generation.md
+/specs/report-5.1-green-tests-and-statistics.md
+/specs/report-5.1-unit-test-sync.md
+/specs/report-5.4-full-pass-remediation-plan.md
+/specs/test-coverage-staging.md
+/tasks/backlog/bf01-playwright-round3-plan.md
+/tasks/backlog/fe1-fe2-remediation-retest.md
+/tasks/backlog/fe9-fe10-playwright-plan.md
+/tests/performance/
+
+# One-off local OCR reference helper
+/frontend/pianobeauty-web/scripts/ocr-reference-ep260919.js
