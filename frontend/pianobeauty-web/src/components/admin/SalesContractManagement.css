@@ -673,35 +673,29 @@
   justify-content: flex-end;
 }
 
-/* Desktop only: keep every contract action on one horizontal row. */
-@media (min-width: 1025px) {
-  .sc-table.sc-contract-overview-table {
-    min-width: 1450px;
-    table-layout: auto;
-  }
-  .sc-contract-overview-table th:nth-child(7),
-  .sc-contract-overview-table .sc-contract-cell-status {
-    width: 210px;
-    min-width: 210px;
-  }
-  .sc-contract-overview-table th:nth-child(8),
-  .sc-contract-overview-table .sc-contract-cell-actions {
-    width: 1%;
-    min-width: 330px;
-  }
-  .sc-contract-overview-table .sc-actions-cell {
-    flex-flow: row nowrap;
-    align-items: center;
-    justify-content: flex-end;
-    width: max-content;
-    min-width: max-content;
-    margin-left: auto;
-  }
-  .sc-contract-overview-table .sc-actions-cell > button {
-    flex: 0 0 auto;
-    max-width: none;
-    white-space: nowrap !important;
-  }
+/* Keep all overview columns within the available content width. */
+.sc-contract-overview-table .sc-actions-cell {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+.sc-contract-overview-table .sc-actions-cell > button {
+  flex: 0 1 auto;
+  min-height: 36px;
+}
+
+.sc-import-preview-category-tabs {
+  min-width: 0;
+}
+.sc-import-preview-category-tabs > button {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  justify-content: center;
 }
 
 .sc-btn-icon {
@@ -2304,9 +2298,10 @@
 
 /* Table Wrapper & Responsive Scrolling */
 .sc-rec-table-wrapper {
-  flex: 1;
-  min-height: 240px;
-  overflow: auto;
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-x: auto;
   border: 1px solid #cbd5e1;
   border-radius: 7px;
   background: #ffffff;
@@ -3008,3 +3003,7 @@
   .sc-import-modal-container .sc-shortage-grid-2col { grid-template-columns: minmax(0, 1fr) !important; }
   .sc-import-modal-container .sc-shortage-grid-2col > div { flex-wrap: wrap; height: auto !important; min-height: 40px; }
 }
+
+.sc-shortage-reminder-actions { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.sc-alert-content > .ocr-action { margin-top: 10px; max-width: 100%; }
+@media (max-width: 560px) { .sc-shortage-reminder-actions .ocr-action { width: 100%; } }

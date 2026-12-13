@@ -1,7 +1,11 @@
+import { shortageReminderKey, readAcknowledgedShortages, acknowledgeShortage } from "../../services/shortageReminder.js";
+import { getCurrentUser } from "../../api/authStorage.js";
+import { changeInvoiceDraftRow } from "../../services/invoiceDraftRows.js";
+import InvoiceReconciliationCells from "./InvoiceReconciliationCells.jsx";
 import { stripContainerTotal } from "../../services/containerDescription.js";
 import usePdfPassword from "./usePdfPassword.jsx";
 import { importReviewIssue, withoutPdfReview } from "../../services/pdfImportReview.js";
-import ImportPianoReview from "./ImportPianoReview.jsx";
+import ImportPianoReview, { focusImportReview } from "./ImportPianoReview.jsx";
 import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
 import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
 import Pagination, { PaginationSummary } from '../common/Pagination';
@@ -439,7 +443,7 @@ export const getStatusMeta = (status, reconciliation = null) => {
   };
 };
 
-function ReconciliationMobileCard({ row, index }) {
+function ReconciliationMobileCard({ row, index, invoiceEditing }) {
   const status = {
     MATCHED: ["matched", "Trùng khớp"],
     MISSING_INFO: ["info", "Thiếu thông tin Serial"],
@@ -464,7 +468,7 @@ function ReconciliationMobileCard({ row, index }) {
         return (
           <section key={side} className={`sc-rec-item-side ${side}`} aria-label={side === "contract" ? "Sales Contract" : "Commercial Invoice"}>
             <h5>{side === "contract" ? "Sales Contract" : "Commercial Invoice"}</h5>
-            {missing ? <p className="sc-rec-item-missing">{side === "contract" ? "Không có trong hợp đồng (hàng thừa trên Invoice)" : "Thiếu trong Invoice (bên bán chưa xuất hàng)"}</p> : (
+            {missing ? <p className="sc-rec-item-missing">{side === "contract" ? "Không có trong hợp đồng (hàng thừa trên Invoice)" : "Thiếu trong Invoice (bên bán chưa xuất hàng)"}</p> : side === "invoice" && invoiceEditing ? <InvoiceReconciliationCells {...invoiceEditing} row={row} mobile /> : (
               <dl>
                 <div className={row.status === "MISMATCH_MODEL" ? "difference" : ""}><dt>Sản phẩm</dt><dd>{model}{description && description !== model && <small>{description}</small>}</dd></div>
                 <div className={row.status === "MISMATCH_SERIAL" || row.status === "MISSING_INFO" ? "difference" : ""}><dt>Serial</dt><dd className="serial">{serial}</dd></div>
@@ -499,13 +503,27 @@ export default function SalesContractManagement({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const pdfPassword = usePdfPassword(location.key);
+  const pdfPassword = usePdfPassword(location.pathname);
   const [contracts, setContracts] = useState([]);
   const [invoicesList, setInvoicesList] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [message, setMessage] = useState({ type: "", text: "", title: "", id: null });
   const messageTimeoutRef = useRef(null);
+  const [acknowledgedShortages, setAcknowledgedShortages] = useState(readAcknowledgedShortages);
+  const shownShortageReminders = useRef(new Set());
+  useEffect(() => {
+    const synchronize = () => setAcknowledgedShortages(readAcknowledgedShortages());
+    window.addEventListener("storage", synchronize);
+    return () => window.removeEventListener("storage", synchronize);
+  }, []);
+  const reminderKeyFor = info => shortageReminderKey(info, getCurrentUser()?.userId || getCurrentUser()?.username);
+  const dismissShortageReminder = key => {
+    const saved = acknowledgeShortage(key);
+    setAcknowledgedShortages(previous => new Set([...previous, key]));
+    if (message.reminderKey === key) closeMessage();
+    if (!saved) notify("warning", "Đã ẩn nhắc nhở trong phiên này. Trình duyệt chưa lưu được lựa chọn cho lần sau.");
+  };
 
   const closeMessage = () => {
     if (messageTimeoutRef.current) {
@@ -542,8 +560,34 @@ export default function SalesContractManagement({
   const [invoiceModalContract, setInvoiceModalContract] = useState(null);
   const [invoiceModalPreview, setInvoiceModalPreview] = useState(null);
   const [invoiceSource, setInvoiceSource] = useState(null);
+  const [invoiceCellErrors, setInvoiceCellErrors] = useState(() => new Set());
+  useEffect(() => { setInvoiceCellErrors(new Set()); }, [invoiceSource]);
+  const reportInvoiceCellError = (id, invalid) => setInvoiceCellErrors(previous => {
+    if (previous.has(id) === invalid) return previous;
+    const next = new Set(previous);
+    if (invalid) next.add(id);
+    else next.delete(id);
+    return next;
+  });
+  const updateInvoiceDraft = next => {
+    const reconciliation = invoiceService.reconcile(next, invoiceModalContract);
+    setInvoiceModalPreview(next);
+    setInvoiceModalReconcile(reconciliation);
+    return reconciliation;
+  };
+  const addInvoiceRow = () => {
+    const next = changeInvoiceDraftRow(invoiceModalPreview);
+    const reconciliation = updateInvoiceDraft(next);
+    const position = reconciliation.rows.findIndex(row => row.invoiceItem?._origIdx === next.items.length - 1);
+    setInvoiceModalRecTab("all");
+    setInvoiceModalRecSearch("");
+    setInvoiceModalRecPage(Math.floor(Math.max(0, position) / invoiceRecPageSize) + 1);
+  };
+  const removeInvoiceRow = index => {
+    updateInvoiceDraft(changeInvoiceDraftRow(invoiceModalPreview, index));
+  };
   const invoiceImportVersion = useRef(0);
-  useEffect(() => () => { invoiceImportVersion.current++; }, [location.key]);
+  useEffect(() => () => { invoiceImportVersion.current++; }, [location.pathname]);
   const [invoiceModalReconcile, setInvoiceModalReconcile] = useState(null);
   const [invoiceModalLoading, setInvoiceModalLoading] = useState(false);
   const [invoiceModalRecTab, setInvoiceModalRecTab] = useState("all");
@@ -587,6 +631,7 @@ export default function SalesContractManagement({
   }, [invoiceModalReconcile, invoiceModalRecTab, invoiceModalRecSearch]);
 
   const totalInvoiceModalRecPages = Math.ceil((invoiceModalFilteredRows?.length || 0) / invoiceRecPageSize) || 1;
+  useEffect(() => { setInvoiceModalRecPage(current => Math.min(current, totalInvoiceModalRecPages)); }, [totalInvoiceModalRecPages]);
   const invoiceRecPageNumbers = Array.from({ length: totalInvoiceModalRecPages }, (_, i) => i + 1)
     .filter(page => !isMobileProductView || totalInvoiceModalRecPages <= 5 || page === 1 || page === totalInvoiceModalRecPages || Math.abs(page - invoiceModalRecPage) <= 1);
 
@@ -729,9 +774,16 @@ export default function SalesContractManagement({
     }
 
     setImportingContractId(contract.contractId);
-    const invoiceSession = pdfPassword.create(file, { autoOcr: false, confirmOnSave: false });
+    const invoiceSession = pdfPassword.create(file, { autoOcr: true, confirmOnSave: false });
     try {
-      const parsed = await invoiceService.parsePdf(file);
+      const parsed = await invoiceService.parsePdf(file, (page, count) => {
+        if (version !== invoiceImportVersion.current) return false;
+        setInvoiceModalContract(contract);
+        setInvoiceModalPreview(null);
+        setInvoiceSource(file);
+        setPdfProgress(`Đang đọc trang ${page}/${count}`);
+      }, invoiceSession);
+      if (version !== invoiceImportVersion.current) return;
 
       parsed.contractNo = contract.contractNo;
       parsed.contractId = contract.contractId;
@@ -796,6 +848,7 @@ export default function SalesContractManagement({
   useEffect(() => {
     if (!reconciliationContractNo) {
       if (!onOpenReconciliation) return;
+      pdfPassword.dispose();
       setInvoiceSource(null);
       setInvoiceModalContract(null);
       setInvoiceModalPreview(null);
@@ -814,6 +867,7 @@ export default function SalesContractManagement({
       String(contract.contractId) === String(reconciliationContractNo)
     );
     if (requestedContract && String(invoiceModalContract?.contractId) !== String(requestedContract.contractId)) {
+      pdfPassword.dispose();
       setInvoiceSource(null);
       setInvoiceModalContract(requestedContract);
       setInvoiceModalRecTab("all");
@@ -870,7 +924,14 @@ export default function SalesContractManagement({
     notify("success", "Đã nạp Invoice thử nghiệm có sai lệch (1 thiếu, 1 thừa, 1 nhầm Serial, 1 lệch giá, thiếu 10 ghế).");
   };
 
-  const handleSaveInvoiceFromModal = async () => {
+  const handleSaveInvoiceFromModal = async (event) => {
+    if (invoiceCellErrors.size) {
+      const input = document.querySelector('.invoice-edit-value input[aria-invalid="true"]');
+      input?.scrollIntoView({block: "center", inline: "center"});
+      input?.focus();
+      return;
+    }
+    if (importReviewIssue(invoiceModalPreview)) { focusImportReview(event); return; }
     if (!invoiceSource || !invoiceModalPreview || !invoiceModalContract) return;
     try {
       const saved = await invoiceImportSave.save(invoiceModalPreview, invoiceModalContract, invoiceModalReconcile?.summary);
@@ -1400,12 +1461,12 @@ export default function SalesContractManagement({
     };
   }, []);
 
-  const notify = (type, text, title = "") => {
+  const notify = (type, text, title = "", reminderKey = "") => {
     if (messageTimeoutRef.current) {
       clearTimeout(messageTimeoutRef.current);
     }
     const newId = Date.now();
-    setMessage({ type, text, title, id: newId });
+    setMessage({ type, text, title, id: newId, reminderKey });
     messageTimeoutRef.current = setTimeout(() => {
       setMessage({ type: "", text: "", title: "", id: null });
     }, 5500);
@@ -1742,7 +1803,12 @@ export default function SalesContractManagement({
     const session = pdfPassword.create(file);
     pdfSession.current = session;
     try {
-      const parsed = await salesContractService.parsePdf(file);
+      const parsed = await salesContractService.parsePdf(file, (page, count) => {
+        if (version !== contractImportVersion.current) return false;
+        setOriginalContractPdf(file);
+        setPdfProgress(`Đang đọc trang ${page}/${count}`);
+      }, session);
+      if (version !== contractImportVersion.current) return;
       setOriginalContractPdf(file);
 
       // Tự động đồng bộ số hợp đồng trích xuất từ tên file nếu nội dung thiếu hoặc chưa có
@@ -1779,14 +1845,17 @@ export default function SalesContractManagement({
       setImportPreview(parsed);
 
       const shortageAlert = getPreviousShortageForSupplier(parsed.sellerName);
-      if (shortageAlert) {
+      const reminderKey = reminderKeyFor(shortageAlert);
+      if (shortageAlert && !acknowledgedShortages.has(reminderKey) && !shownShortageReminders.current.has(reminderKey)) {
+        shownShortageReminders.current.add(reminderKey);
         const contractPart = shortageAlert.contractNo
           ? `số HĐ ${shortageAlert.contractNo} `
           : "";
         notify(
           "warning",
           `⚠️ LƯU Ý: Đợt trước, ${contractPart}NCC "${parsed.sellerName}" đã giao thiếu ${shortageAlert.totalMissingCount} sản phẩm (đang chờ giao bù)! Vui lòng kiểm tra chi tiết trên màn hình xem trước.`,
-          "Thông báo nhắc nhở"
+          "Thông báo nhắc nhở",
+          reminderKey
         );
       } else {
         notify("success", `Đã đọc thành công file: ${file.name} với ${parsed.items?.length || 0} sản phẩm.`);
@@ -1894,7 +1963,8 @@ export default function SalesContractManagement({
     }
   };
 
-  const handleSaveImportedContract = async () => {
+  const handleSaveImportedContract = async (event) => {
+    if (importReviewIssue(importPreview)) { focusImportReview(event); return; }
     if (!importPreview) return;
     const issue = importReviewIssue(importPreview);
     if (issue) return notify("error", issue);
@@ -2512,6 +2582,9 @@ export default function SalesContractManagement({
                 )}
               </div>
               <div className="sc-alert-body">{message.text}</div>
+              {message.reminderKey && <button type="button" className="ocr-action" onClick={() => dismissShortageReminder(message.reminderKey)}>
+                <Check size={16} aria-hidden="true" /> Đã đọc, không nhắc lại
+              </button>}
             </div>
 
             {/* Close Button */}
@@ -2941,7 +3014,7 @@ export default function SalesContractManagement({
               </button>
             </div>
 
-            <ImportPdfPanel file={originalContractPdf} bodyClassName="sc-modal-body">
+            <ImportPdfPanel session={pdfSession.current} file={originalContractPdf} bodyClassName="sc-modal-body">
               {originalContractPdf && !importPreview && <div><ImportPdfToggle /> {importLoading && pdfProgress}</div>}
               {importError && (
                 <div style={{
@@ -3169,8 +3242,13 @@ export default function SalesContractManagement({
                   </div>
 
                   {/* Thông báo nhắc nhở đợt trước NCC giao thiếu hàng */}
-                  {previousShortageInfo && (
+                  {previousShortageInfo && !acknowledgedShortages.has(reminderKeyFor(previousShortageInfo)) && (
                     <div className="sc-shortage-alert-card">
+                      <div className="sc-shortage-reminder-actions">
+                        <button type="button" className="ocr-action" onClick={() => dismissShortageReminder(reminderKeyFor(previousShortageInfo))}>
+                          <Check size={16} aria-hidden="true" /> Đã đọc, không nhắc lại
+                        </button>
+                      </div>
                       <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
                         <div
                           style={{
@@ -3846,7 +3924,7 @@ export default function SalesContractManagement({
                   type="button"
                   className="sbm-btn sc-btn-primary"
                   onClick={handleSaveImportedContract}
-                  disabled={invalidItem || Boolean(importReviewIssue(importPreview)) || (isDuplicateContractNo && existingContractHasInvoice)}
+                  disabled={invalidItem || (isDuplicateContractNo && existingContractHasInvoice)}
                   style={
                     isDuplicateContractNo && existingContractHasInvoice
                       ? { opacity: 0.5, cursor: "not-allowed", backgroundColor: "#94a3b8", borderColor: "#94a3b8" }
@@ -5061,7 +5139,7 @@ export default function SalesContractManagement({
               </button>
             </div>
 
-            <ImportPdfPanel file={invoiceSource} bodyClassName="sc-rec-modal-body">
+            <ImportPdfPanel session={pdfPassword.session.current} file={invoiceSource} bodyClassName="sc-rec-modal-body">
               {/* Contract Meta Strip */}
               <div className="sc-rec-contract-strip">
                 <ImportPdfToggle disabled={invalidItem} />
@@ -5096,13 +5174,15 @@ export default function SalesContractManagement({
                 </div>
               </div>
               {invoiceSource && !invoiceModalPreview && <p role="status">{pdfProgress}</p>}
+
+
+
               {invoiceSource && invoiceModalPreview && <ImportPianoReview session={pdfPassword.session.current} key={invoiceImportVersion.current} draft={invoiceModalPreview} reconciliation={invoiceModalReconcile}
                 onInvalid={setInvalidItem} disabled={invoiceImportSave.saving}
                 onChange={next => {
                   setInvoiceModalPreview(next);
                   setInvoiceModalReconcile(invoiceService.reconcile(next, invoiceModalContract));
                 }} />}
-
 
               {/* Instant Reconciliation View */}
               {invoiceModalPreview && invoiceModalReconcile ? (
@@ -5313,7 +5393,8 @@ export default function SalesContractManagement({
                       {paginatedInvoiceModalRows.length === 0 ? (
                         <p className="sc-rec-mobile-empty">{invoiceModalRecSearch ? `Không tìm thấy dòng đối chiếu nào khớp với "${invoiceModalRecSearch}"` : "Không có dòng đối chiếu nào trong danh mục này."}</p>
                       ) : paginatedInvoiceModalRows.map((row, index) => (
-                        <ReconciliationMobileCard key={row.key || index} row={row} index={(invoiceModalRecPage - 1) * invoiceRecPageSize + index + 1} />
+                        <ReconciliationMobileCard key={row.key || index} row={row} index={(invoiceModalRecPage - 1) * invoiceRecPageSize + index + 1}
+                          invoiceEditing={invoiceSource && invoiceModalPreview ? {draft: invoiceModalPreview, onChange: updateInvoiceDraft, onInvalid: reportInvoiceCellError, onRemove: removeInvoiceRow, rowActionsDisabled: invoiceCellErrors.size > 0, disabled: invoiceImportSave.saving || invalidItem} : null} />
                       ))}
                     </div>
                   ) : <div className="sc-rec-table-wrapper">
@@ -5563,6 +5644,11 @@ export default function SalesContractManagement({
                                 >
                                   — Thiếu trong Invoice (Bên bán chưa xuất hàng) —
                                 </td>
+                              ) : invoiceSource && invoiceModalPreview ? (
+                                <InvoiceReconciliationCells draft={invoiceModalPreview} row={r}
+                                  onChange={updateInvoiceDraft} onInvalid={reportInvoiceCellError}
+                                  onRemove={removeInvoiceRow} rowActionsDisabled={invoiceCellErrors.size > 0}
+                                  disabled={invoiceImportSave.saving || invalidItem} />
                               ) : (
                                 <>
                                   <td style={{ borderRight: "1px solid #e2e8f0" }}>
@@ -5646,6 +5732,13 @@ export default function SalesContractManagement({
                       )}
                       </tbody>
                     </table>
+                  </div>}
+
+                  {invoiceSource && invoiceModalPreview && <div className="invoice-comparison-footer">
+                    <button type="button" className="ocr-action" onClick={addInvoiceRow}
+                      disabled={invoiceImportSave.saving || invalidItem || invoiceCellErrors.size > 0}>
+                      <PlusCircle size={16} aria-hidden="true" /> Thêm dòng Invoice
+                    </button>
                   </div>}
 
                   {/* Pagination for Reconciliation Table */}
@@ -5768,7 +5861,7 @@ export default function SalesContractManagement({
                 </button>
 
                 {invoiceSource && invoiceModalPreview && <button type="button" className="sbm-btn sc-btn-primary"
-                  disabled={invalidItem || Boolean(importReviewIssue(invoiceModalPreview)) || invoiceImportSave.saving || Boolean(importingContractId)} onClick={handleSaveInvoiceFromModal}>
+                  disabled={invalidItem || invoiceImportSave.saving || Boolean(importingContractId)} onClick={handleSaveInvoiceFromModal}>
                   <Check size={16} /> Lưu Commercial Invoice
                 </button>}
                 {!invoiceSource && isActiveInvoice(invoiceModalPreview) && (invoiceModalContract.status === "PendingConfirmation_Discrepancy" ||
