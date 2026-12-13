@@ -12,6 +12,7 @@ public class UserDto
     public long RoleId { get; set; }
     public string RoleCode { get; set; } = string.Empty;
     public string RoleName { get; set; } = string.Empty;
+    public IReadOnlyList<string> Permissions { get; set; } = [];
     public bool IsActive { get; set; }
     public int FailedLoginAttempts { get; set; }
     public DateTime? LockedUntil { get; set; }
@@ -57,6 +58,7 @@ public static class UserMappings
             RoleId = user.RoleId,
             RoleCode = user.Role?.RoleCode ?? string.Empty,
             RoleName = user.Role?.RoleName ?? string.Empty,
+            Permissions = user.Role?.RolePermissions.Select(item => item.Permission.PermissionCode).OrderBy(code => code).ToList() ?? [],
             IsActive = user.IsActive,
             FailedLoginAttempts = user.FailedLoginAttempts,
             LockedUntil = user.LockedUntil,

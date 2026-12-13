@@ -1,3 +1,4 @@
+import { reportCsvCell } from '../../api/reportCsv';
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -134,7 +135,7 @@ export default function ReportManagement() {
   const navigate = useNavigate();
   const user = getCurrentUser();
   const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
-  const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+  const isOwner = (user?.permissions || []).includes('report.read');
 
   useEffect(() => {
     if (role && !isOwner) {
@@ -172,6 +173,7 @@ export default function ReportManagement() {
   const [inventorySummary, setInventorySummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
+  const [loadedQuery, setLoadedQuery] = useState('');
   const periodRef = useRef(null);
   const dateFromRef = useRef(null);
   const dateToRef = useRef(null);
@@ -265,9 +267,10 @@ export default function ReportManagement() {
     let active = true;
     if (!selectedDateRange.from || !selectedDateRange.to) return undefined;
     setSummaryLoading(true);
+    setLoadedQuery('');
     setSummaryError("");
     reportService.getInventorySummary(selectedDateRange.from, selectedDateRange.to, reportGrouping)
-      .then((result) => { if (active) setInventorySummary(result); })
+      .then((result) => { if (active) { setInventorySummary(result); setLoadedQuery(`${selectedDateRange.from}|${selectedDateRange.to}|${reportGrouping}`); } })
       .catch(() => { if (active) { setInventorySummary(null); setSummaryError("Không thể tải số lượng thực tế từ kho."); } })
       .finally(() => { if (active) setSummaryLoading(false); });
     return () => { active = false; };
@@ -287,16 +290,21 @@ export default function ReportManagement() {
     }
   };
 
+  const queryKey = `${selectedDateRange.from}|${selectedDateRange.to}|${reportGrouping}`;
+  const canExport = Boolean(inventorySummary && !summaryLoading && !summaryError && loadedQuery === queryKey);
   const exportReport = () => {
+    if (!canExport) return;
     const lines = [
       ["Báo cáo", reportLabel],
+      ["Phạm vi hoạt động", `${inventorySummary.activities.length}/${inventorySummary.activityTotal ?? inventorySummary.activities.length}; tối đa ${inventorySummary.activityLimit ?? 500} hoạt động mới nhất`],
+      ["Dữ liệu bị giới hạn", inventorySummary.activitiesTruncated ? "Có; không phải toàn bộ lịch sử" : "Không"],
       ["Phiếu nhập", inventorySummary?.operations?.inbound?.records ?? 0], ["Sản phẩm nhập", inventorySummary?.operations?.inbound?.quantity ?? 0],
       ["Đơn xuất", inventorySummary?.operations?.outbound?.records ?? 0], ["Sản phẩm xuất", inventorySummary?.operations?.outbound?.quantity ?? 0],
       ["Lệnh sửa chữa", inventorySummary?.operations?.repair?.total ?? 0], ["Nhiệm vụ kiểm kê", inventorySummary?.operations?.audit?.total ?? 0], [],
       ["Mã phiếu", "Loại", "Nội dung", "Thời gian", "Trạng thái"],
       ...filteredActivityRows.map((row) => [row.code, row.type, row.object, row.time, row.label]),
     ];
-    const csv = `\uFEFF${lines.map((line) => line.map((cell = "") => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n")}`;
+    const csv = `\uFEFF${lines.map((line) => line.map(reportCsvCell).join(",")).join("\n")}`;
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
@@ -349,7 +357,7 @@ export default function ReportManagement() {
               <div className="report-date-field"><label htmlFor="report-date-to">Đến ngày</label>{isMobile ? <MobileDatePicker id="report-date-to" label="Đến ngày" value={toIsoDate(dateTo)} min={toIsoDate(dateFrom) || undefined} max={isoLocalDate(new Date())}
                 onChange={value => setDateTo(fromIsoDate(value))} /> : <div id="report-date-to" className="report-date-input report-date-picker" role="button" tabIndex={0} onClick={() => openDatePicker(dateToRef)} onKeyDown={(event) => handleDatePickerKey(event, dateToRef)}><CalendarDays size={16} /><strong>{dateTo || "dd/MM/yyyy"}</strong><input ref={dateToRef} className="report-native-date" aria-label="Chọn đến ngày" type="date" value={toIsoDate(dateTo)} min={toIsoDate(dateFrom)} max={isoLocalDate(new Date())} onChange={(event) => setDateTo(fromIsoDate(event.target.value))} /></div>}</div>
             </div>}
-            <button className="report-export export-file-button export-file-green" onClick={exportReport}><Download size={17} />Xuất báo cáo</button>
+            <button className="report-export export-file-button export-file-green" onClick={exportReport} disabled={!canExport}><Download size={17} />Xuất báo cáo</button>
           </div>
         </header>
 
@@ -361,6 +369,7 @@ export default function ReportManagement() {
           </article>)}
         </section>
         {summaryError && <p className="report-summary-error" role="alert">{summaryError}</p>}
+        {inventorySummary?.activitiesTruncated && <p role="status">Báo cáo và CSV chỉ gồm {inventorySummary.activities.length}/{inventorySummary.activityTotal} hoạt động mới nhất (giới hạn {inventorySummary.activityLimit}), không phải toàn bộ lịch sử. Các chỉ số tổng hợp vẫn tính toàn kỳ.</p>}
 
         <section className="report-main-grid">
           <article className="report-panel report-flow-panel">
@@ -381,7 +390,7 @@ export default function ReportManagement() {
           </article>
 
           <article className="report-panel report-stock-panel">
-            <div className="report-panel-head"><div><h2>Cơ cấu tồn kho</h2><p>Theo nhóm sản phẩm</p></div><button aria-label="Làm mới"><RefreshCw size={16} /></button></div>
+            <div className="report-panel-head"><div><h2>Cơ cấu tồn kho</h2><p>Số lượng đàn và linh kiện. Chưa gồm phụ kiện và giá trị tiền.</p></div><button aria-label="Làm mới"><RefreshCw size={16} /></button></div>
             <div className="report-donut-wrap"><div className="report-donut" style={{ background: stockGradient }}><div><strong>{summaryLoading ? "…" : inventorySummary?.stockTotal ?? 0}</strong><span>Sản phẩm</span></div></div>
               <div className="report-stock-legend">{stockGroups.map((item) => <div key={item.name}><span><i style={{ background: item.color }} />{item.name}</span><strong>{item.count} ({item.value.toFixed(1)}%)</strong></div>)}</div>
             </div>

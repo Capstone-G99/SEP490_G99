@@ -4,6 +4,8 @@ using PianoBeauty.Application.Features.Receiving.Commands;
 using PianoBeauty.Application.Features.Receiving.DTOs;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PianoBeauty.API.Authorization;
+using PianoBeauty.Application.Common.Security;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -22,12 +24,14 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpGet]
+    [PermissionAuthorize(PermissionCodes.InvoiceRead)]
     public async Task<IActionResult> GetAll([FromQuery] string? contractNo = null)
     {
         return Ok(await _sender.Send(new ListInboundInvoicesQuery(string.IsNullOrWhiteSpace(contractNo) ? null : contractNo, true)));
     }
 
     [HttpGet("exchange-rate")]
+    [PermissionAuthorize(PermissionCodes.InvoiceRead)]
     public async Task<IActionResult> GetLiveExchangeRate([FromQuery] string baseCur = "JPY", [FromQuery] string targetCur = "VND", [FromQuery] string? date = null)
     {
         try
@@ -70,6 +74,7 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpGet("{id}")]
+    [PermissionAuthorize(PermissionCodes.InvoiceRead)]
     public async Task<IActionResult> GetById(string id)
     {
         var invoice = await _sender.Send(new GetInboundInvoiceQuery(id));
@@ -77,12 +82,14 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpGet("by-contract/{contractNo}")]
+    [PermissionAuthorize(PermissionCodes.InvoiceRead)]
     public async Task<IActionResult> GetByContract(string contractNo)
     {
         return Ok(await _sender.Send(new ListInboundInvoicesQuery(contractNo, false)));
     }
 
     [HttpPost]
+    [PermissionAuthorize(PermissionCodes.InvoiceManage)]
     public async Task<IActionResult> Save([FromBody] CommercialInvoiceDto invoice, CancellationToken ct = default)
     {
         var result = await _sender.Send(new SaveCommercialInvoiceCommand(invoice), ct);
@@ -94,6 +101,7 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPost("{id}/original-file")]
+    [PermissionAuthorize(PermissionCodes.InvoiceManage)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(50 * 1024 * 1024)]
     public async Task<IActionResult> UploadOriginalFile(string id, IFormFile file, CancellationToken ct)
@@ -112,6 +120,7 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpGet("{id}/original-file")]
+    [PermissionAuthorize(PermissionCodes.InvoiceRead)]
     public async Task<IActionResult> DownloadOriginalFile(string id)
     {
         var invoice = await _sender.Send(new GetInboundInvoiceQuery(id));
@@ -157,6 +166,7 @@ public class InvoicesController : ControllerBase
 
 
     [HttpPut("{id}")]
+    [PermissionAuthorize(PermissionCodes.InvoiceManage)]
     public async Task<IActionResult> UpdateInvoice(string id, [FromBody] UpdateInvoiceDto dto)
     {
         var result = await _sender.Send(new UpdateCommercialInvoiceCommand(id, dto));
@@ -171,6 +181,7 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPut("{id}/payment-note")]
+    [PermissionAuthorize(PermissionCodes.InvoiceManage)]
     public async Task<IActionResult> UpdatePaymentNote(string id, [FromBody] UpdatePaymentNoteDto dto)
     {
         var invoice = await _sender.Send(new UpdateInvoicePaymentNoteCommand(id, dto.PaymentNoteJson));
@@ -185,6 +196,7 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPut("{id}/status")]
+    [PermissionAuthorize(PermissionCodes.InvoiceManage)]
     public async Task<IActionResult> UpdateStatus(string id, [FromBody] UpdateInvoiceStatusDto dto, CancellationToken ct = default)
     {
         var result = await _sender.Send(new UpdateInvoiceStatusCommand(id, dto.Status, dto.ContractStatus), ct);
@@ -194,6 +206,7 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [PermissionAuthorize(PermissionCodes.InvoiceManage)]
     public async Task<IActionResult> Delete(string id)
     {
         return await _sender.Send(new DeleteCommercialInvoiceCommand(id)) ? NoContent() : InvoiceNotFound();

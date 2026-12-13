@@ -57,6 +57,7 @@ import modal from "../../services/modalService";
 import MobileSelect from "../common/MobileSelect.jsx";
 import InvoiceCompensationBadge from "./InvoiceCompensationBadge.jsx";
 import InvoiceOverviewAmount from "./InvoiceOverviewAmount.jsx";
+import { canManageInvoices } from '../../api/invoicePermissions';
 import { findInvoiceReceivingRecord, getInvoiceReceivingStatus } from "../../services/invoiceReceivingLifecycle.js";
 import "./SalesContractManagement.css";
 import "./InvoiceManagement.css";
@@ -1196,14 +1197,14 @@ export function InvoiceManagement({
             Quản lý Commercial Invoice
           </h3>
         </div>
-        <button type="button" className="sbm-btn sc-btn-primary" disabled={!eligibleContracts.length}
+        {canManageInvoices() && <button type="button" className="sbm-btn sc-btn-primary" disabled={!eligibleContracts.length}
           onClick={() => {
             resetImportPreview();
             setTargetContract(eligibleContracts.find((c) => c.contractId === targetContract?.contractId) || eligibleContracts[0]);
             setIsImportModalOpen(true);
           }}>
           <Upload size={16} /> Import Commercial Invoice
-        </button>
+        </button>}
       </div>
 
       {/* Toolbar & Filters */}
@@ -1403,7 +1404,7 @@ export function InvoiceManagement({
                                 </button>
 
                                 {/* GIAI ĐOẠN 1: Chờ xác nhận -> Nút Xác nhận và nút Đối chiếu (nếu có hợp đồng) */}
-                                {effectiveStatus === "PendingConfirmation" && (
+                                {canManageInvoices() && effectiveStatus === "PendingConfirmation" && (
                                   <>
                                     <button
                                       type="button"
@@ -1447,7 +1448,7 @@ export function InvoiceManagement({
                                 )}
 
                                 {/* GIAI ĐOẠN 2: Chờ giao hàng -> Nút Đơn sắp đến cảng */}
-                                {effectiveStatus === "WaitingDelivery" && (
+                                {canManageInvoices() && effectiveStatus === "WaitingDelivery" && (
                                   <button
                                     type="button"
                                     className="sbm-btn sbm-btn-sm"
@@ -1470,7 +1471,7 @@ export function InvoiceManagement({
                                 )}
 
                                 {/* GIAI ĐOẠN 2.5: Đơn sắp đến cảng -> Nút Đơn đã đến cảng + Giả lập mốc 3 ngày / 1 ngày */}
-                                {effectiveStatus === "ApproachingPort" && (
+                                {canManageInvoices() && effectiveStatus === "ApproachingPort" && (
                                   <div className="inv-port-arrival-actions" style={{ display: "inline-flex", flexDirection: "column", gap: "4px", alignItems: "flex-start" }}>
                                     <button
                                       type="button"
@@ -1531,7 +1532,7 @@ export function InvoiceManagement({
                                 )}
 
                                 {/* GIAI ĐOẠN 3: Đã đến cảng -> Nút Xác nhận hàng đã đến kho */}
-                                {effectiveStatus === "ArrivedAtPort" && (
+                                {canManageInvoices() && effectiveStatus === "ArrivedAtPort" && (
                                   <button
                                     type="button"
                                     className="sbm-btn sbm-btn-sm"
@@ -1554,7 +1555,7 @@ export function InvoiceManagement({
                                 )}
 
                                 {/* GIAI ĐOẠN 4: Container đã đến kho -> Button Tạo Phiếu Nhập Kho */}
-                                {effectiveStatus === "ContainerAtWarehouse" && !hasReceivingRecord(inv) && (
+                                {canManageInvoices() && effectiveStatus === "ContainerAtWarehouse" && !hasReceivingRecord(inv) && (
                                   <button
                                     type="button"
                                     className="sbm-btn sbm-btn-sm"
@@ -1578,7 +1579,7 @@ export function InvoiceManagement({
                                 )}
 
                                 {/* GIAI ĐOẠN 5: Chờ nhập kho -> Button Xem Phiếu Nhập Kho */}
-                                {hasReceivingRecord(inv) && effectiveStatus !== "Completed" && (
+                                {canManageInvoices() && hasReceivingRecord(inv) && effectiveStatus !== "Completed" && (
                                   <button
                                     type="button"
                                     className="sbm-btn sbm-btn-sm"
@@ -1630,7 +1631,7 @@ export function InvoiceManagement({
                                 <Ban size={13} /> Đã hủy
                               </span>
                             ) : (() => {
-                              const isCancelDisabled = [
+                              const isCancelDisabled = !canManageInvoices() || [
                                 "ContainerAtWarehouse",
                                 "AwaitingReceiving",
                                 "WaitingReceiving",
@@ -2990,6 +2991,7 @@ export function InvoiceManagement({
                   className="sbm-btn sc-btn-primary sbm-btn-sm"
                   style={{ background: "#16a34a", borderColor: "#16a34a" }}
                   onClick={handleSavePaymentNote}
+                  disabled={!canManageInvoices()}
                 >
                   <Save size={13} /> Lưu Ghi Chú
                 </button>

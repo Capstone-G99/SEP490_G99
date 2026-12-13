@@ -107,6 +107,7 @@ const userManagementChildren = [
 ];
 
 const ownerReportItem = {
+  requiredPermission: 'report.read',
   label: "Báo cáo",
   path: "/report",
   icon: ChartNoAxesColumn,
@@ -908,7 +909,16 @@ function Sidebar() {
     );
     return children.length ? [{ ...item, children }] : [];
   });
-  const menuItems = filterMenuByPermissions(menuByRole[role] || []);
+  const dynamicItems = [
+    { ...ownerWarehouseManagementItem, requiredPermission: 'inventory.read' },
+    { label: 'Quản lý người dùng', path: '/personnel-management', icon: Users, requiredPermission: 'user.manage' },
+    { label: 'Vai trò và phân quyền', path: '/role-permissions', icon: ShieldCheck, requiredPermission: 'role.manage' },
+    { label: 'Quyền trong nhóm', path: '/permission-groups', icon: ShieldCheck, requiredPermission: 'permission.manage' },
+    { ...ownerReportItem, requiredPermission: 'report.read' },
+  ];
+  const roleItems = menuByRole[role] || [];
+  const supplemental = dynamicItems.filter(item => !roleItems.some(existing => existing.path === item.path || existing.children?.some(child => child.path === item.path)));
+  const menuItems = filterMenuByPermissions([...roleItems, ...supplemental]);
 
   const handleLogout = () => {
     logout();

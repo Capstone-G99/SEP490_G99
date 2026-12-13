@@ -35,7 +35,7 @@ export default function PermissionManagement() {
   const [collapsedGroups, setCollapsedGroups] = useState(new Set());
 
   useEffect(() => {
-    if (currentRole && currentRole !== 'ADMIN') navigate('/admin-dashboard', { replace: true });
+    if (currentRole && !(getCurrentUser()?.permissions || []).includes('role.manage')) navigate('/admin-dashboard', { replace: true });
   }, [currentRole, navigate]);
 
   const loadData = async (preferredRoleId) => {
@@ -56,7 +56,7 @@ export default function PermissionManagement() {
     }
   };
 
-  useEffect(() => { if (currentRole === 'ADMIN') void loadData(); }, [currentRole]);
+  useEffect(() => { if ((getCurrentUser()?.permissions || []).includes('role.manage')) void loadData(); }, [currentRole]);
 
   const selectedRole = roles.find(item => item.roleId === selectedRoleId) || null;
   useEffect(() => {

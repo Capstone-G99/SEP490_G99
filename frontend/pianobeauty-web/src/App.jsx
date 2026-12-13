@@ -1,4 +1,8 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, Link, useLocation, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from 'react';
+import { getMyProfile, getAccessToken } from './api/authService';
+import { saveSession } from './api/authStorage';
+import SecurityActivity from './pages/SecurityActivity';
 import Login from "./pages/login/login";
 import ErrorBoundary from "./components/ErrorBoundary";
 import PersonnelManagement from "./pages/admin/PersonnelManagement";
@@ -27,6 +31,7 @@ import ProfileManagement from "./pages/ProfileManagement";
 import PasswordResetRequests from "./pages/admin/PasswordResetRequests";
 import GlobalModal from "./components/common/GlobalModal";
 import { hasSession, getCurrentUser } from "./api/authService";
+import { canReadInvoices, canManageInvoices } from "./api/invoicePermissions";
 
 import InventoryTaskAssignment from "./pages/manager/InventoryTaskAssignment";
 import InventoryTaskStaff from "./pages/staff/InventoryTaskStaff";
@@ -42,7 +47,37 @@ import PermissionManagement from "./pages/admin/PermissionManagement";
 import PermissionGroupManagement from "./pages/admin/PermissionGroupManagement";
 
 function RequireAuth() {
-  return hasSession() ? <Outlet /> : <Navigate to="/login" replace />;
+  const { pathname } = useLocation();
+  const [session, setSession] = useState({ path: '', user: null });
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (!hasSession()) return;
+      getMyProfile().then(profile => {
+        if (!active) return;
+        const user = { ...getCurrentUser(), ...profile, role: profile.roleCode, permissions: profile.permissions || [] };
+        saveSession(getAccessToken(), user);
+        setSession({ path: pathname, user });
+      }).catch(() => { if (active) setSession({ path: pathname, user: null }); });
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.removeEventListener('focus', refresh); };
+  }, [pathname]);
+  if (!hasSession()) return <Navigate to="/login" replace />;
+  if (session.path !== pathname) return <main>Đang kiểm tra quyền truy cập…</main>;
+  if (!session.user) return <Navigate to="/login" replace />;
+  const permissions = new Set(session.user.permissions);
+  const required = pathname === '/personnel-management' ? 'user.manage'
+    : pathname === '/role-permissions' ? 'role.manage'
+    : pathname === '/permission-groups' ? 'permission.manage'
+    : pathname === '/report' ? 'report.read'
+    : pathname === '/warehouse-management/instruments' ? 'inventory.read' : null;
+  const deniedAccounting = pathname === '/accounting' && !['BUSINESS_OWNER', 'OWNER', 'ACCOUNTANT'].includes(session.user.role);
+  if ((required && !permissions.has(required)) || deniedAccounting) {
+    return <main style={{ padding: 32 }}><h1>Không có quyền truy cập</h1><p>Tài khoản không được phép mở trang này.</p><Link to="/profile-management">Hồ sơ của tôi</Link></main>;
+  }
+  return <Outlet />;
 }
 
 function AfterSalesEntry({ mode }) {
@@ -84,6 +119,25 @@ function SupplierBatchLegacyRedirect() {
   return <Navigate to={`/supplier-batch-management${query ? `?${query}` : "?tab=contracts"}`} replace />;
 }
 
+function ProcurementEntry() {
+  const [params] = useSearchParams();
+  const user = getCurrentUser();
+  const permissions = new Set(user?.permissions || []);
+  const tab = params.get('tab') || 'contracts';
+  const allowed = tab === 'invoices' ? canReadInvoices()
+    : tab === 'invoice-receiving' ? canManageInvoices()
+    : ['receiving', 'placement-tasks'].includes(tab) ? permissions.has('inventory.read')
+    : permissions.has('sales-contract.read');
+  if (!allowed) {
+    const role = String(user?.role || user?.roleCode || '').toUpperCase();
+    const target = role === 'REPAIR_TECHNICIAN' ? '/staff/repair-tasks'
+      : role === 'SALE_STAFF' ? '/outbound-orders'
+      : ['WAREHOUSE_STAFF', 'STAFF'].includes(role) ? '/staff/inventory-stocktake' : '/profile-management';
+    return <Navigate to={target} replace />;
+  }
+  return <SupplierBatchManagement />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -109,7 +163,7 @@ export default function App() {
           <Route path="/warehouse-management/locations" element={<WarehouseLocation />} />
           <Route path="/accessories" element={<Navigate to="/warehouse-management/accessories" replace />} />
           <Route path="/master-data" element={<MasterData />} />
-          <Route path="/supplier-batch-management" element={<SupplierBatchManagement />} />
+          <Route path="/supplier-batch-management" element={<ProcurementEntry />} />
           <Route path="/admin/supplier-batches" element={<SupplierBatchLegacyRedirect />} />
           <Route path="/supplier-management" element={<SupplierManagement />} />
           <Route path="/suppliers" element={<SupplierManagement />} />
@@ -143,6 +197,7 @@ export default function App() {
           <Route path="/staff/transfer-tasks" element={<WarehouseTransferTasks />} />
           <Route path="/dashboard" element={<InventoryTaskStaff />} />
           <Route path="/profile-management" element={<ProfileManagement />} />
+          <Route path="/security-activity" element={<SecurityActivity />} />
         </Route>
         <Route path="/" element={<Navigate to="/login" replace />} />
       </Routes>

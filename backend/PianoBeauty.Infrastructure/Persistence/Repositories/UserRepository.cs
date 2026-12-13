@@ -31,6 +31,8 @@ public sealed class UserRepository : IUserRepository
     {
         return await _context.Users
             .Include(user => user.Role)
+                .ThenInclude(role => role.RolePermissions)
+                .ThenInclude(rolePermission => rolePermission.Permission)
             .SingleOrDefaultAsync(user => user.UserId == userId, cancellationToken);
     }
 

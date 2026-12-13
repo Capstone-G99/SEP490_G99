@@ -104,7 +104,7 @@ export default function PersonnelPage() {
   const navigate = useNavigate();
   const user = getCurrentUser();
   const currentUserRole = (user?.role || user?.roleCode || '').trim().toUpperCase();
-  const isAdmin = currentUserRole === 'ADMIN';
+  const isAdmin = (user?.permissions || []).includes('user.manage');
 
   useEffect(() => {
     if (currentUserRole && !isAdmin) {

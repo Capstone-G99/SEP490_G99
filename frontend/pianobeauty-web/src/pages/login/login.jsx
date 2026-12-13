@@ -16,7 +16,7 @@ import "./login.css";
 
 const REMEMBERED_EMAIL_KEY = "pb_remembered_login_email";
 
-const homePathForRole = (role) => {
+const homePathForRole = (role, permissions = []) => {
   switch (String(role || "").trim().toUpperCase()) {
     case "ACCOUNTANT": return "/accounting";
     case "ADMIN": return "/personnel-management";
@@ -29,7 +29,13 @@ const homePathForRole = (role) => {
     case "REPAIR_TECHNICIAN": return "/staff/repair-tasks";
     case "SALE_STAFF":
     case "SALE": return "/outbound-orders?tab=handovers";
-    default: return null;
+    default:
+      if (permissions.includes('inventory.read')) return '/warehouse-management/instruments';
+      if (permissions.includes('report.read')) return '/report';
+      if (permissions.includes('user.manage')) return '/personnel-management';
+      if (permissions.includes('role.manage')) return '/role-permissions';
+      if (permissions.includes('permission.manage')) return '/permission-groups';
+      return '/profile-management';
   }
 };
 
@@ -51,7 +57,7 @@ export default function Login() {
 
   useEffect(() => {
     if (!hasSession()) return;
-    const path = homePathForRole(getCurrentUser()?.role);
+    const path = homePathForRole(getCurrentUser()?.role, getCurrentUser()?.permissions);
     if (path) navigate(path, { replace: true });
   }, [navigate]);
 
@@ -81,7 +87,7 @@ export default function Login() {
       else localStorage.removeItem(REMEMBERED_EMAIL_KEY);
       localStorage.removeItem("sidebar-collapsed");
 
-      const path = homePathForRole(user.role);
+      const path = homePathForRole(user.role, user.permissions);
       if (path) navigate(path, { replace: true });
       else {
         setError("Vai trò tài khoản không hợp lệ.");

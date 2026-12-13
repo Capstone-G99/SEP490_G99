@@ -4,12 +4,15 @@ using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Services;
 using PianoBeauty.Infrastructure.Persistence;
 using System.Text.Json.Nodes;
+using PianoBeauty.Application.Common.Security;
+using PianoBeauty.API.Authorization;
 
 namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/reports")]
 [Authorize]
+[PermissionAuthorize(PermissionCodes.ReportRead)]
 public sealed class ReportsController : ControllerBase
 {
     private readonly PianoBeautyDbContext _db;
@@ -162,6 +165,8 @@ public sealed class ReportsController : ControllerBase
             .Concat(repairActivities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status }))
             .Concat(auditData.activities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status }))
             .OrderByDescending(item => item.occurredAt)
+            .ThenBy(item => item.type)
+            .ThenBy(item => item.code)
             .Take(500)
             .ToList();
 
@@ -180,6 +185,9 @@ public sealed class ReportsController : ControllerBase
                 audit = new { auditData.total, auditData.completed, auditData.pendingReview, auditData.overdue }
             },
             activities,
+            activityTotal = receivingActivities.Count + outboundActivities.Count + repairActivities.Count + auditData.activities.Count(),
+            activityLimit = 500,
+            activitiesTruncated = receivingActivities.Count + outboundActivities.Count + repairActivities.Count + auditData.activities.Count() > activities.Count,
             flow,
             stockTotal,
             stockComposition

@@ -49,7 +49,10 @@ public static class DevelopmentDataSeeder
         new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions"),
         new(PermissionCodes.SparePartNoteManage, "Manage spare-part notes", "Create, update and delete Spare Part notes"),
         new(PermissionCodes.SalesContractRead, "Xem hợp đồng mua bán", "Xem danh sách và chi tiết Sales Contract"),
-        new(PermissionCodes.SalesContractManage, "Quản lý hợp đồng mua bán", "Tạo, cập nhật và xóa Sales Contract")
+        new(PermissionCodes.SalesContractManage, "Quản lý hợp đồng mua bán", "Tạo, cập nhật và xóa Sales Contract"),
+        new(PermissionCodes.InvoiceRead, "Read invoices", "View commercial invoices and exchange rates"),
+        new(PermissionCodes.InvoiceManage, "Manage invoices", "Import, update and cancel commercial invoices"),
+        new(PermissionCodes.ReportRead, "Read reports", "View report metrics and export loaded report data")
     ];
 
     private static readonly IReadOnlyDictionary<string, string[]> RolePermissionMatrix =
@@ -72,10 +75,13 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.PermissionManage,
                 PermissionCodes.SparePartNoteManage,
                 PermissionCodes.SalesContractRead,
-                PermissionCodes.SalesContractManage
+                PermissionCodes.SalesContractManage,
+                PermissionCodes.InvoiceRead,
+                PermissionCodes.InvoiceManage
             ],
             ["BUSINESS_OWNER"] =
             [
+                PermissionCodes.ReportRead,
                 PermissionCodes.MasterDataRead,
                 PermissionCodes.MasterDataWrite,
                 PermissionCodes.InventoryRead,
@@ -91,7 +97,9 @@ public static class DevelopmentDataSeeder
                 PermissionCodes.RoleManage,
                 PermissionCodes.PermissionManage,
                 PermissionCodes.SalesContractRead,
-                PermissionCodes.SalesContractManage
+                PermissionCodes.SalesContractManage,
+                PermissionCodes.InvoiceRead,
+                PermissionCodes.InvoiceManage
             ],
             ["SALE_STAFF"] = [PermissionCodes.MasterDataRead, PermissionCodes.InventoryRead],
             ["WAREHOUSE_STAFF"] =

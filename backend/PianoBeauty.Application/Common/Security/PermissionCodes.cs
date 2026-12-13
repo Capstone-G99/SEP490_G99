@@ -20,6 +20,9 @@ public static class PermissionCodes
     public const string SparePartNoteManage = "spare-part-note.manage";
     public const string SalesContractRead = "sales-contract.read";
     public const string SalesContractManage = "sales-contract.manage";
+    public const string InvoiceRead = "invoice.read";
+    public const string InvoiceManage = "invoice.manage";
+    public const string ReportRead = "report.read";
 
     public static readonly IReadOnlyCollection<string> All =
     [
@@ -38,6 +41,9 @@ public static class PermissionCodes
         PermissionManage,
         SparePartNoteManage,
         SalesContractRead,
-        SalesContractManage
+        SalesContractManage,
+        InvoiceRead,
+        InvoiceManage,
+        ReportRead
     ];
 }
