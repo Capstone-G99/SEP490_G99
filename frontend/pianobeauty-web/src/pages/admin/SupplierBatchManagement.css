@@ -699,40 +699,6 @@
   width: 100%;
 }
 
-/* Keep the receiving overview inside the available page width. Detail tables
-   retain their own scroll containers for genuinely wide technical data. */
-.sbm-receiving-list-panel .sbm-table-wrapper {
-  min-width: 0;
-  overflow-x: hidden;
-}
-
-.sbm-receiving-list-panel .sbm-table {
-  width: 100%;
-  min-width: 0;
-  table-layout: fixed;
-}
-
-.sbm-receiving-list-panel .sbm-table th,
-.sbm-receiving-list-panel .sbm-table td {
-  min-width: 0;
-  padding-inline: 10px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.sbm-receiving-list-panel .sbm-table th:nth-child(1) { width: 5%; }
-.sbm-receiving-list-panel .sbm-table th:nth-child(2) { width: 18%; }
-.sbm-receiving-list-panel .sbm-table th:nth-child(3) { width: 20%; }
-.sbm-receiving-list-panel .sbm-table th:nth-child(4) { width: 12%; }
-.sbm-receiving-list-panel .sbm-table th:nth-child(5) { width: 17%; }
-.sbm-receiving-list-panel .sbm-table th:nth-child(6) { width: 10%; }
-.sbm-receiving-list-panel .sbm-table th:nth-child(7) { width: 18%; }
-
-.sbm-receiving-list-panel .sbm-table-actions {
-  flex-wrap: wrap;
-  white-space: normal;
-}
-
 .sbm-table {
   width: 100%;
   text-align: left;

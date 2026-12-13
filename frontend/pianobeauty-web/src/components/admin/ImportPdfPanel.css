@@ -559,3 +559,28 @@
 .invoice-comparison-footer { display: flex; justify-content: flex-end; padding-block: 12px; }
 .invoice-edit-cell .invoice-remove-row { display: inline-flex; min-height: 30px; padding: 5px; margin-inline-start: 8px; vertical-align: middle; }
 @media (pointer: coarse) { .invoice-edit-cell .invoice-remove-row { min-height: 44px; min-width: 44px; } }
+
+.document-comparison-table { min-width: 1280px; font-size: 11px; }
+.document-comparison-table th { background: #f8fafc; color: #475569; }
+.document-comparison-table :is(th, td) { padding: 7px 8px; line-height: 1.5; white-space: nowrap; border-bottom: 1px solid #e2e8f0; }
+.document-comparison-table .document-field-condition,
+.document-comparison-table .document-field-year,
+.document-comparison-table .document-field-origin,
+.document-comparison-table .document-field-quantity { text-align: center; }
+.document-comparison-table .document-field-usedInstrument { font-weight: 400; }
+.document-comparison-table .document-field-maker { color: #1e293b; font-weight: 700; }
+.document-comparison-table .document-field-modelNo { color: #2563eb; font-weight: 700; }
+.document-comparison-table .document-field-serialNo { color: #1e293b; font-family: monospace; font-weight: 700; }
+.document-comparison-table .document-field-price { text-align: right; font-weight: 600; }
+.document-condition { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid #d8b4fe; font-size: 10px; font-weight: 500; color: #9333ea; background: #f3e8ff; }
+.document-condition.is-new { color: #15803d; background: #dcfce7; border-color: #86efac; }
+.document-missing-item { color: #b91c1c; background: #fee2e2; text-align: center; font-style: italic; }
+.invoice-edit-value select { min-height: 32px; max-width: 100%; border: 1px solid #6366f1; border-radius: 4px; font: inherit; }
+.import-review-table td[data-label="Hãng"] { font-weight: 700; }
+.import-review-table td[data-label="Model"] { color: #2563eb; font-weight: 700; }
+.import-review-table td[data-label="Serial"] { font-family: monospace; font-weight: 700; }
+
+.document-comparison-table tbody td:nth-child(10) { border-right: 2px solid #cbd5e1; }
+.document-comparison-table thead tr:first-child th { height: 44px; box-sizing: border-box; }
+.document-comparison-table thead tr:nth-child(2) th { top: 44px; }
+.document-comparison-table thead tr:nth-child(2) th:nth-child(9) { border-right: 2px solid #cbd5e1; }

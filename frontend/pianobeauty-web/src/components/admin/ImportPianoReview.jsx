@@ -1,3 +1,4 @@
+import { ReconciliationValue } from "./ReconciliationItemCells.jsx";
 import usePdfPassword from "./usePdfPassword.jsx";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, Loader2, Plus, RotateCw, ScanText, Square, Trash2 } from "lucide-react";
@@ -218,11 +219,6 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
       <div><strong>Đang nhận dạng Commercial Invoice</strong><p>{message || "Đang chuẩn bị OCR…"}</p></div>
     </div>}
     {message && !(running && "invoiceDate" in draft) && <p className="ocr-status" role="status">{message}</p>}
-    {review && !needsReview && review.pages.length > 1 && <label className="ocr-page-select">
-      Trang PDF đối chiếu / nhận dạng <select value={page.number} onChange={e => setSelectedPage(Number(e.target.value))}>
-        {review.pages.map(p => <option key={p.number} value={p.number}>Trang {p.number}</option>)}
-      </select>
-    </label>}
     {needsReview && <fieldset className="import-page-review" disabled={disabled || Boolean(parsed?.error)}>
       <legend>Rà soát PDF theo trang</legend>
       {(review.manualHeader || review.headerOcr || !draft.sellerName?.trim() || !draft.currency?.trim() || !(draft.contractDate || draft.invoiceDate)) && <div className="import-review-header-fields">
@@ -238,11 +234,6 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
           </label>)}
         {review.headerOcr && <small className="ocr-header-note" title={review.headerOcr.text}>Đã nhận dạng thông tin từ ảnh trang 1. Đối chiếu ngày, bên bán, bên mua và tiền tệ trước khi lưu.</small>}
       </div>}
-      <label className="ocr-page-select">Trang PDF đối chiếu / nhận dạng <select value={page.number} onChange={e => setSelectedPage(Number(e.target.value))}>
-        {review.pages.map(p => <option key={p.number} value={p.number}>Trang {p.number} · {({
-          pending: "Cần kiểm tra", reviewed: "Đã xác nhận", empty: "Không có hàng", read: "Đã đọc",
-        })[p.status]}</option>)}
-      </select></label>
       {page.status === "pending" && <span className="ocr-page-reason">{page.reason || "Kiểm tra lại các dòng đã thay đổi."}</span>}
       <div className="ocr-page-actions">
       {file && <button type="button" className="ocr-action" aria-label={`Nhận dạng trang ${page.number}`} onClick={() => recognize([page.number])}>
@@ -274,7 +265,7 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
       <caption>Thông tin trích xuất toàn bộ tài liệu · Chọn ô để sửa</caption>
       <thead><tr><th>STT</th>{reviewFields.map(([key, label]) =>
         <th key={key}>{label}{key === "price" && draft.currency ? ` (${draft.currency})` : ""}</th>)}
-        {reconciliation && <th>Đối chiếu</th>}{review && <th>Thao tác</th>}</tr></thead>
+        {reconciliation && <th>Đối chiếu</th>}{pdfOpen && review && <th>Thao tác</th>}</tr></thead>
       <tbody>{visibleItems.map(item => {
         const index = indexes.get(item);
         const meta = review?.rows[index];
@@ -304,11 +295,11 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
             </> : <button type="button" className="ocr-cell-edit" data-cell={`${index}-${field}`} aria-label={`Sửa ${label}, dòng ${index + 1}`}
               disabled={disabled || Boolean(parsed?.error)}
               onClick={() => { if (meta?.page) setSelectedPage(meta.page); returnFocus.current = `${index}-${field}`; setEdit({ index, field, text: String(value) }); }}>
-              {field === "condition" && value ? (value === "New" ? "Đàn mới" : "Đàn cũ") : String(value) || "—"}
+              <ReconciliationValue field={field} value={value} currency={draft.currency} />
             </button>}
-              {review?.pages.find(p => p.number === meta?.page)?.status === "pending" && (meta?.reviewFields?.includes(field) || meta?.cells?.[field]?.alternative) &&
+              {pdfOpen && review?.pages.find(p => p.number === meta?.page)?.status === "pending" && (meta?.reviewFields?.includes(field) || meta?.cells?.[field]?.alternative) &&
                 <small title={`OCR: ${meta.cells?.[field]?.text || "—"}`}>Cần kiểm tra</small>}
-              {meta?.cells?.[field]?.alternative?.text && <small>
+              {pdfOpen && meta?.cells?.[field]?.alternative?.text && <small>
                 Cách đọc khác: <button type="button" className="ocr-candidate" aria-label={`Chọn ${meta.cells[field].alternative.text} cho ${label}, dòng ${index + 1}`} disabled={disabled || Boolean(parsed?.error)}
                   onClick={() => {
                     returnFocus.current = `${index}-${field}`;
@@ -319,7 +310,7 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
                   {meta.cells[field].alternative.text}
                 </button>
               </small>}
-              {meta?.cells?.[field]?.suggestions?.map(candidate => <small key={candidate}>
+              {pdfOpen && meta?.cells?.[field]?.suggestions?.map(candidate => <small key={candidate}>
                 Model theo hãng: <button type="button" className="ocr-candidate" aria-label={`Chọn model ${candidate}, dòng ${index + 1}`} disabled={disabled || Boolean(parsed?.error)}
                   onClick={() => { if (meta?.page) setSelectedPage(meta.page); returnFocus.current = `${index}-${field}`; setEdit({index, field, text: candidate}); }}>{candidate}</button>
               </small>)}
@@ -329,7 +320,7 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
             </td>;
           })}
           {reconciliation && <td data-label="Đối chiếu">{rowsByIndex.get(index)?.statusLabel || "—"}</td>}
-          {review && <td data-label="Thao tác"><button type="button" className="ocr-action ocr-action-danger" disabled={disabled || Boolean(parsed?.error)} aria-label={`Bỏ dòng ${index + 1}`} title={`Bỏ dòng ${index + 1}`}
+          {pdfOpen && review && <td data-label="Thao tác"><button type="button" className="ocr-action ocr-action-danger" disabled={disabled || Boolean(parsed?.error)} aria-label={`Bỏ dòng ${index + 1}`} title={`Bỏ dòng ${index + 1}`}
             onClick={() => {
               flushSync(() => onChange(changeImportRow(draft, meta.page, index)));
               const buttons = root.current?.querySelectorAll(".ocr-action-danger");
@@ -347,7 +338,7 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
       <span>Trang {currentRowPage}/{rowPageCount}</span>
       <button type="button" className="ocr-action" disabled={running || currentRowPage === rowPageCount || Boolean(parsed?.error)} onClick={() => setRowPage(currentRowPage + 1)}>Sau</button>
     </nav>
-    {review && <div className="ocr-review-footer">
+    {pdfOpen && review && <div className="ocr-review-footer">
       <button type="button" className="ocr-action" data-add-row disabled={disabled || running || Boolean(parsed?.error)}
         aria-label={`Thêm dòng vào trang ${page.number}`}
         onClick={() => {

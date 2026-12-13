@@ -204,7 +204,8 @@
 .sc-table-responsive {
   width: 100%;
   min-width: 0;
-  overflow-x: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .sc-contract-cards-panel {
@@ -682,10 +683,7 @@
 }
 .sc-contract-overview-table .sc-actions-cell > button {
   flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
   min-height: 36px;
-  white-space: normal !important;
 }
 
 .sc-import-preview-category-tabs {
@@ -3009,3 +3007,7 @@
 .sc-shortage-reminder-actions { display: flex; justify-content: flex-end; margin-bottom: 10px; }
 .sc-alert-content > .ocr-action { margin-top: 10px; max-width: 100%; }
 @media (max-width: 560px) { .sc-shortage-reminder-actions .ocr-action { width: 100%; } }
+
+.sc-import-preview-table-shell .sc-import-preview-table-scroll { max-height: none; overflow-x: auto; }
+.sc-preview-page-size { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.sc-preview-page-size select { padding: 6px; border: 1px solid #cbd5e1; border-radius: 6px; background: white; }

@@ -1,3 +1,4 @@
+import { reconciliationFields, ReconciliationValue } from "./ReconciliationItemCells.jsx";
 import { useEffect, useRef, useState } from "react";
 import { editImportItem, parseItemEdit, pianoFields } from "../../services/importItemDraft.js";
 import "./ImportPdfPanel.css";
@@ -23,11 +24,13 @@ function EditableValue({ value, field, id, onCommit, onInvalid, disabled, curren
     if (result.value !== value) onCommit(field, result.value);
   }
 
-  const display = field === "price" && value != null && String(value).trim() !== ""
-    ? `${currency === "USD" ? "$" : currency === "JPY" ? "¥" : currency || ""}${Number(value).toLocaleString()}`
-    : String(value ?? "") || "—";
   return <div className="invoice-edit-value" data-field={field}>
-    {editing ? <input autoFocus value={text} aria-label={pianoFields[field]}
+    {editing && field === "condition" ? <select autoFocus value={text} aria-label={pianoFields[field]}
+      disabled={disabled} onChange={event => setText(event.target.value)} onBlur={finish}
+      onKeyDown={event => {
+        if (event.key === "Enter") { event.preventDefault(); finish(); }
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finished.current = true; setEditing(false); onInvalid(id, false); }
+      }}><option value="Used">Đàn cũ</option><option value="New">Đàn mới</option></select> : editing ? <input autoFocus value={text} aria-label={pianoFields[field]}
       aria-invalid={Boolean(error)} aria-describedby={error ? id : undefined}
       disabled={disabled} inputMode={["quantity", "price"].includes(field) ? "decimal" : "text"}
       onChange={event => setText(event.target.value)} onBlur={finish}
@@ -43,8 +46,8 @@ function EditableValue({ value, field, id, onCommit, onInvalid, disabled, curren
         }
       }} /> : <button type="button" className="ocr-cell-edit" disabled={disabled}
         aria-label={`Sửa ${pianoFields[field]}`}
-        onClick={() => { finished.current = false; setText(String(value ?? "")); setEditing(true); }}>
-        {display}
+        onClick={() => { finished.current = false; setText(String(value ?? (field === "condition" ? "Used" : ""))); setEditing(true); }}>
+        <ReconciliationValue field={field} value={value} currency={currency} />
       </button>}
     {error && <small id={id} role="alert">{error}</small>}
   </div>;
@@ -55,8 +58,9 @@ export default function InvoiceReconciliationCells({ draft, row, onChange, onInv
   const item = draft.items[index];
   if (!item) return null;
   const Container = mobile ? "div" : "td";
-  const groups = [["maker", "modelNo", "usedInstrument"], ["serialNo"], ["quantity"], ["price"]];
-  return <>{groups.map(fields => <Container className={`invoice-edit-cell invoice-edit-cell-${fields[0]}`} key={fields[0]}>
+  const groups = mobile ? [["maker", "modelNo", "usedInstrument"], ["serialNo"], ["quantity"], ["price"]]
+    : reconciliationFields.map(field => [field]);
+  return <>{groups.map(fields => <Container className={`invoice-edit-cell invoice-edit-cell-${fields[0]} document-field-${fields[0]}`} key={fields[0]}>
     {fields.map(field => <EditableValue key={field} field={field} value={item[field]} currency={draft.currency}
       id={`invoice-cell-${index}-${field}`} onInvalid={onInvalid} disabled={disabled}
       onCommit={(name, value) => onChange(editImportItem(draft, index, name, value))} />)}

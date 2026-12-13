@@ -104,3 +104,9 @@ Bảng đối chiếu của bản nháp Invoice có nút Thêm dòng Invoice ở
 ## Xác nhận nhắc nhở giao thiếu
 
 Thông báo giao thiếu từ đợt trước có nút Đã đọc, không nhắc lại trên toast và khung nhắc nhở. Cùng trường hợp chỉ phát toast một lần trong phiên màn hình. Khi xác nhận, ẩn cả toast và khung nhắc nhở của trường hợp đó, ghi nhớ theo tài khoản trong localStorage của trình duyệt. Trường hợp mới được phân biệt bằng nhà cung cấp, hợp đồng hoặc nguồn phát sinh và dữ liệu giao thiếu. Khi lưu tùy chọn thất bại, thông báo rõ lựa chọn chỉ có hiệu lực trong phiên hiện tại.
+
+
+Sau khi import Contract, giữ mẫu bảng xem trước hiện có và hiển thị danh sách đọc được của toàn bộ tài liệu, gồm đàn và phụ kiện, phân trang 10/20/50 dòng. Khi PDF gốc đang đóng, danh sách ở chế độ xem và ẩn bộ chọn trang PDF đối chiếu / nhận dạng. Mở PDF gốc chuyển bảng sang chế độ sửa và cung cấp điều khiển theo trang để đối chiếu, nhận dạng thủ công.
+
+
+Bảng đối chiếu tại Contract và màn hình Invoice dùng cùng mẫu hiển thị sản phẩm của bảng xem trước Contract. Hai phía có các cột Tình trạng, Loại đàn, Hãng, Model, Serial, Năm, Xuất xứ, Số lượng và Đơn giá. Dùng badge tình trạng, Model màu xanh, Serial đậm và giá căn phải có phân tách hàng nghìn. Phía Invoice trong phiên import có thể bấm giá trị để sửa, giữ thao tác thêm/xóa dòng và tính lại đối chiếu.

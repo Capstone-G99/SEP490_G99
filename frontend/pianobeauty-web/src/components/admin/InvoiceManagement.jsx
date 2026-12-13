@@ -1,3 +1,4 @@
+import ReconciliationItemCells, { ReconciliationColumnHeaders, reconciliationFields } from "./ReconciliationItemCells.jsx";
 import { stripContainerTotal } from "../../services/containerDescription.js";
 import usePdfPassword from "./usePdfPassword.jsx";
 import { importReviewIssue } from "../../services/pdfImportReview.js";
@@ -1912,7 +1913,7 @@ export function InvoiceManagement({
 
               {/* Reconciliation Comparison Table with 2 Information Columns (A <-> A) */}
               <div style={{ overflowX: "auto", border: "1px solid #cbd5e1", borderRadius: "10px", background: "#ffffff" }}>
-                <table className="inv-table" style={{ fontSize: "12px", borderCollapse: "separate", borderSpacing: 0, width: "100%" }}>
+                <table className="inv-table document-comparison-table" style={{ fontSize: "12px", borderCollapse: "separate", borderSpacing: 0, width: "100%" }}>
                   <thead>
                     <tr style={{ background: "#f8fafc" }}>
                       <th
@@ -1928,7 +1929,7 @@ export function InvoiceManagement({
                         STT
                       </th>
                       <th
-                        colSpan={4}
+                        colSpan={reconciliationFields.length}
                         style={{
                           textAlign: "center",
                           background: "#eef2ff",
@@ -1957,7 +1958,7 @@ export function InvoiceManagement({
                         ⟷
                       </th>
                       <th
-                        colSpan={4}
+                        colSpan={reconciliationFields.length}
                         style={{
                           textAlign: "center",
                           background: "#f0fdf4",
@@ -1972,39 +1973,14 @@ export function InvoiceManagement({
                       </th>
                     </tr>
                     <tr style={{ background: "#f8fafc" }}>
-                      {/* Symmetrical Columns for Contract (A) */}
-                      <th style={{ minWidth: "150px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        Model &amp; Chủng Loại
-                      </th>
-                      <th style={{ minWidth: "105px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        Số Serial
-                      </th>
-                      <th style={{ width: "45px", textAlign: "center", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        SL
-                      </th>
-                      <th style={{ width: "95px", textAlign: "right", borderRight: "2px solid #cbd5e1", borderBottom: "1px solid #cbd5e1" }}>
-                        Đơn Giá
-                      </th>
-
-                      {/* Symmetrical Columns for Invoice (A) */}
-                      <th style={{ minWidth: "150px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        Model &amp; Chủng Loại
-                      </th>
-                      <th style={{ minWidth: "105px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        Số Serial
-                      </th>
-                      <th style={{ width: "45px", textAlign: "center", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        SL
-                      </th>
-                      <th style={{ width: "95px", textAlign: "right", borderBottom: "1px solid #cbd5e1" }}>
-                        Đơn Giá
-                      </th>
-                    </tr>
+                      <ReconciliationColumnHeaders currency={reconcileData.invoice.currency} />
+                          <ReconciliationColumnHeaders currency={reconcileData.invoice.currency} />
+                        </tr>
                   </thead>
                   <tbody>
                     {paginatedRecRows.length === 0 ? (
                       <tr>
-                        <td colSpan={10} style={{ textAlign: "center", padding: "30px", color: "#64748b" }}>
+                        <td colSpan={reconciliationFields.length * 2 + 2} style={{ textAlign: "center", padding: "30px", color: "#64748b" }}>
                           Không có hạng mục nào thuộc tab này.
                         </td>
                       </tr>
@@ -2057,62 +2033,11 @@ export function InvoiceManagement({
                               {rowIdx}
                             </td>
 
-                            {/* CONTRACT COLUMNS (A) */}
-                            {isExcess && !r.contractItem ? (
-                              <td
-                                colSpan={4}
-                                style={{
-                                  textAlign: "center",
-                                  color: "#991b1b",
-                                  fontStyle: "italic",
-                                  fontWeight: 600,
-                                  background: "#fee2e2",
-                                  borderRight: "2px solid #cbd5e1",
-                                }}
-                              >
+                            {isExcess && !r.contractItem ? <td colSpan={reconciliationFields.length} className="document-missing-item">
                                 — Không có trong Hợp đồng (Hàng thừa trên Invoice) —
-                              </td>
-                            ) : (
-                              <>
-                                <td style={{ borderRight: "1px solid #e2e8f0" }}>
-                                  <div style={{ fontWeight: 600, color: "#1e293b" }}>
-                                    {[r.contractItem?.maker, r.contractItem?.modelNo].filter(Boolean).join(" ")
-                                      || [r.maker, r.modelNo].filter(Boolean).join(" ")
-                                      || r.contractItem?.usedInstrument
-                                      || r.type
-                                      || "—"}
-                                  </div>
-                                  {(() => {
-                                    const main = [r.contractItem?.maker, r.contractItem?.modelNo].filter(Boolean).join(" ")
-                                      || [r.maker, r.modelNo].filter(Boolean).join(" ");
-                                    const sub = r.contractItem?.type || r.contractItem?.usedInstrument || r.type;
-                                    if (!main || !sub || sub === main) return null;
-                                    return (
-                                      <small style={{ color: "#64748b", fontSize: "10.5px" }}>
-                                        {sub}
-                                      </small>
-                                    );
-                                  })()}
-                                </td>
-                                <td style={{ borderRight: "1px solid #e2e8f0", fontFamily: "monospace", fontWeight: 600 }}>
-                                  {isMissingInfo && !r.contractSerial && !r.contractItem?.serialNo ? (
-                                    <span style={{ color: "#0369a1", background: "#e0f2fe", padding: "2px 6px", borderRadius: "4px", fontSize: "11px", fontWeight: 600 }}>
-                                      Chưa có Serial
-                                    </span>
-                                  ) : (
-                                    r.contractSerial || r.contractItem?.serialNo || r.serialNo || "—"
-                                  )}
-                                </td>
-                                <td style={{ textAlign: "center", fontWeight: 600, borderRight: "1px solid #e2e8f0" }}>
-                                  {r.contractQty !== undefined ? r.contractQty : (r.contractItem?.quantity || 1)}
-                                </td>
-                                <td style={{ textAlign: "right", color: "#334155", borderRight: "2px solid #cbd5e1" }}>
-                                  {r.contractPrice > 0 ? `¥${r.contractPrice.toLocaleString()}` : "—"}
-                                </td>
-                              </>
-                            )}
+                              </td> : <ReconciliationItemCells row={r} side="contract" currency={reconcileData.invoice.currency} />}
 
-                            {/* COMPARISON ICON ⟷ */}
+                              {/* COMPARISON ICON ⟷ */}
                             <td
                               style={{
                                 textAlign: "center",
@@ -2132,98 +2057,10 @@ export function InvoiceManagement({
                               )}
                             </td>
 
-                            {/* INVOICE COLUMNS (A) */}
-                            {isShortage && !r.invoiceItem ? (
-                              <td
-                                colSpan={4}
-                                style={{
-                                  textAlign: "center",
-                                  color: "#dc2626",
-                                  fontStyle: "italic",
-                                  fontWeight: 600,
-                                  background: "#fee2e2",
-                                }}
-                              >
+                            {isShortage && !r.invoiceItem ? <td colSpan={reconciliationFields.length} className="document-missing-item">
                                 — Thiếu trong Invoice (Bên bán chưa xuất hàng) —
-                              </td>
-                            ) : (
-                              <>
-                                <td style={{ borderRight: "1px solid #e2e8f0" }}>
-                                  <div
-                                    style={{
-                                      fontWeight: 600,
-                                      color: isModelMismatch ? "#b45309" : "#1e293b",
-                                      background: isModelMismatch ? "#fde68a" : "transparent",
-                                      padding: isModelMismatch ? "1px 4px" : "0",
-                                      borderRadius: "3px",
-                                      display: "inline-block",
-                                    }}
-                                  >
-                                    {[r.invoiceItem?.maker, r.invoiceItem?.modelNo].filter(Boolean).join(" ")
-                                      || [r.maker, r.modelNo].filter(Boolean).join(" ")
-                                      || r.invoiceItem?.usedInstrument
-                                      || r.type
-                                      || "—"}
-                                  </div>
-                                  {(() => {
-                                    const main = [r.invoiceItem?.maker, r.invoiceItem?.modelNo].filter(Boolean).join(" ")
-                                      || [r.maker, r.modelNo].filter(Boolean).join(" ");
-                                    const sub = r.invoiceItem?.type || r.invoiceItem?.usedInstrument || r.type;
-                                    if (!main || !sub || sub === main) return null;
-                                    return (
-                                      <small style={{ color: "#64748b", fontSize: "10.5px", display: "block" }}>
-                                        {sub}
-                                      </small>
-                                    );
-                                  })()}
-                                </td>
-                                <td
-                                  style={{
-                                    borderRight: "1px solid #e2e8f0",
-                                    fontFamily: "monospace",
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  {isMissingInfo && !r.invoiceSerial && !r.invoiceItem?.serialNo ? (
-                                    <span style={{ color: "#0369a1", background: "#e0f2fe", padding: "2px 6px", borderRadius: "4px", fontSize: "11px", fontWeight: 600 }}>
-                                      Chưa có Serial
-                                    </span>
-                                  ) : (
-                                    <span
-                                      style={{
-                                        color: isSerialMismatch ? "#b45309" : "#0f172a",
-                                        background: isSerialMismatch ? "#fde68a" : "transparent",
-                                        padding: isSerialMismatch ? "2px 5px" : "0",
-                                        borderRadius: "4px",
-                                      }}
-                                    >
-                                      {r.invoiceSerial || r.invoiceItem?.serialNo || r.serialNo || "—"}
-                                    </span>
-                                  )}
-                                </td>
-                                <td style={{ textAlign: "center", fontWeight: 600, borderRight: "1px solid #e2e8f0" }}>
-                                  {r.invoiceQty !== undefined ? r.invoiceQty : (r.invoiceItem?.quantity || 1)}
-                                </td>
-                                <td
-                                  style={{
-                                    textAlign: "right",
-                                    fontWeight: isPriceMismatch ? 700 : 500,
-                                    color: isPriceMismatch ? "#b45309" : "#166534",
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      background: isPriceMismatch ? "#fde68a" : "transparent",
-                                      padding: isPriceMismatch ? "2px 5px" : "0",
-                                      borderRadius: "4px",
-                                    }}
-                                  >
-                                    {r.invoicePrice > 0 ? `¥${r.invoicePrice.toLocaleString()}` : "—"}
-                                  </span>
-                                </td>
-                              </>
-                            )}
-                          </tr>
+                              </td> : <ReconciliationItemCells row={r} side="invoice" currency={reconcileData.invoice.currency} />}
+                            </tr>
                         );
                       })
                     )}
