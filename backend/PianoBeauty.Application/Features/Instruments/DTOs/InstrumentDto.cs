@@ -35,6 +35,9 @@ public class InstrumentDetailDto : InstrumentDto
     public LocationSummaryDto? Location { get; set; }
 }
 
+public record InstrumentStatusHistoryDto(long Id, string PreviousStatus, string NewStatus,
+    long PerformedBy, string? PerformedByUsername, DateTime OccurredAt);
+
 public class InstrumentTypeSummaryDto
 {
     public long InstrumentTypeId { get; set; }

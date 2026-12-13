@@ -1,13 +1,44 @@
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Domain.Entities;
+using PianoBeauty.Application.Common.Interfaces;
+using System.Text.Json;
 
 namespace PianoBeauty.Infrastructure.Persistence
 {
     public class PianoBeautyDbContext : DbContext
     {
-        public PianoBeautyDbContext(DbContextOptions<PianoBeautyDbContext> options)
+        private readonly ICurrentUserService? _currentUser;
+
+        public PianoBeautyDbContext(DbContextOptions<PianoBeautyDbContext> options, ICurrentUserService? currentUser = null)
             : base(options)
         {
+            _currentUser = currentUser;
+        }
+
+        /// <summary>UC-06: atomically appends actual instrument status transitions with actor/time alongside the state update; reads and unchanged values create no audit entry.</summary>
+        public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            ChangeTracker.DetectChanges();
+            foreach (var entry in ChangeTracker.Entries<Instrument>().Where(item => item.State == EntityState.Modified).ToList())
+            {
+                var status = entry.Property(item => item.Status);
+                if (!status.IsModified) continue;
+                var stored = await entry.GetDatabaseValuesAsync(cancellationToken);
+                var before = stored?.GetValue<string>(nameof(Instrument.Status));
+                if (before == null || before == status.CurrentValue) continue;
+                var beforeJson = JsonSerializer.Serialize(before);
+                var afterJson = JsonSerializer.Serialize(status.CurrentValue);
+                if (BusinessAuditEntries.Local.Any(item => Entry(item).State == EntityState.Added
+                    && item.EntityType == "Instrument" && item.EntityId == entry.Entity.InstrumentId
+                    && item.Action == "StatusChanged" && item.BeforeValue == beforeJson && item.AfterValue == afterJson)) continue;
+                BusinessAuditEntries.Add(new BusinessAuditEntry
+                {
+                    EntityType = "Instrument", EntityId = entry.Entity.InstrumentId, Action = "StatusChanged",
+                    BeforeValue = beforeJson, AfterValue = afterJson, PerformedBy = _currentUser?.UserId ?? 0,
+                    OccurredAt = DateTime.UtcNow
+                });
+            }
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
 
         public DbSet<User> Users { get; set; } = null!;

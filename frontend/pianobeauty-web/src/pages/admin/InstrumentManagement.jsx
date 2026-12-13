@@ -20,6 +20,7 @@ import { getInstrumentStatusLabel, toInstrumentView } from "../../api/instrument
 import CatalogFilterInput from "../../components/common/CatalogFilterInput";
 import SellingPriceEditor from "../../components/instruments/SellingPriceEditor";
 import InstrumentSellingPriceDialog from "../../components/instruments/InstrumentSellingPriceDialog";
+import InstrumentHistory from "../../components/instruments/InstrumentHistory";
 import WarehouseLocationMapDialog from "../../components/admin/WarehouseLocationMapDialog";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
@@ -329,9 +330,11 @@ export default function InstrumentManagement() {
   const user = getCurrentUser();
   const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
   const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+  const canViewInventory = (user?.permissions || []).includes('inventory.read');
+  const canWriteInventory = (user?.permissions || []).includes('inventory.write');
 
   useEffect(() => {
-    if (role && !isOwner) {
+    if (!canViewInventory) {
       if (['ADMIN', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(role)) {
         navigate('/personnel-management', { replace: true });
       } else if (['WAREHOUSE_STAFF', 'STAFF'].includes(role)) {
@@ -346,7 +349,7 @@ export default function InstrumentManagement() {
         navigate('/login', { replace: true });
       }
     }
-  }, [role, isOwner, navigate]);
+  }, [role, canViewInventory, navigate]);
 
   const [data, setData] = useState([]);
   const [catalogs, setCatalogs] = useState({ brands: [], models: [], locations: [] });
@@ -389,6 +392,7 @@ export default function InstrumentManagement() {
   const [isMovingToShowroom, setIsMovingToShowroom] = useState(false);
 
   const loadCatalogs = () => {
+    if (!(user?.permissions || []).includes('master-data.read')) return Promise.resolve(catalogsRef.current);
     const cached = catalogsRef.current;
     if (cached.brands.length || cached.models.length || cached.locations.length) return Promise.resolve(cached);
     if (catalogsPromiseRef.current) return catalogsPromiseRef.current;
@@ -691,7 +695,7 @@ export default function InstrumentManagement() {
     return events;
   };
 
-  
+
   const getInstrumentContractNo = (item) => {
     if (!item) return "—";
     if (item.contractNo && item.contractNo !== "—") return item.contractNo;
@@ -862,17 +866,17 @@ export default function InstrumentManagement() {
   };
 
   useEffect(() => {
-    if (role && !isOwner) return undefined;
+    if (!canViewInventory) return undefined;
     const timer = setTimeout(() => loadData(1, searchRef.current), hasLoadedDataRef.current ? 350 : 0);
     return () => clearTimeout(timer);
-  }, [role, isOwner, search, filterAge, pageSize]);
+  }, [role, canViewInventory, search, filterAge, pageSize]);
 
   useEffect(() => {
-    if (role && !isOwner) return undefined;
+    if (!canViewInventory) return undefined;
     instrumentService.getAgeOptions().then(setAgeOptions).catch(() => setAgeOptions([]));
     warehouseTransferService.syncWithBackend().catch(() => {});
     return undefined;
-  }, [role, isOwner]);
+  }, [role, canViewInventory]);
 
   const loadConditionTotals = async () => {
     const requestId = ++summaryRequestId.current;
@@ -899,10 +903,10 @@ export default function InstrumentManagement() {
   };
 
   useEffect(() => {
-    if (role && !isOwner) return undefined;
+    if (!canViewInventory) return undefined;
     loadConditionTotals();
     return () => { summaryRequestId.current++; };
-  }, [role, isOwner, filterTypeId]);
+  }, [role, canViewInventory, filterTypeId]);
 
   const refreshInventory = () => Promise.all([loadData(page), loadConditionTotals()]);
 
@@ -944,6 +948,10 @@ export default function InstrumentManagement() {
   const handleViewDetails = async (item) => {
     setViewingItem(item);
     setIsDetailModalOpen(true);
+    try {
+      const detail = await instrumentService.getById(item.instrumentId);
+      setViewingItem(current => current?.instrumentId === item.instrumentId ? { ...current, raw: { ...current.raw, ...detail } } : current);
+    } catch (cause) { showToast(apiErrorMessage(cause, 'Không thể tải chi tiết đàn.'), true); }
     setRepairContext({ loading: false, error: "", activeOrder: null, completedOrder: null, cost: null });
 
     const cond = item.raw?.condition?.toLowerCase();
@@ -1042,7 +1050,7 @@ export default function InstrumentManagement() {
     }
   };
 
-  
+
   const handleAssignLiquidationTask = async () => {
     const item = inventoryActionModal?.item;
     if (!item) return;
@@ -1203,7 +1211,7 @@ export default function InstrumentManagement() {
 
   const isReservedForOutbound = (item) => {
     const status = String(item?.raw?.status || item?.status || '').trim().toLowerCase();
-    return status === 'reserved' || status === 'chờ xuất';
+    return ['reserved', 'chờ xuất', 'dispatching', 'đang xuất'].includes(status);
   };
 
   const canMoveToShowroom = (item) => {
@@ -1295,6 +1303,10 @@ export default function InstrumentManagement() {
       }));
   }, [data]);
 
+  const displayedRowNumbers = useMemo(() => new Map(groupedInstruments
+    .flatMap(group => group.modelList.flatMap(model => model.items))
+    .map((item, index) => [item.instrumentId, (page - 1) * pageSize + index + 1])), [groupedInstruments, page]);
+
   function renderInstrumentType(item) {
     const condition = getConditionGroup(item);
     return (
@@ -1330,7 +1342,7 @@ export default function InstrumentManagement() {
   const firstVisiblePage = Math.max(1, Math.min(page - 2, totalPages - 4));
   const visiblePages = Array.from({ length: Math.min(5, totalPages) }, (_, index) => firstVisiblePage + index);
 
-  if (role && !isOwner) {
+  if (!canViewInventory) {
     return null;
   }
 
@@ -1339,7 +1351,7 @@ export default function InstrumentManagement() {
       <Sidebar />
       <main className="personnel-main">
         <Header />
-        
+
         <div className="im-main-content">
         {toastMessage && (
           <div
@@ -1365,7 +1377,7 @@ export default function InstrumentManagement() {
           </div>
         )}
           <div className="im-container">
-            
+
             <div className="im-header">
               <h1 className="im-title">Quản lý Đàn</h1>
             </div>
@@ -1538,7 +1550,7 @@ export default function InstrumentManagement() {
                                   </div>
 
                                   <div className="im-model-selling-price">
-                                    <SellingPriceEditor group={{ modelId: model.modelId, brandId: model.items[0]?.brandId,
+                                    <SellingPriceEditor readOnly={!isOwner} group={{ modelId: model.modelId, brandId: model.items[0]?.brandId,
                                       brandName: model.brandName, modelName: model.modelName,
                                       condition: model.items[0]?.raw?.priceGroupCondition || model.items[0]?.raw?.condition,
                                       price: model.items[0]?.raw?.groupSellingPrice ?? null }} onSaved={() => loadData(page)} />
@@ -1563,7 +1575,7 @@ export default function InstrumentManagement() {
                                         {model.items.map((item, idx) => (
                                           <tr role="row" key={item.id}>
                                             <td role="cell" className="im-row-number text-center text-muted" style={{ fontSize: "11px" }}>
-                                              {idx + 1}
+                                              {displayedRowNumbers.get(item.instrumentId)}
                                             </td>
                                             <td role="cell" className="im-row-serial text-center" data-label="Số serial">
                                               <span className="im-id-badge">{item.serial || "—"}</span>
@@ -1609,7 +1621,7 @@ export default function InstrumentManagement() {
                                             <td role="cell" className="im-row-selling-price text-center" data-label="Giá bán">
                                               <strong className="im-selling-price-value">{item.sellingPrice == null ? 'Chưa cấu hình' : formatCurrency(item.sellingPrice)}</strong>
                                               <small className="im-selling-price-source">{item.raw?.sellingPriceOverride != null ? 'Giá riêng' : item.sellingPrice != null ? 'Theo giá nhóm' : 'Chưa có giá nhóm'}</small>
-                                              <button type="button" className="im-price-edit-button" onClick={() => setSellingPriceItem(item)}
+                                              <button disabled={!isOwner} type="button" className="im-price-edit-button" onClick={() => setSellingPriceItem(item)}
                                                 aria-label={`Chỉnh giá bán riêng cho đàn ${item.serial || item.id}`}>{item.raw?.sellingPriceOverride != null ? 'Sửa giá riêng' : 'Đặt giá riêng'}</button>
                                             </td>
                                             <td role="cell" className="text-center" data-label="Trạng thái">{renderStatus(item.status)}</td>
@@ -1624,7 +1636,7 @@ export default function InstrumentManagement() {
                                                   <Eye size={16} />
                                                   {!isSoldInstrument(item) && !isMissingInstrument(item) && <span className="im-action-label" aria-hidden="true">Chi tiết</span>}
                                                 </button>
-                                                {!isSoldInstrument(item) && !isMissingInstrument(item) && <>
+                                                {canWriteInventory && !isSoldInstrument(item) && !isMissingInstrument(item) && <>
                                                 <button
                                                   onClick={() => handleEditClick(item)}
                                                   className="im-icon-btn im-edit-btn"
@@ -1924,7 +1936,7 @@ export default function InstrumentManagement() {
       )}
 
 
-      
+
       {isFormModalOpen && (
         <div className="im-modal-overlay">
           <div className="im-modal im-instrument-form-modal" role="dialog" aria-modal="true" aria-labelledby="im-instrument-form-title">
@@ -1938,7 +1950,7 @@ export default function InstrumentManagement() {
               </button>
             </div>
             <div className="im-modal-body">
-              
+
 
               <div className="im-form-grid">
                 <div className="im-form-group">
@@ -2090,6 +2102,10 @@ export default function InstrumentManagement() {
                 <span>Giá nhập</span>
                 <strong className="im-price-value">{formatCurrency(viewingPurchasePrice)}</strong>
               </div>
+              <div className="im-detail-row"><span>Tình trạng</span><strong>{viewingItem.raw?.condition || 'Chưa ghi nhận'}</strong></div>
+              <div className="im-detail-row"><span>Giá bán</span><strong>{viewingItem.raw?.sellingPrice == null ? 'Chưa cấu hình' : formatCurrency(viewingItem.raw.sellingPrice)}</strong></div>
+              <div className="im-detail-row"><span>Ghi chú</span><strong>{viewingItem.raw?.notes || 'Không có ghi chú'}</strong></div>
+              <InstrumentHistory instrumentId={viewingItem.instrumentId} />
 
               {viewingIsUsed && repairContext.loading && (
                 <div className="im-repair-loading"><RefreshCw size={15} className="im-spin" /> Đang tải thông tin sửa chữa...</div>

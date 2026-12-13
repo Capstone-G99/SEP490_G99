@@ -25,6 +25,11 @@ public interface IInstrumentRepository
         IReadOnlyCollection<long>? excludeIds = null,
         CancellationToken cancellationToken = default);
     Task<int> CountAsync(CancellationToken cancellationToken = default);
+    /// <summary>Whether archival would detach an instrument from receipt, repair, movement or sales history (UC-05).</summary>
+    Task<bool> HasReferencesAsync(long instrumentId, CancellationToken cancellationToken = default);
+    /// <summary>UC-06: reads persisted status changes chronologically, without fabricating past transitions.</summary>
+    Task<IReadOnlyList<PianoBeauty.Application.Features.Instruments.DTOs.InstrumentStatusHistoryDto>> GetStatusHistoryAsync(
+        long instrumentId, CancellationToken cancellationToken = default);
     /// <summary>Returns storage locations that already contain an instrument.</summary>
     Task<IReadOnlySet<long>> GetOccupiedLocationIdsAsync(
         IEnumerable<long> locationIds,

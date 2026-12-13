@@ -26,6 +26,7 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
         _locationRepository = locationRepository;
     }
 
+    /// <summary>UC-05: updates editable fields, rejecting Reserved/Dispatching stock with 409 before any mutation; existing price/location constraints remain enforced.</summary>
     public async Task<Result<InstrumentDto>> Handle(UpdateInstrumentCommand request, CancellationToken cancellationToken = default)
     {
         var instrument = await _instrumentRepository.GetByIdAsync(request.Id);
@@ -33,6 +34,8 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
         {
             return Result<InstrumentDto>.Failure("Không tìm thấy nhạc cụ", 404);
         }
+        if (new[] { "Reserved", "Dispatching", "Chờ xuất", "Đang xuất" }.Contains(instrument.Status, StringComparer.OrdinalIgnoreCase))
+            return Result<InstrumentDto>.Failure("Không thể chỉnh sửa đàn đang chờ xuất hoặc đang xuất kho", 409);
         if (request.Dto.PurchasePrice != instrument.PurchasePrice || request.Dto.CurrentCostPrice != instrument.CurrentCostPrice)
             return Result<InstrumentDto>.Failure("Giá nhập theo nhóm phiên bản và giá vốn theo tiêu hao thực tế; không sửa giá riêng từng đàn", 409);
 

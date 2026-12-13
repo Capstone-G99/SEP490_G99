@@ -2795,3 +2795,8 @@
 .im-showroom-label { display: block; margin-bottom: 6px; color: #334155; font-size: 13px; font-weight: 600; }
 .im-showroom-empty { margin: 8px 0 0; color: #b45309; font-size: 12px; line-height: 1.5; }
 .im-showroom-confirm-text { margin: 0; color: #334155; font-size: 14px; line-height: 1.5; }
+.im-instrument-history { padding: 14px 0; border-top: 1px solid #e2e8f0; }
+.im-instrument-history h3, .im-instrument-history h4 { margin: 12px 0 8px; }
+.im-instrument-history ol { padding-left: 22px; }
+.im-instrument-history li { margin-bottom: 12px; overflow-wrap: anywhere; }
+.im-instrument-history p { margin: 4px 0; }

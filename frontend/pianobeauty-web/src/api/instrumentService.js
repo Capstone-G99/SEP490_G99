@@ -30,6 +30,10 @@ const instrumentService = {
     const { data } = await axiosClient.get(`${url}/${id}`);
     return data;
   },
+  async getStatusHistory(id) {
+    const { data } = await axiosClient.get(`${url}/${id}/status-history`);
+    return data;
+  },
   async create(payload) {
     const { data } = await axiosClient.post(url, payload);
     return data;

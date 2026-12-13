@@ -16,6 +16,7 @@ public class DeleteInstrumentCommandHandler : IRequestHandler<DeleteInstrumentCo
         _repository = repository;
     }
 
+    /// <summary>UC-05 archival: retains the instrument ID and returns 409 for linked or non-Available stock; an unreferenced Available instrument may be marked Scrapped (204).</summary>
     public async Task<Result> Handle(DeleteInstrumentCommand request, CancellationToken cancellationToken = default)
     {
         var instrument = await _repository.GetByIdAsync(request.Id);
@@ -24,8 +25,10 @@ public class DeleteInstrumentCommandHandler : IRequestHandler<DeleteInstrumentCo
             return Result.Failure("Không tìm thấy nhạc cụ", 404);
         }
 
-        // Business rule: instruments are typically scrapped rather than deleted
-        // Or we can implement soft delete
+        if (!string.Equals(instrument.Status, "Available", StringComparison.OrdinalIgnoreCase)
+            || await _repository.HasReferencesAsync(request.Id, cancellationToken))
+            return Result.Failure("Không thể loại bỏ đàn đang có ràng buộc trạng thái hoặc lịch sử giao dịch", 409);
+
         instrument.Status = "Scrapped";
         await _repository.UpdateAsync(instrument);
 

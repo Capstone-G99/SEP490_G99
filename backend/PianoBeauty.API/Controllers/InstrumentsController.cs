@@ -100,6 +100,15 @@ public class InstrumentsController : ControllerBase
             : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
     }
 
+    // Status changes are kept separate from physical warehouse movement history.
+    [HttpGet("{id:long}/status-history")]
+    public async Task<IActionResult> GetStatusHistory(long id, CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetInstrumentStatusHistoryQuery(id), ct);
+        return result.IsSuccess ? Ok(result.Data)
+            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+    }
+
     [HttpPost]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     [ProducesResponseType(typeof(InstrumentDto), 201)]

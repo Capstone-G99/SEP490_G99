@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
+using PianoBeauty.Application.Features.Instruments.DTOs;
+using System.Text.Json;
 
 namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
@@ -103,10 +105,32 @@ public class InstrumentRepository : IInstrumentRepository
         await InstrumentSellingPrices.ApplyAsync(_context, [instrument], cancellationToken);
     }
 
+    /// <summary>Checks every persisted instrument linkage before archival without changing historical records.</summary>
+    public async Task<bool> HasReferencesAsync(long instrumentId, CancellationToken cancellationToken = default)
+        => await _context.InventoryTransactions.AnyAsync(item => item.InstrumentId == instrumentId, cancellationToken)
+        || await _context.ReceivingInstruments.AnyAsync(item => item.MaterialisedInstrumentId == instrumentId, cancellationToken)
+        || await _context.RepairOrders.AnyAsync(item => item.InstrumentId == instrumentId, cancellationToken)
+        || await _context.OutboundOrderItems.AnyAsync(item => item.InstrumentId == instrumentId, cancellationToken);
+
     public async Task UpdateNotesAsync(Instrument instrument, CancellationToken cancellationToken = default)
     {
         instrument.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>UC-06: projects real status audit entries and their actor, oldest first; this read never writes history.</summary>
+    public async Task<IReadOnlyList<InstrumentStatusHistoryDto>> GetStatusHistoryAsync(long instrumentId, CancellationToken cancellationToken = default)
+    {
+        var rows = await (from audit in _context.BusinessAuditEntries.AsNoTracking()
+                          join user in _context.Users on audit.PerformedBy equals user.UserId into users
+                          from user in users.DefaultIfEmpty()
+                          where audit.EntityType == "Instrument" && audit.EntityId == instrumentId && audit.Action == "StatusChanged"
+                          orderby audit.OccurredAt, audit.BusinessAuditEntryId
+                          select new { Audit = audit, Username = user == null ? null : user.Username }).ToListAsync(cancellationToken);
+        return rows.Select(row => new InstrumentStatusHistoryDto(row.Audit.BusinessAuditEntryId,
+            JsonSerializer.Deserialize<string>(row.Audit.BeforeValue) ?? "",
+            JsonSerializer.Deserialize<string>(row.Audit.AfterValue) ?? "", row.Audit.PerformedBy,
+            row.Username, row.Audit.OccurredAt)).ToList();
     }
 
     public async Task MarkForDisposalAsync(Instrument instrument, CancellationToken cancellationToken = default)
