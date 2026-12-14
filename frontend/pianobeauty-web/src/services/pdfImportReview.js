@@ -16,9 +16,10 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
       try {
         page = await doc.getPage(number);
         const viewport = page.getViewport?.({ scale: 1 });
+        if (viewport?.width && viewport.height) result.aspect = viewport.width / viewport.height;
         const pageRows = extractSalesContractPdfRows((await page.getTextContent()).items);
         let previousNo = null;
-        for (const { line, x, y } of pageRows) {
+        for (const { line, x, y, height } of pageRows) {
           if (/^\d+[\t ]/.test(line)) {
             try {
               const item = parseSalesContractPdfRow(line);
@@ -34,7 +35,8 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
             }
           }
           lines.push(line);
-          const point = viewport?.convertToViewportPoint(x, y);
+          // PDF text coordinates refer to the baseline, not the center of the printed line.
+          const point = viewport?.convertToViewportPoint(x, y + height * 0.35);
           origins.push({ page: number, sourcePosition: point ? Math.max(0, Math.min(1, point[1] / viewport.height)) : undefined });
         }
         if (!pageRows.length) {

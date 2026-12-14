@@ -1,98 +1,112 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import usePdfPassword from "./usePdfPassword.jsx";
 
-export default function ImportPdfViewer({ file, session, page, onPage, onScroll }) {
-  const password = usePdfPassword("mobile-pdf");
-  const canvas = useRef(null);
-  const viewport = useRef(null);
-  const [count, setCount] = useState(0);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [zoom, setZoom] = useState(1);
-  const [width, setWidth] = useState(300);
-  const displayedPage = useRef(null);
+export function useImportPdfDocument(file, session, enabled) {
+  const password = usePdfPassword("import-comparison");
+  const [result, setResult] = useState(null);
+
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    observer.observe(viewport.current);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
+    if (!enabled || !file) return;
     let stopped = false;
-    let rendering;
-    const localSession = () => password.session.current?.file === file
-      ? password.session.current : password.create(file, {autoOcr: false, confirmOnSave: false});
-    let owned = session ?? localSession();
-    setLoading(true);
-    setError("");
-    async function render() {
+    async function open() {
       try {
         const [pdfjs, { default: worker }] = await Promise.all([
           import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
         ]);
+        if (stopped) return;
         pdfjs.GlobalWorkerOptions.workerSrc = worker;
-        let doc;
+        const localSession = () => password.session.current?.file === file && !password.session.current.isClosed
+          ? password.session.current : password.create(file, { autoOcr: false, confirmOnSave: false });
+        const current = session?.file === file && !session.isClosed ? session : localSession();
+        let pdfDocument;
         try {
-          doc = await owned.open(pdfjs);
-        } catch (failure) {
-          if (!session || failure.name !== "AbortError" || stopped) throw failure;
-          owned = localSession();
-          doc = await owned.open(pdfjs);
+          pdfDocument = await current.open(pdfjs);
+        } catch (error) {
+          if (current !== session || !session.isClosed || stopped) throw error;
+          pdfDocument = await localSession().open(pdfjs);
         }
+        if (!stopped) setResult({ file, pdfDocument });
+      } catch (error) {
+        if (!stopped) setResult({ file, error: `Không thể hiển thị bản gốc. ${error.message || ""}` });
+      }
+    }
+    void open();
+    return () => { stopped = true; };
+  }, [enabled, file, session]);
+
+  return { ...(result?.file === file ? result : null), passwordPanel: password.panel };
+}
+
+export function ImportPdfPage({ pdfDocument, number, children }) {
+  const group = useRef(null);
+  const [nearby, setNearby] = useState(false);
+  const [rendered, setRendered] = useState(null);
+
+  useEffect(() => {
+    const pane = group.current.closest(".import-extracted-pane");
+    const root = pane && /auto|scroll/.test(getComputedStyle(pane).overflowY) ? pane : null;
+    const observer = new IntersectionObserver(([entry]) => setNearby(entry.isIntersecting), { root, rootMargin: "700px" });
+    observer.observe(group.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    setRendered(null);
+    if (!pdfDocument || !nearby) return;
+    let stopped = false;
+    let rendering;
+    let canvas;
+    async function render() {
+      try {
+        const page = await pdfDocument.getPage(number);
         if (stopped) return;
-        setCount(doc.numPages);
-        const source = await doc.getPage(Math.min(page, doc.numPages));
-        if (stopped) return;
-        const base = source.getViewport({ scale: 1 });
-        const scale = Math.max(1, width - 16) / base.width * zoom;
-        const view = source.getViewport({ scale });
-        const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(8000000 / (view.width * view.height)));
-        const target = document.createElement("canvas");
-        target.width = Math.ceil(view.width * ratio);
-        target.height = Math.ceil(view.height * ratio);
-        target.style.width = `${view.width}px`;
-        target.style.height = `${view.height}px`;
-        target.dataset.pdfPage = String(page);
-        rendering = source.render({
-          canvasContext: target.getContext("2d"), viewport: view,
-          transform: [ratio, 0, 0, ratio, 0, 0],
-        });
+        const base = page.getViewport({ scale: 1 });
+        const scale = Math.min(1600 / base.width, Math.sqrt(4_000_000 / (base.width * base.height)));
+        const viewport = page.getViewport({ scale });
+        canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        rendering = page.render({ canvas, viewport });
         await rendering.promise;
-        if (!stopped) {
-          const previousPage = displayedPage.current;
-          canvas.current.replaceChildren(target);
-          setLoading(false);
-          if (previousPage !== page) viewport.current.scrollTop = 0;
-          displayedPage.current = page;
-        }
-      } catch (failure) {
-        if (!stopped) {
-          setError(failure.name === "PasswordException"
-            ? "Nhập mật khẩu tại bước mở file để xem PDF tại đây."
-            : `Chưa thể hiển thị trang PDF. ${failure.message || "Bạn có thể mở trong tab mới."}`);
-          setLoading(false);
-        }
+        if (!stopped) setRendered({ pdfDocument, canvas });
+      } catch {
+        if (!stopped) setRendered({ pdfDocument, error: `Không thể hiển thị trang ${number}.` });
       }
     }
     void render();
     return () => {
       stopped = true;
       rendering?.cancel();
-
+      if (canvas) canvas.width = canvas.height = 0;
     };
-  }, [file, session, page, zoom, width]);
-  return <>{password.panel}<div className="import-pdf-viewer">
-    <div className="import-pdf-page-tools">
-      <label>Trang PDF <select value={Math.min(page, count || 1)} onChange={e => onPage(Number(e.target.value))}>
-        {Array.from({ length: count || 1 }, (_, i) => <option key={i} value={i + 1}>{i + 1} / {count || 1}</option>)}
-      </select></label>
-      <label>Thu phóng <select value={zoom} onChange={e => setZoom(Number(e.target.value))}>
-        <option value={1}>Vừa chiều rộng</option><option value={1.5}>150%</option><option value={2}>200%</option>
-      </select></label>
+  }, [pdfDocument, number, nearby]);
+
+  return <tbody ref={group} role="rowgroup" data-comparison-page={number}>
+    {children(nearby && rendered?.pdfDocument === pdfDocument ? rendered : null)}
+  </tbody>;
+}
+
+export function ImportPdfBand({ raster, aspect = 0.707, band, label }) {
+  const target = useRef(null);
+  const { start, end, center } = band;
+  const fraction = end - start;
+  const difference = center == null ? 0 : (end + start - 2 * center) / aspect * 100;
+
+  useLayoutEffect(() => {
+    const output = target.current;
+    const source = raster?.canvas;
+    if (!output || !source?.width) return;
+    const cropHeight = source.height * fraction;
+    output.width = source.width;
+    output.height = Math.max(1, Math.round(cropHeight));
+    output.getContext("2d").drawImage(source, 0, source.height * start, source.width, cropHeight,
+      0, 0, output.width, output.height);
+  }, [raster, start, fraction]);
+
+  return <div className="import-source-band" style={{ paddingBlockStart: `${Math.max(0, difference)}%`,
+    paddingBlockEnd: `${Math.max(0, -difference)}%` }}>
+    <div className="import-source-clip" style={{ aspectRatio: aspect / fraction }}>
+      {raster?.canvas && <canvas ref={target} role="img" aria-label={label} />}
     </div>
-    {loading && <span role="status">Đang đọc PDF…</span>}
-    {error && <p role="alert">{error}</p>}
-    <div className="import-pdf-canvas-scroll" ref={viewport} tabIndex={0} onScroll={onScroll} aria-label={`Bản gốc, trang ${page}`}>
-      <div ref={canvas} role="img" aria-label={`Nội dung trang ${page}`} />
-    </div>
-  </div></>;
+  </div>;
 }

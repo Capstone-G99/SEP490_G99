@@ -29,6 +29,7 @@ export function extractSalesContractPdfRows(textItems) {
       x: item.transform[4],
       y: item.transform[5],
       width: item.width || 0,
+      height: item.height || 0,
     }))
     .sort((a, b) => b.y - a.y || a.x - b.x);
 
@@ -54,7 +55,7 @@ export function extractSalesContractPdfRows(textItems) {
   return rows.map((row) => {
     row.items.sort((a, b) => a.x - b.x);
     const line = row.items.map((item) => item.text).join(" ");
-    const position = { x: row.items[0].x, y: row.y };
+    const position = { x: row.items[0].x, y: row.y, height: row.items[0].height };
     if (!boundaries || row.y >= numberHeader.y - 15 || !/^\d+\s/.test(line)) return { ...position, line };
 
     const cells = Array.from({ length: COLUMN_LABELS.length }, () => []);

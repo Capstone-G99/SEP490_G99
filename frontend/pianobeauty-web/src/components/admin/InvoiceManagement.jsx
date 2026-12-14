@@ -2147,7 +2147,7 @@ export function InvoiceManagement({
               </button>
             </div>
 
-            <ImportPdfPanel session={pdfPassword.session.current} file={sourcePdf} bodyClassName="inv-modal-body">
+            <ImportPdfPanel file={sourcePdf} bodyClassName="inv-modal-body">
               {sourcePdf && !importPreview && <div><ImportPdfToggle /> {importLoading && pdfProgress}</div>}
               {/* Target Contract Selector */}
               <div

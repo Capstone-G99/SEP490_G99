@@ -3000,7 +3000,7 @@ export default function SalesContractManagement({
               </button>
             </div>
 
-            <ImportPdfPanel session={pdfSession.current} file={originalContractPdf} bodyClassName="sc-modal-body">
+            <ImportPdfPanel file={originalContractPdf} bodyClassName="sc-modal-body">
               {originalContractPdf && !importPreview && <div><ImportPdfToggle /> {importLoading && pdfProgress}</div>}
               {importError && (
                 <div style={{
@@ -5074,7 +5074,7 @@ export default function SalesContractManagement({
               </button>
             </div>
 
-            <ImportPdfPanel session={pdfPassword.session.current} file={invoiceSource} bodyClassName="sc-rec-modal-body">
+            <ImportPdfPanel file={invoiceSource} bodyClassName="sc-rec-modal-body">
               {/* Contract Meta Strip */}
               <div className="sc-rec-contract-strip">
                 <ImportPdfToggle disabled={invalidItem} />

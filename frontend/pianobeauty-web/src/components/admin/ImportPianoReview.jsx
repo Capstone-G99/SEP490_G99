@@ -1,9 +1,11 @@
 import { ReconciliationValue } from "./ReconciliationItemCells.jsx";
 import usePdfPassword from "./usePdfPassword.jsx";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Plus, RotateCw, ScanText, Square, Trash2 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { useImportPdfSource } from "./ImportPdfPanel.jsx";
+import { ImportPdfBand, ImportPdfPage, useImportPdfDocument } from "./ImportPdfViewer.jsx";
+import { getPdfComparisonBands } from "../../services/pdfComparisonBands.js";
 import { editImportItem, parseItemEdit, pianoFields } from "../../services/importItemDraft.js";
 import { changeImportRow, importReviewIssue, markImportPage, mergeImportOcrPage, getOcrPages, getAutomaticOcrPages } from "../../services/pdfImportReview.js";
 import {parseOcrPrice} from "../../services/pdfOcrPrice.js";
@@ -12,8 +14,9 @@ const reviewFields = ["maker", "modelNo", "usedInstrument", "condition", "serial
   .map(field => [field, pianoFields[field]]);
 
 export function focusImportReview(event) {
-  const container = event?.currentTarget?.closest(".sc-modal-container, .inv-modal, .sc-rec-detail-page") || document;
-  container.querySelector(".import-review-scroll")?.dispatchEvent(new Event("focus-import-issue"));
+  const container = event?.currentTarget?.closest(".sc-modal-container, .inv-modal-container, .sc-rec-modal-container") || document;
+  const review = container.querySelector(".import-review-scroll");
+  if (review && !review.dispatchEvent(new Event("focus-import-issue", { cancelable: true }))) return;
   const target = container.querySelector('.import-header-field [aria-invalid="true"], .import-review-scroll [aria-invalid="true"], .import-review-scroll strong[role="status"]');
   if (target) {
     target.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
@@ -39,9 +42,22 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
   const pdf = useImportPdfSource();
   const file = pdf?.file;
   const pdfOpen = pdf?.open;
+  const review = draft?.pdfReview;
+  const comparing = Boolean(pdfOpen && review);
+  const { pdfDocument, error: pdfError, passwordPanel } = useImportPdfDocument(file, session, comparing);
+  const pageBands = useMemo(() => {
+    const byPage = new Map();
+    review?.rows.forEach((row, index) => {
+      if (!byPage.has(row.page)) byPage.set(row.page, []);
+      byPage.get(row.page).push({ ...row, index });
+    });
+    return review?.pages.map(page => ({ ...page, bands: getPdfComparisonBands(byPage.get(page.number) ?? []),
+      hasItems: byPage.has(page.number) })) ?? [];
+  }, [review]);
 
   const returnFocus = useRef(null);
   useLayoutEffect(() => {
+    if (comparing) return;
     const table = root.current?.querySelector("table");
     if (!table) return;
     const headers = [...table.querySelectorAll("thead th")].slice(0, 3);
@@ -74,13 +90,10 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
       window.removeEventListener("scroll", schedule, true);
       window.removeEventListener("resize", schedule);
     };
-  }, [draft, items, pdfOpen]);
+  }, [draft, items, comparing]);
   const [cancelling, setCancelling] = useState(false);
-  const review = draft?.pdfReview;
-  const [rowLimit, setRowLimit] = useState(10);
-  const [rowPage, setRowPage] = useState(1);
-  useEffect(() => { setRowPage(1); }, [file, rowLimit]);
-  const page = review?.pages.find(p => p.number === pdf?.page) || review?.pages[0];
+  const [addPage, setAddPage] = useState(null);
+  const addedRowPage = addPage ?? review?.rows.at(-1)?.page ?? review?.pages[0]?.number;
   const scannedPages = getOcrPages(draft);
   const pendingScans = scannedPages.filter(p => p.status === "pending");
   const editable = pdfOpen || Boolean(reconciliation || review);
@@ -101,6 +114,7 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
     setCancelling(false);
     setMessage("");
     setEdit(null);
+    setAddPage(null);
     return () => { job.current?.abort(); job.current = null; };
   }, [file]);
   useEffect(() => {
@@ -139,7 +153,6 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
           flushSync(() => latest.current.onChange(next));
         },
       });
-      if (!controller.signal.aborted) setRowPage(1);
       if (!controller.signal.aborted) setMessage(catalog.some(result => result.status === "rejected")
         ? "Đã xử lý OCR. Chưa tải đủ danh mục để gợi ý model. Kiểm tra từng trang trước khi lưu."
         : "Đã xử lý xong. Kiểm tra từng trang trước khi lưu.");
@@ -161,37 +174,32 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
     return () => onInvalid(false);
   }, [editable, parsed?.error, running, onInvalid]);
 
-  // Keep an invalid cell reachable when the operator changes the page or filter.
-  const editingItem = edit && draft?.items[edit.index];
   const documentItems = review ? draft.items : items;
-  const sourcePageItems = review ? draft.items.filter((_, i) => review.rows[i].page === page?.number) : items;
-  const compareByPage = Boolean(pdfOpen && review);
-  const showTable = compareByPage || (!children && editable);
-  const rowPageCount = Math.max(1, Math.ceil((documentItems?.length || 0) / rowLimit));
-  const currentRowPage = Math.min(rowPage, rowPageCount);
-  const pagedItems = compareByPage ? sourcePageItems : documentItems?.slice((currentRowPage - 1) * rowLimit, currentRowPage * rowLimit);
-  const visibleItems = parsed?.error && editingItem && !pagedItems?.includes(editingItem)
-    ? [editingItem, ...(pagedItems || [])] : pagedItems;
+  const showTable = comparing || (!children && editable);
   useEffect(() => {
     const element = root.current;
     if (!element) return;
-    function revealMissingRow() {
+    function revealMissingRow(event) {
       if (element.closest('.import-extracted-pane')?.querySelector('.import-header-field [aria-invalid="true"]')) return;
       const index = draft.items.findIndex(item => !item.usedInstrument?.trim() ||
         !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1 ||
         item.price == null || String(item.price).trim() === "" || !Number.isFinite(Number(item.price)) || Number(item.price) < 0);
       if (index < 0) {
         const pending = review?.pages.find(page => page.status === "pending");
-        if (pending) flushSync(() => pdf?.setPage(pending.number, true));
+        const section = pending && element.querySelector(`[data-review-page="${pending.number}"]`);
+        if (section) {
+          event.preventDefault();
+          section.scrollIntoView({ block: "center", inline: "nearest" });
+          section.querySelector("button")?.focus({ preventScroll: true });
+        }
         return;
       }
+      event.preventDefault();
       const item = draft.items[index];
-      const number = review?.rows[index]?.page;
       const field = !item.usedInstrument?.trim() ? "usedInstrument" :
         !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1 ? "quantity" : "price";
       flushSync(() => {
-        if (pdf) pdf.setPage(number || pdf.page, true);
-        setRowPage(Math.floor(documentItems.indexOf(item) / rowLimit) + 1);
+        if (pdf && !pdfOpen) pdf.toggle();
         setEdit({ index, field, text: String(item[field] ?? "") });
       });
       requestAnimationFrame(() => {
@@ -202,8 +210,8 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
     }
     element.addEventListener("focus-import-issue", revealMissingRow);
     return () => element.removeEventListener("focus-import-issue", revealMissingRow);
-  }, [draft, review, documentItems, rowLimit, pdfOpen, pdf]);
-  if (!editable || (!review && !visibleItems?.length)) return children ?? null;
+  }, [draft, review, pdfOpen, pdf]);
+  if (!editable || (!review && !documentItems?.length)) return children ?? null;
   const indexes = new Map(draft.items.map((item, index) => [item, index]));
   const rowsByIndex = new Map(reconciliation?.rows?.map(row => [row.invoiceItem?._origIdx, row]));
   function apply() {
@@ -215,9 +223,102 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
       setEdit(null);
     });
   }
+
+  const fieldCount = reviewFields.length + 1 + Number(Boolean(reconciliation)) + Number(Boolean(review));
+  const actionsDisabled = disabled || Boolean(parsed?.error);
+
+  function renderPageControls(page, loadError) {
+    const canOcr = file && scannedPages.some(scan => scan.number === page.number);
+    return <div className="import-document-page-controls" data-review-page={page.number}>
+      <strong>Trang {page.number}</strong>
+      {page.status === "pending" && <span>{page.reason || "Kiểm tra lại các dòng đã thay đổi."}</span>}
+      {loadError && <span role="alert">{loadError}</span>}
+      {canOcr && <button type="button" className="ocr-action" disabled={actionsDisabled}
+        aria-label={`Nhận dạng trang ${page.number}`} onClick={() => recognize([page.number])}>
+        {page.ocrAttempted ? <RotateCw size={16} aria-hidden="true" /> : <ScanText size={16} aria-hidden="true" />}
+        {page.ocrAttempted ? "Nhận dạng lại" : "Nhận dạng trang"}
+      </button>}
+      {page.status === "pending" && <button type="button" className="ocr-action" disabled={actionsDisabled}
+        onClick={() => onChange(markImportPage(draft, page.number, page.hasItems ? "reviewed" : "empty"))}>
+        <Check size={16} aria-hidden="true" /> {page.hasItems ? "Xác nhận trang" : "Trang không có hàng"}
+      </button>}
+    </div>;
+  }
+
+  function renderItem(item, band, sourcePage, raster) {
+    const index = band?.row.index ?? indexes.get(item);
+    const meta = review?.rows[index];
+    return <tr className="import-comparison-item" role="row" key={meta?.id ?? index} data-source-page={meta?.page}>
+      {comparing && <td role="cell" className="import-comparison-source">
+        {band.start == null
+          ? <span className="import-unlocated-source">{meta?.method === "manual" ? "Dòng bổ sung" : "Chưa xác định được vị trí trên bản gốc"}</span>
+          : <ImportPdfBand raster={raster} aspect={sourcePage.aspect} band={band}
+              label={`Bản gốc, trang ${sourcePage.number}, dòng ${item.no ?? index + 1}`} />}
+      </td>}
+      <td role="cell" data-label="STT" title={meta ? `Trang PDF ${meta.page}` : undefined}>{item.no ?? "—"}</td>
+      {reviewFields.map(([field, label]) => {
+        const active = edit?.index === index && edit.field === field;
+        const value = item[field] ?? "";
+        const control = {
+          autoFocus: true, value: edit?.text ?? "", "aria-label": label,
+          "aria-invalid": Boolean(parsed?.error),
+          onChange: e => setEdit({ index, field, text: e.target.value }),
+          onBlur: () => { returnFocus.current = null; apply(); },
+          "aria-describedby": parsed?.error ? `${reviewId}-error` : undefined,
+          onKeyDown: e => {
+            if (e.key === "Escape" || e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === "Escape") setEdit(null);
+              else apply();
+            }
+          },
+        };
+        return <td role="cell" key={field} data-label={label}>{active ? <>
+          {field === "condition" ? <select {...control}><option value="Used">Đàn cũ</option><option value="New">Đàn mới</option></select>
+            : <input {...control} />}
+          {parsed?.error && <small id={`${reviewId}-error`} role="alert">{parsed.error}</small>}
+        </> : <button type="button" className="ocr-cell-edit" data-cell={`${index}-${field}`} aria-label={`Sửa ${label}, dòng ${index + 1}`}
+          disabled={disabled || Boolean(parsed?.error)}
+          onClick={() => { returnFocus.current = `${index}-${field}`; setEdit({ index, field, text: String(value) }); }}>
+          <ReconciliationValue field={field} value={value} currency={draft.currency} />
+        </button>}
+          {pdfOpen && review?.pages.find(p => p.number === meta?.page)?.status === "pending" && (meta?.reviewFields?.includes(field) || meta?.cells?.[field]?.alternative) &&
+            <small title={`OCR: ${meta.cells?.[field]?.text || "—"}`}>Cần kiểm tra</small>}
+          {pdfOpen && meta?.cells?.[field]?.alternative?.text && <small>
+            Cách đọc khác: <button type="button" className="ocr-candidate" aria-label={`Chọn ${meta.cells[field].alternative.text} cho ${label}, dòng ${index + 1}`} disabled={disabled || Boolean(parsed?.error)}
+              onClick={() => {
+                returnFocus.current = `${index}-${field}`;
+                const candidate = meta.cells[field].alternative.text;
+                const price = field === "price" ? parseOcrPrice(candidate, draft.currency) : null;
+                setEdit({index, field, text: String(price ?? candidate)});
+              }}>
+              {meta.cells[field].alternative.text}
+            </button>
+          </small>}
+          {pdfOpen && meta?.cells?.[field]?.suggestions?.map(candidate => <small key={candidate}>
+            Model theo hãng: <button type="button" className="ocr-candidate" aria-label={`Chọn model ${candidate}, dòng ${index + 1}`} disabled={disabled || Boolean(parsed?.error)}
+              onClick={() => { returnFocus.current = `${index}-${field}`; setEdit({index, field, text: candidate}); }}>{candidate}</button>
+          </small>)}
+          {field === "serialNo" && rowsByIndex.get(index)?.contractItem?.serialNo &&
+            rowsByIndex.get(index).contractItem.serialNo !== value &&
+            <small>Hợp đồng: {rowsByIndex.get(index).contractItem.serialNo}</small>}
+        </td>;
+      })}
+      {reconciliation && <td role="cell" data-label="Đối chiếu">{rowsByIndex.get(index)?.statusLabel || "—"}</td>}
+      {review && <td role="cell" data-label="Thao tác"><button type="button" className="ocr-action ocr-action-danger" disabled={disabled || Boolean(parsed?.error)} aria-label={`Bỏ dòng ${index + 1}`} title={`Bỏ dòng ${index + 1}`}
+        onClick={event => {
+          const position = [...root.current.querySelectorAll(".ocr-action-danger")].indexOf(event.currentTarget);
+          flushSync(() => onChange(changeImportRow(draft, meta.page, index)));
+          const buttons = root.current?.querySelectorAll(".ocr-action-danger");
+          (buttons?.[Math.min(position, buttons.length - 1)] || root.current?.querySelector("[data-add-row]"))?.focus();
+        }}><Trash2 size={16} aria-hidden="true" /></button></td>}</tr>;
+  }
+
   const issue = importReviewIssue(draft);
   return <div className="import-review-scroll" ref={root} aria-busy={running}>
     {recoveredPdf.panel}
+    {passwordPanel}
     {running && <button type="button" className="ocr-action" disabled={cancelling}
       onClick={() => { setCancelling(true); job.current?.abort(); }}>
       {cancelling ? <Loader2 size={16} aria-hidden="true" /> : <Square size={16} aria-hidden="true" />}
@@ -227,35 +328,17 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
       <div><strong>Đang nhận dạng Commercial Invoice</strong><p>{message || "Đang chuẩn bị OCR…"}</p></div>
     </div>}
     {message && !(running && "invoiceDate" in draft) && <p className="ocr-status" role="status">{message}</p>}
-    {page && <fieldset className="import-page-review" disabled={disabled || Boolean(parsed?.error)}>
-      <legend>Rà soát trang {page.number}/{review.pages.length}</legend>
+    {review && (showHeader || issue || pendingScans.length > 1) && <fieldset className="import-page-review" disabled={actionsDisabled}>
+      <legend>Rà soát chứng từ</legend>
       {showHeader && <div className="import-review-header-fields">
         {[["invoiceNo", "Số Invoice", true], ["invoiceDate", "Ngày hóa đơn", true], ["sellerName", "Bên bán", true],
           ["buyerName", "Bên mua"], ["currency", "Tiền tệ", true], ["portOfLoading", "Cảng đi"], ["portOfDischarge", "Cảng đến"]]
           .map(([field, label, required]) => <ImportHeaderField key={field} {...{ draft, field, label, required, onChange }} />)}
       </div>}
-      {!pdfOpen && review.pages.length > 1 && <label className="ocr-page-select">Trang bản gốc
-        <select value={page.number} onChange={event => pdf?.setPage(Number(event.target.value))}>
-          {review.pages.map(p => <option key={p.number} value={p.number}>{p.number}</option>)}
-        </select>
-      </label>}
-      {page.status === "pending" && <span className="ocr-page-reason">{page.reason || "Kiểm tra lại các dòng đã thay đổi."}</span>}
-      {(page.status === "pending" || scannedPages.includes(page) || pendingScans.length > 1) && <div className="ocr-page-actions">
-        {file && scannedPages.includes(page) && <button type="button" className="ocr-action" aria-label={`Nhận dạng trang ${page.number}`} onClick={() => recognize([page.number])}>
-          {page.ocrAttempted ? <RotateCw size={16} aria-hidden="true" /> : <ScanText size={16} aria-hidden="true" />}
-          {page.ocrAttempted ? "Nhận dạng lại" : "Nhận dạng trang"}
-        </button>}
-        {file && pendingScans.length > 1 &&
-          <button type="button" className="ocr-action" onClick={() => recognize(pendingScans.map(p => p.number))}>
-            <ScanText size={16} aria-hidden="true" /> Nhận dạng các trang scan cần kiểm tra
-          </button>}
-        {page.status === "pending" && <button type="button" className="ocr-action" onClick={() =>
-          onChange(markImportPage(draft, page.number, sourcePageItems.length ? "reviewed" : "empty"))}>
-          <Check size={16} aria-hidden="true" /> {sourcePageItems.length ? "Xác nhận trang" : "Trang không có hàng"}
-        </button>}
-      </div>}
+      {file && pendingScans.length > 1 && <button type="button" className="ocr-action" onClick={() => recognize(pendingScans.map(page => page.number))}>
+        <ScanText size={16} aria-hidden="true" /> Nhận dạng các trang scan cần kiểm tra
+      </button>}
       {issue && <strong role="status" tabIndex={-1}>{issue}</strong>}
-      {session && page.ocrComplete && page.status === "pending" && <span>Trang đủ dữ liệu để xác nhận khi lưu hợp đồng.</span>}
       {review.printedAmount != null && review.printedAmount !== draft.totalAmount &&
         review.checkedAmount !== draft.totalAmount && <div className="ocr-total-review">
         <span>Tổng PDF {review.printedAmount} · Tổng các dòng {draft.totalAmount} {draft.currency}</span>
@@ -264,105 +347,63 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
           <Check size={16} aria-hidden="true" /> Đã kiểm tra chênh lệch
         </button></div>}
     </fieldset>}
+    {!comparing && pageBands.filter(page => page.status === "pending" || scannedPages.some(scan => scan.number === page.number))
+      .map(page => <div className="import-detached-page-controls" key={page.number}>{renderPageControls(page)}</div>)}
     {showTable ? <>
-    <div className="ocr-table-scroll" tabIndex={0} role="region" aria-label="Bảng dữ liệu trích xuất">
-    <table className="import-review-table">
-      <caption>{compareByPage ? `Dòng hàng trên trang ${page.number}` : "Dòng hàng trích xuất"} · Chọn ô để sửa</caption>
-      <thead><tr><th>STT</th>{reviewFields.map(([key, label]) =>
-        <th key={key}>{label}{key === "price" && draft.currency ? ` (${draft.currency})` : ""}</th>)}
-        {reconciliation && <th>Đối chiếu</th>}{review && <th>Thao tác</th>}</tr></thead>
-      <tbody>{!visibleItems?.length && <tr><td colSpan={reviewFields.length + 1 + Number(Boolean(reconciliation)) + Number(Boolean(review))}>
-        Chưa có dòng hàng trên trang này.
-      </td></tr>}{visibleItems?.map(item => {
-        const index = indexes.get(item);
-        const meta = review?.rows[index];
-        return <tr key={meta?.id ?? index} data-source-page={meta?.page} data-source-position={meta?.sourcePosition}>
-          <td data-label="STT" title={meta ? `Trang PDF ${meta.page}` : undefined}>{item.no ?? "—"}</td>
-          {reviewFields.map(([field, label]) => {
-            const active = edit?.index === index && edit.field === field;
-            const value = item[field] ?? "";
-            const control = {
-              autoFocus: true, value: edit?.text ?? "", "aria-label": label,
-              "aria-invalid": Boolean(parsed?.error),
-              onChange: e => setEdit({ index, field, text: e.target.value }),
-              onBlur: () => { returnFocus.current = null; apply(); },
-              "aria-describedby": parsed?.error ? `${reviewId}-error` : undefined,
-              onKeyDown: e => {
-                if (e.key === "Escape" || e.key === "Enter") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (e.key === "Escape") setEdit(null);
-                  else apply();
-                }
-              },
-            };
-            return <td key={field} data-label={label}>{active ? <>
-              {field === "condition" ? <select {...control}><option value="Used">Đàn cũ</option><option value="New">Đàn mới</option></select>
-                : <input {...control} />}
-              {parsed?.error && <small id={`${reviewId}-error`} role="alert">{parsed.error}</small>}
-            </> : <button type="button" className="ocr-cell-edit" data-cell={`${index}-${field}`} aria-label={`Sửa ${label}, dòng ${index + 1}`}
-              disabled={disabled || Boolean(parsed?.error)}
-              onClick={() => { if (meta?.page) pdf?.setPage(meta.page); returnFocus.current = `${index}-${field}`; setEdit({ index, field, text: String(value) }); }}>
-              <ReconciliationValue field={field} value={value} currency={draft.currency} />
-            </button>}
-              {pdfOpen && review?.pages.find(p => p.number === meta?.page)?.status === "pending" && (meta?.reviewFields?.includes(field) || meta?.cells?.[field]?.alternative) &&
-                <small title={`OCR: ${meta.cells?.[field]?.text || "—"}`}>Cần kiểm tra</small>}
-              {pdfOpen && meta?.cells?.[field]?.alternative?.text && <small>
-                Cách đọc khác: <button type="button" className="ocr-candidate" aria-label={`Chọn ${meta.cells[field].alternative.text} cho ${label}, dòng ${index + 1}`} disabled={disabled || Boolean(parsed?.error)}
-                  onClick={() => {
-                    returnFocus.current = `${index}-${field}`;
-                    const candidate = meta.cells[field].alternative.text;
-                    const price = field === "price" ? parseOcrPrice(candidate, draft.currency) : null;
-                    setEdit({index, field, text: String(price ?? candidate)});
-                  }}>
-                  {meta.cells[field].alternative.text}
-                </button>
-              </small>}
-              {pdfOpen && meta?.cells?.[field]?.suggestions?.map(candidate => <small key={candidate}>
-                Model theo hãng: <button type="button" className="ocr-candidate" aria-label={`Chọn model ${candidate}, dòng ${index + 1}`} disabled={disabled || Boolean(parsed?.error)}
-                  onClick={() => { if (meta?.page) pdf?.setPage(meta.page); returnFocus.current = `${index}-${field}`; setEdit({index, field, text: candidate}); }}>{candidate}</button>
-              </small>)}
-              {field === "serialNo" && rowsByIndex.get(index)?.contractItem?.serialNo &&
-                rowsByIndex.get(index).contractItem.serialNo !== value &&
-                <small>Hợp đồng: {rowsByIndex.get(index).contractItem.serialNo}</small>}
-            </td>;
-          })}
-          {reconciliation && <td data-label="Đối chiếu">{rowsByIndex.get(index)?.statusLabel || "—"}</td>}
-          {review && <td data-label="Thao tác"><button type="button" className="ocr-action ocr-action-danger" disabled={disabled || Boolean(parsed?.error)} aria-label={`Bỏ dòng ${index + 1}`} title={`Bỏ dòng ${index + 1}`}
-            onClick={() => {
-              flushSync(() => onChange(changeImportRow(draft, meta.page, index)));
-              const buttons = root.current?.querySelectorAll(".ocr-action-danger");
-              const position = visibleItems.indexOf(item);
-              (buttons?.[Math.min(position, buttons.length - 1)] || root.current?.querySelector("[data-add-row]"))?.focus();
-            }}><Trash2 size={16} aria-hidden="true" /></button></td>}</tr>;
-      })}</tbody>
-    </table></div>
-    {!compareByPage && <nav className="ocr-row-pagination" aria-label="Phân trang dữ liệu trích xuất">
-      <label>Số dòng <select value={rowLimit} disabled={running || Boolean(parsed?.error)} onChange={e => setRowLimit(Number(e.target.value))}>
-        {[10, 20, 50].map(value => <option key={value} value={value}>{value}</option>)}
-      </select></label>
-      <span>{documentItems.length ? (currentRowPage - 1) * rowLimit + 1 : 0}–{Math.min(currentRowPage * rowLimit, documentItems.length)} / {documentItems.length} dòng</span>
-      <button type="button" className="ocr-action" disabled={running || currentRowPage === 1 || Boolean(parsed?.error)} onClick={() => setRowPage(currentRowPage - 1)}>Trước</button>
-      <span>Trang {currentRowPage}/{rowPageCount}</span>
-      <button type="button" className="ocr-action" disabled={running || currentRowPage === rowPageCount || Boolean(parsed?.error)} onClick={() => setRowPage(currentRowPage + 1)}>Sau</button>
-    </nav>}
-    {page && <div className="ocr-review-footer">
-      <button type="button" className="ocr-action" data-add-row disabled={disabled || running || Boolean(parsed?.error)}
-        aria-label={`Thêm dòng vào trang ${page.number}`}
-        onClick={() => {
-          const next = changeImportRow(draft, page.number);
-          const index = next.pdfReview.rows.findIndex(row => row.id === review.nextId);
-          flushSync(() => {
-            onChange(next);
-            setRowPage(Math.floor(index / rowLimit) + 1);
-            returnFocus.current = `${index}-usedInstrument`;
-            setEdit({ index, field: "usedInstrument", text: "" });
-          });
-          root.current?.querySelector('.import-review-table input')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-        }}>
-        <Plus size={16} aria-hidden="true" /> Thêm dòng
-      </button>
-    </div>}
+      <div id={comparing ? pdf.id : undefined} className={comparing ? "import-document-comparison" : "ocr-table-scroll"}
+        tabIndex={comparing ? undefined : 0} role="region"
+        aria-label={comparing ? "Đối chiếu bản gốc và dữ liệu trích xuất" : "Bảng dữ liệu trích xuất"}>
+        {comparing && <div className="import-document-toolbar">
+          <strong>Đối chiếu bản gốc và dữ liệu trích xuất</strong>
+          {pdf.url && <a className="ocr-action" href={pdf.url} target="_blank" rel="noopener noreferrer">Mở bản gốc trong tab mới</a>}
+          {pdfError && <span role="alert">{pdfError}</span>}
+          {!pdfError && !pdfDocument && <span role="status">Đang tải bản gốc…</span>}
+        </div>}
+        <table role="table" className={comparing ? "import-review-table import-paired-table" : "import-review-table"}>
+          {comparing && <colgroup><col className="import-source-column" /><col className="import-number-column" />
+            <col span={reviewFields.length + Number(Boolean(reconciliation)) + Number(Boolean(review))} /></colgroup>}
+          {!comparing && <caption>Dòng hàng trích xuất · Chọn ô để sửa</caption>}
+          <thead role="rowgroup"><tr role="row">{comparing && <th scope="col">{file.importSourceImage ? "Ảnh gốc" : "PDF gốc"}</th>}
+            <th scope="col">STT</th>{reviewFields.map(([key, label]) =>
+              <th scope="col" key={key}>{label}{key === "price" && draft.currency ? ` (${draft.currency})` : ""}</th>)}
+            {reconciliation && <th scope="col">Đối chiếu</th>}{review && <th scope="col">Thao tác</th>}</tr></thead>
+          {comparing ? pageBands.map(page => <ImportPdfPage key={page.number} pdfDocument={pdfDocument} number={page.number}>
+            {raster => <>
+              <tr role="row" className="import-document-page-header"><td role="cell" colSpan={fieldCount + 1}>{renderPageControls(page, raster?.error)}</td></tr>
+              {page.bands.map(band => band.row ? renderItem(draft.items[band.row.index], band, page, raster)
+                : <tr role="row" key={band.start} className="import-document-page-fragment">
+                  <td role="cell" className="import-comparison-source"><ImportPdfBand raster={raster} aspect={page.aspect} band={band}
+                    label={`Nội dung bản gốc, trang ${page.number}`} /></td>
+                  <td className="import-unpaired-data" colSpan={fieldCount} />
+                </tr>)}
+            </>}
+          </ImportPdfPage>) : <tbody>
+            {!documentItems?.length && <tr><td colSpan={fieldCount}>Chưa có dòng hàng.</td></tr>}
+            {documentItems?.map(item => renderItem(item))}
+          </tbody>}
+        </table>
+      </div>
+      {review && <div className="ocr-review-footer">
+        {review.pages.length > 1 && <label className="ocr-page-select">Trang của dòng mới
+          <select value={addedRowPage} disabled={actionsDisabled} onChange={event => setAddPage(Number(event.target.value))}>
+            {review.pages.map(page => <option key={page.number} value={page.number}>{page.number}</option>)}
+          </select>
+        </label>}
+        <button type="button" className="ocr-action" data-add-row disabled={actionsDisabled}
+          aria-label={`Thêm dòng vào trang ${addedRowPage}`}
+          onClick={() => {
+            const next = changeImportRow(draft, addedRowPage);
+            const index = next.pdfReview.rows.findIndex(row => row.id === review.nextId);
+            flushSync(() => {
+              onChange(next);
+              returnFocus.current = `${index}-usedInstrument`;
+              setEdit({ index, field: "usedInstrument", text: "" });
+            });
+            root.current?.querySelector('.import-review-table input')?.scrollIntoView({ block: "center", inline: "nearest" });
+          }}>
+          <Plus size={16} aria-hidden="true" /> Thêm dòng
+        </button>
+      </div>}
     </> : children}
   </div>;
 }
