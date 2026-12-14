@@ -197,12 +197,15 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
                 else if (move.To.HasValue && IsNotFoundStatus(move.Instrument.Status))
                     move.Instrument.Status = "Available";
                 move.Instrument.UpdatedAt = now;
+                // Việc đối chiếu được thực hiện và gửi bởi nhân viên được giao;
+                // Owner chỉ phê duyệt áp dụng kết quả vào kho.
+                var checkedBy = Id(report, "submittedById") ?? Id(task, "staffId") ?? actorId;
                 db.InventoryTransactions.Add(new InventoryTransaction
                 {
                     InstrumentId = move.Instrument.InstrumentId,
                     TransactionType = move.To.HasValue ? "AuditLocationCorrection" : "AuditLocationUnconfirmed",
                     FromLocationId = move.From, ToLocationId = move.To,
-                    ReferenceType = "InventoryAudit", PerformedBy = application?.AppliedBy ?? actorId, TransactionDate = now,
+                    ReferenceType = "InventoryAudit", PerformedBy = checkedBy, TransactionDate = now,
                     Notes = $"Đối chiếu vị trí theo nhiệm vụ {Text(task, "id")}, báo cáo {reportId}. "
                         + (move.To.HasValue ? "Cập nhật vị trí thực tế đã được Owner phê duyệt." : "Chưa tìm thấy đàn sau đối chiếu; chưa xác định vị trí, không xác nhận mất đàn.")
                 });

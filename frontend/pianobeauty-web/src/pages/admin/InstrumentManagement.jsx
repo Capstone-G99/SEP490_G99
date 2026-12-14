@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
 import instrumentService from "../../api/instrumentService";
 import inventoryService from "../../api/inventoryService";
+import inventoryAuditService from "../../api/inventoryAuditService";
 import repairService from "../../api/repairService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
 import { isEmptyInstrumentLocation, isLiquidationStorageLocation, liquidationZoneLabel } from "../../utils/storageLocations";
@@ -560,7 +561,7 @@ export default function InstrumentManagement() {
       } while (hasNextPage && request === locationHistoryRequest.current);
       return transactions;
     };
-    const [transactions, orders] = instId ? await Promise.all([
+    const [loadedTransactions, orders] = instId ? await Promise.all([
       loadTransactions().catch(err => {
         console.warn("Không thể tải inventory transactions từ API:", err);
         return [];
@@ -568,6 +569,20 @@ export default function InstrumentManagement() {
       repairService.getOrders({ instrumentId: instId }).catch(() => []),
     ]) : [[], []];
     if (request !== locationHistoryRequest.current) return;
+
+    let transactions = loadedTransactions;
+    if (loadedTransactions.some(transaction => transaction.referenceType === "InventoryAudit")) {
+      const auditData = await inventoryAuditService.syncWithBackend().catch(() => null);
+      if (request !== locationHistoryRequest.current) return;
+      const reports = auditData?.reports ?? inventoryAuditService.getReports();
+      const reportById = new Map(reports.map(report => [String(report.id), report]));
+      transactions = loadedTransactions.map(transaction => {
+        if (transaction.referenceType !== "InventoryAudit") return transaction;
+        const reportId = transaction.notes?.match(/báo cáo\s+([\w-]+)/i)?.[1];
+        const checkedBy = reportById.get(String(reportId))?.submittedBy?.trim();
+        return checkedBy ? { ...transaction, auditCheckedBy: checkedBy } : transaction;
+      });
+    }
 
     let localHistory = [];
     try {
