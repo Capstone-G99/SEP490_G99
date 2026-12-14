@@ -76,6 +76,9 @@ public class InspectReceivingRecordCommandHandler
             return Result<ReceivingRecordDto>.Failure("Chưa đăng nhập", 401);
         }
 
+        if (request.Dto.SkipMaterialisation)
+            return Result<ReceivingRecordDto>.Failure("Luồng giao việc xếp kho đã dừng.", 409);
+
         if (!await _uow.ReceivingInspections.UserExistsAsync(
                 _currentUser.UserId.Value, cancellationToken))
         {
@@ -90,18 +93,16 @@ public class InspectReceivingRecordCommandHandler
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
         }
 
-        if (ReceivingRecordStatus.IsLockedForLineEdits(record.Status))
+        if (ReceivingRecordStatus.IsLockedForLineEdits(record.Status)
+            || ReceivingRecordStatus.IsPendingPlacement(record.Status))
         {
             return Result<ReceivingRecordDto>.Failure(
-                record.Status == ReceivingRecordStatus.InTransitToWarehouse
-                    ? "Phiếu nhập đang trong lúc chuyển vào kho, đàn chỉ được ghi nhận kho khi nhân viên kho hoàn thành phiếu xếp kho"
-                    : "Phiếu nhập đã vào kho và đang chờ Business Owner xác nhận", 409);
+                "Phiếu thuộc luồng xếp kho cũ. Hãy đối soát chứng từ trước khi xử lý.", 409);
         }
 
         if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal) &&
             !string.Equals(record.Status, "Inspecting", StringComparison.Ordinal) &&
-            !string.Equals(record.Status, "AwaitingManager", StringComparison.Ordinal) &&
-            !ReceivingRecordStatus.IsPendingPlacement(record.Status))
+            !string.Equals(record.Status, "AwaitingManager", StringComparison.Ordinal))
         {
             return Result<ReceivingRecordDto>.Failure(
                 "Phiếu nhập đã được kiểm tra trước đó", 409);
@@ -229,62 +230,8 @@ public class InspectReceivingRecordCommandHandler
         {
             var now = DateTime.UtcNow;
 
-            if (request.Dto.SkipMaterialisation)
-            {
-                // Chế độ "Chờ xếp kho" (UC-58A): Owner đã xác nhận đủ số lượng
-                // thực tế nhưng đàn CHƯA được ghi vào kho. Chỉ ghi nhận kết quả
-                // kiểm tra cho từng dòng; đàn sẽ được materialize khi nhân viên kho
-                // hoàn thành phiếu xếp kho (CompleteWarehousePlacementTaskCommand).
-                foreach (var line in lines)
-                {
-                    var v = verdictByLine[line.ReceivingInstrumentId];
-                    if (string.Equals(v.Result, "Passed", StringComparison.OrdinalIgnoreCase))
-                    {
-                        line.InspectionResult = "Passed";
-                        line.DiscrepancyReason = null;
-                    }
-                    else
-                    {
-                        line.InspectionResult = "Failed";
-                        line.DiscrepancyReason = string.IsNullOrWhiteSpace(v.DiscrepancyReason)
-                            ? "Không đạt kiểm tra"
-                            : v.DiscrepancyReason.Trim();
-                    }
-                    await _uow.ReceivingInstruments.UpdateAsync(line, ct);
-                }
-
-                var deferredHasFailure = lines.Any(l => l.InspectionResult == "Failed");
-                inspection = new ReceivingInspection
-                {
-                    ReceivingRecordId = record.ReceivingRecordId,
-                    InspectorId = _currentUser.UserId.Value,
-                    Result = deferredHasFailure ? "Discrepancy" : "Passed",
-                    InspectionDate = now,
-                    DiscrepancySummary = deferredHasFailure
-                        ? (request.Dto.DiscrepancySummary?.Trim()
-                           ?? string.Join("; ", lines
-                               .Where(l => l.InspectionResult == "Failed")
-                               .Select(l => $"#{l.ReceivingInstrumentId}:{l.DiscrepancyReason}")))
-                        : null,
-                    Notes = request.Dto.Notes?.Trim()
-                };
-                await _uow.ReceivingInspections.AddAsync(inspection, ct);
-
-                record.Status = deferredHasFailure
-                    ? ReceivingRecordStatus.Discrepancy
-                    : ReceivingRecordStatus.PendingPlacement;
-                record.UpdatedAt = now;
-                await _uow.ReceivingRecords.UpdateAsync(record, ct);
-
-                // PO batch chưa được đóng: chờ đàn vào kho + Owner xác nhận nhập kho.
-                await _uow.SaveChangesAsync(ct);
-                return;
-            }
-
-            // Materialise đàn + ledger Receipt cho mọi dòng đạt (dùng chung với
-            // luồng UC-58A để hai lệnh ghi vào kho theo cùng một quy tắc).
             await ReceivingMaterialisation.MaterialiseAsync(
-                _uow, record, passedLines, null, _currentUser.UserId.Value, ct);
+                _uow, record, passedLines, _currentUser.UserId.Value, ct);
 
             foreach (var line in lines)
             {

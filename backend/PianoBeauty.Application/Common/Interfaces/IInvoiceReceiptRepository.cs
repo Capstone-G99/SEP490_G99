@@ -8,7 +8,7 @@ public interface IInvoiceReceiptRepository
 {
     Task<ReceivingRecord?> GetReceiptAsync(long recordId, CancellationToken ct);
     Task<CommercialInvoice?> GetLinkedInvoiceAsync(long recordId, ReceivingRecord receipt, CancellationToken ct);
-    Task<bool> HasPlacementAsync(long recordId, CancellationToken ct);
+    Task<bool> HasPostedReceiptAsync(long recordId, CancellationToken ct);
     Task<List<ReceivingInstrument>> GetLinesAsync(long recordId, CancellationToken ct);
     Task<int> CountEnteredAsync(long recordId, CancellationToken ct);
     Task<List<Accessory>> GetReferencedAccessoriesAsync(string reference, CancellationToken ct);

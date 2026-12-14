@@ -139,7 +139,10 @@ public class InvoiceReceiptGuardTests
     }
 
     [Theory]
-    [InlineData("placement")]
+    [InlineData("posted receipt")]
+    [InlineData("PendingPlacement")]
+    [InlineData("InTransitToWarehouse")]
+    [InlineData("AwaitingWarehouseConfirmation")]
     [InlineData("entered count")]
     [InlineData("missing location")]
     [InlineData("already materialised")]
@@ -150,7 +153,10 @@ public class InvoiceReceiptGuardTests
     {
         var receipt = new ReceivingRecord
         {
-            ReceivingRecordId = 5, ReceivingCode = "RCV-5", Status = "Draft"
+            ReceivingRecordId = 5, ReceivingCode = "RCV-5",
+            Status = change is "PendingPlacement" or "InTransitToWarehouse" or "AwaitingWarehouseConfirmation"
+                ? change
+                : "Draft"
         };
         _invoice.Status = "AwaitingReceiving";
         _invoice.ShortageResolution = "deduct";
@@ -159,7 +165,7 @@ public class InvoiceReceiptGuardTests
         _invoice.ExchangeRate = 1;
         _store.Setup(s => s.GetReceiptAsync(5, default)).ReturnsAsync(receipt);
         _store.Setup(s => s.GetLinkedInvoiceAsync(5, receipt, default)).ReturnsAsync(_invoice);
-        _store.Setup(s => s.HasPlacementAsync(5, default)).ReturnsAsync(change == "placement");
+        _store.Setup(s => s.HasPostedReceiptAsync(5, default)).ReturnsAsync(change == "posted receipt");
         _store.Setup(s => s.GetLinesAsync(5, default)).ReturnsAsync(change == "no received stock"
             ? [] : [new ReceivingInstrument
             {

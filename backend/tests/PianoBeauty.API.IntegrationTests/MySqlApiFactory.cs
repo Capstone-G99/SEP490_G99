@@ -34,7 +34,7 @@ namespace PianoBeauty.API.IntegrationTests;
 /// suite stays green on machines without Docker (same convention as
 /// <c>Infrastructure.IntegrationTests</c>).
 /// </summary>
-public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+public class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private const string MySqlImage = "mysql:8.0";
     private const string RootPassword = "test-root-password";
@@ -43,6 +43,7 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
     private MySqlContainer? _container;
 
     public bool IsDockerAvailable { get; private set; }
+    protected virtual bool UseCurrentSchema => false;
 
     public string ConnectionString { get; private set; } = string.Empty;
 
@@ -67,12 +68,14 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
         // skipping (see the class-level doc contract).
         try
         {
-            _container = new MySqlBuilder()
+            var mysql = new MySqlBuilder()
                 .WithImage(MySqlImage)
                 .WithDatabase(DatabaseName)
                 .WithUsername("root")
-                .WithPassword(RootPassword)
-                .Build();
+                .WithPassword(RootPassword);
+            if (UseCurrentSchema)
+                mysql = mysql.WithCommand("--lower-case-table-names=1");
+            _container = mysql.Build();
 
             await _container.StartAsync();
             IsDockerAvailable = true;
@@ -89,6 +92,16 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
             Console.Error.WriteLine(
                 $"[MySqlApiFactory] Container failed to start, receiving tests will skip. " +
                 $"Reason: {ex.GetType().Name}: {ex.Message}");
+        }
+
+        if (IsDockerAvailable && UseCurrentSchema)
+        {
+            // Program's startup checks reference the application tables.
+            // Prepare the isolated database before WebApplicationFactory starts it.
+            var options = new DbContextOptionsBuilder<PianoBeautyDbContext>()
+                .UseMySql(ConnectionString, ServerVersion.AutoDetect(ConnectionString)).Options;
+            await using var db = new PianoBeautyDbContext(options);
+            await db.Database.EnsureCreatedAsync();
         }
     }
 
@@ -128,7 +141,7 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
     }
 
     /// <summary>
-    /// Applies the production migrations and seeds the minimum reference data the
+    /// Prepares and seeds the minimum reference data the
     /// receiving workflow needs: permissions, two roles (one with full inventory
     /// rights, one read-only), their users, a warehouse, a supplier, an instrument
     /// type and a model.
@@ -142,7 +155,8 @@ public sealed class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLife
 
         await using var scope = Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
-        await context.Database.MigrateAsync();
+        if (!UseCurrentSchema)
+            await context.Database.MigrateAsync();
 
         // Idempotent seeding: the container is shared by every class in the
         // collection, so each block below is guarded by its own existence check
@@ -470,10 +484,10 @@ public sealed class SeededIds
     public long ReadOnlyUserId { get; init; }
     public long AdjusterUserId { get; init; }
 
-    /// <summary>Business Owner — the only role that may create placement tasks.</summary>
+    /// <summary>Business Owner account for owner-only operations.</summary>
     public long OwnerUserId { get; init; }
 
-    /// <summary>Warehouse Staff (legacy <c>STAFF</c>) — executes placement tasks.</summary>
+    /// <summary>Warehouse Staff account with the legacy <c>STAFF</c> role.</summary>
     public long PlacementStaffUserId { get; init; }
 
     public long SupplierId { get; init; }

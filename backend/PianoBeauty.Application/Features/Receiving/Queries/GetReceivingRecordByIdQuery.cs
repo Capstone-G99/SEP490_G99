@@ -1,4 +1,3 @@
-using System.Text.Json;
 using PianoBeauty.Domain;
 using System;
 using System.Linq;
@@ -40,10 +39,16 @@ public class GetReceivingRecordByIdQueryHandler
     : IRequestHandler<GetReceivingRecordByIdQuery, Result<ReceivingRecordDto>>
 {
     private readonly IReceivingRecordRepository _receivingRecords;
+    private readonly IInvoiceReceiptRepository _invoiceReceipts;
+    private readonly IInboundDocumentRepository _documents;
 
-    public GetReceivingRecordByIdQueryHandler(IReceivingRecordRepository receivingRecords)
+    public GetReceivingRecordByIdQueryHandler(
+        IReceivingRecordRepository receivingRecords, IInvoiceReceiptRepository invoiceReceipts,
+        IInboundDocumentRepository documents)
     {
         _receivingRecords = receivingRecords;
+        _invoiceReceipts = invoiceReceipts;
+        _documents = documents;
     }
 
     public async Task<Result<ReceivingRecordDto>> Handle(
@@ -62,7 +67,26 @@ public class GetReceivingRecordByIdQueryHandler
             .ThenByDescending(i => i.ReceivingInspectionId)
             .FirstOrDefault();
 
-        return Result<ReceivingRecordDto>.Success(MapToDto(record, latestInspection));
+        var details = MapToDto(record, latestInspection);
+        if (!string.IsNullOrWhiteSpace(record.InvoiceNo))
+        {
+            var invoice = record.Status == ReceivingRecordStatus.Draft
+                ? await _invoiceReceipts.GetLinkedInvoiceAsync(record.ReceivingRecordId, record, cancellationToken)
+                : await _documents.GetReceiptInvoiceAsync(record.InvoiceNo, record.ReceivingRecordId, cancellationToken);
+            if (invoice is not null)
+            {
+                if (string.IsNullOrWhiteSpace(details.SupplierName) && !string.IsNullOrWhiteSpace(invoice.SellerName))
+                    details.SupplierName = invoice.SellerName.Trim();
+
+                if (record.Status == ReceivingRecordStatus.Draft)
+                    details.CanRecoverInvoiceDeduction = (await InvoiceDeductionRecovery.CheckAsync(
+                        _invoiceReceipts, record, invoice, cancellationToken)).IsSuccess;
+                if (record.Status == ReceivingRecordStatus.Completed)
+                    details.Items = InvoiceReceiptSnapshot.ReadItems(invoice.ReceivingRecordJson);
+            }
+        }
+
+        return Result<ReceivingRecordDto>.Success(details);
     }
 
     internal static ReceivingRecordDto MapToDto(

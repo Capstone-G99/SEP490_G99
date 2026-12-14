@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.IntegrationTests;
@@ -26,17 +27,16 @@ namespace PianoBeauty.API.IntegrationTests;
 /// on machines without a Docker daemon (same convention as
 /// <c>Infrastructure.IntegrationTests</c>).
 /// </summary>
-[Collection(ReceivingApiCollection.Name)]
-public sealed class ReceivingEndpointsTests : IAsyncLifetime
+public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApiFactory>, IAsyncLifetime
 {
     private const string ManagerRole = "WAREHOUSE_MANAGER";
     private const string ReadOnlyRole = "WAREHOUSE_STAFF";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly MySqlApiFactory _factory;
+    private readonly ReceivingWorkflowApiFactory _factory;
 
-    public ReceivingEndpointsTests(MySqlApiFactory factory)
+    public ReceivingEndpointsTests(ReceivingWorkflowApiFactory factory)
     {
         _factory = factory;
     }
@@ -117,7 +117,6 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
         invoice.ShortageResolution.Should().Be(resolution);
         invoice.CompensationStatus.Should().Be(resolution == "compensation" ? "PendingCompensation" : "None");
         (await db.ReceivingRecords.CountAsync(r => r.InvoiceNo == invoiceNo)).Should().Be(1);
-        (await db.WarehousePlacementTasks.AnyAsync(t => t.ReceivingRecordId == recordId)).Should().BeFalse();
         (await db.Instruments.CountAsync(i => i.SerialNumber == serial && i.LocationId == location.LocationId)).Should().Be(accessoriesOnly ? 0 : 1);
         (await db.Accessories.CountAsync(a => a.LocationId == location.LocationId)).Should().Be(accessoriesOnly ? 1 : 0);
 
@@ -131,6 +130,86 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
         var received = detail.GetProperty("items").EnumerateArray().Single();
         received.GetProperty("category").GetString().Should().Be(accessoriesOnly ? "ACCESSORY" : "PIANO");
         received.GetProperty("quantity").GetInt32().Should().Be(accessoriesOnly ? 2 : 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoverDeduction_UsesReceiptLedgerForEligibilityAndPosting(bool alreadyPosted)
+    {
+        if (Skip) return;
+        using var client = ManagerClient();
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        var created = await CreateRecordAsync(client);
+        var recordId = created.GetProperty("receivingRecordId").GetInt64();
+        var record = await db.ReceivingRecords.SingleAsync(r => r.ReceivingRecordId == recordId);
+        var invoiceNo = $"DED-{Guid.NewGuid():N}";
+        var serial = $"SER-{Guid.NewGuid():N}";
+        var now = DateTime.UtcNow;
+        var location = new WarehouseLocation
+        {
+            LocationCode = $"LOC-{Guid.NewGuid():N}", LocationType = "INSTRUMENT", IsActive = true
+        };
+        db.WarehouseLocations.Add(location);
+        record.InvoiceNo = invoiceNo;
+        db.CommercialInvoices.Add(new CommercialInvoice
+        {
+            InvoiceNo = invoiceNo, ReceivingRecordId = recordId, ReceivingCode = record.ReceivingCode,
+            Status = "AwaitingReceiving", ShortageResolution = "deduct", ShortageDeductedAmount = 500,
+            FinalTotalAmount = 2000, ExchangeRate = 165
+        });
+        record.Instruments.Add(new ReceivingInstrument
+        {
+            InstrumentTypeId = _factory.Seeded.InstrumentTypeId, ModelId = _factory.Seeded.ModelId,
+            SerialNumber = serial, Location = location, Condition = "New", InspectionResult = "Pending",
+            PurchasePrice = 200_000, CurrentCostPrice = 200_000, CreatedAt = now, UpdatedAt = now
+        });
+        record.QuantityEntries.Add(new ReceivingQuantityEntry
+        {
+            InstrumentTypeId = _factory.Seeded.InstrumentTypeId, ModelId = _factory.Seeded.ModelId,
+            InstrumentName = "Piano", ContainerName = "CTN-1", Quantity = 1, Location = location,
+            CreatedBy = _factory.Seeded.ManagerUserId, ReceivedAt = now, CreatedAt = now
+        });
+        db.InventoryTransactions.Add(new InventoryTransaction
+        {
+            TransactionType = "Receipt", ReferenceType = "ReceivingRecord", ReferenceId = alreadyPosted ? recordId : 0,
+            InstrumentId = _factory.Seeded.InstrumentId, PerformedBy = _factory.Seeded.ManagerUserId,
+            TransactionDate = now
+        });
+        await db.SaveChangesAsync();
+
+        var detailUrl = $"/api/v1/receiving/records/{recordId}";
+        var recoveryUrl = $"/api/v1/receiving/records/finalize-invoice/{recordId}/recover-deduction";
+        var detail = await client.GetFromJsonAsync<JsonElement>(detailUrl, JsonOptions);
+        detail.GetProperty("canRecoverInvoiceDeduction").GetBoolean().Should().Be(!alreadyPosted);
+
+        if (alreadyPosted)
+        {
+            var conflict = await client.PostAsync(recoveryUrl, null);
+            conflict.StatusCode.Should().Be(HttpStatusCode.Conflict, await conflict.Content.ReadAsStringAsync());
+        }
+        else
+        {
+            var attempts = await Task.WhenAll(client.PostAsync(recoveryUrl, null), client.PostAsync(recoveryUrl, null));
+            attempts.Should().Contain(response => response.StatusCode == HttpStatusCode.OK);
+            attempts.Should().OnlyContain(response =>
+                response.StatusCode == HttpStatusCode.OK || response.StatusCode == HttpStatusCode.Conflict);
+            var retry = await client.PostAsync(recoveryUrl, null);
+            retry.StatusCode.Should().Be(HttpStatusCode.OK);
+            var retriedReceipt = await retry.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+            retriedReceipt.GetProperty("receivingRecordId").GetInt64().Should().Be(recordId);
+        }
+
+        (await db.InventoryTransactions.CountAsync(t => t.TransactionType == "Receipt"
+            && t.ReferenceType == "ReceivingRecord" && t.ReferenceId == recordId)).Should().Be(1);
+        (await db.Instruments.CountAsync(i => i.SerialNumber == serial && i.LocationId == location.LocationId))
+            .Should().Be(alreadyPosted ? 0 : 1);
+        var updated = await client.GetFromJsonAsync<JsonElement>(detailUrl, JsonOptions);
+        updated.GetProperty("status").GetString().Should().Be(alreadyPosted ? "Draft" : "Completed");
+        updated.GetProperty("canRecoverInvoiceDeduction").GetBoolean().Should().BeFalse();
+        if (!alreadyPosted)
+            updated.GetProperty("items").EnumerateArray().Single().GetProperty("serialNo").GetString().Should().Be(serial);
     }
 
     [Fact]
@@ -298,8 +377,8 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
         var record = await CreateRecordAsync(client);
         var recordId = record.GetProperty("receivingRecordId").GetInt64();
         record.GetProperty("status").GetString().Should().Be("Draft");
-        record.GetProperty("receivingCode").GetString()
-            .Should().MatchRegex(@"^RCV-\d{4,}$");
+        var receivingCode = record.GetProperty("receivingCode").GetString();
+        receivingCode.Should().Be($"RCV-{recordId:D4}");
         record.GetProperty("supplierName").GetString().Should().Be("Test Supplier");
 
         var line = await AddLineAsync(client, recordId, $"E2E-{Guid.NewGuid():N}");
@@ -345,6 +424,10 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
 
+        var savedCode = await db.ReceivingRecords.Where(r => r.ReceivingRecordId == recordId)
+            .Select(r => r.ReceivingCode).SingleAsync();
+        savedCode.Should().Be(receivingCode);
+
         var instrument = await db.Instruments.AsNoTracking()
             .SingleAsync(i => i.InstrumentId == materialisedId);
         instrument.InventoryNumber.Should().MatchRegex(@"^INS-\d{8}-\d{4}$");
@@ -362,6 +445,26 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
             .SingleAsync(i => i.ReceivingRecordId == recordId);
         inspection.Result.Should().Be("Passed");
         inspection.InspectorId.Should().Be(_factory.Seeded.ManagerUserId);
+    }
+
+    [Fact]
+    public async Task CreateAccessory_WithoutCode_ReturnsAndPersistsCodeBasedOnId()
+    {
+        if (Skip) return;
+
+        using var client = ManagerClient();
+        var response = await client.PostAsJsonAsync("/api/v1/accessories", new { accessoryName = "Test bench" });
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var created = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var id = created.GetProperty("accessoryId").GetInt64();
+        var code = created.GetProperty("accessoryCode").GetString();
+        code.Should().Be($"PK-{id:D4}");
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        var savedCode = await db.Accessories.Where(a => a.AccessoryId == id)
+            .Select(a => a.AccessoryCode).SingleAsync();
+        savedCode.Should().Be(code);
     }
 
     [Fact]
@@ -585,4 +688,9 @@ public sealed class ReceivingEndpointsTests : IAsyncLifetime
             item.GetProperty("status").GetString().Should().Be("Completed");
         }
     }
+}
+
+public sealed class ReceivingWorkflowApiFactory : MySqlApiFactory
+{
+    protected override bool UseCurrentSchema => true;
 }

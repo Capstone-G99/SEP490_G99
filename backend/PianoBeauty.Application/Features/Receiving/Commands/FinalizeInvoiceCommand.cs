@@ -42,25 +42,11 @@ public sealed class InvoiceReceiptHandler(IInvoiceReceiptRepository store, ISend
         if (receipt.Status == ReceivingRecordStatus.Completed && invoice.Status == ReceivingRecordStatus.Completed)
             return CompletedReceipt(receipt);
 
-        if (!InvoiceReceiptSnapshot.IsInterruptedDeduction(receipt.Status, receipt.BatchId, invoice)
-            || await store.HasPlacementAsync(recordId, ct))
-            return Result<CompletedReceiptDto>.Failure("Phiếu nhập không đủ điều kiện chốt lại khoản khấu trừ đã lưu.", 409);
+        var eligibility = await InvoiceDeductionRecovery.CheckAsync(store, receipt, invoice, ct);
+        if (!eligibility.IsSuccess)
+            return Result<CompletedReceiptDto>.Failure(eligibility.Error!, eligibility.StatusCode);
 
-        var contract = await store.FindContractAsync(invoice, ct);
-        if (contract?.Status is "Cancelled" or "Canceled")
-            return Result<CompletedReceiptDto>.Failure("Sales Contract liên kết đã bị hủy.", 409);
-
-        var lines = await store.GetLinesAsync(recordId, ct);
-        var enteredQuantity = await store.CountEnteredAsync(recordId, ct);
-        var reference = $"Nhập kho từ phiếu {receipt.ReceivingCode} (Invoice: {invoice.InvoiceNo}";
-        var accessories = await store.GetReferencedAccessoriesAsync(reference, ct);
-        var parts = await store.GetReferencedPartsAsync(reference, ct);
-        if (enteredQuantity != lines.Count || lines.Any(i => !i.LocationId.HasValue || i.MaterialisedInstrumentId.HasValue
-                || i.InspectionResult != "Pending")
-            || accessories.Any(a => a.StockQuantity <= 0 || a.CreatedAt < receipt.CreatedAt || a.UpdatedAt > receipt.UpdatedAt)
-            || parts.Count > 0 || lines.Count + accessories.Count == 0)
-            return Result<CompletedReceiptDto>.Failure("Dữ liệu thực nhận đã thay đổi hoặc chưa đầy đủ. Không thể tự động chốt lại phiếu.", 409);
-
+        var (contract, lines, accessories) = eligibility.Data!;
         var rate = invoice.ExchangeRate!.Value;
         var locationIds = lines.Select(i => i.LocationId).Concat(accessories.Select(a => a.LocationId)).ToArray();
         var locations = await store.GetLocationsAsync(locationIds, false, ct);

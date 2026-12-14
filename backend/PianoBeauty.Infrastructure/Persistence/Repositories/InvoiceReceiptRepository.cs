@@ -17,8 +17,9 @@ public sealed class InvoiceReceiptRepository(PianoBeautyDbContext db) : IInvoice
         => db.CommercialInvoices.SingleOrDefaultAsync(i => i.ReceivingRecordId == recordId
                 && i.InvoiceNo == receipt.InvoiceNo && i.ReceivingCode == receipt.ReceivingCode, ct);
 
-    public Task<bool> HasPlacementAsync(long recordId, CancellationToken ct)
-        => db.WarehousePlacementTasks.AnyAsync(t => t.ReceivingRecordId == recordId, ct);
+    public Task<bool> HasPostedReceiptAsync(long recordId, CancellationToken ct)
+        => db.InventoryTransactions.AnyAsync(t => t.TransactionType == "Receipt"
+            && t.ReferenceType == "ReceivingRecord" && t.ReferenceId == recordId, ct);
 
     public Task<List<ReceivingInstrument>> GetLinesAsync(long recordId, CancellationToken ct)
         => db.ReceivingInstruments.Where(i => i.ReceivingRecordId == recordId).ToListAsync(ct);
