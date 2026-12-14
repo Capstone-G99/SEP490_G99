@@ -2991,7 +2991,7 @@
   .sc-import-modal-container .sc-shortage-grid-2col > div { flex-wrap: wrap; height: auto !important; min-height: 40px; }
 }
 
-.sc-shortage-reminder-actions { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.sc-shortage-reminder-actions { display: flex; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid #fde68a; }
 .sc-alert-content > .ocr-action { margin-top: 10px; max-width: 100%; }
 @media (max-width: 560px) { .sc-shortage-reminder-actions .ocr-action { width: 100%; } }
 

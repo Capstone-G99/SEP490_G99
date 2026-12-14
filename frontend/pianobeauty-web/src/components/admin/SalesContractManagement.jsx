@@ -8,7 +8,7 @@ import usePdfPassword from "./usePdfPassword.jsx";
 import { importReviewIssue, withoutPdfReview } from "../../services/pdfImportReview.js";
 import ImportPianoReview, { focusImportReview, ImportHeaderField } from "./ImportPianoReview.jsx";
 import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
-import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
+import ImportPdfPanel, { ImportPdfSummary, ImportPdfToggle } from "./ImportPdfPanel.jsx";
 import { importImageExtensions, prepareImportPdf } from "../../services/importDocumentFile.js";
 import Pagination, { PaginationSummary } from '../common/Pagination';
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
@@ -2569,7 +2569,7 @@ export default function SalesContractManagement({
               </div>
               <div className="sc-alert-body">{message.text}</div>
               {message.reminderKey && <button type="button" className="ocr-action" onClick={() => dismissShortageReminder(message.reminderKey)}>
-                <Check size={16} aria-hidden="true" /> Đã đọc, không nhắc lại
+                <Check size={16} aria-hidden="true" /> Không nhắc lại
               </button>}
             </div>
 
@@ -3101,6 +3101,7 @@ export default function SalesContractManagement({
                       </button>
                     </div>
 
+                    <ImportPdfSummary comparisonAvailable={Boolean(importPreview.pdfReview)}>
                     <div className="sc-import-preview-summary-grid">
                       <div className="sc-preview-col">
                         {[["contractNo", "Số hợp đồng"], ["contractDate", "Ngày ký"], ["sellerName", "Bên bán"]].map(([field, label]) =>
@@ -3126,6 +3127,7 @@ export default function SalesContractManagement({
                       </div>
                     </div>
 
+                    </ImportPdfSummary>
                     {/* Cảnh báo trùng mã hợp đồng */}
                     {isDuplicateContractNo && existingContractHasInvoice && (
                       <div
@@ -3175,11 +3177,6 @@ export default function SalesContractManagement({
                   {/* Thông báo nhắc nhở đợt trước NCC giao thiếu hàng */}
                   {previousShortageInfo && !acknowledgedShortages.has(reminderKeyFor(previousShortageInfo)) && (
                     <div className="sc-shortage-alert-card">
-                      <div className="sc-shortage-reminder-actions">
-                        <button type="button" className="ocr-action" onClick={() => dismissShortageReminder(reminderKeyFor(previousShortageInfo))}>
-                          <Check size={16} aria-hidden="true" /> Đã đọc, không nhắc lại
-                        </button>
-                      </div>
                       <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
                         <div
                           style={{
@@ -3449,6 +3446,11 @@ export default function SalesContractManagement({
                             </div>
                           )}
                         </div>
+                      </div>
+                      <div className="sc-shortage-reminder-actions">
+                        <button type="button" className="ocr-action" onClick={() => dismissShortageReminder(reminderKeyFor(previousShortageInfo))}>
+                          <Check size={16} aria-hidden="true" /> Không nhắc lại
+                        </button>
                       </div>
                     </div>
                   )}

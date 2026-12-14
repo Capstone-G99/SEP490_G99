@@ -110,3 +110,21 @@ Sau khi import Contract, giữ mẫu bảng xem trước hiện có và hiển t
 
 
 Bảng đối chiếu tại Contract và màn hình Invoice dùng cùng mẫu hiển thị sản phẩm của bảng xem trước Contract. Hai phía có các cột Tình trạng, Loại đàn, Hãng, Model, Serial, Năm, Xuất xứ, Số lượng và Đơn giá. Dùng badge tình trạng, Model màu xanh, Serial đậm và giá căn phải có phân tách hàng nghìn. Phía Invoice trong phiên import có thể bấm giá trị để sửa, giữ thao tác thêm/xóa dòng và tính lại đối chiếu.
+
+### Điều chỉnh độ rộng bản gốc và dữ liệu
+
+OCR ở Contract và Invoice hiển thị spinner, thanh loading chuyển động không biểu diễn phần trăm giả, trạng thái trang đang nhận dạng và nút Hủy OCR. Khối loading giữ ở mép trên khi cuộn trong lúc chạy, biến mất khi hoàn tất/hủy/lỗi và giữ lại thông báo kết quả. Tôn trọng tùy chọn giảm chuyển động. Thông báo giao thiếu hàng có nút Không nhắc lại bên dưới nội dung (cuối thẻ chi tiết và dưới nội dung toast), dùng cơ chế ghi nhớ theo người dùng và trường hợp giao thiếu hiện có.
+
+Nếu khung dữ liệu rộng hơn chiều rộng tối thiểu của nội dung, bảng giãn hết khung và các cột chia phần dư theo tỷ lệ độ rộng nội dung. Tiêu đề và tất cả dòng giữ cùng độ rộng cột; vị trí đóng băng desktop cập nhật theo kích thước cột thực tế khi kéo thanh chia hoặc đổi kích thước cửa sổ. Nếu khung hẹp, giữ chiều rộng tối thiểu và cuộn ngang.
+
+Trên điện thoại, đoạn PDF cắt theo từng dòng hàng có chiều rộng bằng tổng chiều rộng các cột dữ liệu của dòng bên dưới, dùng cùng tỷ lệ chữ 8px để tính chiều rộng. Đoạn PDF và dữ liệu đồng bộ cuộn ngang hai chiều. Phần đầu/cuối trang PDF vẫn hiển thị vừa khung; desktop giữ chiều rộng PDF theo thanh kéo phân cách.
+
+Trong chế độ đối chiếu desktop, hàng tiêu đề các cột dữ liệu nằm ngay phía trên dòng hàng đầu tiên của mỗi trang, cạnh cuối phần đầu bản gốc. Tiêu đề tiếp tục đóng băng khi cuộn xuống. Không đặt tiêu đề phía trên khoảng trống tương ứng phần đầu chứng từ.
+
+Khoảng đầu bên dữ liệu ở trang đầu hiển thị các ô sửa số chứng từ, cảng đi, ngày chứng từ, cảng đến, bên bán, tiền tệ, bên mua, mã số thuế, địa chỉ và điện thoại bên mua. Các ô dùng chung bản nháp với phần xem trước. Khoảng cuối tài liệu hiển thị Tổng số sản phẩm, tính bằng tổng số lượng tất cả dòng và cập nhật khi sửa/thêm/xóa dòng. Khi chưa xác định được tọa độ dòng trên PDF, tổng vẫn hiện sau dòng cuối.
+
+Khi mở đối chiếu Contract, panel trên chỉ giữ tiêu đề, nút ẩn/mở PDF và chọn file khác, cùng cảnh báo nghiệp vụ nếu có. Không lặp thông tin chứng từ và tổng tại panel trên. Khi đóng đối chiếu, thông tin xem trước xuất hiện lại. Trong khung đối chiếu, chia thông tin thành nhóm chứng từ và bên mua, bố trí hai cột, tên và địa chỉ bên mua dùng cả chiều rộng. Cuối khung hiển thị cả tổng số sản phẩm và tổng tiền kèm tiền tệ của bản nháp.
+
+Bảng dòng hàng bên phải dùng chữ 10px trên desktop và 8px trên điện thoại. Tiêu đề và giá trị không xuống dòng; đo chiều rộng chữ hiển thị (gồm định dạng tiền, tình trạng và tiêu đề) để thu cột sát dữ liệu toàn tài liệu. Ô có padding 1px dọc, 2px ngang; nút sửa bỏ padding thừa và icon xóa thu gọn. Phần dữ liệu cuộn ngang độc lập với bản gốc, đồng bộ giữa tiêu đề và các dòng; desktop đóng băng STT, Hãng, Model. Trên điện thoại (khung tối đa 900px) không đóng băng cột, giữ bảng và cuộn ngang, không chuyển dữ liệu thành thẻ nhiều dòng. Các ô sửa có cùng độ rộng cột để bảng không nhảy bố cục khi chỉnh sửa.
+
+Tiêu đề đối chiếu nằm liền phía trên bảng. Khi khung rộng hơn 900px, ranh giới giữa cột bản gốc và dữ liệu có thanh kéo để thay đổi độ rộng bản gốc từ 25% đến 65%, mặc định 43%. Tỷ lệ áp dụng đồng thời cho toàn bộ các trang trong phiên đối chiếu. Thanh kéo nhận focus bằng Tab, phím trái/phải thay đổi 2%, Home/End về giới hạn. Khung nhỏ hơn hoặc bằng 900px giữ bố cục xếp dọc và ẩn thanh kéo.

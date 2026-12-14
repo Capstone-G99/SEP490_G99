@@ -8,6 +8,11 @@ export function useImportPdfSource() {
   return useContext(PdfControls);
 }
 
+export function ImportPdfSummary({ children, comparisonAvailable = true }) {
+  const controls = useImportPdfSource();
+  return controls?.open && comparisonAvailable ? null : children;
+}
+
 export function ImportPdfToggle({ disabled }) {
   const controls = useImportPdfSource();
   if (!controls) return null;
