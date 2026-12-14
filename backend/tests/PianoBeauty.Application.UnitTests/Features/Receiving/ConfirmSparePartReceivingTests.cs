@@ -54,6 +54,7 @@ public class ConfirmSparePartReceivingTests
     [Theory]
     [InlineData("anonymous", 401)] // UT-REC-061, UT-INSP-061
     [InlineData("completed", 409)] // UT-REC-062, UT-INSP-060
+    [InlineData("has unposted piano", 409)]
     [InlineData("no PO", 400)] // UT-REC-063, UT-INSP-059
     [InlineData("no spare items", 400)] // UT-REC-064, UT-INSP-058
     [InlineData("shortage", 400)] // UT-REC-065, UT-INSP-057
@@ -64,6 +65,7 @@ public class ConfirmSparePartReceivingTests
         {
             case "anonymous": _user.SetupGet(u => u.IsAuthenticated).Returns(false); break;
             case "completed": _record.Status = "Completed"; break;
+            case "has unposted piano": _record.Instruments.Add(new ReceivingInstrument()); break;
             case "no PO": _record.BatchId = null; break;
             case "no spare items": _batch.BatchItems.Single().IsSparePart = false; break;
             case "shortage": _record.QuantityEntries.Single().Quantity = 2; break;

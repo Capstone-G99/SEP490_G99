@@ -68,15 +68,28 @@ public class AccessoryCommandTests
     [Theory]
     [InlineData(null, null, null)]
     [InlineData(" ACC ", " Yamaha ", " Piece ")]
-    public async Task Create_NormalizesFieldsAndUsesGeneratedIdentifierWhenOmitted(string? code, string? brand, string? unit)
+    public async Task Create_NormalizesFieldsAndReturnsPersistedCode(string? code, string? brand, string? unit)
     {
+        const long accessoryId = 42;
+        const string generatedCode = "PK-0042";
         var store = new Mock<IAccessoryRepository>();
+        store.Setup(s => s.AddAsync(It.IsAny<Accessory>(), default))
+            .Callback<Accessory, CancellationToken>((accessory, _) =>
+            {
+                accessory.AccessoryId = accessoryId;
+                if (code is null)
+                {
+                    accessory.AccessoryCode.Should().MatchRegex(@"^AUTO-PK-[a-f0-9]{32}$");
+                    accessory.AccessoryCode = generatedCode;
+                }
+            })
+            .Returns(Task.CompletedTask);
         var result = await new CreateAccessoryCommandHandler(store.Object).Handle(new(new()
         { AccessoryName = " Bench ", AccessoryCode = code, Brand = brand, Unit = unit, StockQuantity = 0 }), default);
         result.StatusCode.Should().Be(201);
         result.Data!.AccessoryName.Should().Be("Bench");
-        if (code == null) result.Data.AccessoryCode.Should().MatchRegex(@"^ACC-\d{8}-[A-F0-9]{6}$");
-        else result.Data.AccessoryCode.Should().Be("ACC");
+        result.Data.AccessoryId.Should().Be(accessoryId);
+        result.Data.AccessoryCode.Should().Be(code?.Trim() ?? generatedCode);
         result.Data.Brand.Should().Be(brand?.Trim());
         result.Data.Unit.Should().Be(unit?.Trim() ?? "Cái");
         result.Data.StockQuantity.Should().Be(1);

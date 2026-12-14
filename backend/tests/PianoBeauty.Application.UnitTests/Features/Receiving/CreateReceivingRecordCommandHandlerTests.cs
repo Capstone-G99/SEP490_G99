@@ -142,9 +142,6 @@ public sealed class CreateReceivingRecordHandlerTests
     {
         Authenticate();
         _receivingRecords
-            .Setup(r => r.CountForDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(0);
-        _receivingRecords
             .Setup(r => r.AddAsync(It.IsAny<ReceivingRecord>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ReceivingRecord r, CancellationToken _) =>
             {
@@ -171,7 +168,7 @@ public sealed class CreateReceivingRecordHandlerTests
     }
 
     [Fact]
-    public async Task Handle_GeneratesCodeAndStartsInInspecting_OnHappyPath()
+    public async Task Handle_ReturnsPersistedCodeAndStartsInDraft_OnHappyPath()
     {
         Authenticate(userId: 7);
         _receivingRecords
@@ -180,9 +177,6 @@ public sealed class CreateReceivingRecordHandlerTests
         _receivingRecords
             .Setup(r => r.BatchExistsAsync(4, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        _receivingRecords
-            .Setup(r => r.CountForDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(5);
 
         var batch = new Batch { BatchId = 4, Status = "AwaitingDelivery" };
         _batches.Setup(b => b.GetByIdAsync(4)).ReturnsAsync(batch);
@@ -227,7 +221,7 @@ public sealed class CreateReceivingRecordHandlerTests
     }
 
     [Fact]
-    public async Task Handle_UsesReceivedDate_ForCodeDateAndSequence()
+    public async Task Handle_PersistsReceivedDateAndReturnsCodeAssignedByRepository()
     {
         Authenticate();
         _receivingRecords
@@ -238,11 +232,6 @@ public sealed class CreateReceivingRecordHandlerTests
             .ReturnsAsync(true);
 
         var receivedDate = new DateTime(2026, 3, 7, 8, 30, 0, DateTimeKind.Utc);
-        var capturedDate = (DateOnly?)null;
-        _receivingRecords
-            .Setup(r => r.CountForDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .Callback<DateOnly, CancellationToken>((d, _) => capturedDate = d)
-            .ReturnsAsync(0);
         _receivingRecords
             .Setup(r => r.AddAsync(It.IsAny<ReceivingRecord>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ReceivingRecord rec, CancellationToken _) =>
@@ -266,8 +255,11 @@ public sealed class CreateReceivingRecordHandlerTests
             CancellationToken.None);
 
         result.StatusCode.Should().Be(201);
-        capturedDate.Should().Be(DateOnly.FromDateTime(receivedDate));
+        Persisted.Should().NotBeNull();
+        Persisted!.ReceivedDate.Should().Be(receivedDate);
         result.Data!.ReceivingCode.Should().Be("RCV-0001");
         result.Data.ReceivedDate.Should().Be(receivedDate);
+        _receivingRecords.Verify(
+            r => r.CountForDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

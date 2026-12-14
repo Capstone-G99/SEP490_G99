@@ -11,8 +11,6 @@ import { isEmptyInstrumentLocation } from "../../utils/storageLocations";
 import { apiErrorMessage } from "../../api/apiError";
 import sparePartService from "../../api/sparePartService";
 import userService from "../../api/userService";
-import PlacementTaskRequestPanel from "../../components/admin/PlacementTaskRequestPanel";
-import PlacementRequestButton from "../../components/admin/PlacementRequestButton";
 import ReceivingReceiptExportButton from "../../components/admin/ReceivingReceiptExportButton";
 import { notificationService } from "../../services/notificationService";
 import { formatReceivingLocation } from "../../services/receivingSnapshot";
@@ -279,10 +277,6 @@ export default function ReceivingRecordDetail() {
     items: [],
   });
   const [editingEntryModal, setEditingEntryModal] = useState(null);
-
-  // UC-58A — phiếu xếp kho: chỉ Business Owner/Admin tạo và giao cho nhân viên kho.
-  // Việc tạo phiếu được thực hiện inline trong <PlacementTaskRequestPanel />.
-  const [warehouseStaffUsers, setWarehouseStaffUsers] = useState([]);
 
   const instrumentLocations = useMemo(() => {
     return (warehouseLocations || []).filter(
@@ -795,15 +789,6 @@ export default function ReceivingRecordDetail() {
       const techs = userList.filter((u) => u.roleId === 5 || String(u.roleName || u.role?.roleName || "").toLowerCase().includes("repair") || String(u.roleCode || "").toUpperCase() === "REPAIR_TECHNICIAN");
       setTechnicians(techs);
 
-      // UC-58A: chỉ nhân viên kho (WAREHOUSE_STAFF / legacy STAFF) mới có thể được giao phiếu xếp kho.
-      setWarehouseStaffUsers(userList.filter((u) => {
-        if (u.isActive === false) return false;
-        const roleCode = String(u.roleCode || u.role?.roleCode || "").toUpperCase().trim();
-        if (roleCode === "WAREHOUSE_STAFF" || roleCode === "STAFF") return true;
-        const roleName = String(u.roleName || u.role?.roleName || "").toLowerCase().trim();
-        return roleName === "warehouse staff" || roleName === "nhân viên kho";
-      }));
-
       const discList = Array.isArray(discData) ? discData : (discData?.items || []);
       const matchedReports = discList.filter((d) => Number(d.receivingRecordId) === Number(receivingRecordId));
       matchedReports.sort((a, b) => Number(b.discrepancyReportId) - Number(a.discrepancyReportId));
@@ -921,24 +906,10 @@ export default function ReceivingRecordDetail() {
     };
   }, [detail, spareParts]);
 
-  // F-5: Tính riêng trạng thái từng nhóm để smart button
-  const allInstrumentsMatched = (detail?.quantityComparisons || [])
-    .filter((it) => !isSparePartItemFn(it))
-    .every((it) => it.status === "Matched");
-  const allSparePartsMatched = (detail?.quantityComparisons || [])
-    .filter((it) => isSparePartItemFn(it))
-    .every((it) => it.status === "Matched");
-  const hasInstruments = (detail?.quantityComparisons || []).some((it) => !isSparePartItemFn(it));
-  const hasSpareParts = (detail?.quantityComparisons || []).some((it) => isSparePartItemFn(it));
-
-  // F-5: Detect "SparePart-only" receiving
-  // Ưu tiên cờ IsSparePart (rõ ràng).
-  // Fallback cho data cũ: item có SparePartId (PO cũ chưa có cờ IsSparePart).
-  const isSparePartOnly = useMemo(() => {
-    const items = detail?.batchItems || [];
-    if (items.length === 0) return false;
-    return items.every((it) => it.isSparePart === true || it.sparePartId != null);
-  }, [detail]);
+  const hasReceivedInstruments = Boolean(detail?.instruments?.length);
+  const canCompleteStandaloneReceipt = isEditable && !detail?.invoiceNo
+    && (hasReceivedInstruments || (Boolean(detail?.batchId)
+      && (detail?.quantityComparisons || []).some(isSparePartItemFn)));
 
   const hasUsedPiano = useMemo(() => {
     if (!detail) return false;
@@ -994,17 +965,6 @@ export default function ReceivingRecordDetail() {
   // - Không thiếu sản phẩm trong PO (thừa hoặc đủ đều được hoàn tất)
   // - Đã có sản phẩm thực nhận trong container
   const canConfirm = !hasShortage && Boolean((detail?.quantityEntries || []).length > 0);
-
-  // UC-58A — Phiếu xếp kho.
-  // Danh sách dòng nhạc cụ dùng cho panel inline "Tạo phiếu xếp kho"; việc chọn
-  // nhân viên kho và giao việc do <PlacementTaskRequestPanel /> đảm nhiệm.
-  const placementInstruments = useMemo(() => (detail?.instruments || []), [detail]);
-
-  // Số cây đàn chưa có vị trí đích — điều kiện để gửi yêu cầu sắp xếp.
-  const placementMissingLocationCount = useMemo(
-    () => placementInstruments.filter((inst) => !inst?.locationId).length,
-    [placementInstruments],
-  );
 
   const knownNames = useMemo(() => [...new Set((detail?.quantityComparisons || []).map((item) => item.instrumentName).filter(Boolean))], [detail]);
 
@@ -1930,60 +1890,20 @@ export default function ReceivingRecordDetail() {
   };
 
 
-  const confirmQuantity = async () => {
-    setLoading(true); setError(""); setSuccessMessage("");
+  const completeReceipt = async () => {
+    setLoading(true);
+    setError("");
+    setSuccessMessage("");
     try {
-      // F-5: Smart confirm - xử lý mixed PO
-      const promises = [];
-      const labels = [];
-
-      // Gọi confirm cho từng nhóm (chỉ khi có linh kiện/nhạc cụ trong phiếu)
-      // Phiếu nhập phát sinh từ Commercial Invoice thương mại không gắn PO
-      // (Batch) nên không có quy trình xác nhận linh kiện riêng.
-      if (hasSpareParts && Boolean(detail?.batchId)) {
-        promises.push(receivingService.confirmSpareParts(receivingRecordId));
-        labels.push("linh kiện");
-      }
-      if (hasInstruments) {
-        promises.push(receivingService.confirmQuantity(receivingRecordId));
-        labels.push("nhạc cụ");
-      }
-
-      if (promises.length === 0) {
-        setError("Chưa có sản phẩm nào để xác nhận hoàn tất.");
-        return;
-      }
-
-      const results = await Promise.allSettled(promises);
-      // Lấy response thành công cuối cùng để cập nhật detail
-      const lastSuccess = results.filter((r) => r.status === "fulfilled").pop();
-      if (lastSuccess) {
-        setDetail(lastSuccess.value);
-      }
-      const failed = results.filter((r) => r.status === "rejected");
-      if (failed.length === 0) {
-        setSuccessMessage(`✅ Đã xác nhận đủ số lượng thực tế: ${labels.join(" + ")}. Phiếu nhập chuyển sang "Chờ xếp kho" — đàn chỉ vào kho sau khi nhân viên kho hoàn thành phiếu xếp kho.`);
-        await load();
-      } else if (failed.length < promises.length) {
-        setSuccessMessage(`⚠️ Xác nhận một phần: ${labels.join(", ")}. Một số nhóm bị lỗi.`);
-        await load();
+      if (hasReceivedInstruments) {
+        await receivingService.complete(receivingRecordId);
       } else {
-        throw failed[0].reason;
+        await receivingService.confirmSpareParts(receivingRecordId);
       }
-    } catch (cause) { setError(apiErrorMessage(cause, "Không thể xác nhận phiếu nhập.")); }
-    finally { setLoading(false); }
-  };
-
-  // UC-58A — Owner xác nhận đàn đã vào kho sau khi nhân viên kho hoàn thành
-  // phiếu xếp kho. Phiếu nhập chuyển sang "Hoàn tất" (Completed).
-  const confirmWarehouseReceipt = async () => {
-    setLoading(true); setError(""); setSuccessMessage("");
-    try {
-      await receivingService.confirmWarehouseReceipt(receivingRecordId);
-      setSuccessMessage("Đã xác nhận nhập kho thành công. Phiếu nhập đã hoàn tất.");
       await load();
+      setSuccessMessage("Đã hoàn tất phiếu nhập kho.");
     } catch (cause) {
-      setError(apiErrorMessage(cause, "Không thể xác nhận nhập kho thành công."));
+      setError(apiErrorMessage(cause, "Không thể hoàn tất phiếu nhập kho."));
     } finally {
       setLoading(false);
     }
@@ -2201,30 +2121,6 @@ export default function ReceivingRecordDetail() {
                 <button type="button" className="sbm-btn sbm-btn-primary" onClick={openCreateContainer}>
                   <Package size={17} /> Tạo container
                 </button>
-              )}
-              {/* UC-58A — Owner xác nhận đàn đã vào kho (sau khi nhân viên kho hoàn thành
-                  phiếu xếp kho). Nút đặt ở đầu trang để Owner thấy ngay, không phải
-                  cuộn xuống panel bên dưới. */}
-              {isOwner && !detail?.invoiceNo && detail?.status === "AwaitingWarehouseConfirmation" && (
-                <button
-                  type="button"
-                  className="sbm-btn sbm-btn-primary"
-                  disabled={loading}
-                  onClick={confirmWarehouseReceipt}
-                  style={{ display: "flex", alignItems: "center", gap: "6px", background: "#16a34a", borderColor: "#16a34a" }}
-                >
-                  <CheckCircle2 size={17} /> Xác nhận nhập kho thành công
-                </button>
-              )}
-              {/* UC-58A — nút gửi yêu cầu sắp xếp (chọn nhân viên kho) ngay trên đầu màn hình phiếu nhập kho. */}
-              {isOwner && detail && !detail.invoiceNo && (
-                <PlacementRequestButton
-                  receivingRecordId={receivingRecordId}
-                  status={detail?.status}
-                  staffUsers={warehouseStaffUsers}
-                  missingLocationCount={placementMissingLocationCount}
-                  onCreated={() => load()}
-                />
               )}
             </div>
           </div>
@@ -3790,26 +3686,11 @@ export default function ReceivingRecordDetail() {
       </section>
       )}
 
-      {!detail.invoiceNo && (
-        <PlacementTaskRequestPanel
-          receivingRecordId={receivingRecordId}
-          receivingCode={detail.receivingCode}
-          status={detail.status}
-          instruments={placementInstruments}
-          staffUsers={warehouseStaffUsers}
-          onReloadRecord={load}
-        />
-      )}
-
       <div className="sbm-page-actions">
         <button type="button" className="sbm-btn sbm-btn-outline back-action-button" onClick={() => navigate("/supplier-batch-management?tab=receiving")}>Quay lại</button>
-        {isEditable && <button type="button" className="sbm-btn sbm-btn-primary" disabled={!canConfirm || loading} onClick={confirmQuantity}>
+        {canCompleteStandaloneReceipt && <button type="button" className="sbm-btn sbm-btn-primary" disabled={!canConfirm || loading} onClick={completeReceipt}>
           <ShieldCheck size={17} />
-          {isSparePartOnly
-            ? "Hoàn tất nhập kho linh kiện"
-            : (hasInstruments && hasSpareParts)
-              ? "Hoàn tất nhập kho (đàn + linh kiện)"
-              : "Xác nhận đủ số lượng thực tế"}
+          {hasReceivedInstruments ? "Hoàn tất nhập kho" : "Hoàn tất nhập kho linh kiện"}
         </button>}
       </div>
     </>}

@@ -34,8 +34,8 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
     /// Thực hiện tạo phiếu nhập kho (header) theo UC-57 trong specs/features.md.
     ///   - Rule: Warehouse bắt buộc tồn tại (active) → 404 nếu thiếu.
     ///   - Rule: Supplier và Batch là tuỳ chọn, nhưng nếu cung cấp phải tồn tại → 404.
-    ///   - Rule: Sinh <c>ReceivingCode</c> server-side với tiền tố <c>RCV</c>,
-    ///     NNNN = <c>(count records trong ngày UTC) + 1</c>, padded 4 chữ số.
+    ///   - Rule: Repository cấp mã <c>RCV</c> từ ID sau khi lưu và bỏ qua mã đã tồn tại.
+    ///     Ngày nhận được lưu riêng trên <c>ReceivedDate</c>.
     ///   - Rule: Status khởi tạo = <c>Draft</c>, <c>CreatedBy</c> = current user.
     /// Trả 201 với DTO khi thành công, 401 nếu chưa đăng nhập, 404 nếu FK không hợp lệ.
     /// </summary>

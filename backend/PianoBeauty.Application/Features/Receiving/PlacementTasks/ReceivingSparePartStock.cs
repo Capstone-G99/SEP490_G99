@@ -10,11 +10,7 @@ using PianoBeauty.Domain.Entities;
 namespace PianoBeauty.Application.Features.Receiving.PlacementTasks;
 
 /// <summary>
-/// Cập nhật tồn kho linh kiện khi hoàn tất nhập kho (UC-59 và UC-58A).
-///
-/// Chia sẻ giữa luồng kiểm hàng truyền thống (<c>InspectReceivingRecordCommand</c>)
-/// và luồng phiếu xếp kho (<c>CompleteWarehousePlacementTaskCommand</c>) để hai
-/// lệnh cộng tồn linh kiện theo cùng một quy tắc.
+/// Cập nhật tồn kho linh kiện khi hoàn tất kiểm nhận (UC-59).
 ///
 /// Phải được gọi bên trong <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.
 /// </summary>
@@ -64,6 +60,13 @@ public static class ReceivingSparePartStock
                     "Linh kiện trong PO không còn tồn tại");
 
             part.StockQuantity += quantity;
+            var locationId = quantityEntries
+                .Where(entry => entry.BatchItemId == item.BatchItemId && entry.LocationId.HasValue)
+                .OrderByDescending(entry => entry.CreatedAt)
+                .Select(entry => entry.LocationId)
+                .FirstOrDefault();
+            if (locationId.HasValue)
+                part.LocationId = locationId.Value;
             part.UpdatedAt = now;
             await uow.SpareParts.UpdateAsync(part, cancellationToken);
             updated++;

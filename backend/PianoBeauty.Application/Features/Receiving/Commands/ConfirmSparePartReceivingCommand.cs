@@ -73,12 +73,15 @@ public sealed class ConfirmSparePartReceivingCommandHandler
 
         if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal) &&
             !string.Equals(record.Status, "Inspecting", StringComparison.Ordinal) &&
-            !string.Equals(record.Status, "AwaitingManager", StringComparison.Ordinal) &&
-            !PianoBeauty.Domain.ReceivingRecordStatus.IsPendingPlacement(record.Status))
+            !string.Equals(record.Status, "AwaitingManager", StringComparison.Ordinal))
         {
             return Result<ConfirmSparePartReceivingResultDto>.Failure(
                 "Phiếu nhập đã được xử lý trước đó", 409);
         }
+
+        if (record.Instruments.Any(i => !i.MaterialisedInstrumentId.HasValue))
+            return Result<ConfirmSparePartReceivingResultDto>.Failure(
+                "Hãy hoàn tất phiếu nhập để ghi nhận nhạc cụ và linh kiện cùng lúc.", 409);
 
         // Load batch with SparePart items
         if (!record.BatchId.HasValue)
@@ -134,11 +137,6 @@ public sealed class ConfirmSparePartReceivingCommandHandler
 
         var updatedParts = new List<SparePartStockUpdateDto>();
 
-        // Nếu phiếu còn nhạc cụ chưa vào kho → linh kiện cũng được cộng tồn kho
-        // khi nhân viên kho hoàn thành phiếu xếp kho (tránh cộng trùng ở PO hỗn hợp).
-        var hasInstrumentsAwaitingPlacement = record.Instruments
-            .Any(i => !i.MaterialisedInstrumentId.HasValue);
-
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
             var now = DateTime.UtcNow;
@@ -151,10 +149,7 @@ public sealed class ConfirmSparePartReceivingCommandHandler
 
                 var receivedQty = comparison.ActualQuantity;
                 var newStock = sparePart.StockQuantity + receivedQty;
-                if (!hasInstrumentsAwaitingPlacement)
-                {
-                    sparePart.StockQuantity = newStock;
-                }
+                sparePart.StockQuantity = newStock;
 
                 var entryLocationId = record.QuantityEntries
                     .Where(qe => qe.BatchItemId == comparison.BatchItemId && qe.LocationId.HasValue)
@@ -191,10 +186,7 @@ public sealed class ConfirmSparePartReceivingCommandHandler
             }
 
             // Xử lý các linh kiện ngoài PO (nếu có thùng thừa/ngoài PO được nhận)
-            if (!hasInstrumentsAwaitingPlacement)
-            {
-                await _uow.RecordSparePartLotsAsync(record, ct);
-            }
+            await _uow.RecordSparePartLotsAsync(record, ct);
             var allParts = await _uow.SpareParts.GetAllAsync(cancellationToken: ct);
             var allPartsList = (allParts ?? Enumerable.Empty<SparePart>()).ToList();
             var outsidePoPartEntries = (record.QuantityEntries != null ? record.QuantityEntries : Enumerable.Empty<ReceivingQuantityEntry>())
@@ -216,10 +208,7 @@ public sealed class ConfirmSparePartReceivingCommandHandler
 
                 if (matchingPart != null)
                 {
-                    if (!hasInstrumentsAwaitingPlacement)
-                    {
-                        matchingPart.StockQuantity += unexpEntry.Quantity;
-                    }
+                    matchingPart.StockQuantity += unexpEntry.Quantity;
                     if (unexpEntry.LocationId.HasValue)
                     {
                         matchingPart.LocationId = unexpEntry.LocationId.Value;
@@ -242,19 +231,11 @@ public sealed class ConfirmSparePartReceivingCommandHandler
                 }
             }
 
-            // Nếu phiếu còn nhạc cụ chưa vào kho → phiếu ở trạng thái "Chờ xếp kho":
-            // đàn sẽ vào kho khi nhân viên kho hoàn thành phiếu xếp kho và Owner
-            // xác nhận nhập kho thành công. PO batch chưa được đóng.
-            record.Status = hasInstrumentsAwaitingPlacement
-                ? PianoBeauty.Domain.ReceivingRecordStatus.PendingPlacement
-                : "Completed";
+            record.Status = "Completed";
             record.UpdatedAt = now;
             await _uow.ReceivingRecords.UpdateAsync(record, ct);
 
-            if (!hasInstrumentsAwaitingPlacement)
-            {
-                await PurchaseOrderReceivingStatus.CompleteAsync(_uow, record);
-            }
+            await PurchaseOrderReceivingStatus.CompleteAsync(_uow, record);
 
             await _uow.SaveChangesAsync(ct);
         }, cancellationToken);

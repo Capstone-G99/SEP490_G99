@@ -189,8 +189,8 @@ public sealed class ReceivingController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
-    /// <summary>Completes receiving only when every accumulated actual quantity matches the PO.</summary>
-    [HttpPost("{id:long}/confirm-quantity")]
+    /// <summary>Posts actual stock and completes a standalone receipt with sufficient quantities.</summary>
+    [HttpPost("{id:long}/complete")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> ConfirmQuantity(long id)
@@ -270,50 +270,6 @@ public sealed class ReceivingController : ControllerBase
         [FromBody] InspectReceivingRecordDto dto)
     {
         var result = await _mediator.Send(new InspectReceivingRecordCommand(id, dto));
-
-        return result.IsSuccess
-            ? Ok(result.Data)
-            : Failure(result.StatusCode, result.Error);
-    }
-
-    /// <summary>
-    /// UC-58A — creates and assigns a warehouse-placement task for this receiving
-    /// record. Every received instrument must already have an active target
-    /// <c>INSTRUMENT</c> location; the placement items are generated server-side.
-    /// </summary>
-    [HttpPost("{id:long}/placement-tasks")]
-    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
-    [ProducesResponseType(typeof(WarehousePlacementTaskDto), StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> CreatePlacementTask(
-        long id,
-        [FromBody] CreateWarehousePlacementTaskDto dto)
-    {
-        var result = await _mediator.Send(new CreateWarehousePlacementTaskCommand(id, dto));
-
-        return result.IsSuccess
-            ? StatusCode(result.StatusCode, result.Data)
-            : Failure(result.StatusCode, result.Error);
-    }
-
-    /// <summary>
-    /// UC-58A — Business Owner confirms the instruments physically entered the
-    /// warehouse. The receiving record moves to <c>Completed</c> and the linked
-    /// PO batch is closed.
-    /// </summary>
-    [HttpPost("{id:long}/confirm-warehouse-receipt")]
-    [PermissionAuthorize(PermissionCodes.InventoryWrite)]
-    [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> ConfirmWarehouseReceipt(long id)
-    {
-        var result = await _mediator.Send(new ConfirmWarehouseReceiptCommand(id));
 
         return result.IsSuccess
             ? Ok(result.Data)

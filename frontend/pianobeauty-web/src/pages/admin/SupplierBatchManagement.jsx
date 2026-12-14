@@ -32,9 +32,6 @@ import { buildInvoiceReceivingDraftRecord, readInvoiceReceivingDraftRecords, isI
 import { resolveReceivingMasterData } from "../../services/receivingMasterData";
 import { formatCalendarDate, formatDateTime, parseApiDate } from "../../utils/dateUtils";
 import { getReceivingCondition, getReceivingLocation, formatReceivingLocation, snapshotReceivingLocation } from "../../services/receivingSnapshot";
-import PlacementTaskManagement from "../../components/admin/PlacementTaskManagement";
-import PlacementTaskRequestPanel from "../../components/admin/PlacementTaskRequestPanel";
-import PlacementRequestButton from "../../components/admin/PlacementRequestButton";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
 import {
@@ -663,7 +660,6 @@ export default function SupplierBatchManagement() {
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
     if (requestedTab === "invoices") return "invoices";
     if (requestedTab === "receiving") return "receiving";
-    if (requestedTab === "placement-tasks") return "placement-tasks";
     return "contracts";
   });
   const [salesContractCount, setSalesContractCount] = useState(() => {
@@ -767,12 +763,6 @@ export default function SupplierBatchManagement() {
         setIsReceivingDetailOpen(false);
         setSelectedReceivingId(null);
       }
-    } else if (tabParam === "placement-tasks") {
-      setActiveTab("placement-tasks");
-      setIsReceivingDetailOpen(false);
-      setSelectedReceivingId(null);
-      setIsInvoiceReceivingModalOpen(false);
-      setInvoiceForReceiving(null);
     } else {
       setActiveTab("contracts");
       setIsReceivingDetailOpen(false);
@@ -915,10 +905,6 @@ export default function SupplierBatchManagement() {
   const [warehouses, setWarehouses] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [locations, setLocations] = useState([]);
-
-  // UC-58A — phiếu xếp kho: chỉ Business Owner/Admin tạo và giao cho nhân viên kho.
-  // Việc tạo phiếu được thực hiện inline trong <PlacementTaskRequestPanel />.
-  const [warehouseStaffUsers, setWarehouseStaffUsers] = useState([]);
 
   const [isMobileReceivingList, setIsMobileReceivingList] = useState(() => window.matchMedia("(max-width: 768px)").matches);
 
@@ -1775,22 +1761,12 @@ export default function SupplierBatchManagement() {
       const userList = nextUsers?.items || (Array.isArray(nextUsers) ? nextUsers : []);
       const safeTechnicians = userList.filter((u) => u.roleId === 5 || String(u.roleName || u.role?.roleName || "").toLowerCase().includes("repair") || String(u.roleCode || "").toUpperCase() === "REPAIR_TECHNICIAN");
 
-      // UC-58A: chỉ nhân viên kho (WAREHOUSE_STAFF / legacy STAFF) mới có thể được giao phiếu xếp kho.
-      const safeWarehouseStaff = userList.filter((u) => {
-        if (u.isActive === false) return false;
-        const roleCode = String(u.roleCode || u.role?.roleCode || "").toUpperCase().trim();
-        if (roleCode === "WAREHOUSE_STAFF" || roleCode === "STAFF") return true;
-        const roleName = String(u.roleName || u.role?.roleName || "").toLowerCase().trim();
-        return roleName === "warehouse staff" || roleName === "nhân viên kho";
-      });
-
       setSuppliers(safeSuppliers);
       setTypes(safeTypes);
       setBrands(safeBrands);
       setModels(safeModels);
       setWarehouses(safeWarehouses);
       setTechnicians(safeTechnicians);
-      setWarehouseStaffUsers(safeWarehouseStaff);
 
       // Clear any obsolete custom receivings & drafts from localStorage
       try {
@@ -2955,19 +2931,6 @@ export default function SupplierBatchManagement() {
     finally { setLoading(false); }
   };
 
-  const completeReceivingRecord = async (receivingRecordId) => {
-    setLoading(true); setError("");
-    try {
-      const detail = await receivingService.confirmQuantity(receivingRecordId);
-      setSuccessMessage(`Đã xác nhận đủ số lượng thực tế cho ${detail.receivingCode}. Phiếu chuyển sang "Chờ xếp kho" — đàn chỉ vào kho sau khi nhân viên kho hoàn thành phiếu xếp kho.`);
-      setIsReceivingDetailOpen(false);
-      setSelectedReceivingId(null);
-      navigate("?tab=receiving", { replace: true });
-      await loadData();
-    } catch (cause) { setError(apiErrorMessage(cause, "Không thể hoàn tất phiếu nhập kho.")); }
-    finally { setLoading(false); }
-  };
-
   const reportQuantityDiscrepancy = async (e) => {
     e.preventDefault();
     const po = batchDetails[discrepancyBatchId];
@@ -3070,15 +3033,6 @@ export default function SupplierBatchManagement() {
     ? selectedReceivingDetail.extraItems
     : actualReceivingItems.filter((item) => item.isExtra);
 
-  // UC-58A — Phiếu xếp kho.
-  // Danh sách dòng nhạc cụ dùng cho panel inline "Tạo phiếu xếp kho"; việc chọn
-  // nhân viên kho và giao việc do <PlacementTaskRequestPanel /> đảm nhiệm.
-  // Chỉ hiện panel cho phiếu nhập lưu trên server (phiếu local của luồng hóa đơn
-  // không có dòng nhạc cụ/vị trí đích nên không tạo được phiếu xếp kho).
-  const placementInstruments = useMemo(
-    () => (selectedReceivingDetail?.instruments || []).filter((inst) => !inst?.isSparePart),
-    [selectedReceivingDetail],
-  );
   const filteredReceivingDetailItems = actualReceivingItems.filter((item) => {
     if (detailFilterCategoryTab === "all") return true;
     return (item.category || detectItemCategory(item)) === detailFilterCategoryTab;
@@ -3506,7 +3460,7 @@ export default function SupplierBatchManagement() {
             <div className="sbm-header-actions" />
           </div>
 
-          {activeTab !== "contracts" && activeTab !== "invoices" && activeTab !== "orders" && activeTab !== "placement-tasks" && (
+          {activeTab !== "contracts" && activeTab !== "invoices" && activeTab !== "orders" && (
           <div className="sbm-filter-bar">
             <div className="sbm-filter-grid">
               <div className="sbm-filter-item" style={{ gridColumn: "span 2" }}>
@@ -3719,13 +3673,6 @@ export default function SupplierBatchManagement() {
               </div>
             )}
 
-            {/* UC-58A: Danh sách phiếu xếp kho (server-backed warehouse placement tasks) */}
-            {activeTab === "placement-tasks" && (
-              <div className="sbm-panel" style={{ flex: 1, border: "none", background: "transparent", boxShadow: "none", padding: 0, overflow: "visible" }}>
-                <PlacementTaskManagement />
-              </div>
-            )}
-
             {/* Step 3: Receiving Records Panel (Quản lý nhập hàng) */}
             {activeTab === "receiving" && (
               <div className="sbm-panel sbm-receiving-list-panel" style={{ flex: 1 }}>
@@ -3800,15 +3747,6 @@ export default function SupplierBatchManagement() {
                 </div>
                 <div className="sbm-receiving-detail-header-actions">
                   <ReceivingReceiptExportButton receipt={selectedReceivingDetail} onError={setError} />
-                  {!selectedReceivingDetail.invoiceNo && (
-                    <PlacementRequestButton
-                      receivingRecordId={selectedReceivingId}
-                      status={selectedReceivingDetail.status}
-                      staffUsers={warehouseStaffUsers}
-                      missingLocationCount={placementInstruments.filter((inst) => !inst?.locationId).length}
-                      onCreated={loadData}
-                    />
-                  )}
                   <button type="button" className="sbm-btn sbm-btn-outline back-action-button" onClick={handleCloseReceivingDetail}>
                     <ArrowLeft size={16} /> Quay lại
                   </button>
@@ -3865,17 +3803,6 @@ export default function SupplierBatchManagement() {
                     )}
                   </div>
                 </section>
-
-                {!selectedReceivingDetail.invoiceNo && (
-                  <PlacementTaskRequestPanel
-                    receivingRecordId={selectedReceivingId}
-                    receivingCode={selectedReceivingDetail.receivingCode}
-                    status={selectedReceivingDetail.status}
-                    instruments={placementInstruments}
-                    staffUsers={warehouseStaffUsers}
-                    onReloadRecord={loadData}
-                  />
-                )}
 
                 {selectedReceivingDetail.items ? (
                   /* CUSTOM INVOICE RECEIVING RECORD DETAIL */

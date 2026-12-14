@@ -254,7 +254,7 @@ Contract and Invoice imports support local OCR for one page or all pending pages
 3. After an applied edit, refresh derived quantities and amounts from the draft. Reconcile Invoice items against the selected Contract again and refresh row matches, warnings, filters and summary before saving. For example, correcting a serial may move a previously matched piano into the discrepancy list.
 4. Only the explicit save action submits the corrected items and their current reconciliation result. Opening or closing the PDF preserves the draft. Cancelling the import discards it. A failed save keeps the edits available for retry. The original PDF stays local to the import session.
 
-In the separate placement workflow, confirming quantities moves the receipt to `PendingPlacement`. For pianos on that path, completing placement posts stock and the final warehouse confirmation closes the receipt. See [the invoice API contract](api-contracts.md#invoice-receiving-workflow) for the screen actions above.
+For a standalone receipt, completing the receipt uses the existing inspection workflow to post actual stock after the operator selects a location for each piano. For an interrupted Invoice deduction, the detail screen offers recovery when the linked documents and stock evidence pass [the recovery rules](inbound-invoice-deduction-recovery.md#2-điều-kiện-khôi-phục). See [the invoice API contract](api-contracts.md#invoice-receiving-workflow) for the screen actions above.
 
 ### FE6.2 Goods Inspection
 
