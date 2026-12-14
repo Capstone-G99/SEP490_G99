@@ -74,7 +74,7 @@ export function readOcrTable(blocks, headerBlocks = blocks, grid = null, currenc
     item.year = /^(19|20)\d{2}$/.test(item.year) && item.year !== item.serialNo ? Number(item.year) : null;
     item.condition = "Used";
     const reviewFields = grid ? ["modelNo", "serialNo", "quantity", "origin", "price"] : ["serialNo", "quantity", "price"];
-    rows.push({ item, reviewFields, cells: Object.fromEntries(keys.map((key, i) => [key, {
+    rows.push({ item, rowY: line.y, reviewFields, cells: Object.fromEntries(keys.map((key, i) => [key, {
       text: raw[i], confidence: cells[i].length ? Math.min(...cells[i].map(w => w.confidence)) : null,
     }])) });
   }

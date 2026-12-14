@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {getAutomaticOcrPages, hasScannedPdfContent, changeImportRow, importReviewIssue, markImportPage, mergeImportOcrPage, withoutPdfReview} from "./pdfImportReview.js";
+import {getAutomaticOcrPages, getOcrPages, hasScannedPdfContent, changeImportRow, importReviewIssue, markImportPage, mergeImportOcrPage, readImportPdf, withoutPdfReview} from "./pdfImportReview.js";
 import {editImportItem} from "./importItemDraft.js";
 
 test("OCR page retries preserve edits and deleted rows, keep page order and recalculate totals", () => {
@@ -105,4 +105,34 @@ test("automatic OCR selects only pages without a text layer and skips text pages
   assert.deepEqual(getAutomaticOcrPages({...draft, contractDate: ""}), [2]);
   assert.deepEqual(getAutomaticOcrPages({...draft, pdfReview: {...draft.pdfReview,
     pages: draft.pdfReview.pages.map(page => ({...page, ocrAttempted: true}))}}), []);
+});
+
+test("PDF analysis distinguishes raster scans from blank and native-text pages", async () => {
+  const imageOperator = 85;
+  const text = [{ str: "1 PIANO ¥100", transform: [1, 0, 0, 1, 20, 600] }];
+  const pages = [[text, [imageOperator]], [[], [imageOperator]], [[], []]];
+  const pdfjs = {
+    OPS: { paintImageXObject: imageOperator },
+    getDocument: () => ({promise: Promise.resolve({
+      numPages: pages.length,
+      getPage(number) {
+        const [items, fnArray] = pages[number - 1];
+        return {
+          getTextContent: async () => ({items}),
+          getViewport: () => ({height: 800, convertToViewportPoint: (x, y) => [x, 800 - y]}),
+          getOperatorList: async () => ({fnArray}),
+        };
+      },
+    })}),
+  };
+  const draft = await readImportPdf(pdfjs, new Blob(), (lines, {onItem}) => {
+    assert.deepEqual(lines, ["1 PIANO ¥100"]);
+    const item = {usedInstrument: "PIANO", quantity: 1, price: 100};
+    onItem(0, item);
+    return {items: [item]};
+  });
+  assert.equal(draft.pdfReview.rows[0].sourcePosition, 0.25);
+  assert.equal(draft.pdfReview.pages[2].classification, "NO_TEXT");
+  assert.deepEqual(getOcrPages(draft).map(page => page.number), [2]);
+  assert.deepEqual(getAutomaticOcrPages(draft), [2]);
 });

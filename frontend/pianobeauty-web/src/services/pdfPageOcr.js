@@ -140,7 +140,8 @@ async function recognizePages(file, number, options = {}) {
             if (!worker) {
               const init = performance.now();
               worker = await createWorker("eng",OEM.LSTM_ONLY,{workerPath:assets+"worker.min.js",
-                corePath:assets+"tesseract-core-lstm.wasm.js",langPath:assets,cacheMethod:"none",logger:onProgress});
+                corePath:assets+"tesseract-core-lstm.wasm.js",langPath:assets,cacheMethod:"none",
+                ...(onProgress && {logger: onProgress})});
               metrics.workers++;
               metrics.workerInitMs += performance.now()-init;
             }
@@ -218,13 +219,15 @@ async function recognizePage(page, worker, PSM, pdfjs, dpi, options) {
     await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, tessedit_char_whitelist: "" });
     const { data } = await worker.recognize(canvas, { rotateAuto: true }, { blocks: true, text: false });
     const table = readOcrTable(data.blocks, data.blocks, null, options.currency);
-    if (table.rows.length) return {...table, header};
+    if (table.rows.length) return {...table, header, rows: table.rows.map(row => ({...row,
+      sourcePosition: Math.abs(data.rotateRadians || 0) < 0.02 ? row.rowY / canvas.height : undefined}))};
     // Sparse segmentation separates split headings better, but often drops
     // isolated row numbers. Reuse the dense pass for the table body.
     await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
     const sparse = await worker.recognize(canvas, { rotateRadians: data.rotateRadians }, { blocks: true, text: false });
     const sparseTable = readOcrTable(data.blocks, sparse.data.blocks, null, options.currency);
-    if (sparseTable.rows.length) return {...sparseTable, header};
+    if (sparseTable.rows.length) return {...sparseTable, header, rows: sparseTable.rows.map(row => ({...row,
+      sourcePosition: Math.abs(data.rotateRadians || 0) < 0.02 ? row.rowY / canvas.height : undefined}))};
     const grid = findOcrGrid(canvas);
     if (!grid || !await checkGridHeader(worker, canvas, grid, PSM.SPARSE_TEXT)) return {...sparseTable, header};
     const body = document.createElement("canvas");
@@ -249,7 +252,9 @@ async function recognizePage(page, worker, PSM, pdfjs, dpi, options) {
           source = {canvas: native, xScale: ratio, yScale: native.height / canvas.height, offset: grid.bottom};
         }
       }
-      return {...await readGridColumns(worker, body, grid, PSM, source, options.currency), header};
+      const table = await readGridColumns(worker, body, grid, PSM, source, options.currency);
+      return {...table, header, rows: table.rows.map(row => ({...row,
+        sourcePosition: (grid.bottom + row.rowY) / canvas.height}))};
     } finally { body.width = body.height = native.width = native.height = 0; }
   } finally {
     canvas.width = canvas.height = 0;

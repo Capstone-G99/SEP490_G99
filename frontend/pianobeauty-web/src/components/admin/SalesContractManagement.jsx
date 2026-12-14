@@ -6,9 +6,10 @@ import InvoiceReconciliationCells from "./InvoiceReconciliationCells.jsx";
 import { stripContainerTotal } from "../../services/containerDescription.js";
 import usePdfPassword from "./usePdfPassword.jsx";
 import { importReviewIssue, withoutPdfReview } from "../../services/pdfImportReview.js";
-import ImportPianoReview, { focusImportReview } from "./ImportPianoReview.jsx";
+import ImportPianoReview, { focusImportReview, ImportHeaderField } from "./ImportPianoReview.jsx";
 import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
 import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
+import { importImageExtensions, prepareImportPdf } from "../../services/importDocumentFile.js";
 import Pagination, { PaginationSummary } from '../common/Pagination';
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -747,17 +748,6 @@ export default function SalesContractManagement({
     if (!contract || !file || invoiceImportSave.saving) return;
     const version = ++invoiceImportVersion.current;
 
-    const isPdfExtension = /\.pdf$/i.test(file.name || "");
-    const pdfSignature = await file.slice(0, 5).text().catch(() => "");
-    if (version !== invoiceImportVersion.current) return;
-    if (!isPdfExtension || pdfSignature !== "%PDF-") {
-      if (invoiceFileInputRef.current) invoiceFileInputRef.current.value = "";
-      const errorMessage = "Chỉ cho phép upload Commercial Invoice định dạng PDF hợp lệ (.pdf).";
-      notify("error", errorMessage, "Sai định dạng file Invoice");
-      await modal.alert(errorMessage, "Từ chối import Commercial Invoice", { variant: "error" });
-      return;
-    }
-
     // Validate format tên file Commercial Invoice bắt buộc: Commercial Invoice  <Số HĐ> (ví dụ: Commercial Invoice  EP-260925.pdf)
     // trong đó <Số HĐ> phải trùng với số hợp đồng của Sales Contract (contract.contractNo)
     const validation = validateInvoiceFileName(file.name, contract.contractNo);
@@ -775,13 +765,15 @@ export default function SalesContractManagement({
     }
 
     setImportingContractId(contract.contractId);
-    const invoiceSession = pdfPassword.create(file, { autoOcr: true, confirmOnSave: false });
     try {
-      const parsed = await invoiceService.parsePdf(file, (page, count) => {
+      const documentPdf = await prepareImportPdf(file);
+      if (version !== invoiceImportVersion.current) return;
+      const invoiceSession = pdfPassword.create(documentPdf, { autoOcr: true, confirmOnSave: false });
+      const parsed = await invoiceService.parsePdf(documentPdf, (page, count) => {
         if (version !== invoiceImportVersion.current) return false;
         setInvoiceModalContract(contract);
         setInvoiceModalPreview(null);
-        setInvoiceSource(file);
+        setInvoiceSource(documentPdf);
         setPdfProgress(`Đang đọc trang ${page}/${count}`);
       }, invoiceSession);
       if (version !== invoiceImportVersion.current) return;
@@ -795,7 +787,7 @@ export default function SalesContractManagement({
       setInvoiceModalContract(contract);
       setInvoiceModalPreview(parsed);
       setInvoiceModalReconcile(recResult);
-      setInvoiceSource(file);
+      setInvoiceSource(documentPdf);
       setInvoiceModalRecTab("all");
       setInvoiceModalRecPage(1);
       setInvoiceModalRecSearch("");
@@ -806,7 +798,7 @@ export default function SalesContractManagement({
       console.error("Lỗi khi import file Invoice:", err);
       notify("error", "Lỗi đọc / import file Invoice: " + (err.message || err));
     } finally {
-      setImportingContractId((current) => current === contract.contractId ? null : current);
+      if (version === invoiceImportVersion.current) setImportingContractId(null);
     }
   };
 
@@ -888,6 +880,7 @@ export default function SalesContractManagement({
   const closeReconciliationDetail = () => {
     if (invoiceImportSave.saving) return;
     invoiceImportVersion.current++;
+    setImportingContractId(null);
     pdfPassword.dispose();
     setInvoiceSource(null);
     setInvoiceModalRecSearch("");
@@ -1779,17 +1772,6 @@ export default function SalesContractManagement({
     setOriginalContractPdf(null);
     setImportLoading(false);
 
-    const isPdfExtension = /\.pdf$/i.test(file.name || "");
-    const pdfSignature = await file.slice(0, 5).text().catch(() => "");
-    if (version !== contractImportVersion.current) return;
-    if (!isPdfExtension || pdfSignature !== "%PDF-") {
-      const errorMessage = "Chỉ cho phép upload file Sales Contract định dạng PDF hợp lệ (.pdf).";
-      setImportError(errorMessage);
-      notify("error", errorMessage, "Sai định dạng file");
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      return;
-    }
-
     // Validate format tên file hợp đồng bắt buộc: SALES CONTRACT  <Số HĐ> (ví dụ: SALES CONTRACT  EP-260707)
     const validation = validateContractFileName(file.name);
     if (!validation.isValid) {
@@ -1803,16 +1785,17 @@ export default function SalesContractManagement({
     setImportError("");
 
     setImportLoading(true);
-    const session = pdfPassword.create(file);
-    pdfSession.current = session;
     try {
-      const parsed = await salesContractService.parsePdf(file, (page, count) => {
+      const documentPdf = await prepareImportPdf(file);
+      if (version !== contractImportVersion.current) return;
+      const session = pdfPassword.create(documentPdf);
+      pdfSession.current = session;
+      const parsed = await salesContractService.parsePdf(documentPdf, (page, count) => {
         if (version !== contractImportVersion.current) return false;
-        setOriginalContractPdf(file);
+        setOriginalContractPdf(documentPdf);
         setPdfProgress(`Đang đọc trang ${page}/${count}`);
       }, session);
       if (version !== contractImportVersion.current) return;
-      setOriginalContractPdf(file);
 
       // Tự động đồng bộ số hợp đồng trích xuất từ tên file nếu nội dung thiếu hoặc chưa có
       if (validation.contractNo && (!parsed.contractNo || parsed.contractNo.trim() === "")) {
@@ -1844,7 +1827,7 @@ export default function SalesContractManagement({
         }
       }
 
-      setOriginalContractPdf(file);
+      setOriginalContractPdf(documentPdf);
       setImportPreview(parsed);
 
       const shortageAlert = getPreviousShortageForSupplier(parsed.sellerName);
@@ -2348,7 +2331,7 @@ export default function SalesContractManagement({
         type="file"
         ref={invoiceFileInputRef}
         style={{ display: "none" }}
-        accept="application/pdf,.pdf"
+        accept={`application/pdf,.pdf,${importImageExtensions}`}
         onChange={async (e) => {
           const file = e.target.files?.[0];
           if (file && importTargetContract) {
@@ -2626,7 +2609,7 @@ export default function SalesContractManagement({
               setOriginalContractPdf(null);
               setIsImportModalOpen(true);
             }}
-            title="Tải lên file PDF Sales Contract"
+            title="Tải lên Sales Contract dạng PDF hoặc ảnh scan"
           >
             <Upload size={16} /> Import File Sales Contract
           </button>
@@ -3035,7 +3018,7 @@ export default function SalesContractManagement({
                 }}>
                   <AlertCircle size={18} color="#dc2626" style={{ minWidth: "18px", marginTop: "2px" }} />
                   <div>
-                    <strong>Lỗi nhập PDF:</strong>
+                    <strong>Lỗi nhập chứng từ</strong>
                     <div>{importError}</div>
                   </div>
                 </div>
@@ -3047,7 +3030,7 @@ export default function SalesContractManagement({
                     type="file"
                     ref={fileInputRef}
                     style={{ display: "none" }}
-                    accept="application/pdf,.pdf"
+                    accept={`application/pdf,.pdf,${importImageExtensions}`}
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
                         handleFileSelected(e.target.files[0]);
@@ -3070,7 +3053,7 @@ export default function SalesContractManagement({
                       <Upload size={28} />
                     </div>
                     <h4>Kéo thả file hợp đồng vào đây, hoặc click để chọn file</h4>
-                    <p>Chỉ hỗ trợ định dạng: <b style={{ color: "#dc2626" }}>.pdf (PDF Hợp đồng gốc)</b></p>
+                    <p>PDF hoặc ảnh scan PNG/JPG</p>
                     
                     <div style={{
                       margin: "8px 0 10px",
@@ -3119,47 +3102,13 @@ export default function SalesContractManagement({
                     </div>
 
                     <div className="sc-import-preview-summary-grid">
-                      {/* Cột 1: Thông tin Hợp đồng */}
                       <div className="sc-preview-col">
-                        <div className="sc-preview-item">
-                          <b>Số HĐ:</b>
-                          <span
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              padding: "2px 8px",
-                              borderRadius: "6px",
-                              fontWeight: 700,
-                              lineHeight: "18px",
-                              color: isDuplicateContractNo
-                                ? existingContractHasInvoice
-                                  ? "#b91c1c"
-                                  : "#b45309"
-                                : "#4f46e5",
-                              background: isDuplicateContractNo
-                                ? existingContractHasInvoice
-                                  ? "#fef2f2"
-                                  : "#fffbeb"
-                                : "#f1f5f9",
-                              border: isDuplicateContractNo
-                                ? existingContractHasInvoice
-                                  ? "1px solid #fecaca"
-                                  : "1px solid #fde68a"
-                                : "1px solid #e2e8f0",
-                              fontSize: "13px",
-                            }}
-                            title="Số hợp đồng cố định trích xuất từ file hợp đồng"
-                          >
-                            {importPreview.contractNo || "Chưa xác định"}
-                          </span>
-                        </div>
-                        <div className="sc-preview-item"><b>Ngày ký:</b> <span>{formatCalendarDate(importPreview.contractDate)}</span></div>
-                        <div className="sc-preview-item"><b>Bên bán:</b> <span>{importPreview.sellerName || "—"}</span></div>
+                        {[["contractNo", "Số hợp đồng"], ["contractDate", "Ngày ký"], ["sellerName", "Bên bán"]].map(([field, label]) =>
+                          <ImportHeaderField key={field} draft={importPreview} onChange={setImportPreview} field={field} label={label} required />)}
                       </div>
-
-                      {/* Cột 2: Vận chuyển & Giá trị */}
                       <div className="sc-preview-col">
-                        <div className="sc-preview-item"><b>Hành trình cảng:</b> <span>{importPreview.portOfLoading} → {importPreview.portOfDischarge}</span></div>
+                        {[["portOfLoading", "Cảng đi"], ["portOfDischarge", "Cảng đến"], ["currency", "Tiền tệ"]].map(([field, label]) =>
+                          <ImportHeaderField key={field} draft={importPreview} onChange={setImportPreview} field={field} label={label} required={field === "currency"} />)}
                         <div className="sc-preview-item">
                           <b>Tổng số sản phẩm:</b>{" "}
                           <span style={{ color: "#166534", fontWeight: 700 }}>
@@ -3171,30 +3120,9 @@ export default function SalesContractManagement({
                         </div>
                         <div className="sc-preview-item"><b>Tổng giá trị CIF:</b> <span style={{ color: "#166534", fontWeight: 700 }}>{importPreview.currency === "JPY" ? "¥" : "$"}{importPreview.totalAmount?.toLocaleString()}</span></div>
                       </div>
-
-                      {/* Cột 3: Cột riêng Bên Mua */}
                       <div className="sc-preview-col sc-preview-col-buyer">
-                        <div className="sc-preview-item" style={{ flexDirection: "column", alignItems: "flex-start", gap: "3px" }}>
-                          <div>
-                            <b>Bên mua:</b>{" "}
-                            <span style={{ fontWeight: 600, color: "#0f172a" }}>{importPreview.buyerName || "Chưa xác định"}</span>
-                            {importPreview.buyerTaxCode && (
-                              <span style={{ color: "#64748b", marginLeft: "6px", fontSize: "12px", fontWeight: 500 }}>
-                                (MST: {importPreview.buyerTaxCode})
-                              </span>
-                            )}
-                          </div>
-                          {importPreview.buyerAddress && (
-                            <div style={{ color: "#475569", fontSize: "12px", lineHeight: "1.45", marginTop: "2px" }}>
-                              <b>Đ/C:</b> {importPreview.buyerAddress}
-                            </div>
-                          )}
-                          {importPreview.buyerTel && (
-                            <div style={{ color: "#64748b", fontSize: "12px", marginTop: "1px" }}>
-                              <b>TEL:</b> {importPreview.buyerTel}
-                            </div>
-                          )}
-                        </div>
+                        {[["buyerName", "Bên mua"], ["buyerTaxCode", "Mã số thuế"], ["buyerAddress", "Địa chỉ bên mua"], ["buyerTel", "Điện thoại bên mua"]]
+                          .map(([field, label]) => <ImportHeaderField key={field} draft={importPreview} onChange={setImportPreview} field={field} label={label} />)}
                       </div>
                     </div>
 
@@ -3679,7 +3607,7 @@ export default function SalesContractManagement({
                   </>}
                   {/* Items Preview Table */}
                   <div className="sc-import-preview-table-shell">
-                    <ImportPianoReview session={pdfSession.current} draft={importPreview} items={importCategoryTab === "PIANO" ? paginatedPreviewItems : []}
+                    <ImportPianoReview session={pdfSession.current} draft={importPreview} showHeader={false} items={importCategoryTab === "PIANO" ? paginatedPreviewItems : []}
                       onInvalid={setInvalidItem} onChange={setImportPreview}>
                     <div className="sc-import-preview-table-scroll">
                       <table className="sc-table" style={{ fontSize: "12px" }}>

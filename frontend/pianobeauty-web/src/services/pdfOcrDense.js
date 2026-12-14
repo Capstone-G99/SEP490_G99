@@ -75,7 +75,9 @@ export async function readDenseScan(page, pdfjs, worker, modes, verifyHeader, op
     cell.height = (grid.bottom-grid.top) * scale;
     cell.getContext("2d").drawImage(native,0,grid.top,native.width,grid.bottom-grid.top,0,0,cell.width,cell.height);
     if (!await verifyHeader(worker,cell,{top:0,bottom:cell.height,dividers:grid.dividers.map(x=>x*scale)},modes.SPARSE_TEXT)) return null;
-    const rows = bands.map((_,i) => ({sourceRow:i+1,item:{condition:"Used"},cells:{},reviewFields:["modelNo","serialNo","quantity","price"]}));
+    const rows = bands.map(({top, bottom}, i) => ({sourceRow: i + 1,
+      sourcePosition: (y + (top + bottom) / (2 * yScale)) / viewport.height,
+      item: {condition: "Used"}, cells: {}, reviewFields: ["modelNo", "serialNo", "quantity", "price"]}));
     for (const [col,field] of fields.entries()) {
       const numeric = ["no","quantity","year"].includes(field);
       const mode = numeric ? modes.RAW_LINE : modes.SINGLE_LINE;

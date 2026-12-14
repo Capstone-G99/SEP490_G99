@@ -5,6 +5,7 @@ import { importReviewIssue } from "../../services/pdfImportReview.js";
 import ImportPianoReview, { focusImportReview } from "./ImportPianoReview.jsx";
 import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
 import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
+import { importImageExtensions, isImportImage, prepareImportPdf } from "../../services/importDocumentFile.js";
 import { isInvoiceImportAllowed } from "../../services/invoiceLifecycle.js";
 import Pagination, { PaginationSummary } from '../common/Pagination';
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
@@ -1006,13 +1007,15 @@ export function InvoiceManagement({
 
     setImportLoading(true);
     try {
-      let parsed;
+      let parsed, documentPdf = null;
       const lowerName = file.name.toLowerCase();
-      if (lowerName.endsWith(".pdf") || file.type === "application/pdf") {
-        const session = pdfPassword.create(file, { autoOcr: true, confirmOnSave: false });
-        parsed = await invoiceService.parsePdf(file, (page, count) => {
+      if (lowerName.endsWith(".pdf") || file.type === "application/pdf" || isImportImage(file)) {
+        documentPdf = await prepareImportPdf(file);
+        if (version !== invoiceImportVersion.current) return;
+        const session = pdfPassword.create(documentPdf, { autoOcr: true, confirmOnSave: false });
+        parsed = await invoiceService.parsePdf(documentPdf, (page, count) => {
           if (version !== invoiceImportVersion.current) return false;
-          setSourcePdf(file);
+          setSourcePdf(documentPdf);
           setPdfProgress(`Đang đọc trang ${page}/${count}`);
         }, session);
       } else if (lowerName.endsWith(".csv") || lowerName.endsWith(".txt")) {
@@ -1030,7 +1033,7 @@ export function InvoiceManagement({
       }
 
       const rec = invoiceService.reconcile(parsed, targetContract || contracts[0]);
-      setSourcePdf(lowerName.endsWith(".pdf") || file.type === "application/pdf" ? file : null);
+      setSourcePdf(documentPdf);
       setImportPreview(parsed);
       setImportReconciliation(rec);
       notify("success", `Đã đọc file: ${file.name} với ${parsed.items?.length || 0} sản phẩm. Đối chiếu tự động đã sẵn sàng.`);
@@ -2129,7 +2132,7 @@ export function InvoiceManagement({
       {/* ================= MODAL 2: IMPORT INVOICE & REAL-TIME RECONCILIATION PREVIEW ================= */}
       {isImportModalOpen && (
         <div className="inv-modal-overlay" onClick={closeInvoiceImport}>
-          <div inert={invoiceImportSave.saving ? "" : undefined} aria-busy={invoiceImportSave.saving} className="inv-modal-container inv-import-modal" style={{ maxWidth: "1050px" }} onClick={(e) => e.stopPropagation()}>
+          <div inert={invoiceImportSave.saving ? "" : undefined} aria-busy={invoiceImportSave.saving} className="inv-modal-container inv-import-modal" onClick={(e) => e.stopPropagation()}>
             <div className="inv-modal-header">
               <h4>
                 <Upload size={18} color="#7c3aed" />
@@ -2236,7 +2239,7 @@ export function InvoiceManagement({
                   type="file"
                   ref={fileInputRef}
                   style={{ display: "none" }}
-                  accept=".pdf,.xlsx,.xls,.csv,.txt"
+                  accept={`.pdf,${importImageExtensions},.xlsx,.xls,.csv,.txt`}
                   onChange={(e) => {
                     if (e.target.files && e.target.files.length > 0) {
                       handleFileSelected(e.target.files[0]);
@@ -2246,10 +2249,10 @@ export function InvoiceManagement({
                 />
                 <Upload size={32} color="#7c3aed" style={{ margin: "0 auto 8px auto", display: "block" }} />
                 <strong style={{ color: "#4c1d95", fontSize: "14px" }}>
-                  Kéo thả file Commercial Invoice (PDF, Excel, CSV) vào đây hoặc nhấp để chọn file
+                  Kéo thả Commercial Invoice hoặc nhấp để chọn tệp
                 </strong>
                 <p style={{ margin: "6px 0 0 0", fontSize: "12px", color: "#64748b" }}>
-                  Hệ thống hỗ trợ đọc trực tiếp file PDF Hóa đơn gốc của EPCO INC., trích xuất tự động danh sách số Serial, Model, Đơn giá và so khớp tức thì.
+                  PDF, ảnh scan PNG/JPG, Excel, CSV hoặc TXT
                 </p>
                 {importLoading && (
                   <div style={{ marginTop: "10px", color: "#7c3aed", fontWeight: 600, fontSize: "13px" }}>

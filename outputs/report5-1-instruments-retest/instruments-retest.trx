@@ -1,0 +1,114 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="0c43ca3e-5382-40e1-9360-1a841718f494" name="NgnHung@LAPTOP-1RVMRDG9 2026-12-13 19:05:21" runUser="LAPTOP-1RVMRDG9\NgnHung" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-13T19:05:21.4303518+07:00" queuing="2026-12-13T19:05:21.4303526+07:00" start="2026-12-13T19:05:14.9156092+07:00" finish="2026-12-13T19:05:21.6305594+07:00" />
+  <TestSettings name="default" id="05214443-f31f-4d0c-b043-83f37f7dfe1d">
+    <Deployment runDeploymentRoot="NgnHung_LAPTOP-1RVMRDG9_2026-12-13_19_05_21" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="ad4366b4-3aa3-4221-ba37-25ead141b9aa" testId="9e36cdef-fcd6-7653-0c4d-ff898bc37350" testName="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_018_NegativePurchasePriceIsRejectedBeforeInsert" computerName="LAPTOP-1RVMRDG9" duration="00:00:00.0104126" startTime="2026-12-13T19:05:21.5643352+07:00" endTime="2026-12-13T19:05:21.5643354+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ad4366b4-3aa3-4221-ba37-25ead141b9aa" />
+    <UnitTestResult executionId="c9224d8b-e14c-4e15-a34b-b0be6a1668a1" testId="ac5534bf-3ee5-011f-ca71-5aa6ca267502" testName="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_039_LookingUpMissingInstrumentReturns404" computerName="LAPTOP-1RVMRDG9" duration="00:00:00.0017963" startTime="2026-12-13T19:05:21.5763589+07:00" endTime="2026-12-13T19:05:21.5763590+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c9224d8b-e14c-4e15-a34b-b0be6a1668a1" />
+    <UnitTestResult executionId="e0600ff9-43fb-4b1d-8735-a78877d4ee35" testId="8db7e0b8-f108-5259-c63d-d9956fdca72f" testName="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_036_DeletingMissingInstrumentReturns404" computerName="LAPTOP-1RVMRDG9" duration="00:00:00.0032058" startTime="2026-12-13T19:05:21.5676306+07:00" endTime="2026-12-13T19:05:21.5676312+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e0600ff9-43fb-4b1d-8735-a78877d4ee35" />
+    <UnitTestResult executionId="cf8309cd-79da-4b88-a8ea-0e4d5e0caf98" testId="be8f8884-5613-fa3a-4334-667314e250a1" testName="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_041_SummaryCountsOnlyInstrumentsOfRequestedType(type1Condition: &quot;Lost&quot;, type2Condition: &quot;Damaged&quot;, damaged: 0, lost: 1)" computerName="LAPTOP-1RVMRDG9" duration="00:00:00.0047939" startTime="2026-12-13T19:05:21.5532481+07:00" endTime="2026-12-13T19:05:21.5532482+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="cf8309cd-79da-4b88-a8ea-0e4d5e0caf98" />
+    <UnitTestResult executionId="6943a169-3f1d-4255-be47-2e28922220db" testId="6931e090-abe5-7423-0d72-bdf9606124eb" testName="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_041_SummaryCountsOnlyInstrumentsOfRequestedType(type1Condition: &quot;Damaged&quot;, type2Condition: &quot;Lost&quot;, damaged: 1, lost: 0)" computerName="LAPTOP-1RVMRDG9" duration="00:00:00.0005279" startTime="2026-12-13T19:05:21.5538029+07:00" endTime="2026-12-13T19:05:21.5538031+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="6943a169-3f1d-4255-be47-2e28922220db" />
+    <UnitTestResult executionId="407b4929-8668-4f95-919a-a3782597bad8" testId="3496e52f-58bd-0d64-20a1-006f07dfe6e0" testName="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_028_StatusAliasIsAcceptedAndStoredAsProvided(status: &quot;Cho sua chua&quot;)" computerName="LAPTOP-1RVMRDG9" duration="00:00:00.8186262" startTime="2026-12-13T19:05:21.5381347+07:00" endTime="2026-12-13T19:05:21.5381350+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="407b4929-8668-4f95-919a-a3782597bad8">
+      <Output>
+        <StdOut>Status fixture: Cho sua chua. Actual response: 400, Trạng thái không hợp lệ. Stored status: Available. Writes: 0.</StdOut>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ&#xD;
+Expected: 200&#xD;
+Actual:   400</Message>
+          <StackTrace>   at PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_028_StatusAliasIsAcceptedAndStoredAsProvided(String status) in D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\InstrumentsWorkbookRetest.cs:line 62&#xD;
+--- End of stack trace from previous location ---</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c6f76c0d-f7ef-4ce4-8735-69d9db0dd4e0" testId="47b9823e-62f2-30eb-8e80-e99bfe6d885f" testName="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_034_NotesOf1001CharactersReturns400BeforeChangingNotes" computerName="LAPTOP-1RVMRDG9" duration="00:00:00.0067990" startTime="2026-12-13T19:05:21.5745253+07:00" endTime="2026-12-13T19:05:21.5745255+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c6f76c0d-f7ef-4ce4-8735-69d9db0dd4e0">
+      <Output>
+        <StdOut>Validation response: 400, The length of 'Dto Notes' must be 1000 characters or fewer. You entered 1001 characters.</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b55f8f48-9fd5-4ead-9a1c-cbc2c2aa59a4" testId="8b2a1827-62fe-d36c-c0c1-d85f809dbb05" testName="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_028_StatusAliasIsAcceptedAndStoredAsProvided(status: &quot;Chờ sửa chữa&quot;)" computerName="LAPTOP-1RVMRDG9" duration="00:00:00.0141010" startTime="2026-12-13T19:05:21.5483478+07:00" endTime="2026-12-13T19:05:21.5483482+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="b55f8f48-9fd5-4ead-9a1c-cbc2c2aa59a4">
+      <Output>
+        <StdOut>Status fixture: Chờ sửa chữa. Actual response: 200, no error. Stored status: Chờ sửa chữa. Writes: 1.</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="99dbb87f-c5ed-499c-a3f8-283cabb4fbfd" testId="1f34a713-7b85-d4bb-1953-91813a5bbbaf" testName="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_030_EmptyStatusReturns400BeforeChangingInstrument" computerName="LAPTOP-1RVMRDG9" duration="00:00:00.8254847" startTime="2026-12-13T19:05:20.7076003+07:00" endTime="2026-12-13T19:05:20.7076197+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="99dbb87f-c5ed-499c-a3f8-283cabb4fbfd" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_028_StatusAliasIsAcceptedAndStoredAsProvided(status: &quot;Cho sua chua&quot;)" storage="d:\sep490_g99\sep490_g99\outputs\report5-1-instruments-retest\bin\debug\net8.0\instrumentsretest.dll" id="3496e52f-58bd-0d64-20a1-006f07dfe6e0">
+      <Execution id="407b4929-8668-4f95-919a-a3782597bad8" />
+      <TestMethod codeBase="D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\bin\Debug\net8.0\InstrumentsRetest.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest" name="UT_INS_028_StatusAliasIsAcceptedAndStoredAsProvided" />
+    </UnitTest>
+    <UnitTest name="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_041_SummaryCountsOnlyInstrumentsOfRequestedType(type1Condition: &quot;Damaged&quot;, type2Condition: &quot;Lost&quot;, damaged: 1, lost: 0)" storage="d:\sep490_g99\sep490_g99\outputs\report5-1-instruments-retest\bin\debug\net8.0\instrumentsretest.dll" id="6931e090-abe5-7423-0d72-bdf9606124eb">
+      <Execution id="6943a169-3f1d-4255-be47-2e28922220db" />
+      <TestMethod codeBase="D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\bin\Debug\net8.0\InstrumentsRetest.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest" name="UT_INS_041_SummaryCountsOnlyInstrumentsOfRequestedType" />
+    </UnitTest>
+    <UnitTest name="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_036_DeletingMissingInstrumentReturns404" storage="d:\sep490_g99\sep490_g99\outputs\report5-1-instruments-retest\bin\debug\net8.0\instrumentsretest.dll" id="8db7e0b8-f108-5259-c63d-d9956fdca72f">
+      <Execution id="e0600ff9-43fb-4b1d-8735-a78877d4ee35" />
+      <TestMethod codeBase="D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\bin\Debug\net8.0\InstrumentsRetest.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest" name="UT_INS_036_DeletingMissingInstrumentReturns404" />
+    </UnitTest>
+    <UnitTest name="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_018_NegativePurchasePriceIsRejectedBeforeInsert" storage="d:\sep490_g99\sep490_g99\outputs\report5-1-instruments-retest\bin\debug\net8.0\instrumentsretest.dll" id="9e36cdef-fcd6-7653-0c4d-ff898bc37350">
+      <Execution id="ad4366b4-3aa3-4221-ba37-25ead141b9aa" />
+      <TestMethod codeBase="D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\bin\Debug\net8.0\InstrumentsRetest.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest" name="UT_INS_018_NegativePurchasePriceIsRejectedBeforeInsert" />
+    </UnitTest>
+    <UnitTest name="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_028_StatusAliasIsAcceptedAndStoredAsProvided(status: &quot;Chờ sửa chữa&quot;)" storage="d:\sep490_g99\sep490_g99\outputs\report5-1-instruments-retest\bin\debug\net8.0\instrumentsretest.dll" id="8b2a1827-62fe-d36c-c0c1-d85f809dbb05">
+      <Execution id="b55f8f48-9fd5-4ead-9a1c-cbc2c2aa59a4" />
+      <TestMethod codeBase="D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\bin\Debug\net8.0\InstrumentsRetest.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest" name="UT_INS_028_StatusAliasIsAcceptedAndStoredAsProvided" />
+    </UnitTest>
+    <UnitTest name="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_030_EmptyStatusReturns400BeforeChangingInstrument" storage="d:\sep490_g99\sep490_g99\outputs\report5-1-instruments-retest\bin\debug\net8.0\instrumentsretest.dll" id="1f34a713-7b85-d4bb-1953-91813a5bbbaf">
+      <Execution id="99dbb87f-c5ed-499c-a3f8-283cabb4fbfd" />
+      <TestMethod codeBase="D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\bin\Debug\net8.0\InstrumentsRetest.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest" name="UT_INS_030_EmptyStatusReturns400BeforeChangingInstrument" />
+    </UnitTest>
+    <UnitTest name="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_034_NotesOf1001CharactersReturns400BeforeChangingNotes" storage="d:\sep490_g99\sep490_g99\outputs\report5-1-instruments-retest\bin\debug\net8.0\instrumentsretest.dll" id="47b9823e-62f2-30eb-8e80-e99bfe6d885f">
+      <Execution id="c6f76c0d-f7ef-4ce4-8735-69d9db0dd4e0" />
+      <TestMethod codeBase="D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\bin\Debug\net8.0\InstrumentsRetest.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest" name="UT_INS_034_NotesOf1001CharactersReturns400BeforeChangingNotes" />
+    </UnitTest>
+    <UnitTest name="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_039_LookingUpMissingInstrumentReturns404" storage="d:\sep490_g99\sep490_g99\outputs\report5-1-instruments-retest\bin\debug\net8.0\instrumentsretest.dll" id="ac5534bf-3ee5-011f-ca71-5aa6ca267502">
+      <Execution id="c9224d8b-e14c-4e15-a34b-b0be6a1668a1" />
+      <TestMethod codeBase="D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\bin\Debug\net8.0\InstrumentsRetest.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest" name="UT_INS_039_LookingUpMissingInstrumentReturns404" />
+    </UnitTest>
+    <UnitTest name="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_041_SummaryCountsOnlyInstrumentsOfRequestedType(type1Condition: &quot;Lost&quot;, type2Condition: &quot;Damaged&quot;, damaged: 0, lost: 1)" storage="d:\sep490_g99\sep490_g99\outputs\report5-1-instruments-retest\bin\debug\net8.0\instrumentsretest.dll" id="be8f8884-5613-fa3a-4334-667314e250a1">
+      <Execution id="cf8309cd-79da-4b88-a8ea-0e4d5e0caf98" />
+      <TestMethod codeBase="D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\bin\Debug\net8.0\InstrumentsRetest.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest" name="UT_INS_041_SummaryCountsOnlyInstrumentsOfRequestedType" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="9e36cdef-fcd6-7653-0c4d-ff898bc37350" executionId="ad4366b4-3aa3-4221-ba37-25ead141b9aa" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="ac5534bf-3ee5-011f-ca71-5aa6ca267502" executionId="c9224d8b-e14c-4e15-a34b-b0be6a1668a1" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="8db7e0b8-f108-5259-c63d-d9956fdca72f" executionId="e0600ff9-43fb-4b1d-8735-a78877d4ee35" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="be8f8884-5613-fa3a-4334-667314e250a1" executionId="cf8309cd-79da-4b88-a8ea-0e4d5e0caf98" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="6931e090-abe5-7423-0d72-bdf9606124eb" executionId="6943a169-3f1d-4255-be47-2e28922220db" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="3496e52f-58bd-0d64-20a1-006f07dfe6e0" executionId="407b4929-8668-4f95-919a-a3782597bad8" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="47b9823e-62f2-30eb-8e80-e99bfe6d885f" executionId="c6f76c0d-f7ef-4ce4-8735-69d9db0dd4e0" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="8b2a1827-62fe-d36c-c0c1-d85f809dbb05" executionId="b55f8f48-9fd5-4ead-9a1c-cbc2c2aa59a4" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1f34a713-7b85-d4bb-1953-91813a5bbbaf" executionId="99dbb87f-c5ed-499c-a3f8-283cabb4fbfd" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="9" executed="9" passed="8" failed="1" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.8)&#xD;
+[xUnit.net 00:00:01.42]   Discovering: InstrumentsRetest&#xD;
+[xUnit.net 00:00:01.48]   Discovered:  InstrumentsRetest&#xD;
+[xUnit.net 00:00:01.48]   Starting:    InstrumentsRetest&#xD;
+[xUnit.net 00:00:03.17]       Assert.Equal() Failure: Values differ&#xD;
+[xUnit.net 00:00:03.17]       Expected: 200&#xD;
+[xUnit.net 00:00:03.17]       Actual:   400&#xD;
+[xUnit.net 00:00:03.17]       Stack Trace:&#xD;
+[xUnit.net 00:00:03.17]         D:\SEP490_G99\SEP490_G99\outputs\report5-1-instruments-retest\InstrumentsWorkbookRetest.cs(62,0): at PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_028_StatusAliasIsAcceptedAndStoredAsProvided(String status)&#xD;
+[xUnit.net 00:00:03.17]         --- End of stack trace from previous location ---&#xD;
+[xUnit.net 00:00:03.17]       Output:&#xD;
+[xUnit.net 00:00:03.17]         Status fixture: Cho sua chua. Actual response: 400, Trạng thái không hợp lệ. Stored status: Available. Writes: 0.&#xD;
+[xUnit.net 00:00:03.22]   Finished:    InstrumentsRetest&#xD;
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="LAPTOP-1RVMRDG9" outcome="Error" timestamp="2026-12-13T19:05:21.5365526+07:00">
+        <Text>[xUnit.net 00:00:03.17]     PianoBeauty.Application.UnitTests.Review.InstrumentsWorkbookRetest.UT_INS_028_StatusAliasIsAcceptedAndStoredAsProvided(status: "Cho sua chua") [FAIL]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

@@ -1,4 +1,4 @@
-import { extractSalesContractPdfLines, parseSalesContractPdfRow } from "./salesContractPdfText.js";
+import { extractSalesContractPdfRows, parseSalesContractPdfRow } from "./salesContractPdfText.js";
 import { getImportItemTotals } from "./importItemDraft.js";
 
 // Keep PDF page/row identities in a session-only sidecar. Business items retain
@@ -15,9 +15,10 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
       let page;
       try {
         page = await doc.getPage(number);
-        const pageLines = extractSalesContractPdfLines((await page.getTextContent()).items);
+        const viewport = page.getViewport?.({ scale: 1 });
+        const pageRows = extractSalesContractPdfRows((await page.getTextContent()).items);
         let previousNo = null;
-        for (const line of pageLines) {
+        for (const { line, x, y } of pageRows) {
           if (/^\d+[\t ]/.test(line)) {
             try {
               const item = parseSalesContractPdfRow(line);
@@ -33,18 +34,21 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
             }
           }
           lines.push(line);
-          origins.push(number);
+          const point = viewport?.convertToViewportPoint(x, y);
+          origins.push({ page: number, sourcePosition: point ? Math.max(0, Math.min(1, point[1] / viewport.height)) : undefined });
         }
-        if (!pageLines.length) {
+        if (!pageRows.length) {
           result.reason = "Trang không có lớp chữ đọc được.";
-          result.classification = "SCAN_NO_TEXT";
+          result.classification = "NO_TEXT";
         }
-        if (!result.reason && page.getOperatorList) {
+        if ((!pageRows.length || !result.reason) && page.getOperatorList) {
           const { fnArray, argsArray } = await page.getOperatorList();
           const imageOps = [pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject,
-            pdfjs.OPS.paintImageXObjectRepeat, pdfjs.OPS.paintImageMaskXObject];
+            pdfjs.OPS.paintImageXObjectRepeat, pdfjs.OPS.paintImageMaskXObject].filter(Number.isInteger);
+          const hasImage = fnArray.some(op => imageOps.includes(op));
+          if (!pageRows.length && hasImage) result.classification = "SCAN_NO_TEXT";
           let largeImage = false;
-          if (session && previousNo !== null && argsArray && fnArray.some(op => imageOps.includes(op))) {
+          if (session && previousNo !== null && argsArray && hasImage) {
             const view = page.getViewport({scale:1});
             const stack = [];
             let area = 1;
@@ -58,8 +62,8 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
               if (imageOps.includes(op) && area > view.width*view.height*0.15) largeImage = true;
             }
           }
-          if (fnArray.some(op => imageOps.includes(op)) && (!session || previousNo === null || largeImage)) result.reason = "Trang có hình ảnh. Kiểm tra phần bảng có thể chưa được đọc.";
-          if (session && previousNo === null && !result.reason && /terms and conditions|điều khoản|bank details/i.test(pageLines.join(" "))) result.nonGoods = true;
+          if (pageRows.length && hasImage && (!session || previousNo === null || largeImage)) result.reason = "Trang có hình ảnh. Kiểm tra phần bảng có thể chưa được đọc.";
+          if (session && previousNo === null && !result.reason && /terms and conditions|điều khoản|bank details/i.test(pageRows.map(row => row.line).join(" "))) result.nonGoods = true;
         }
       } catch {
         result.classification = "ANALYSIS_FAILED";
@@ -69,7 +73,7 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
       }
       pages.push(result);
     }
-    const manualHeader = !hasTable || !origins.includes(1);
+    const manualHeader = !hasTable || !origins.some(origin => origin.page === 1);
     const draft = parseLines(lines, {
       manualHeader,
       onItem: (index, item) => {
@@ -79,7 +83,7 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
           const price = lines[index].match(/[¥￥$]\s*([\d,]+(?:\.\d+)?)\s*$/);
           item.price = price ? Number(price[1].replace(/,/g, "")) : null;
         }
-        rows.push({ page: origins[index], id: rows.length + 1, method: "text" });
+        rows.push({ ...origins[index], id: rows.length + 1, method: "text" });
       },
     });
     const populated = new Set(rows.map(row => row.page));
@@ -111,6 +115,8 @@ export function importReviewIssue(draft) {
   if (!draft.items?.length) return "Cần ít nhất một dòng hàng để lưu chứng từ.";
   if (!draft.pdfReview) return "";
   const { pages, rows } = draft.pdfReview;
+  const number = "invoiceNo" in draft ? draft.invoiceNo : draft.contractNo;
+  if (("invoiceNo" in draft || "contractNo" in draft) && !number?.trim()) return "Điền số chứng từ theo bản gốc.";
   if (!draft.sellerName?.trim() || !draft.currency?.trim() ||
     !(draft.contractDate || draft.invoiceDate)) return "Điền bên bán, ngày chứng từ và tiền tệ theo PDF gốc.";
   const bad = draft.items.findIndex(it => !it.usedInstrument?.trim() ||
@@ -143,7 +149,7 @@ export function changeImportRow(draft, number, removeIndex) {
   if (removeIndex == null) {
     const after = rows.findIndex(row => row.page > number);
     const index = after < 0 ? rows.length : after;
-    rows.splice(index, 0, { page: number, id: review.nextId++, method: "manual" });
+    rows.splice(index, 0, { page: number, id: review.nextId, method: "manual" });
     items.splice(index, 0, { usedInstrument: "", maker: "", modelNo: "", serialNo: "", condition: "Used",
       year: null, origin: "", quantity: null, price: null, manuallyReviewed: true });
   } else {
@@ -153,7 +159,8 @@ export function changeImportRow(draft, number, removeIndex) {
     rows.splice(removeIndex, 1);
     items.splice(removeIndex, 1);
   }
-  return { ...next, items, ...getImportItemTotals(items), pdfReview: { ...review, rows } };
+  return { ...next, items, ...getImportItemTotals(items), pdfReview: { ...review, rows,
+    nextId: removeIndex == null ? review.nextId + 1 : review.nextId } };
 }
 
 export function mergeImportOcrPage(draft, number, result) {
@@ -198,7 +205,8 @@ export function mergeImportOcrPage(draft, number, result) {
         entry.item = merged;
       }
     }
-    entry.meta = {...entry.meta, ocrKey: key, sourceRow: row.sourceRow, cells: row.cells, reviewFields: row.reviewFields};
+    entry.meta = {...entry.meta, ocrKey: key, sourceRow: row.sourceRow,
+      sourcePosition: entry.meta.sourcePosition ?? row.sourcePosition, cells: row.cells, reviewFields: row.reviewFields};
     matched.add(entry);
   }
   if (local.every(e => e.meta.sourceRow != null)) local.sort((a,b) => a.meta.sourceRow-b.meta.sourceRow);
@@ -220,8 +228,12 @@ export function hasScannedPdfContent(review) {
 }
 
 
-export function getAutomaticOcrPages(draft) {
+export function getOcrPages(draft) {
   return (draft?.pdfReview?.pages || [])
-    .filter(page => page.classification === "SCAN_NO_TEXT" && !page.nonGoods && !page.ocrAttempted)
+    .filter(page => page.classification === "SCAN_NO_TEXT" && !page.nonGoods);
+}
+
+export function getAutomaticOcrPages(draft) {
+  return getOcrPages(draft).filter(page => !page.ocrAttempted)
     .map(page => page.number);
 }
