@@ -954,20 +954,6 @@ export default function CreateOutboundOrderModal({ isOpen, onClose, onSuccess, i
                     </div>
                   </label>
 
-                  <label className="handover-field-label">
-                    <span>Số tài khoản khách hàng</span>
-                    <div className="handover-input-wrapper"><CreditCard size={15} className="handover-input-icon" />
-                      <input type="text" maxLength={100} value={paymentDetails.customerBankAccountNumber}
-                        onChange={event => updatePaymentField('customerBankAccountNumber', event.target.value)} placeholder="Nhập số tài khoản" />
-                    </div>
-                  </label>
-                  <label className="handover-field-label">
-                    <span>Tên ngân hàng khách hàng</span>
-                    <div className="handover-input-wrapper"><Building size={15} className="handover-input-icon" />
-                      <input maxLength={255} value={paymentDetails.customerBankName}
-                        onChange={event => updatePaymentField('customerBankName', event.target.value)} placeholder="Nhập tên ngân hàng" />
-                    </div>
-                  </label>
 
                 </div>
               </HandoverInfoSection>
@@ -993,6 +979,22 @@ export default function CreateOutboundOrderModal({ isOpen, onClose, onSuccess, i
                     <input className="handover-percentage-input" type="text" inputMode="decimal" required
                       value={paymentDetails.taxRate} onChange={event => updatePaymentField('taxRate', event.target.value)} placeholder="Ví dụ: 0, 8 hoặc 10" />
                   </label>
+                  {paymentDetails.paymentMethod === 'BankTransfer' && <>
+                    <label className="handover-field-label">
+                      <span>Số tài khoản khách hàng</span>
+                      <div className="handover-input-wrapper"><CreditCard size={15} className="handover-input-icon" />
+                        <input type="text" maxLength={100} value={paymentDetails.customerBankAccountNumber}
+                          onChange={event => updatePaymentField('customerBankAccountNumber', event.target.value)} placeholder="Nhập số tài khoản" />
+                      </div>
+                    </label>
+                    <label className="handover-field-label">
+                      <span>Tên ngân hàng khách hàng</span>
+                      <div className="handover-input-wrapper"><Building size={15} className="handover-input-icon" />
+                        <input maxLength={255} value={paymentDetails.customerBankName}
+                          onChange={event => updatePaymentField('customerBankName', event.target.value)} placeholder="Nhập tên ngân hàng" />
+                      </div>
+                    </label>
+                  </>}
                   <label className="handover-field-label handover-field-wide">
                     <span>Tỷ lệ chiết khấu (%)</span>
                     <input className="handover-percentage-input" type="number" inputMode="decimal" min="0" max="100" step="0.01"

@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -11,30 +11,33 @@ namespace PianoBeauty.API.Services;
 public sealed class DispatchOrderWorkflowService(DispatchOrderOperations operations) : IDispatchOrderWorkflow
 {
     public Task<Result<DispatchOrderResponseDto>> ConfirmRefundItemsAsync(long id, ConfirmDispatchRefundDto input, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.ConfirmRefundItems(id, input, ct));
+        => Invoke(actor, () => operations.ConfirmRefundItems(id, input, ct), id, ct);
     public Task<Result<DispatchOrderResponseDto>> GetAllAsync(DispatchOrderActorDto actor, CancellationToken ct)
         => Invoke(actor, () => operations.GetAll(ct));
     public Task<Result<DispatchOrderResponseDto>> UpdateAsync(long id, UpdateDispatchOrderDto input, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.Update(id, input, ct));
+        => Invoke(actor, () => operations.Update(id, input, ct), id, ct);
     public Task<Result<DispatchOrderResponseDto>> ExportInvoiceAsync(long id, bool includeSellerDetails, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.ExportInvoice(id, ct, includeSellerDetails));
+        => Invoke(actor, () => operations.ExportInvoice(id, ct, includeSellerDetails), id, ct);
     public Task<Result<DispatchOrderResponseDto>> StoreOnSiteFailureAsync(long id, StoreOnSiteFailureDto input, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.StoreOnSiteFailure(id, input, ct));
+        => Invoke(actor, () => operations.StoreOnSiteFailure(id, input, ct), id, ct);
     public Task<Result<DispatchOrderResponseDto>> GetReturnTasksAsync(long id, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.GetReturnTasks(id, ct));
+        => Invoke(actor, () => operations.GetReturnTasks(id, ct), id, ct);
     public Task<Result<DispatchOrderResponseDto>> ConfirmReturnArrivalAsync(long id, ConfirmDispatchReturnArrivalDto input, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.ConfirmReturnArrival(id, input, ct));
+        => Invoke(actor, () => operations.ConfirmReturnArrival(id, input, ct), id, ct);
     public Task<Result<DispatchOrderResponseDto>> AssignReturnedRepairAsync(long id, AssignDispatchReturnDto input, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.AssignReturnedRepair(id, input, ct));
+        => Invoke(actor, () => operations.AssignReturnedRepair(id, input, ct), id, ct);
     public Task<Result<DispatchOrderResponseDto>> StoreReturnedRepairAsync(long id, StoreDispatchReturnDto input, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.StoreReturnedRepair(id, input, ct));
+        => Invoke(actor, () => operations.StoreReturnedRepair(id, input, ct), id, ct);
     public Task<Result<DispatchOrderResponseDto>> CreateWarrantyAsync(long id, CreateDispatchWarrantyDto input, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.CreateWarranty(id, input, ct));
+        => Invoke(actor, () => operations.CreateWarranty(id, input, ct), id, ct);
     public Task<Result<DispatchOrderResponseDto>> ReportWarrantyAsync(long id, string requestId, ReportDispatchWarrantyDto input, DispatchOrderActorDto actor, CancellationToken ct)
-        => Invoke(actor, () => operations.ReportWarranty(id, requestId, input, ct));
+        => Invoke(actor, () => operations.ReportWarranty(id, requestId, input, ct), id, ct);
 
-    private async Task<Result<DispatchOrderResponseDto>> Invoke(DispatchOrderActorDto actor, Func<Task<IActionResult>> action)
+    private async Task<Result<DispatchOrderResponseDto>> Invoke(DispatchOrderActorDto actor, Func<Task<IActionResult>> action, long? dispatchId = null, CancellationToken ct = default)
     {
+        if (dispatchId.HasValue && actor.Roles.Any(role => role is "SALE_STAFF" or "SALE")
+            && !await operations.SaleOwnsDispatch(dispatchId.Value, ct))
+            return Result<DispatchOrderResponseDto>.Failure("KhÃ´ng cÃ³ quyá»n truy cáº­p Ä‘Æ¡n hÃ ng nÃ y.", 403);
         var claims = actor.Roles.Select(role => new Claim(ClaimTypes.Role, role)).ToList();
         claims.Add(new Claim(ClaimTypes.Name, actor.DisplayName));
         operations.ControllerContext = new ControllerContext
@@ -66,11 +69,11 @@ public sealed class DispatchOrderWorkflowService(DispatchOrderOperations operati
 
     private static string Message(IActionResult result)
     {
-        if (result is not ObjectResult { Value: { } value }) return "Không thể xử lý yêu cầu xuất kho.";
+        if (result is not ObjectResult { Value: { } value }) return "KhÃ´ng thá»ƒ xá»­ lÃ½ yÃªu cáº§u xuáº¥t kho.";
         var node = JsonSerializer.SerializeToNode(value);
-        if (node is not System.Text.Json.Nodes.JsonObject json) return node?.ToString() ?? "Không thể xử lý yêu cầu xuất kho.";
+        if (node is not System.Text.Json.Nodes.JsonObject json) return node?.ToString() ?? "KhÃ´ng thá»ƒ xá»­ lÃ½ yÃªu cáº§u xuáº¥t kho.";
         return json["error"]?["message"]?.ToString()
             ?? json["message"]?.ToString()
-            ?? "Không thể xử lý yêu cầu xuất kho.";
+            ?? "KhÃ´ng thá»ƒ xá»­ lÃ½ yÃªu cáº§u xuáº¥t kho.";
     }
 }

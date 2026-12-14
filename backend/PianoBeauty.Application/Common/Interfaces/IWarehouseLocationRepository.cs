@@ -4,6 +4,7 @@ namespace PianoBeauty.Application.Common.Interfaces;
 
 public interface IWarehouseLocationRepository
 {
+    Task<WarehouseLocation> GetOrCreatePickingWorkspaceAsync(CancellationToken cancellationToken = default);
     Task<bool> HasStockOrPendingMovementAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>> GetPartStockAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
     Task<WarehouseLocation?> GetByIdAsync(long id);

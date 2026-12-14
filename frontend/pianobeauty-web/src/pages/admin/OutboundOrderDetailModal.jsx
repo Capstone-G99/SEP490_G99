@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, Hash, MapPin, PackageOpen, Phone, ShoppingBag, Truck, User, X } from 'lucide-react';
+import { PackageOpen, Truck, X } from 'lucide-react';
 import outboundOrderService from '../../api/outboundOrderService';
 import accessoryService from '../../api/accessoryService';
 import { apiErrorMessage } from '../../api/apiError';
@@ -8,7 +8,7 @@ import modal from '../../services/modalService';
 import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
 import AttachedAccessories from '../../components/orders/AttachedAccessories';
 import { UnifiedTableLoading } from '../../components/common/UnifiedLoading';
-import { getHandoverCancellationReason, getHandoverSaleNotes } from '../../utils/handoverCancellation';
+import { getHandoverCancellationReason } from '../../utils/handoverCancellation';
 import { handoverDetailAccessories } from '../../utils/handoverDetailItems';
 import { attachedInstrumentIdFromAccessory, groupDispatchAccessories } from '../../utils/dispatchAccessoryDisplay';
 import { buildOutboundReadyForDispatchNotification } from '../../services/handoverNotificationRules';
@@ -29,7 +29,7 @@ export default function OutboundOrderDetailModal({
   const [error, setError] = useState('');
   const [submittingOutbound, setSubmittingOutbound] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const saleNotes = getHandoverSaleNotes(detail);
+  const saleNotes = detail?.saleNotes || '';
   const cancellationReason = getHandoverCancellationReason(detail);
 
   useEffect(() => {
@@ -81,11 +81,16 @@ export default function OutboundOrderDetailModal({
           outboundOrderId: outbound.outboundOrderId,
           outboundOrderCode: outbound.orderCode,
           customerName: outbound.customerName || outboundOrderSummary.customerName,
+          cancellationReason: outbound.cancellationReason,
+          notes: outbound.notes || outboundOrderSummary.notes,
+          saleNotes: outbound.saleNotes,
+          deliveryInfo: outbound.deliveryInfo || {},
+          paymentDetails: outbound.paymentDetails || {},
           customerPhone: outbound.customerPhone || outboundOrderSummary.customerPhone,
           deliveryAddress: outbound.deliveryAddress || outboundOrderSummary.deliveryAddress,
           saleStaffId: outbound.createdBy,
           saleStaffName: outbound.createdByName || outboundOrderSummary.saleStaffName,
-          salesChannel: outbound.salesChannel || 'Retail',
+          salesChannel: outbound.salesChannel,
           expectedDeliveryDate: outbound.expectedDeliveryDate,
           createdAt: outbound.createdAt,
           updatedAt: outbound.updatedAt,
@@ -267,58 +272,41 @@ export default function OutboundOrderDetailModal({
 
         {error && <div className="outbound-alert" style={{ margin: '16px 24px 0' }} role="alert">{error}</div>}
 
-        <div className="outbound-detail-grid handover-detail-grid">
-          <div className="handover-detail-field">
-            <User size={17} /><span>Khách hàng</span>
-            <strong>{detail?.customerName || '—'}</strong>
-          </div>
-          <div className="handover-detail-field">
-            <Phone size={17} /><span>Số điện thoại</span>
-            <strong>{detail?.customerPhone || '—'}</strong>
-          </div>
-          <div className="handover-detail-field">
-            <ShoppingBag size={17} /><span>Kênh bán hàng</span>
-            <strong>{detail?.salesChannel || 'Retail'}</strong>
-          </div>
-          <div className="handover-detail-field handover-detail-field-wide">
-            <MapPin size={17} /><span>Địa chỉ giao hàng</span>
-            <strong>{detail?.deliveryAddress || '—'}</strong>
-          </div>
-          <div className="handover-detail-field">
-            <CalendarDays size={17} /><span>Ngày giao dự kiến</span>
-            <strong>{formatCalendarDate(detail?.expectedDeliveryDate, 'Chưa xác định')}</strong>
-          </div>
-          <div className="handover-detail-field">
-            <User size={17} /><span>Sale phụ trách</span>
-            <strong>{detail?.saleStaffName || '—'}</strong>
-          </div>
-          <div className="handover-detail-field">
-            <User size={17} /><span>Nhân viên phụ trách</span>
-            <strong style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <span>Nhân viên kho: {detail?.assignedStaffName || 'Chưa phân công'}</span>
-              <span>Kỹ thuật viên: {detail?.repairTechnicianNames?.join(', ') || 'Chưa phân công'}</span>
-            </strong>
-          </div>
-          <div className="handover-detail-field">
-            <CalendarDays size={17} /><span>Thời gian gửi đơn</span>
-            <strong>{formatDate(detail?.createdAt)}</strong>
-          </div>
-          <div className="handover-detail-field">
-            <Hash size={17} /><span>Số lượng sản phẩm</span>
-            <strong>{activeItems.reduce((sum, item) => sum + Number(item.quantity || 1), 0)} sản phẩm</strong>
-          </div>
+        <div className="handover-info-sections">
+          {[
+            { title: 'Thông tin khách hàng', fields: [
+              ['Họ và tên', detail?.customerName], ['Số điện thoại', detail?.customerPhone],
+              ['Email', detail?.deliveryInfo?.recipientEmail], ['MST / CCCD', detail?.deliveryInfo?.taxOrCccd],
+              ['Công ty / Đơn vị mua hàng', detail?.deliveryInfo?.companyName],
+              ['Số tài khoản', detail?.paymentDetails?.customerBankAccountNumber], ['Ngân hàng', detail?.paymentDetails?.customerBankName],
+            ] },
+            { title: 'Thanh toán và giao hàng', fields: [
+              ['Phương thức thanh toán', ({ Cash: 'Tiền mặt', BankTransfer: 'Chuyển khoản' })[detail?.paymentDetails?.paymentMethod] || detail?.paymentDetails?.paymentMethod],
+              ['Thuế suất', detail?.paymentDetails?.taxRate == null ? null : `${detail.paymentDetails.taxRate}%`],
+              ['Tỷ lệ chiết khấu', detail?.paymentDetails?.discountRate == null ? null : `${detail.paymentDetails.discountRate}%`],
+              ['Kênh bán hàng', detail?.salesChannel],
+              ['Ngày hẹn giao dự kiến', detail?.expectedDeliveryDate ? formatCalendarDate(detail.expectedDeliveryDate, '__') : null],
+              ['Địa chỉ giao hàng', detail?.deliveryAddress], ['Ghi chú giao hàng', detail?.deliveryInfo?.deliveryNotes],
+              ['Ghi chú nội bộ', saleNotes],
+            ] },
+            { title: 'Thông tin đơn', fields: [
+              ['Người tạo đơn', detail?.saleStaffName], ['Nhân viên kho', detail?.assignedStaffName],
+              ['Kỹ thuật viên', detail?.repairTechnicianNames?.join(', ')],
+              ['Thời gian gửi đơn', detail?.createdAt ? formatDate(detail.createdAt) : null],
+              ['Số lượng sản phẩm', `${activeItems.reduce((sum, item) => sum + Number(item.quantity || 1), 0)} sản phẩm`],
+            ] },
+          ].map(section => <section className="handover-info-section" key={section.title}>
+            <h3>{section.title}</h3>
+            <dl className="handover-info-grid">{section.fields.map(([label, value]) => <div key={label}>
+              <dt>{label}</dt><dd>{value == null || String(value).trim() === '' ? '__' : value}</dd>
+            </div>)}</dl>
+          </section>)}
         </div>
 
         {(detail?.status === 'CANCELLED' || cancellationReason) && (
           <div className="outbound-detail-note" style={{ margin: '0 24px 16px' }}>
             <span>Lý do hủy</span>
             <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{cancellationReason || 'Không có lý do được ghi nhận'}</p>
-          </div>
-        )}
-        {saleNotes && (
-          <div className="outbound-detail-note" style={{ margin: '0 24px 16px' }}>
-            <span>Ghi chú từ Sale Staff</span>
-            <p style={{ whiteSpace: 'pre-wrap' }}>{saleNotes}</p>
           </div>
         )}
 
@@ -380,7 +368,11 @@ export default function OutboundOrderDetailModal({
           </div>
         </div>
 
-        <RemovedOrderInstruments items={detail?.removedInstrumentItems || []} />
+        <RemovedOrderInstruments
+          items={detail?.removedInstrumentItems || []}
+          accessories={(detail?.items || []).filter(item => (item.itemType === 'ACCESSORY' || item.accessoryId)
+            && (item.removedFromHandover || String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]')))}
+        />
 
         {/* Modal Action Buttons */}
         <div className="handover-detail-footer">

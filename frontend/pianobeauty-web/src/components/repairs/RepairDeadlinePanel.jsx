@@ -25,7 +25,7 @@ export default function RepairDeadlinePanel({ order, owner = false, now, onChang
     ...(pending ? [['extend', 'Gia hạn']] : []),
     ['reassign', 'Giao KTV khác'],
     ['unassign', 'Hủy phân công KTV'],
-    ...(pending ? [['cancel', 'Hủy đơn sửa chữa']] : []),
+    ...(pending && order.status === 'PENDING' ? [['cancel', 'Hủy đơn sửa chữa']] : []),
   ];
   const selectedAction = actionOptions.some(([value]) => value === action) ? action : actionOptions[0][0];
   const needsDeadline = owner && ['extend', 'reassign'].includes(selectedAction);

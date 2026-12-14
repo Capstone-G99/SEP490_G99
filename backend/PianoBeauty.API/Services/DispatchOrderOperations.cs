@@ -16,6 +16,9 @@ namespace PianoBeauty.API.Services;
 
 public partial class DispatchOrderOperations(PianoBeautyDbContext db, ICurrentUserService actor) : ControllerBase
 {
+    internal Task<bool> SaleOwnsDispatch(long id, CancellationToken ct) => actor.UserId is long userId
+        ? db.DispatchOrders.AnyAsync(d => d.DispatchOrderId == id && d.OutboundOrder.CreatedBy == userId, ct)
+        : Task.FromResult(false);
     private static JsonObject? ItemRefund(DispatchOrder dispatch, long instrumentId) =>
         (DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "REFUND_CONFIRMATION")?["items"] as JsonArray)?
             .OfType<JsonObject>().FirstOrDefault(item => JsonInteger(item["instrumentId"]) == instrumentId);
@@ -590,8 +593,13 @@ public partial class DispatchOrderOperations(PianoBeautyDbContext db, ICurrentUs
     [HttpGet]
     public async Task<IActionResult> GetAll(CancellationToken ct)
     {
-        var dispatches = await Query().AsNoTracking()
-            .OrderByDescending(d => d.CreatedAt).ToListAsync(ct);
+        var query = Query().AsNoTracking();
+        if (User.IsInRole("SALE_STAFF") || User.IsInRole("SALE"))
+        {
+            if (actor.UserId is not long userId) return Forbid();
+            query = query.Where(d => d.OutboundOrder.CreatedBy == userId);
+        }
+        var dispatches = await query.OrderByDescending(d => d.CreatedAt).ToListAsync(ct);
 
         var instrumentIds = dispatches.SelectMany(d => d.OutboundOrder.Items).Select(i => i.InstrumentId).Distinct().ToList();
         var repairCostMap = instrumentIds.ToDictionary(id => id, _ => 0m);

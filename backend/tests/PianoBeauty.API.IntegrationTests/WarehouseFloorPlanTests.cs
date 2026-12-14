@@ -353,6 +353,7 @@ public sealed class WarehouseFloorPlanTests : IDisposable
     [Theory]
     [InlineData("WORK_ACOUSTIC")]
     [InlineData("WORK_ELECTRIC")]
+    [InlineData("WORK_PICKING")]
     public async Task WorkingArea_IsAnEmptySpace_PersistsWithoutCreatingWarehouseLocations(string category)
     {
         var plan=Plan(category);plan.Rows.Clear();
@@ -365,6 +366,7 @@ public sealed class WarehouseFloorPlanTests : IDisposable
     [Theory]
     [InlineData("WORK_ACOUSTIC")]
     [InlineData("WORK_ELECTRIC")]
+    [InlineData("WORK_PICKING")]
     public async Task WorkingArea_RejectsBothNewRowsAndExistingRows(string category)
     {
         var plan=Plan(category);

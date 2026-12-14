@@ -173,7 +173,9 @@ public sealed class UpdateOutboundOrderCommandHandlerTests
         var accessories = new Mock<IAccessoryRepository>();
         accessories.Setup(repo => repo.GetByIdAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(accessory);
         _uow.SetupGet(unit => unit.Accessories).Returns(accessories.Object);
-        _uow.SetupGet(unit => unit.RepairOrders).Returns(new Mock<IRepairOrderRepository>().Object);
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(repo => repo.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _uow.SetupGet(unit => unit.RepairOrders).Returns(repairs.Object);
         _orders.Setup(repo => repo.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         var dto = Dto();
         dto.InstrumentIds = [13];
@@ -206,7 +208,9 @@ public sealed class UpdateOutboundOrderCommandHandlerTests
         var accessories = new Mock<IAccessoryRepository>();
         accessories.Setup(repo => repo.GetByIdAsync(5, It.IsAny<CancellationToken>())).ReturnsAsync(accessory);
         _uow.SetupGet(unit => unit.Accessories).Returns(accessories.Object);
-        _uow.SetupGet(unit => unit.RepairOrders).Returns(new Mock<IRepairOrderRepository>().Object);
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(repo => repo.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _uow.SetupGet(unit => unit.RepairOrders).Returns(repairs.Object);
         _orders.Setup(repo => repo.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         var dto = Dto();
         dto.Status = "Inspected";

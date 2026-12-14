@@ -90,7 +90,8 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
         if (!Guid.TryParse(input.RequestId, out _) || string.IsNullOrWhiteSpace(input.SourceName) || input.SourceName.Length > 255
             || input.OrderReference?.Length > 255 || input.Notes?.Length > 2000 || input.ReceivedAt == default)
             return Error(400, "Cần mã yêu cầu hợp lệ, nguồn mua và ngày nhận hàng.");
-        if (input.ReceivedAt.Date > DateTime.UtcNow.Date)
+        // Receipt dates are entered in Vietnam time, even when the API runs in UTC.
+        if (input.ReceivedAt.ToUniversalTime().AddHours(7).Date > DateTime.UtcNow.AddHours(7).Date)
             return Error(400, "Ngày nhập kho không được nằm trong tương lai.");
         if (input.ShippingCost < 0 || input.ShippingCost > 1_000_000_000_000m || decimal.Round(input.ShippingCost, 2) != input.ShippingCost)
             return Error(400, "Phí ship không hợp lệ.");

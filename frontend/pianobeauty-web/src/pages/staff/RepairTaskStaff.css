@@ -15,6 +15,53 @@
   box-sizing: border-box;
 }
 
+.technician-repair-page .repair-task-category-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 14px;
+  padding: 5px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #eef2f8;
+}
+.technician-repair-page .repair-task-category-tabs .repair-cat-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #475569;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.technician-repair-page .repair-task-category-tabs .repair-cat-btn:hover { color: #4f46e5; background: #f8fafc; }
+.technician-repair-page .repair-task-category-tabs .repair-cat-btn.active {
+  color: #4f46e5;
+  border-color: #e0e7ff;
+  background: #fff;
+  box-shadow: 0 1px 4px #0f172a12;
+}
+.technician-repair-page .repair-category-total {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+}
+.technician-repair-page .repair-cat-btn.active .repair-category-total { background: #ede9fe; color: #5b21b6; }
+
 /* Header */
 .repair-task-header {
   display: flex;
@@ -301,6 +348,25 @@
   background: transparent;
 }
 
+.repair-task-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 15px 16px 4px;
+  color: #0f172a;
+  font-size: 14px;
+}
+.repair-task-list-heading span { color: #64748b; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.technician-repair-page .repair-task-search-bar {
+  margin: 10px 12px;
+  padding: 0 10px;
+  min-height: 42px;
+  border: 1px solid #dbe3ed;
+  border-radius: 9px;
+}
+.technician-repair-page .repair-task-search-bar:focus-within { border-color: #8b5cf6; box-shadow: 0 0 0 3px #ede9fe; }
+
 .repair-task-list-container {
   flex: 1;
   overflow-y: auto;
@@ -308,6 +374,19 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.repair-task-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-top: 1px solid #e2e8f0;
+  background: #fff;
+  color: #64748b;
+  font-size: 12px;
 }
 
 .repair-task-group {
@@ -410,6 +489,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 6px;
 }
 
@@ -423,6 +503,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
   color: #64748b;
   font-size: 12px;
   margin-bottom: 8px;
@@ -514,6 +595,15 @@
   border-radius: 12px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
   min-height: 600px;
+}
+
+@media (min-width: 1025px) {
+  .technician-repair-page .repair-task-workspace-card {
+    max-height: calc(100vh - 120px);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: auto;
+  }
 }
 
 .repair-task-workspace-header {

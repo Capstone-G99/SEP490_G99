@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { getCurrentUser } from '../../api/authStorage';
 import repairService from '../../api/repairService';
+import modal from '../../services/modalService';
 import instrumentService from '../../api/instrumentService';
 import { brandService, instrumentModelService } from '../../api/masterDataService';
 import { apiErrorMessage } from '../../api/apiError';
@@ -86,7 +87,7 @@ const STATUS_OPTIONS = [
 const CLOSED_STATUSES = ['COMPLETED', 'CANCELLED', 'REJECTED', 'UNREPAIRABLE'];
 const technicianName = repair => repair.technicianName || repair.technicianUsername || 'Chưa phân công';
 
-function RepairGroupCard({ group, now, onChanged, onShowHistory, renderStatus }) {
+function RepairGroupCard({ group, now, onChanged, onShowHistory, onCancel, renderStatus }) {
   const [showDeadlineActions, setShowDeadlineActions] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const { allRepairs, visibleRepairs } = group;
@@ -115,26 +116,33 @@ function RepairGroupCard({ group, now, onChanged, onShowHistory, renderStatus })
           {allRepairs.length > 1 && <span className="repair-order-progress">{completed}/{allRepairs.length} hoàn thành</span>}
         </div>
         <div className="repair-order-group-actions">
+          {!hasOutbound && first.repairAssignmentId && open.length > 0 && open.every(repair => repair.status === 'PENDING') && (
+            <button type="button" className="repair-handover-group-link repair-icon-danger" title="Hủy đơn sửa chữa" aria-label="Hủy đơn sửa chữa" onClick={() => onCancel(first, null)}>
+              <X size={16} aria-hidden="true" />
+            </button>
+          )}
           {(first.repairAssignmentId || allRepairs.length === 1) && (
-            <button type="button" className="repair-handover-group-link" onClick={() => onShowHistory(first)}>
-              <History size={14} aria-hidden="true" /> Lịch sử đơn
+            <button type="button" className="repair-handover-group-link" title="Lịch sử đơn" aria-label="Lịch sử đơn" onClick={() => onShowHistory(first)}>
+              <History size={16} aria-hidden="true" />
             </button>
           )}
           {hasOutbound && first.sourceOutboundOrderId && (
-            <Link className="repair-handover-group-link" to={`/outbound-orders/${first.sourceOutboundOrderId}`}>
-              Xem đơn xuất <ExternalLink size={14} aria-hidden="true" />
+            <Link className="repair-handover-group-link" title="Xem đơn xuất" aria-label="Xem đơn xuất" to={`/outbound-orders/${first.sourceOutboundOrderId}`}>
+              <ExternalLink size={16} aria-hidden="true" />
             </Link>
           )}
           <button
             type="button"
             className="repair-group-collapse-button"
             aria-expanded={!isCollapsed}
+            title={isCollapsed ? 'Mở rộng' : 'Thu gọn'}
+            aria-label={isCollapsed ? 'Mở rộng' : 'Thu gọn'}
             aria-controls={contentId}
             onClick={() => setIsCollapsed(current => !current)}
           >
             {isCollapsed
-              ? <><ChevronDown size={15} aria-hidden="true" /> Mở rộng</>
-              : <><ChevronUp size={15} aria-hidden="true" /> Thu gọn</>}
+              ? <ChevronDown size={16} aria-hidden="true" />
+              : <ChevronUp size={16} aria-hidden="true" />}
           </button>
         </div>
         <dl className="repair-order-group-meta">
@@ -164,7 +172,7 @@ function RepairGroupCard({ group, now, onChanged, onShowHistory, renderStatus })
               <th scope="col">Kỹ thuật viên</th>
               <th scope="col">Trạng thái</th>
               <th scope="col">Ghi chú yêu cầu</th>
-              <th scope="col" className="repair-actions-column">Chi tiết</th>
+              <th scope="col" className="repair-actions-column">Thao tác</th>
             </tr>
           </thead>
           <tbody role="rowgroup">
@@ -185,11 +193,15 @@ function RepairGroupCard({ group, now, onChanged, onShowHistory, renderStatus })
                   <td role="cell" data-label="Kỹ thuật viên">{technicianName(repair)}</td>
                   <td role="cell" data-label="Trạng thái">{renderStatus(repair)}</td>
                   <td role="cell" data-label="Ghi chú yêu cầu" className="repair-list-notes"><span className="repair-request-notes">{notes || '—'}</span></td>
-                  <td role="cell" className="repair-list-actions">
-                    <Link className="repair-action-btn" aria-label={`Xem chi tiết ${serial}, hạng mục ${repair.repairOrderId}`} to={`/repair/${repair.repairOrderId}`}>
-                      <Eye size={16} aria-hidden="true" /> Xem chi tiết
+                  <td role="cell" className="repair-list-actions"><div className="repair-row-action-buttons">
+                    <Link className="repair-action-btn" title="Xem chi tiết" aria-label={`Xem chi tiết ${serial}, hạng mục ${repair.repairOrderId}`} to={`/repair/${repair.repairOrderId}`}>
+                      <Eye size={16} aria-hidden="true" />
                     </Link>
-                  </td>
+                    {!hasOutbound && first.repairAssignmentId && repair.status === 'PENDING' && (
+                      <button type="button" className="repair-action-btn repair-icon-danger" title="Hủy sửa chữa đàn" onClick={() => onCancel(first, repair)}
+                        aria-label={`Hủy sửa chữa ${serial}`}><X size={16} aria-hidden="true" /></button>
+                    )}
+                  </div></td>
                 </tr>
               );
             })}
@@ -239,6 +251,8 @@ export default function RepairManagement() {
 
   // Filters & Pagination
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [sourceFilter, setSourceFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
   useEffect(() => {
     const media = window.matchMedia(MOBILE_QUERY);
@@ -315,6 +329,19 @@ export default function RepairManagement() {
 
   const formatDate = (value) => formatDateTime(value);
 
+  const handleCancel = async (first, repair) => {
+    const reason = await modal.prompt({ title: repair ? 'Hủy sửa chữa đàn' : 'Hủy đơn sửa chữa',
+      message: repair ? 'Nhập lý do hủy sửa chữa nhạc cụ này.' : 'Nhập lý do hủy tất cả nhạc cụ đang chờ kiểm định trong phiếu.',
+      placeholder: 'Lý do hủy...', required: true, confirmText: 'Xác nhận hủy', variant: 'danger' });
+    if (!reason?.trim()) return;
+    try {
+      await repairService.cancelAssignment(first.repairAssignmentId, reason.trim(), repair?.repairOrderId ?? null);
+      await loadRepairs();
+    } catch (error) {
+      await modal.alert(apiErrorMessage(error, 'Không thể hủy sửa chữa.'), 'Không thể hủy', { variant: 'danger' });
+    }
+  };
+
   const formatStatusPill = (status) => {
     const config = STATUS_CONFIG[status] || { label: status, class: 'pending', icon: Clock };
     const IconComponent = config.icon;
@@ -339,10 +366,21 @@ export default function RepairManagement() {
 
   const overdueRepairs = useMemo(() => repairs.filter(repair => isRepairOverdue(repair, now)), [repairs, now]);
   const filteredRepairs = useMemo(() => {
-    if (statusFilter === 'ALL') return repairs;
-    if (statusFilter === 'OVERDUE') return overdueRepairs;
-    return repairs.filter(repair => getRepairDisplayStatus(repair) === statusFilter);
-  }, [repairs, overdueRepairs, statusFilter]);
+    const term = search.trim().toLowerCase().replace(/^#/, '');
+    return repairs.filter(repair => {
+      const matchesStatus = statusFilter === 'ALL' || (statusFilter === 'OVERDUE'
+        ? overdueRepairs.includes(repair) : getRepairDisplayStatus(repair) === statusFilter);
+      const matchesCode = !term || [String(repair.repairOrderId || ''),
+        repair.repairAssignmentId ? `sc-${repair.repairAssignmentId}` : '',
+        repair.repairAssignmentId ? String(repair.repairAssignmentId) : '',
+        repair.sourceHandoverCode || '', repair.sourceOutboundOrderCode || '',
+        repair.sourceOutboundOrderId ? String(repair.sourceOutboundOrderId) : '']
+        .some(code => code.toLowerCase().includes(term));
+      const outbound = Boolean(repair.sourceOutboundOrderId || repair.sourceHandoverCode);
+      const matchesSource = sourceFilter === 'ALL' || (sourceFilter === 'OUTBOUND' ? outbound : !outbound && !!repair.repairAssignmentId);
+      return matchesStatus && matchesCode && matchesSource;
+    });
+  }, [repairs, overdueRepairs, statusFilter, sourceFilter, search]);
 
   const statusCounts = useMemo(() => {
     const counts = new Map();
@@ -374,7 +412,7 @@ export default function RepairManagement() {
 
   useEffect(() => {
     setPage(1);
-  }, [statusFilter]);
+  }, [statusFilter, sourceFilter, search]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -514,8 +552,21 @@ export default function RepairManagement() {
                   <h2 id="repair-list-title">Danh sách đơn sửa chữa</h2>
                 </div>
                 <div className="repair-toolbar-actions">
+                  <label className="repair-code-search">
+                    <Search size={16} aria-hidden="true" />
+                    <input type="search" value={search} onChange={event => setSearch(event.target.value)}
+                      placeholder="Tìm mã sửa chữa, đơn xuất" aria-label="Tìm mã phiếu sửa chữa hoặc đơn xuất" />
+                  </label>
                   <div className="repair-status-filter">
-                    <label htmlFor={STATUS_FILTER_ID}>Trạng thái nhạc cụ</label>
+                    <label className="repair-filter-label" htmlFor="repair-source-filter">Nguồn đơn sửa</label>
+                    <select id="repair-source-filter" value={sourceFilter} onChange={event => setSourceFilter(event.target.value)}>
+                      <option value="ALL">Tất cả nguồn đơn</option>
+                      <option value="OWNER">Sửa chữa nội bộ</option>
+                      <option value="OUTBOUND">Theo đơn xuất</option>
+                    </select>
+                  </div>
+                  <div className="repair-status-filter">
+                    <label className="repair-filter-label" htmlFor={STATUS_FILTER_ID}>Trạng thái nhạc cụ</label>
                     {isMobile ? <MobileSelect id={STATUS_FILTER_ID} label="Trạng thái nhạc cụ"
                       value={statusFilter} onChange={setStatusFilter}
                       options={STATUS_OPTIONS.map(({ value, label }) => ({ value,
@@ -543,7 +594,7 @@ export default function RepairManagement() {
                   <p>Không tìm thấy đơn sửa chữa phù hợp.</p></div>
               ) : pagedRepairGroups.map(group => (
                 <RepairGroupCard key={group.key} group={group} now={now} onChanged={loadRepairs}
-                  onShowHistory={setHistoryOrder} renderStatus={formatRepairStatus} />
+                  onShowHistory={setHistoryOrder} onCancel={handleCancel} renderStatus={formatRepairStatus} />
               ))}
             </div>
 

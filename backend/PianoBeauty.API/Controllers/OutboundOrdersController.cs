@@ -26,7 +26,9 @@ public sealed class OutboundOrdersController : ControllerBase
     public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new GetOutboundOrdersQuery(), cancellationToken);
-        return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
+        if (!result.IsSuccess) return StatusCode(result.StatusCode, Error(result.Error));
+        if (IsSale && !_actor.UserId.HasValue) return Forbid();
+        return Ok(IsSale ? result.Data!.Where(order => order.CreatedBy == _actor.UserId).ToArray() : result.Data);
     }
 
     [HttpPost]
@@ -72,6 +74,7 @@ public sealed class OutboundOrdersController : ControllerBase
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetById(long id, CancellationToken cancellationToken)
     {
+        if (IsSale && !await OwnsOrder(id, cancellationToken)) return Forbid();
         var result = await _mediator.Send(new GetOutboundOrderByIdQuery(id), cancellationToken);
         return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
     }
@@ -162,4 +165,7 @@ public sealed class OutboundOrdersController : ControllerBase
     public record CancelMissingRequest(string? Reason);
 
     private static object Error(string? message) => new { error = new { code = "OUTBOUND_ORDER_ERROR", message } };
+    private bool IsSale => User.IsInRole("SALE_STAFF") || User.IsInRole("SALE");
+    private async Task<bool> OwnsOrder(long id, CancellationToken ct) => _actor.UserId is long userId
+        && (await _orders.GetByIdAsync(id, ct))?.CreatedBy == userId;
 }

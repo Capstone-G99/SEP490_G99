@@ -186,39 +186,6 @@ public sealed class FinalizeOrderHandoverCommandHandler : IRequestHandler<Finali
 
 public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOrderHandoverCommand, Result<OrderHandoverSummaryDto>>
 {
-    internal static async Task ReleaseRemovedPianosAsync(IUnitOfWork uow, OutboundOrder outbound, CancellationToken ct)
-    {
-        if (outbound.Status == "Cancelled" || outbound.DispatchOrder != null) return;
-        var removed = outbound.Items.Where(item => !item.WasIssued
-            && item.Status == "restock_pending"
-            && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true).ToList();
-        if (removed.Count == 0) return;
-        var otherOrders = await uow.OutboundOrders.GetAllAsync(ct);
-        foreach (var item in removed)
-        {
-            var instrument = item.Instrument ?? await uow.Instruments.GetByIdAsync(item.InstrumentId);
-            var reservedElsewhere = otherOrders.Any(order => order.OutboundOrderId != outbound.OutboundOrderId
-                && order.Status is not ("Cancelled" or "Deleted" or "Failed" or "Completed" or "Dispatched")
-                && order.Items.Any(row => row.InstrumentId == item.InstrumentId && !row.ReplacedByItemId.HasValue
-                    && row.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true));
-            if (instrument != null && !reservedElsewhere
-                && instrument.Status is not ("Sold" or "Lost" or "Scrapped" or "Dispatching"))
-            {
-                var repair = item.RepairOrderId.HasValue
-                    ? await uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct) : null;
-                var activeRepair = repair != null && repair.Status is not ("COMPLETED" or "CANCELLED" or "UNREPAIRABLE" or "REJECTED");
-                var condition = InventoryLifecycle.NormalizeCondition(instrument.Condition);
-                instrument.Status = condition == "Unrepairable" ? "PendingDisposal"
-                    : activeRepair || condition == "Used" ? "Out-for-repair" : "Available";
-                instrument.UpdatedAt = DateTime.UtcNow;
-                await uow.Instruments.UpdateAsync(instrument, ct);
-            }
-            item.Status = "restocked";
-            item.Notes = (item.Notes ?? "").Replace("[RESTOCK_PENDING]", "", StringComparison.Ordinal)
-                + "\n[RELEASED_FROM_HANDOVER]\nĐã bỏ đàn khỏi đơn và giải phóng giữ hàng tại vị trí hiện tại.";
-        }
-    }
-
     internal static bool SplitUncheckedAccessoryIncrease(OrderHandover handover)
     {
         var changed = false;
@@ -304,7 +271,6 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
         var now = DateTime.UtcNow;
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
-            await ReleaseRemovedPianosAsync(_uow, outbound, ct);
             var preparationTasks = await _uow.RepairOrders.GetByInstrumentIdsAsync(
                 outbound.Items.Select(item => item.InstrumentId).Distinct().ToList(), ct);
             foreach (var item in outbound.Items.Where(item => !item.ReplacedByItemId.HasValue
@@ -435,7 +401,6 @@ public sealed class UpdateOrderHandoverCommandHandler : IRequestHandler<UpdateOr
                 }
             }
 
-            await ReleaseRemovedPianosAsync(_uow, outbound, ct);
             var hasAddedInstruments = instruments.Any(inst => currentActiveItems.All(item => item.InstrumentId != inst.InstrumentId));
             // Keep picked quantities and their report IDs; only the extra quantity
             // becomes a new, unchecked line awaiting Owner's assignment.

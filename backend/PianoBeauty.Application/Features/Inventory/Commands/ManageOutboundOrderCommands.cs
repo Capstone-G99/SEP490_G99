@@ -325,6 +325,11 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         }
         var accessoriesAdded = accessoriesToSave is not null
             && HasAccessoryAddition(previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true), accessoriesToSave);
+        var accessoryQuantitiesChanged = accessoriesToSave is not null &&
+            (HasAccessoryAddition(previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true), accessoriesToSave)
+            || HasAccessoryAddition(accessoriesToSave, previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)));
+        var saleChangedProducts = currentActor?.Role?.RoleCode?.Trim().ToUpperInvariant() is "SALE_STAFF" or "SALE"
+            && newStatus != "Cancelled" && (itemsToRemove.Count > 0 || instrumentsToAdd.Count > 0 || accessoryQuantitiesChanged);
         if (accessoriesToSave is not null)
             accessoriesToSave.AddRange(previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true));
         accessoriesToSave?.AddRange(pendingRemovedAccessories);
@@ -375,6 +380,8 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         if (accessoriesToSave != null)
             order.WorkflowData = UpsertWorkflowSection(order.WorkflowData, "ACCESSORY_ITEMS",
                 JsonSerializer.Serialize(accessoriesToSave, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        if (saleChangedProducts)
+            order.WorkflowData = UpsertWorkflowSection(order.WorkflowData, "SALE_PRODUCTS_UPDATED_AT", now.ToString("O"));
         order.Revision++;
 
         if (!requiresReassignment && request.Dto.AssignedTo.HasValue && request.Dto.AssignedTo.Value > 0 && _users != null)
@@ -446,7 +453,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 accessory.UpdatedAt = now;
                 await _uow.Accessories.UpdateAsync(accessory, ct);
             }
-            await UpdateOrderHandoverCommandHandler.ReleaseRemovedPianosAsync(_uow, order, ct);
             foreach (var missingItem in newlyMissingItems)
             {
                 var instrument = missingItem.Instrument ?? await _uow.Instruments.GetByIdAsync(missingItem.InstrumentId);
@@ -476,6 +482,9 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
 
                 var currentLocationId = instrument.LocationId ?? pickedItem.FromLocationId;
                 pickedItem.FromLocationId = currentLocationId;
+                var pickingWorkspace = await _uow.WarehouseLocations.GetOrCreatePickingWorkspaceAsync(ct);
+                instrument.Location = pickingWorkspace;
+                instrument.LocationId = pickingWorkspace.LocationId;
                 instrument.Status = "Reserved";
                 instrument.UpdatedAt = now;
                 var transaction = await _uow.InventoryTransactions.AddAsync(new InventoryTransaction
@@ -483,7 +492,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     InstrumentId = instrument.InstrumentId,
                     TransactionType = "PickingCompleted",
                     FromLocationId = currentLocationId,
-                    ToLocationId = null,
+                    ToLocationId = pickingWorkspace.LocationId,
                     ReferenceType = "OutboundOrder",
                     ReferenceId = order.OutboundOrderId,
                     PerformedBy = actor,
@@ -609,7 +618,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     }
                 }
 
-                await UpdateOrderHandoverCommandHandler.ReleaseRemovedPianosAsync(_uow, order, ct);
                 foreach (var instrument in instrumentsToAdd)
                 {
                     var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);

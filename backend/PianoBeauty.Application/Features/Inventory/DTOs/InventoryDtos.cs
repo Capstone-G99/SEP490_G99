@@ -79,6 +79,7 @@ public class OutboundOrderSummaryDto
     public List<long> InstrumentIds { get; set; } = [];
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+    public string? SaleProductsUpdatedAt { get; set; }
     public long? AssignedTo { get; set; }
     public string? AssignedStaffName { get; set; }
     public List<string> RepairTechnicianNames { get; set; } = [];
@@ -171,6 +172,8 @@ public class SwapOutboundOrderItemDto
 
 public class OutboundOrderDetailDto : OutboundOrderSummaryDto
 {
+    public string? CancellationReason { get; set; }
+    public string? SaleNotes { get; set; }
     public IReadOnlyList<OutboundOrderItemDto> Items { get; set; } = [];
     public IReadOnlyList<OutboundOrderItemDto> AllItems { get; set; } = [];
     public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
@@ -204,6 +207,8 @@ public class OutboundOrderItemDto
     public string? RepairTechnicianName { get; set; }
     public bool RepairReportHasParts { get; set; }
     public bool RemovedFromHandover { get; set; }
+    public bool RestockPending { get; set; }
+    public bool Restocked { get; set; }
     public List<OutboundOrderItemDto> ReplacementHistory { get; set; } = [];
 }
 

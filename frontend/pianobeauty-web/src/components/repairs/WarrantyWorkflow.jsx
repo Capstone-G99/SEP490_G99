@@ -5,6 +5,7 @@ import axiosClient from '../../api/axiosClient';
 import sparePartService from '../../api/sparePartService';
 import { isWarrantyEligible } from '../../utils/warrantyEligibility';
 import MobileSelect from '../common/MobileSelect';
+import Pagination from '../common/Pagination';
 import './WarrantyWorkflow.css';
 
 export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged, children }) {
@@ -112,6 +113,7 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
   const [tasks, setTasks] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
   const [parts, setParts] = useState([]);
   const [selected, setSelected] = useState('');
   const [result, setResult] = useState('Repaired');
@@ -149,6 +151,11 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
     const text = [item.order.orderCode, item.order.handoverInfo?.customerName, item.order.handoverInfo?.customerPhone, item.instrument?.modelName, item.instrument?.serialNumber].filter(Boolean).join(' ').toLocaleLowerCase('vi');
     return (statusFilter === 'ALL' || item.request.status === statusFilter) && (!query || text.includes(query));
   });
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(filteredTasks.length / pageSize));
+  const activePage = Math.min(page, totalPages);
+  const visibleTasks = filteredTasks.slice((activePage - 1) * pageSize, activePage * pageSize);
+  useEffect(() => { setPage(1); }, [search, statusFilter]);
   const task = filteredTasks.find(item => item.request.id === selected);
   async function submit(event) {
     event.preventDefault(); if (!task || busy) return;
@@ -169,12 +176,17 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
   }
   return <>
     <div className="repair-task-filter-pills warranty-filters" aria-label="Lọc nhiệm vụ bảo hành">
-      {[['ALL', 'Tất cả'], ['Assigned', 'Chờ báo kết quả'], ['Completed', 'Đã báo kết quả']].map(([value, label]) => <button type="button" key={value} className={`repair-pill-btn ${statusFilter === value ? 'active' : ''}`} onClick={() => setStatusFilter(value)}>{label} <span className="repair-pill-badge">{value === 'ALL' ? tasks.length : tasks.filter(item => item.request.status === value).length}</span></button>)}
+      {[['ALL', 'Tất cả'], ['Assigned', 'Chờ báo kết quả'], ['Completed', 'Đã báo kết quả']].map(([value, label]) => <button type="button" key={value} className={`repair-pill-btn ${statusFilter === value ? 'active' : ''}`} aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}>{label} <span className="repair-pill-badge">{value === 'ALL' ? tasks.length : tasks.filter(item => item.request.status === value).length}</span></button>)}
     </div>
     <div className="repair-task-split-view warranty-workspace">
     <aside className="repair-task-sidebar-card mobile-expanded warranty-task-list">
+      <div className="repair-task-list-heading"><strong>Danh sách bảo hành</strong><span>{filteredTasks.length} nhiệm vụ</span></div>
       <div className="repair-task-search-bar"><Search size={18} aria-hidden="true" /><input aria-label="Tìm nhiệm vụ bảo hành" placeholder="Tìm mã đơn, khách hàng, số điện thoại..." value={search} onChange={event => setSearch(event.target.value)} /><button type="button" className="warranty-refresh" onClick={load} disabled={loading} aria-label="Làm mới danh sách" title="Làm mới danh sách"><RefreshCw size={17} /></button></div>
-      <div className="repair-task-list-container">{loading ? <div className="warranty-list-empty">Đang tải...</div> : !filteredTasks.length ? <div className="warranty-list-empty"><ShieldCheck size={32} aria-hidden="true" /><span>{tasks.length ? 'Không tìm thấy nhiệm vụ bảo hành.' : 'Chưa có nhiệm vụ bảo hành.'}</span></div> : filteredTasks.map(item => <button type="button" key={item.request.id} className={`repair-task-item-card warranty-task-item ${selected === item.request.id ? 'selected' : ''}`} onClick={() => { setSelected(item.request.id); setUsedParts([]); setResult('Repaired'); setError(''); setMessage(''); }}><span className="warranty-item-header"><strong>{item.order.orderCode}</strong><span className={`warranty-status ${item.request.status === 'Assigned' ? 'pending' : 'done'}`}>{item.request.status === 'Assigned' ? 'Chờ báo kết quả' : 'Đã báo kết quả'}</span></span><span><small>Tên khách: </small><b>{item.order.handoverInfo?.customerName || '—'}</b></span><span><small>Số điện thoại: </small>{item.order.handoverInfo?.customerPhone || '—'}</span><span><small>Tên đàn: </small>{[item.instrument?.brandName, item.instrument?.modelName].filter(Boolean).join(' ') || 'Đàn piano'}</span><small>Serial: {item.instrument?.serialNumber || item.request.instrumentId}</small></button>)}</div>
+      <div className="repair-task-list-container">{loading ? <div className="warranty-list-empty">Đang tải...</div> : !filteredTasks.length ? <div className="warranty-list-empty"><ShieldCheck size={32} aria-hidden="true" /><span>{tasks.length ? 'Không tìm thấy nhiệm vụ bảo hành.' : 'Chưa có nhiệm vụ bảo hành.'}</span></div> : visibleTasks.map(item => <button type="button" key={item.request.id} className={`repair-task-item-card warranty-task-item ${selected === item.request.id ? 'selected' : ''}`} onClick={() => { setSelected(item.request.id); setUsedParts([]); setResult('Repaired'); setError(''); setMessage(''); }}><span className="warranty-item-header"><strong>{item.order.orderCode}</strong><span className={`warranty-status ${item.request.status === 'Assigned' ? 'pending' : 'done'}`}>{item.request.status === 'Assigned' ? 'Chờ báo kết quả' : 'Đã báo kết quả'}</span></span><span><small>Tên khách: </small><b>{item.order.handoverInfo?.customerName || '—'}</b></span><span><small>Số điện thoại: </small>{item.order.handoverInfo?.customerPhone || '—'}</span><span><small>Tên đàn: </small>{[item.instrument?.brandName, item.instrument?.modelName].filter(Boolean).join(' ') || 'Đàn piano'}</span><small>Serial: {item.instrument?.serialNumber || item.request.instrumentId}</small></button>)}</div>
+      {!loading && filteredTasks.length > 0 && <div className="repair-task-pagination">
+        <span>Hiển thị {visibleTasks.length} / {filteredTasks.length} nhiệm vụ</span>
+        <Pagination page={activePage} totalPages={totalPages} onChange={setPage} label="Phân trang nhiệm vụ bảo hành" />
+      </div>}
     </aside>
     <section className="repair-task-workspace-card warranty-task-detail">{task ? <>
       <header className="repair-task-workspace-header warranty-detail-header"><div><h2>Bảo hành đàn - {task.order.orderCode}</h2><div className="warranty-header-meta"><span>Khách hàng: <b>{task.order.handoverInfo?.customerName || '—'}</b></span><span>Trạng thái: <span className={`warranty-status ${task.request.status === 'Assigned' ? 'pending' : 'done'}`}>{task.request.status === 'Assigned' ? 'Chờ báo kết quả' : 'Đã báo kết quả'}</span></span></div></div></header>

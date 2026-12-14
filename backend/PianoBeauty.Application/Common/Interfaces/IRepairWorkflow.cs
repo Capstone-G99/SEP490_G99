@@ -5,6 +5,7 @@ namespace PianoBeauty.Application.Common.Interfaces;
 
 public interface IRepairWorkflow
 {
+    Task<Result<int>> CancelOwnerAssignmentAsync(long assignmentId, long? repairOrderId, string reason, CancellationToken cancellationToken);
     Task<Result<RepairAssignmentCreatedDto>> CreateAssignmentAsync(
         RepairAssignmentDto assignment,
         CancellationToken cancellationToken);

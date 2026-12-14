@@ -19,6 +19,32 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
         _context = context;
     }
 
+    public async Task<WarehouseLocation> GetOrCreatePickingWorkspaceAsync(CancellationToken cancellationToken = default)
+    {
+        const string code = "WORK_PICKING";
+        const string name = "Khu vực soạn hàng";
+        var location = await _context.WarehouseLocations.SingleOrDefaultAsync(l => l.LocationCode == code, cancellationToken);
+        if (location == null && _context.Database.IsRelational())
+        {
+            await _context.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO `WarehouseLocations` (`LocationCode`, `LocationName`, `Zone`, `LocationType`, `IsActive`)
+                VALUES ({code}, {name}, {name}, {WarehouseLocation.PickingWorkspaceType}, TRUE)
+                ON DUPLICATE KEY UPDATE `LocationCode` = `LocationCode`
+                """, cancellationToken);
+            location = await _context.WarehouseLocations.SingleAsync(l => l.LocationCode == code, cancellationToken);
+        }
+        if (location == null)
+        {
+            location = new WarehouseLocation { LocationCode = code, LocationName = name, Zone = name,
+                LocationType = WarehouseLocation.PickingWorkspaceType, IsActive = true };
+            _context.WarehouseLocations.Add(location);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        if (!location.IsActive || location.LocationType != WarehouseLocation.PickingWorkspaceType)
+            throw new PianoBeauty.Domain.BusinessRuleException("Không thể sử dụng khu vực soạn hàng.");
+        return location;
+    }
+
     public async Task<IReadOnlyList<LocationPartStockDto>> GetPartStockAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default)
     {
         var ids = locationIds.Distinct().ToList();

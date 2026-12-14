@@ -23,13 +23,15 @@ public sealed class OrderHandoversController : ControllerBase
     private readonly IMediator _mediator;
     private readonly ICurrentUserService _currentUser;
     private readonly OutboundOrderSelectionService _selection;
+    private readonly IOutboundOrderRepository _orders;
 
     public OrderHandoversController(IMediator mediator, ICurrentUserService currentUser,
-        OutboundOrderSelectionService selection)
+        OutboundOrderSelectionService selection, IOutboundOrderRepository orders)
     {
         _mediator = mediator;
         _currentUser = currentUser;
         _selection = selection;
+        _orders = orders;
     }
 
     [HttpPost("selection/{session:guid}")]
@@ -63,12 +65,15 @@ public sealed class OrderHandoversController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new GetOrderHandoversQuery(status, search), cancellationToken);
-        return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
+        if (!result.IsSuccess) return StatusCode(result.StatusCode, Error(result.Error));
+        if (IsSale && !_currentUser.UserId.HasValue) return Forbid();
+        return Ok(IsSale ? result.Data!.Where(order => order.SaleStaffId == _currentUser.UserId).ToArray() : result.Data);
     }
 
     [HttpGet("{id:long}")]
     public async Task<IActionResult> GetById(long id, CancellationToken cancellationToken)
     {
+        if (IsSale && !await OwnsOrder(id, cancellationToken)) return Forbid();
         var result = await _mediator.Send(new GetOrderHandoverByIdQuery(id), cancellationToken);
         return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
     }
@@ -89,6 +94,7 @@ public sealed class OrderHandoversController : ControllerBase
     [HttpPut("{id:long}")]
     public async Task<IActionResult> Update(long id, [FromBody] UpdateOrderHandoverDto dto, CancellationToken cancellationToken)
     {
+        if (IsSale && !await OwnsOrder(id, cancellationToken)) return Forbid();
         var result = await _mediator.Send(new UpdateOrderHandoverCommand(id, dto), cancellationToken);
         return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, Error(result.Error));
     }
@@ -96,6 +102,7 @@ public sealed class OrderHandoversController : ControllerBase
     [HttpPost("{id:long}/cancel")]
     public async Task<IActionResult> Cancel(long id, [FromBody] CancelHandoverRequest? body, CancellationToken cancellationToken)
     {
+        if (IsSale && !await OwnsOrder(id, cancellationToken)) return Forbid();
         var result = await _mediator.Send(new CancelOrderHandoverCommand(id, body?.Reason), cancellationToken);
         return result.IsSuccess ? Ok(new { success = true }) : StatusCode(result.StatusCode, Error(result.Error));
     }
@@ -104,11 +111,15 @@ public sealed class OrderHandoversController : ControllerBase
     [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF,SALE")]
     public async Task<IActionResult> Finalize(long id, CancellationToken cancellationToken)
     {
+        if (IsSale && !await OwnsOrder(id, cancellationToken)) return Forbid();
         var result = await _mediator.Send(new FinalizeOrderHandoverCommand(id), cancellationToken);
         return result.IsSuccess ? Ok(new { success = true }) : StatusCode(result.StatusCode, Error(result.Error));
     }
 
     private static object Error(string? message) => new { error = new { message } };
+    private bool IsSale => User.IsInRole("SALE_STAFF") || User.IsInRole("SALE");
+    private async Task<bool> OwnsOrder(long id, CancellationToken ct) => _currentUser.UserId is long userId
+        && (await _orders.GetByIdAsync(id, ct))?.CreatedBy == userId;
 
     public record CancelHandoverRequest(string? Reason);
 }

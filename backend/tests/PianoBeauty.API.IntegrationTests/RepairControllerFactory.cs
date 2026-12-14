@@ -28,6 +28,7 @@ internal static class RepairControllerFactory
         return new RepairOrdersController(
             services.BuildServiceProvider().GetRequiredService<ISender>(),
             orders,
-            actor);
+            actor,
+            new RepairWorkflowService(db, actor));
     }
 }

@@ -65,7 +65,7 @@ export function Header() {
         const orders = await getOutboundOrdersOnce();
         for (const order of Array.isArray(orders) ? orders : []) {
           if (String(order.assignedTo) !== String(userId)) continue;
-          if (!["Assigned", "Picking", "Inspected"].includes(String(order.status || ""))) continue;
+          if (!["Assigned", "Picking"].includes(String(order.status || ""))) continue;
           const orderId = order.outboundOrderId;
           if (orderId == null) continue;
           notificationService.add({
@@ -317,12 +317,11 @@ export function Header() {
           if (isWarehouseStaffAccount) {
             const outbound = outboundById.get(String(handover.outboundOrderId));
             if (!outbound || String(outbound.assignedTo) !== String(userId)) continue;
-            const createdAt = new Date(handover.createdAt || 0).getTime();
-            const updatedAt = new Date(handover.updatedAt || 0).getTime();
-            if (!Number.isFinite(updatedAt) || updatedAt <= createdAt + 1000) continue;
+            const saleProductsUpdatedAt = outbound.saleProductsUpdatedAt;
+            if (!saleProductsUpdatedAt || !Number.isFinite(new Date(saleProductsUpdatedAt).getTime())) continue;
             if (String(handover.status || '').toUpperCase() === 'CANCELLED') continue;
             notificationService.add({
-              dedupKey: `outbound_handover_updated_${handover.orderHandoverId}_${handover.updatedAt}`,
+              dedupKey: `outbound_handover_updated_${handover.orderHandoverId}_${saleProductsUpdatedAt}`,
               type: 'OUTBOUND_ORDER_UPDATED',
               role: 'WAREHOUSE_STAFF',
               targetUserId: userId,
@@ -330,7 +329,7 @@ export function Header() {
               title: 'Đơn xuất hàng được Sale Staff cập nhật',
               desc: `Đơn #${outbound.orderCode || handover.handoverCode} vừa được cập nhật sản phẩm. Vui lòng kiểm tra lại danh sách soạn hàng và xử lý hàng cần hoàn kho.`,
               time: 'Vừa xong',
-              createdAt: handover.updatedAt,
+              createdAt: saleProductsUpdatedAt,
               data: { outboundOrderId: outbound.outboundOrderId, handoverId: handover.orderHandoverId },
             });
             continue;

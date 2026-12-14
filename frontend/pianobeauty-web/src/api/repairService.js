@@ -32,6 +32,11 @@ const repairService = {
     return data;
   },
 
+  async cancelAssignment(assignmentId, reason, repairOrderId = null) {
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/cancel`, { reason, repairOrderId });
+    return data;
+  },
+
   async requestOverdue(assignmentId, reason) {
     const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/overdue-request`, { reason });
     return data;

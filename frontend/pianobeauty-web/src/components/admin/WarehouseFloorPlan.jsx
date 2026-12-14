@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Settings2, X, Save, Undo2, MousePointer2, Minus, Pentagon, Tag, Plus, Trash2, RotateCw, Hand, ZoomIn, ZoomOut } from 'lucide-react';
 import { warehouseFloorPlanService } from '../../api/warehouseFloorPlanService';
@@ -394,7 +394,7 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
           {!item ? <><p className="wfp-help">Chọn một đối tượng trên sơ đồ để chỉnh sửa.</p><label>Chiều rộng khung<input type="number" min="400" max="4000" step="10" value={draft.width} onChange={e=>commit({...draft,width:Number(e.target.value)})}/></label><label>Chiều cao khung<input type="number" min="400" max="4000" step="10" value={draft.height} onChange={e=>commit({...draft,height:Number(e.target.value)})}/></label><p className="wfp-help">Sơ đồ mô tả bố trí, không quy đổi theo mét.</p></> : <>
             {selected.collection!=='walls' && <label>{selected.collection==='tags'?'Nội dung tag':'Tên'}<input value={item.name??item.label} maxLength={selected.collection==='rows'?50:80} onChange={e=>patch({[selected.collection==='tags'?'label':'name']:e.target.value})}/></label>}
             {selected.collection==='areas' && <label>Loại khu vực<select value={item.category} onChange={e=>patch({category:e.target.value})}>{Object.entries(FLOOR_CATEGORIES).map(([k,c])=><option key={k} value={k}>{c.label}</option>)}</select></label>}
-            {selected.collection==='areas' && FLOOR_CATEGORIES[item.category]?.isWorkspace && <p className="wfp-help">Khoảng trống làm đàn, tương tự một phòng trên mặt bằng. Không chia dãy, ô hoặc kệ.</p>}
+            {selected.collection==='areas' && FLOOR_CATEGORIES[item.category]?.isWorkspace && <p className="wfp-help">Khu vực làm việc chung, không chia dãy, ô hoặc kệ.</p>}
             {selected.collection==='areas' && isOpenFloorStorage(item.category) && <p className="wfp-help">Lưu trữ tập trung theo khu vực. Dùng cùng tên khu ở tab vị trí lưu trữ để liên kết với sơ đồ.</p>}
             {selected.collection==='tags' && <label>Loại tag<select value={item.kind} onChange={e=>patch({kind:e.target.value})}><option value="ROOM">Phòng</option><option value="DOOR">Cửa</option><option value="PATH">Lối đi</option></select></label>}
             {selected.collection==='rows' && <><label>Đặt vào khu vực<select value={item.areaId||''} onChange={e=>e.target.value ? place(item,e.target.value) : patch({areaId:null})}><option value="">Chưa bố trí</option>{draft.areas.filter(a=>compatibleFloorRow(item,a)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><p className="wfp-help">{area?.category==='SPARE_PART'?'Khu vực → Dãy → Kệ':FLOOR_CATEGORIES[area?.category]?.hasCells?'Khu vực → Dãy → Ô':area?'Khu vực → Dãy':'Chọn khu vực phù hợp.'}</p>
@@ -435,25 +435,39 @@ export default function WarehouseFloorPlan({ locations, activeTab, occupancy, on
   const [viewScale,setViewScale]=useState(1);
   const [isViewDragging,setIsViewDragging]=useState(false);
   const viewScrollRef=useRef(null);
+  const viewSvgRef=useRef(null);
+  const zoomAnchorRef=useRef(null);
   const viewDragRef=useRef(null);
   const suppressViewClickRef=useRef(false);
   const handleViewWheel=event=>{
+    if (!event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
     const container=viewScrollRef.current;
     if(!container)return;
-    const rect=container.getBoundingClientRect();
-    const pointerX=event.clientX-rect.left,pointerY=event.clientY-rect.top;
-    const ratioX=(container.scrollLeft+pointerX)/Math.max(1,container.scrollWidth);
-    const ratioY=(container.scrollTop+pointerY)/Math.max(1,container.scrollHeight);
+    const svg=viewSvgRef.current;
+    if(!svg)return;
+    const rect=svg.getBoundingClientRect();
     const factor=event.deltaY<0?1.15:1/1.15;
     const next=Math.min(4,Math.max(.75,Number((viewScale*factor).toFixed(3))));
     if(next===viewScale)return;
+    zoomAnchorRef.current={ x:event.clientX, y:event.clientY,
+      ratioX:(event.clientX-rect.left)/rect.width, ratioY:(event.clientY-rect.top)/rect.height };
     setViewScale(next);
-    requestAnimationFrame(()=>{
-      container.scrollLeft=ratioX*container.scrollWidth-pointerX;
-      container.scrollTop=ratioY*container.scrollHeight-pointerY;
-    });
   };
+  useEffect(()=>{
+    const container=viewScrollRef.current;
+    if(!container)return undefined;
+    container.addEventListener('wheel',handleViewWheel,{ passive:false });
+    return ()=>container.removeEventListener('wheel',handleViewWheel);
+  },[viewScale,loading,document?.revision]);
+  useLayoutEffect(()=>{
+    const anchor=zoomAnchorRef.current,container=viewScrollRef.current,svg=viewSvgRef.current;
+    if(!anchor||!container||!svg)return;
+    const rect=svg.getBoundingClientRect();
+    container.scrollLeft+=rect.left+anchor.ratioX*rect.width-anchor.x;
+    container.scrollTop+=rect.top+anchor.ratioY*rect.height-anchor.y;
+    zoomAnchorRef.current=null;
+  },[viewScale]);
   const handleViewPointerDown=event=>{
     if(event.button!==0)return;
     const container=viewScrollRef.current;
@@ -532,9 +546,9 @@ export default function WarehouseFloorPlan({ locations, activeTab, occupancy, on
           {isViewZoomed && <span>Vuốt trong sơ đồ để xem các khu vực.</span>}
         </div>}
         <div ref={viewScrollRef} id="wfp-saved-view" className={`wfp-view-scroll${!targetLocation && isViewZoomed?' is-zoomed':''}${isViewDragging?' is-dragging':''}`}
-          onWheel={handleViewWheel} onPointerDown={handleViewPointerDown} onPointerMove={handleViewPointerMove}
+          onPointerDown={handleViewPointerDown} onPointerMove={handleViewPointerMove}
           onPointerUp={finishViewDrag} onPointerCancel={finishViewDrag} onClickCapture={handleViewClickCapture}
-          title="Lăn chuột để thu phóng; giữ chuột trái và kéo để di chuyển sơ đồ"><svg className="wfp-view" viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} style={{aspectRatio:`${view.width}/${view.height}`,width:`${viewScale*100}%`}} role="group" aria-label="Mặt bằng kho đã lưu">
+          title="Lăn chuột để cuộn; giữ Ctrl và lăn để thu phóng; kéo để di chuyển sơ đồ"><svg ref={viewSvgRef} className="wfp-view" viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} style={{aspectRatio:`${view.width}/${view.height}`,width:`${viewScale*100}%`,...(viewScale>1?{maxHeight:'none'}:{})}} role="group" aria-label="Mặt bằng kho đã lưu">
           <defs><pattern id="wfp-view-grid" width={current.gridSize} height={current.gridSize} patternUnits="userSpaceOnUse"><path d={`M ${current.gridSize} 0 L 0 0 0 ${current.gridSize}`} fill="none" stroke="#cbd5e1" strokeWidth=".7"/></pattern></defs>
           <rect width={current.width} height={current.height} fill="white"/>{current.showGrid && <rect width={current.width} height={current.height} fill="url(#wfp-view-grid)" pointerEvents="none"/>}
           <Drawing document={current} activeTab={activeTab} locations={visibleLocations} occupancy={visibleOccupancy} onPick={onSelectRow}/>

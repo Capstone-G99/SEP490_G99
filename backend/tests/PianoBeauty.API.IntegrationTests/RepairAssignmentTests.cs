@@ -58,6 +58,37 @@ public sealed class RepairAssignmentTests : IDisposable
     }
 
     [Fact]
+    public async Task OwnerCanCancelOneInstrumentThenRemainingWork()
+    {
+        await Seed();
+        var assignment = await AssignTwo();
+        var id = assignment.RepairAssignmentId;
+        var first = assignment.Items.First().RepairOrderId;
+        Assert.IsType<OkObjectResult>(await Owner.CancelAssignment(id, new(first, "Không sửa đàn này"), default));
+        var orders = await db.RepairOrders.AsNoTracking().OrderBy(o => o.RepairOrderId).ToListAsync();
+        orders.Count(o => o.Status == "CANCELLED").Should().Be(1);
+        orders.Count(o => o.Status == "PENDING").Should().Be(1);
+        Assert.IsType<OkObjectResult>(await Owner.CancelAssignment(id, new(null, "Hủy phiếu"), default));
+        (await db.RepairOrders.AsNoTracking().ToListAsync()).Should().OnlyContain(o => o.Status == "CANCELLED");
+        (await db.BusinessAuditEntries.CountAsync(a => a.Action == "RepairDeadlineOwnerCancelled")).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CancellationRejectsInstrumentAlreadyBeingInspectedAndEntireMixedAssignment()
+    {
+        await Seed();
+        var assignment = await AssignTwo();
+        var id = assignment.RepairAssignmentId;
+        var inspecting = assignment.Items.First().RepairOrder;
+        var inspectingId = inspecting.RepairOrderId;
+        inspecting.Status = "INSPECTING";
+        await db.SaveChangesAsync();
+        Assert.Equal(409, Assert.IsType<ObjectResult>(await Owner.CancelAssignment(id, new(inspectingId, "Hủy"), default)).StatusCode);
+        Assert.Equal(409, Assert.IsType<ObjectResult>(await Owner.CancelAssignment(id, new(null, "Hủy"), default)).StatusCode);
+        (await db.RepairOrders.AsNoTracking().ToListAsync()).Should().NotContain(o => o.Status == "CANCELLED");
+    }
+
+    [Fact]
     public async Task AssignmentIsCreatedForAllInstrumentsOrNone()
     {
         await Seed();

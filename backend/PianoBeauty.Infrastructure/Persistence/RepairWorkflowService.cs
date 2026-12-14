@@ -12,6 +12,40 @@ namespace PianoBeauty.Infrastructure.Persistence;
 public sealed class RepairWorkflowService(PianoBeautyDbContext db, ICurrentUserService currentUser)
     : IRepairWorkflow
 {
+    public async Task<Result<int>> CancelOwnerAssignmentAsync(long assignmentId, long? repairOrderId, string reason, CancellationToken ct)
+    {
+        if (currentUser.UserId is not long actorId) return Result<int>.Failure("Chưa đăng nhập.", 401);
+        reason = reason?.Trim() ?? "";
+        if (reason.Length is 0 or > 1000) return Result<int>.Failure("Vui lòng nhập lý do hủy từ 1 đến 1000 ký tự.");
+        return await WriteAsync(async () =>
+        {
+            var assignment = await LoadAssignment(assignmentId, ct);
+            if (assignment is null) return Result<int>.Failure("Không tìm thấy đơn sửa chữa.", 404);
+            var all = assignment.Items.Select(i => i.RepairOrder).ToList();
+            var ids = all.Select(o => o.RepairOrderId).ToList();
+            if (await db.OutboundOrderItems.AnyAsync(i => i.RepairOrderId.HasValue && ids.Contains(i.RepairOrderId.Value), ct)
+                || all.Any(o => o.Notes?.Contains("[AFTER_SALES_RETURN:", StringComparison.Ordinal) == true))
+                return Result<int>.Failure("Không thể hủy phiếu sửa chữa liên quan đến đơn xuất tại đây.", 409);
+            if (repairOrderId.HasValue && all.All(o => o.RepairOrderId != repairOrderId))
+                return Result<int>.Failure("Nhạc cụ không thuộc phiếu sửa chữa này.", 404);
+            var selected = OpenOrders(assignment).Where(o => !repairOrderId.HasValue || o.RepairOrderId == repairOrderId).ToList();
+            if (selected.Count == 0) return Result<int>.Failure("Không còn nhạc cụ đang sửa để hủy.", 409);
+            if (selected.Any(o => o.Status != "PENDING"))
+                return Result<int>.Failure("Chỉ được hủy nhạc cụ đang chờ kiểm định.", 409);
+            var selectedIds = selected.Select(o => o.RepairOrderId).ToList();
+            if (await db.RepairMaterialAllocations.AnyAsync(a => selectedIds.Contains(a.RepairPart.RepairDetail.RepairOrderId) && a.UsedQuantity == null, ct))
+                return Result<int>.Failure("Cần chốt linh kiện thực dùng và hoàn trả linh kiện dư trước khi hủy.", 409);
+            var repository = new RepairOrderRepository(db, currentUser);
+            foreach (var order in selected)
+            {
+                order.Status = "CANCELLED";
+                await repository.UpdateAsync(order, ct);
+                RecordDeadlineEvent(order, actorId, DateTime.UtcNow, "RepairDeadlineOwnerCancelled", reason);
+            }
+            await db.SaveChangesAsync(ct);
+            return Result<int>.Success(selected.Count);
+        }, ct);
+    }
     public async Task<Result<RepairAssignmentCreatedDto>> CreateAssignmentAsync(
         RepairAssignmentDto input, CancellationToken cancellationToken)
     {
@@ -128,6 +162,8 @@ public sealed class RepairWorkflowService(PianoBeautyDbContext db, ICurrentUserS
 
             if (input.Action == "cancel")
             {
+                if (orders.Any(o => o.Status != "PENDING"))
+                    return Result<RepairOverdueResolutionDto>.Failure("Chỉ được hủy nhạc cụ đang chờ kiểm định.", 409);
                 var orderIds = orders.Select(o => o.RepairOrderId).ToList();
                 if (await db.RepairMaterialAllocations.AnyAsync(a => orderIds.Contains(a.RepairPart.RepairDetail.RepairOrderId)
                     && a.UsedQuantity == null, cancellationToken))

@@ -17,7 +17,8 @@ namespace PianoBeauty.API.Controllers;
 public sealed class RepairOrdersController(
     ISender sender,
     IRepairOrderRepository orders,
-    ICurrentUserService currentUser) : ControllerBase
+    ICurrentUserService currentUser,
+    IRepairWorkflow workflow) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<RepairOrderDto>), StatusCodes.Status200OK)]
@@ -166,6 +167,17 @@ public sealed class RepairOrdersController(
                 409 => Conflict(Error(result.Error)),
                 _ => BadRequest(Error(result.Error))
             };
+    }
+
+    public sealed record CancelAssignmentInput(long? RepairOrderId, string Reason);
+
+    [HttpPost("assignments/{id:long}/cancel")]
+    [Authorize(Roles = "BUSINESS_OWNER,OWNER")]
+    [PermissionAuthorize(PermissionCodes.RepairWrite)]
+    public async Task<IActionResult> CancelAssignment(long id, CancelAssignmentInput input, CancellationToken ct)
+    {
+        var result = await workflow.CancelOwnerAssignmentAsync(id, input.RepairOrderId, input.Reason, ct);
+        return result.IsSuccess ? Ok(new { cancelledCount = result.Data }) : StatusCode(result.StatusCode, Error(result.Error));
     }
 
     [HttpPost("assignments/{id:long}/overdue-request")]

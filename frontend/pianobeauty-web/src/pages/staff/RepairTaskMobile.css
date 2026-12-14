@@ -11,6 +11,7 @@
 .technician-repair-page textarea:focus-visible { outline: 2px solid #7c3aed; outline-offset: 3px; }
 
 @media (max-width: 1024px) {
+  .technician-repair-page .repair-task-sidebar-card:not(.warranty-task-list) .repair-task-list-heading { display: none; }
   .technician-repair-page .repair-task-split-view { min-height: 0; width: 100%; }
   .technician-repair-page .repair-task-workspace-card { width: 100%; min-height: 0; }
   .technician-repair-page .repair-task-sidebar-card { max-height: min(480px, 60dvh); min-height: 0; }
@@ -27,6 +28,7 @@
   .technician-repair-page .repair-mobile-toggle-chevron.is-open { transform: rotate(180deg); }
   .technician-repair-page .repair-task-sidebar-card:not(.mobile-expanded) .repair-task-search-bar,
   .technician-repair-page .repair-task-sidebar-card:not(.mobile-expanded) .repair-task-list-container { display: none; }
+  .technician-repair-page .repair-task-sidebar-card:not(.mobile-expanded) .repair-task-pagination { display: none; }
   .technician-repair-page .repair-task-list-container { min-height: 0; overflow-y: auto; }
   .technician-repair-page .repair-task-workspace-header { flex-wrap: wrap; }
 }

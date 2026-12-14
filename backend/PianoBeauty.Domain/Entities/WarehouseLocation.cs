@@ -3,6 +3,7 @@ namespace PianoBeauty.Domain.Entities
     public class WarehouseLocation
     {
         public const string RepairWorkspaceType = "REPAIR_WORKSPACE";
+        public const string PickingWorkspaceType = "PICKING_WORKSPACE";
 
         public long LocationId { get; set; }
         public string LocationCode { get; set; } = null!;

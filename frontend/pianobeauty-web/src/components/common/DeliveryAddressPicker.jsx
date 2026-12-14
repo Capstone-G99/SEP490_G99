@@ -289,16 +289,18 @@ export default function DeliveryAddressPicker({ value, location, onChange, disab
 
   return <div className="handover-field-label handover-field-wide delivery-address-picker">
     <label htmlFor={`${id}-address`}>Địa chỉ giao hàng <b>*</b></label>
-    <AddressAutocomplete id={`${id}-address`} inputRef={inputRef} value={value} required maxLength={2002} disabled={disabled}
+    <div className="delivery-address-entry"><AddressAutocomplete id={`${id}-address`} inputRef={inputRef} value={value} required maxLength={2002} disabled={disabled}
       placeholder="Nhập số nhà, tên đường, phường/xã…"
       onChange={address => onChange({ address, latitude: null, longitude: null, geocodedAddress: null, addressDetails: null })}
       onSelect={item => setMapDraft({ address: item.label, location: { latitude: item.latitude, longitude: item.longitude, geocodedAddress: item.label } })} />
-    <div className="delivery-address-tools"><button type="button" disabled={disabled}
+    <button type="button" className="delivery-address-map-button" disabled={disabled}
+      title={validPoint(location) ? 'Chỉnh ghim và chi tiết' : 'Chọn trên bản đồ'}
+      aria-label={validPoint(location) ? 'Chỉnh ghim và chi tiết trên bản đồ' : 'Chọn địa chỉ trên bản đồ'}
       onMouseDown={event => event.preventDefault()}
       onClick={() => setMapDraft({ address: value, location })}>
-      <MapPin size={16} />{validPoint(location) ? 'Chỉnh ghim và chi tiết' : 'Chọn trên bản đồ'}</button>
-      {validPoint(location) && <><span><Check size={14} />Đã xác nhận vị trí</span>
-        <a href={getDeliveryMapUrl(location)} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />Mở vị trí trên bản đồ</a></>}</div>
+      <MapPin size={18} /></button></div>
+    {validPoint(location) && <div className="delivery-address-tools"><span><Check size={14} />Đã xác nhận vị trí</span>
+        <a href={getDeliveryMapUrl(location)} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />Mở vị trí trên bản đồ</a></div>}
     {mapDraft && <AddressMapDialog address={mapDraft.address} location={mapDraft.location}
       onClose={() => { setMapDraft(null); inputRef.current?.focus(); }}
       onConfirm={result => { onChange(result); setMapDraft(null); inputRef.current?.focus(); }} />}

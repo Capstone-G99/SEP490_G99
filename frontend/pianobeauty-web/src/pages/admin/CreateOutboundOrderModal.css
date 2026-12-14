@@ -352,6 +352,16 @@
   font-family: inherit;
 }
 
+.handover-input-grid .handover-input-wrapper :is(input, select),
+.handover-input-grid .handover-percentage-input,
+.handover-input-grid .mobile-date-trigger,
+.handover-input-grid .sc-mobile-status-trigger {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+}
+
 .handover-input-wrapper textarea {
   min-height: 60px;
   resize: vertical;

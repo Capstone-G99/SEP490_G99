@@ -20,6 +20,10 @@ public class OutboundLifecycleTests
         uow.SetupGet(u => u.RepairOrders).Returns(repairOrders.Object);
         uow.Setup(x => x.OutboundOrders).Returns(orders.Object); uow.Setup(x => x.Instruments).Returns(instruments.Object);
         uow.Setup(x => x.InventoryTransactions).Returns(movements.Object); actor.Setup(x => x.UserId).Returns(5);
+        var locations = new Mock<IWarehouseLocationRepository>();
+        locations.Setup(x => x.GetOrCreatePickingWorkspaceAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new WarehouseLocation { LocationId = 99, LocationCode = "WORK_PICKING", LocationType = WarehouseLocation.PickingWorkspaceType, IsActive = true });
+        uow.SetupGet(x => x.WarehouseLocations).Returns(locations.Object);
         uow.Setup(x => x.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
             .Returns((Func<CancellationToken, Task> operation, CancellationToken ct) => operation(ct));
         movements.Setup(x => x.AddAsync(It.IsAny<InventoryTransaction>(), It.IsAny<CancellationToken>()))
@@ -34,6 +38,87 @@ public class OutboundLifecycleTests
     };
     private static UpdateOutboundOrderCommand Complete(string status = "Completed") => new(1, new UpdateOutboundOrderDto
         { OrderCode = "OUT", OutboundDate = DateTime.UtcNow, Status = status });
+
+    [Fact]
+    public async Task PickingMovesInstrumentToPickingWorkspaceAndPreservesOriginalLocation()
+    {
+        var order = Order("");
+        order.Status = "Picking";
+        order.AssignedTo = 5;
+        var item = order.Items.Single();
+        orders.Setup(repo => repo.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var users = new Mock<IUserRepository>();
+        users.Setup(repo => repo.GetByIdAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new User { UserId = 5, Role = new Role { RoleCode = "WAREHOUSE_STAFF" } });
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object, users.Object).Handle(new(1,
+            new UpdateOutboundOrderDto { OrderCode = "OUT", Status = "Inspected", Items = [new() { OutboundOrderItemId = 1, Status = "pass" }] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        item.FromLocationId.Should().Be(1);
+        item.Instrument.LocationId.Should().Be(99);
+        movements.Verify(repo => repo.AddAsync(It.Is<InventoryTransaction>(movement => movement.TransactionType == "PickingCompleted"
+            && movement.FromLocationId == 1 && movement.ToLocationId == 99), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("SALE_STAFF", true)]
+    [InlineData("WAREHOUSE_STAFF", false)]
+    public async Task ProductChangeNotificationMarkerRecordsOnlySaleChanges(string role, bool expected)
+    {
+        var order = Order("", "");
+        order.Status = "Picking";
+        order.AssignedTo = 5;
+        orders.Setup(repo => repo.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var users = new Mock<IUserRepository>();
+        users.Setup(repo => repo.GetByIdAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new User { UserId = 5, Role = new Role { RoleCode = role } });
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object, users.Object).Handle(new(1,
+            new UpdateOutboundOrderDto { OrderCode = "OUT", Status = "Picking", InstrumentIds = [1] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        var marker = PianoBeauty.Application.Features.Inventory.Queries.GetOutboundOrdersQueryHandler.Map(order).SaleProductsUpdatedAt;
+        if (expected) marker.Should().NotBeNullOrWhiteSpace();
+        else marker.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SaleSavingUnchangedProductsDoesNotCreateProductUpdateMarker()
+    {
+        var order = Order("", "");
+        order.Status = "Picking";
+        order.AssignedTo = 5;
+        orders.Setup(repo => repo.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var users = new Mock<IUserRepository>();
+        users.Setup(repo => repo.GetByIdAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new User { UserId = 5, Role = new Role { RoleCode = "SALE_STAFF" } });
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object, users.Object).Handle(new(1,
+            new UpdateOutboundOrderDto { OrderCode = "OUT", Status = "Picking", InstrumentIds = [1, 2] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        PianoBeauty.Application.Features.Inventory.Queries.GetOutboundOrdersQueryHandler.Map(order).SaleProductsUpdatedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task RemovingPickedPianoKeepsWarehouseRestockPendingUntilConfirmation()
+    {
+        var order = Order("pass", "pass");
+        order.AssignedTo = 5;
+        orders.Setup(repo => repo.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+
+        var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1,
+            new UpdateOutboundOrderDto { OrderCode = "OUT", Status = "Inspected", InstrumentIds = [1] }), default);
+
+        result.IsSuccess.Should().BeTrue();
+        var removed = order.Items.Single(item => item.InstrumentId == 2);
+        removed.Status.Should().Be("restock_pending");
+        removed.Instrument.Status.Should().Be("Reserved");
+        removed.Notes.Should().Contain("[REMOVED_FROM_HANDOVER]");
+        PianoBeauty.Application.Features.Inventory.Queries.GetOutboundOrdersQueryHandler.Map(order).RestockPendingCount.Should().Be(1);
+        order.AssignedTo.Should().Be(5);
+    }
 
     [Fact]
     public async Task SaleAddingPianoWhilePickingReturnsOrderToWaitingPicking()

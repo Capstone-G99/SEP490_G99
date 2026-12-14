@@ -507,7 +507,8 @@ export default function OutboundOrderDetail() {
       }
       enrichedData = {
         ...enrichedData,
-        items: (enrichedData.items || []).map((item) => {
+        items: (enrichedData.items || []).filter(item => !item.removedFromHandover
+          && !String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]')).map((item) => {
           // Older APIs/data treated repair completion as a picking result.
           // A real warehouse confirmation records an inventory transaction.
           const unconfirmedRepair = item.repairStatus === 'COMPLETED'
@@ -517,7 +518,7 @@ export default function OutboundOrderDetail() {
           return unconfirmedRepair ? { ...item, status: null } : item;
         }),
         accessoryItems,
-        cancellationReason: getHandoverCancellationReason(linkedHandover),
+        cancellationReason: getHandoverCancellationReason(data) || getHandoverCancellationReason(linkedHandover),
         expectedDeliveryDate: data.expectedDeliveryDate === undefined
           ? linkedHandover?.expectedDeliveryDate ?? null
           : data.expectedDeliveryDate,
@@ -669,6 +670,8 @@ export default function OutboundOrderDetail() {
   };
 
   const accessoryItems = detail?.accessoryItems || [];
+  const activeAccessoryItems = accessoryItems.filter(item => !isRemovedAccessory(item));
+  const removedAccessoryItems = accessoryItems.filter(isRemovedAccessory);
   const missingCount = Object.values(itemInspections).filter((item) => item.status === 'missing').length;
   const damagedCount = Object.values(itemInspections).filter((item) => item.status === 'damaged').length;
   const passCount = Object.values(itemInspections).filter((item) => item.status === 'pass').length;
@@ -1615,7 +1618,7 @@ export default function OutboundOrderDetail() {
                   </button>
                 </section>
               )}
-              <section className="outbound-detail-page-card">
+              {!canManage && <section className="outbound-detail-page-card">
                 <div className="outbound-detail-grid outbound-detail-summary">
                   <div>
                     <span>Mã phiếu xuất</span>
@@ -1624,6 +1627,10 @@ export default function OutboundOrderDetail() {
                   <div>
                     <span>Trạng thái</span>
                     <div>{formatStatus(detail.returnStatus || detail.status)}</div>
+                  </div>
+                  <div>
+                    <span>Người tạo đơn</span>
+                    <strong>{detail.createdByName || 'Chưa xác định'}</strong>
                   </div>
                   <div className="outbound-detail-staff">
                     <span>Nhân viên phụ trách</span>
@@ -1652,7 +1659,41 @@ export default function OutboundOrderDetail() {
                   </div>
                 </div>
 
-              </section>
+              </section>}
+
+              {canManage && (
+                <section className="handover-info-sections" aria-label="Thông tin khách hàng và giao hàng">
+                  {[
+                    { title: 'Thông tin khách hàng', fields: [
+                      ['Họ và tên', detail.customerName], ['Số điện thoại', detail.customerPhone],
+                      ['Email', detail.deliveryInfo?.recipientEmail], ['MST / CCCD', detail.deliveryInfo?.taxOrCccd],
+                      ['Công ty / Đơn vị mua hàng', detail.deliveryInfo?.companyName],
+                      ['Số tài khoản', detail.paymentDetails?.customerBankAccountNumber], ['Ngân hàng', detail.paymentDetails?.customerBankName],
+                    ] },
+                    { title: 'Thanh toán và giao hàng', fields: [
+                      ['Phương thức thanh toán', ({ Cash: 'Tiền mặt', BankTransfer: 'Chuyển khoản' })[detail.paymentDetails?.paymentMethod] || detail.paymentDetails?.paymentMethod],
+                      ['Thuế suất', detail.paymentDetails?.taxRate == null ? null : `${detail.paymentDetails.taxRate}%`],
+                      ['Tỷ lệ chiết khấu', detail.paymentDetails?.discountRate == null ? null : `${detail.paymentDetails.discountRate}%`],
+                      ['Kênh bán hàng', detail.salesChannel],
+                      ['Ngày hẹn giao dự kiến', detail.expectedDeliveryDate ? formatCalendarDate(detail.expectedDeliveryDate, '__') : null],
+                      ['Địa chỉ giao hàng', detail.deliveryAddress], ['Ghi chú giao hàng', detail.deliveryInfo?.deliveryNotes],
+                      ['Ghi chú nội bộ', detail.saleNotes],
+                    ] },
+                    { title: 'Thông tin đơn', fields: [
+                      ['Mã phiếu xuất', detail.orderCode], ['Trạng thái', STATUS_MAP[detail.returnStatus || detail.status]?.label || detail.returnStatus || detail.status],
+                      ['Người tạo đơn', detail.createdByName],
+                      ['Nhân viên kho', detail.assignedStaffName], ['Kỹ thuật viên', getRepairTechnicianNames(detail).join(', ')],
+                      ['Ngày tạo đơn', detail.createdAt ? formatDateTime(detail.createdAt) : null],
+                      ['Cập nhật lần cuối', detail.updatedAt ? formatDateTime(detail.updatedAt) : null],
+                    ] },
+                  ].map(section => <section className="handover-info-section" key={section.title}>
+                    <h3>{section.title}</h3>
+                    <dl className="handover-info-grid">{section.fields.map(([label, value]) => <div key={label}>
+                      <dt>{label}</dt><dd>{value == null || String(value).trim() === '' ? '__' : value}</dd>
+                    </div>)}</dl>
+                  </section>)}
+                </section>
+              )}
 
               <section className="outbound-detail-page-card outbound-detail-items">
                 <div className="outbound-detail-title">
@@ -1692,7 +1733,7 @@ export default function OutboundOrderDetail() {
                       </tr>
                     </thead>
                     <tbody role="rowgroup">
-                      {(detail.items?.length > 0 || accessoryItems.length > 0) ? (
+                      {(detail.items?.length > 0 || activeAccessoryItems.length > 0) ? (
                         <>
                         {(detail.items || []).map((item, index) => {
                           const inspection = itemInspections[item.outboundOrderItemId] || {
@@ -1781,7 +1822,11 @@ export default function OutboundOrderDetail() {
                                 </td>}
                                 {hasReturnOrder && <td role="cell" data-label="Trạng thái đơn">{formatStatus(detail.returnStatus)}</td>}
                                 <td role="cell" data-label={inspectionColumn} className="outbound-detail-item-wide">
-                                  {isPickingMode && hideUnrepairablePickingStatus ? (
+                                  {detail.status === 'Cancelled' && (item.restocked || String(item.notes || '').includes('Warehouse Staff đã xác nhận xếp lại đàn vào kho.')) ? (
+                                    <span className="sbm-badge sbm-badge-green">Đã xếp lại kho</span>
+                                  ) : detail.status === 'Cancelled' && item.restockPending ? (
+                                    <span className="sbm-badge sbm-badge-red">Chờ xếp lại kho</span>
+                                  ) : isPickingMode && hideUnrepairablePickingStatus ? (
                                     <span style={{ display: 'block', textAlign: 'center', color: '#94a3b8', fontSize: '14px', fontWeight: 500 }}>_</span>
                                   ) : isPickingMode ? (
                                     <div className="outbound-repair-picking-cell">
@@ -1943,7 +1988,7 @@ export default function OutboundOrderDetail() {
                             </Fragment>
                           );
                         })}
-                        {groupAccessoryInspectionRows(accessoryItems, isPickingMode ? accessoryInspections : undefined).map((item, index) => {
+                        {groupAccessoryInspectionRows(activeAccessoryItems, isPickingMode ? accessoryInspections : undefined).map((item, index) => {
                           const inspectionKey = accessoryInspectionKey(item, index);
                           const inspection = (isPickingMode && item.pickingInspection) || item.readonlyInspection;
                           const wasAccessoryInspectionSubmitted = item.pendingRows.length === 0;
@@ -1975,7 +2020,9 @@ export default function OutboundOrderDetail() {
                             {showPurchasePrice && <td role="cell" data-label="Giá nhập">—</td>}
                             {hasReturnOrder && <td role="cell" data-label="Trạng thái đơn">{formatStatus(detail.returnStatus)}</td>}
                             <td role="cell" data-label={inspectionColumn} className="outbound-detail-item-wide">
-                              {isAccessoryRestockPending(item) ? (
+                              {detail.status === 'Cancelled' && item.rows.every(row => String(row.notes || '').includes('[RESTOCKED]')) ? (
+                                <span className="sbm-badge sbm-badge-green">Đã xếp lại kho</span>
+                              ) : isAccessoryRestockPending(item) ? (
                                 <span className="sbm-badge sbm-badge-red">Chờ xếp lại vào kho</span>
                               ) : isPickingMode ? (
                                 <>
@@ -2100,7 +2147,7 @@ export default function OutboundOrderDetail() {
               </section>
               <MissingReplacementInstruments items={detail.allItems || []} onSelectReplacement={focusReplacementInstrument}
                 highlightedMissingId={highlightedMissingId} getLocationLabel={getLocationName} />
-              {(canManage || isWarehouseAccount) && <RemovedOrderInstruments items={detail.allItems || []} />}
+              {(canManage || isWarehouseAccount || isSaleStaff) && <RemovedOrderInstruments items={detail.allItems || []} accessories={removedAccessoryItems} />}
             </>
           )}
 

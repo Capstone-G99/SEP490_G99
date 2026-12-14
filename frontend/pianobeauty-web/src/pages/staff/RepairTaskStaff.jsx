@@ -3,6 +3,7 @@ import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import RepairMaterialLedger from "../../components/repairs/RepairMaterialLedger";
 import RepairMaterialPickList from "../../components/repairs/RepairMaterialPickList";
 import { WarrantyTechnicianTasks } from "../../components/repairs/WarrantyWorkflow";
+import Pagination from "../../components/common/Pagination";
 import { onSiteRepairTasks } from "../../utils/onSiteRepairHistory";
 import WarehouseLocationMapDialog from "../../components/admin/WarehouseLocationMapDialog";
 import {
@@ -163,6 +164,7 @@ export default function RepairTaskStaff() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [taskPage, setTaskPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState(isReturnTab ? "RETURN_INSPECTION" : "ALL");
   const [selectedTaskId, setSelectedTaskId] = useState(isReturnTab ? null : initialRepairOrderId);
   const [submitting, setSubmitting] = useState(false);
@@ -1329,12 +1331,11 @@ export default function RepairTaskStaff() {
   );
 
   const filteredTasks = tasks.filter(t => {
-    const term = search.toLowerCase();
-    const matchSearch = (
-      (t.serialNumber && t.serialNumber.toLowerCase().includes(term)) ||
-      (t.inventoryNumber && t.inventoryNumber.toLowerCase().includes(term)) ||
-      t.repairOrderId.toString().includes(term)
-    );
+    const term = search.trim().toLowerCase().replace(/^#/, '');
+    const matchSearch = [t.serialNumber, t.inventoryNumber, t.repairOrderId,
+      t.repairAssignmentId ? `SC-${t.repairAssignmentId}` : '',
+      t.sourceHandoverCode, t.sourceOutboundOrderCode, t.sourceOutboundOrderId]
+      .some(value => String(value ?? '').toLowerCase().includes(term));
     const matchStatus = statusFilter === "ALL" || getRepairDisplayStatus(t) === statusFilter;
     return matchSearch && matchStatus;
   });
@@ -1359,6 +1360,18 @@ export default function RepairTaskStaff() {
     });
     return [...groups.values()];
   }, [filteredTasks]);
+
+  const eligibleReturns = ['ALL', 'RETURN_INSPECTION'].includes(statusFilter) ? filteredReturnInspectionTasks : [];
+  const eligibleGroups = statusFilter !== 'RETURN_INSPECTION' ? groupedWorkshopTasks : [];
+  const listCount = taskCategory === 'ONSITE' ? filteredOnSiteTasks.length : eligibleReturns.length + eligibleGroups.length;
+  const pageSize = 10;
+  const listPages = Math.max(1, Math.ceil(listCount / pageSize));
+  const activePage = Math.min(taskPage, listPages);
+  const pageStart = (activePage - 1) * pageSize;
+  const pageReturns = eligibleReturns.slice(pageStart, pageStart + pageSize);
+  const pageGroups = eligibleGroups.slice(Math.max(0, pageStart - eligibleReturns.length), Math.max(0, pageStart + pageSize - eligibleReturns.length));
+  const pageOnSite = filteredOnSiteTasks.slice(pageStart, pageStart + pageSize);
+  useEffect(() => { setTaskPage(1); }, [search, statusFilter, onSiteStatusFilter, taskCategory]);
 
   const getTaskStatusBadge = (task) => {
     const displayStatus = getRepairDisplayStatus(task);
@@ -1629,26 +1642,11 @@ export default function RepairTaskStaff() {
             </div>}
           </div> : <>
           {/* Category Tabs: Sửa chữa tại kho vs Sửa chữa tận nơi */}
-          <div className="repair-task-category-tabs" style={{ display: 'flex', gap: '10px', margin: '0 0 16px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
+          <div className="repair-task-category-tabs" aria-label="Loại nhiệm vụ">
             <button
               type="button"
               className={`repair-cat-btn ${taskCategory === 'WORKSHOP' ? 'active' : ''}`}
               aria-pressed={taskCategory === 'WORKSHOP'}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 18px',
-                borderRadius: '8px',
-                border: '1px solid',
-                borderColor: taskCategory === 'WORKSHOP' ? '#0f172a' : '#cbd5e1',
-                fontWeight: 600,
-                fontSize: '13px',
-                cursor: 'pointer',
-                background: taskCategory === 'WORKSHOP' ? '#0f172a' : '#fff',
-                color: taskCategory === 'WORKSHOP' ? '#fff' : '#475467',
-                transition: 'all 0.15s ease'
-              }}
               onClick={() => { setTaskCategory('WORKSHOP'); setSearch(''); }}
             >
               <Wrench size={15} aria-hidden="true" />
@@ -1671,21 +1669,6 @@ export default function RepairTaskStaff() {
               type="button"
               className={`repair-cat-btn ${taskCategory === 'ONSITE' ? 'active' : ''}`}
               aria-pressed={taskCategory === 'ONSITE'}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 18px',
-                borderRadius: '8px',
-                border: '1px solid',
-                borderColor: taskCategory === 'ONSITE' ? '#2563eb' : '#cbd5e1',
-                fontWeight: 600,
-                fontSize: '13px',
-                cursor: 'pointer',
-                background: taskCategory === 'ONSITE' ? '#2563eb' : '#fff',
-                color: taskCategory === 'ONSITE' ? '#fff' : '#1d4ed8',
-                transition: 'all 0.15s ease'
-              }}
               onClick={() => { setTaskCategory('ONSITE'); setSearch(''); }}
             >
               <Truck size={15} aria-hidden="true" />
@@ -1727,6 +1710,7 @@ export default function RepairTaskStaff() {
                     type="button"
                     key={f.value}
                     className={`repair-pill-btn ${statusFilter === f.value ? 'active' : ''}`}
+                    aria-pressed={statusFilter === f.value}
                     onClick={() => chooseWorkshopStatus(f.value)}
                   >
                     {f.label}
@@ -1749,6 +1733,7 @@ export default function RepairTaskStaff() {
                     type="button"
                     key={f.value}
                     className={`repair-pill-btn ${onSiteStatusFilter === f.value ? 'active' : ''}`}
+                    aria-pressed={onSiteStatusFilter === f.value}
                     onClick={() => setOnSiteStatusFilter(f.value)}
                   >
                     {f.label}
@@ -1765,6 +1750,7 @@ export default function RepairTaskStaff() {
             
             {/* Left Column: Task List */}
             <aside className={`repair-task-sidebar-card ${showMobileTaskList ? 'mobile-expanded' : ''}`}>
+              <div className="repair-task-list-heading"><strong>Danh sách nhiệm vụ</strong><span>{listCount} {taskCategory === 'ONSITE' ? 'nhiệm vụ' : 'đơn/nhóm'}</span></div>
               <button type="button" className="repair-mobile-task-toggle"
                 aria-expanded={showMobileTaskList} aria-controls="technician-task-list"
                 onClick={() => setShowMobileTaskList(previous => !previous)}>
@@ -1776,7 +1762,8 @@ export default function RepairTaskStaff() {
                 <Search size={16} color="#64748b" />
                 <input
                   type="text"
-                  placeholder={taskCategory === 'WORKSHOP' ? "Tìm mã đơn hoặc số serial đàn..." : "Tìm mã đơn, tên khách, số điện thoại..."}
+                  aria-label={taskCategory === 'WORKSHOP' ? 'Tìm mã sửa chữa, đơn xuất hoặc serial' : 'Tìm mã đơn, tên khách hoặc số điện thoại'}
+                  placeholder={taskCategory === 'WORKSHOP' ? "Tìm mã sửa chữa, đơn xuất, serial..." : "Tìm mã đơn, tên khách, số điện thoại..."}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -1798,7 +1785,7 @@ export default function RepairTaskStaff() {
                     )}
 
                     {/* Danh sách nhiệm vụ kiểm tra sản phẩm hoàn tại xưởng */}
-                    {(statusFilter === 'ALL' || statusFilter === 'RETURN_INSPECTION') && filteredReturnInspectionTasks.map((task) => {
+                    {pageReturns.map((task) => {
                       const isSelected = selectedReturnTaskId === task.dispatchOrderId;
                       const ret = task.parsedReturn || {};
                       const item = task.items?.[0] || {};
@@ -1861,7 +1848,7 @@ export default function RepairTaskStaff() {
                     })}
 
                     {/* Danh sách nhiệm vụ sửa chữa xưởng thông thường */}
-                    {statusFilter !== 'RETURN_INSPECTION' && groupedWorkshopTasks.map((group) => {
+                    {pageGroups.map((group) => {
                       const isHandoverGroup = Boolean(group.assignmentId || group.sourceOutboundOrderId);
                       return (
                         <div key={group.key} className={`repair-task-group ${isHandoverGroup ? 'handover' : 'single'}`}>
@@ -1942,7 +1929,7 @@ export default function RepairTaskStaff() {
                         Không có nhiệm vụ sửa chữa tận nơi nào.
                       </div>
                     )}
-                    {filteredOnSiteTasks.map((task) => {
+                    {pageOnSite.map((task) => {
                       const isSelected = selectedOnSiteTask?.onSiteTaskKey === task.onSiteTaskKey;
                       const repair = task.parsedRepair || {};
                       return (
@@ -2013,6 +2000,10 @@ export default function RepairTaskStaff() {
                   </>
                 )}
               </div>
+              {listCount > 0 && <div className="repair-task-pagination">
+                <span>Hiển thị {Math.min(pageSize, listCount - pageStart)} / {listCount} {taskCategory === 'ONSITE' ? 'nhiệm vụ' : 'đơn/nhóm'}</span>
+                <Pagination page={activePage} totalPages={listPages} onChange={setTaskPage} label="Phân trang nhiệm vụ" />
+              </div>}
             </aside>
 
             {/* Right Column: Task Detail Workspace */}

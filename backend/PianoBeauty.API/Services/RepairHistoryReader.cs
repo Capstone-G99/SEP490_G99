@@ -161,6 +161,7 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db) : IRepairHistor
                     "RepairDeadlineUnassigned" => "Owner hủy phân công KTV",
                     "RepairDeadlineAssigned" => "Owner phân công KTV",
                     "RepairDeadlineCancelled" => "Owner hủy đơn sửa chữa quá hạn",
+                    "RepairDeadlineOwnerCancelled" => "Owner hủy sửa chữa",
                     _ => "Cập nhật hạn sửa chữa"
                 };
                 events.Add(new($"repair-deadline-{log.BusinessAuditEntryId}", DateTime.SpecifyKind(log.OccurredAt, DateTimeKind.Utc),

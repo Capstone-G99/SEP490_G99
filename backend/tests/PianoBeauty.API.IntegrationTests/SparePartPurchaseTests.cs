@@ -30,6 +30,18 @@ public sealed class SparePartPurchaseTests : IDisposable
     private Task<SparePart> Part(long id = 1) => db.SpareParts.AsNoTracking().SingleAsync(p => p.SparePartId == id);
 
     [Fact]
+    public async Task ReceiptAllowsTodayInVietnamAndRejectsTomorrow()
+    {
+        await Seed(0, 0);
+        var vietnamToday = DateTime.UtcNow.AddHours(7).Date;
+        var noonTodayUtc = DateTime.SpecifyKind(vietnamToday.AddHours(5), DateTimeKind.Utc);
+        var today = Input(0, Line(1, 1, 1000)) with { ReceivedAt = noonTodayUtc };
+        Assert.IsType<OkObjectResult>(await Controller.Receive(today, default));
+        var tomorrow = Input(0, Line(1, 1, 1000)) with { ReceivedAt = noonTodayUtc.AddDays(1) };
+        Assert.Equal(400, Assert.IsType<ObjectResult>(await Controller.Receive(tomorrow, default)).StatusCode);
+    }
+
+    [Fact]
     public async Task NewReceiptsUseSequentialCodesAndMatchingBoxCodes()
     {
         await Seed(0, 0);

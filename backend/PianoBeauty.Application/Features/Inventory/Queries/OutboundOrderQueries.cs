@@ -83,6 +83,7 @@ public sealed class GetOutboundOrdersQueryHandler
         InstrumentIds = order.Items.Where(IsActiveItem).Select(i => i.InstrumentId).ToList(),
         CreatedAt = order.CreatedAt,
         UpdatedAt = order.UpdatedAt,
+        SaleProductsUpdatedAt = OutboundOrderWorkflowSection.Read(order.WorkflowData, "SALE_PRODUCTS_UPDATED_AT"),
         AssignedTo = order.AssignedTo,
         AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username,
         RepairTechnicianNames = order.Items
@@ -183,21 +184,20 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 }
             }
 
-            var removedAfterPassingInspection = item.Notes?.Contains(
-                "[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true
+            var returnedAfterPassingInspection = (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                || item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true)
                 && (string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(item.Status, "restocked", StringComparison.OrdinalIgnoreCase));
             // restock_pending/restocked describes the warehouse return workflow,
-            // not the inspection result.  A removed row only enters this workflow
-            // after it was inspected as pass, so keep displaying that result.
-            var effectiveStatus = removedAfterPassingInspection ? "pass" : item.Status;
+            // not the picking result. These items were picked before removal or cancellation.
+            var effectiveStatus = returnedAfterPassingInspection ? "pass" : item.Status;
             if (ro != null)
             {
                 if (string.Equals(ro.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
                 {
                     var unconfirmedLegacyPass = order.Status is "Assigned" or "Picking"
                         && !item.WasIssued && !item.InventoryTransactionId.HasValue
-                        && !removedAfterPassingInspection
+                        && !returnedAfterPassingInspection
                         && string.Equals(effectiveStatus, "pass", StringComparison.OrdinalIgnoreCase);
                     if (string.IsNullOrEmpty(effectiveStatus) || effectiveStatus.StartsWith("repair_", StringComparison.OrdinalIgnoreCase)
                         || unconfirmedLegacyPass)
@@ -242,6 +242,8 @@ public sealed class GetOutboundOrderByIdQueryHandler
                     ? ro!.Technician!.FullName ?? ro.Technician.Username
                     : null,
                 RepairReportHasParts = ro != null && repairParts.Any(p => p.RepairDetail?.RepairOrderId == ro.RepairOrderId),
+                RestockPending = string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase),
+                Restocked = string.Equals(item.Status, "restocked", StringComparison.OrdinalIgnoreCase),
                 RemovedFromHandover = item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true
             };
         }).ToList();
@@ -260,6 +262,10 @@ public sealed class GetOutboundOrderByIdQueryHandler
 
         return Result<OutboundOrderDetailDto>.Success(new OutboundOrderDetailDto
         {
+            CancellationReason = string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                ? ReadCancellationReason(order.WorkflowData) : null,
+            SaleNotes = string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                ? null : ReadSaleNotes(order.WorkflowData),
             OutboundOrderId = order.OutboundOrderId,
             DispatchOrderId = order.DispatchOrder?.DispatchOrderId,
             OrderCode = order.OrderCode,
@@ -306,5 +312,28 @@ public sealed class GetOutboundOrderByIdQueryHandler
             Items = activeDtos.ToArray(),
             AllItems = allDtos.ToArray()
         });
+    }
+
+    private static string? ReadCancellationReason(string? workflowData)
+    {
+        foreach (var notes in new[] { OutboundOrderWorkflowSection.Read(workflowData, "SALE_NOTES"),
+            OrderHandoverDeliveryInfo.Read(workflowData)?.DeliveryNotes })
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(notes ?? "",
+                @"(?:^|[\r\n])[ \t]*Lý do hủy(?: đơn)?:[ \t]*([\s\S]*)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (match.Success) return match.Groups[1].Value.Trim();
+        }
+        return null;
+    }
+
+    private static string? ReadSaleNotes(string? workflowData)
+    {
+        var stored = OutboundOrderWorkflowSection.Read(workflowData, "SALE_NOTES");
+        if (!string.IsNullOrWhiteSpace(stored)) return stored;
+        var match = System.Text.RegularExpressions.Regex.Match(workflowData ?? "",
+            @"(?:^|\r?\n)Ghi chú từ Sale:[ \t]*([\s\S]*?)(?=\r?\n\[[A-Z_]+:|$)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value.Trim() : null;
     }
 }
