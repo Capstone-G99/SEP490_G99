@@ -68,6 +68,7 @@ CoverageReport/
 # Generated artifacts from notification / Socket.IO validation
 /\.build-validation/
 /\.tmp/
+/\.tmp-build/
 /backend/.tmp/
 /tmp/
 /tmp/notification-browser-check/

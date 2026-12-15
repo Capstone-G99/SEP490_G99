@@ -1,6 +1,0 @@
-<Solution>
-  <Project Path="PianoBeauty.API/PianoBeauty.API.csproj" />
-  <Project Path="PianoBeauty.Application/PianoBeauty.Application.csproj" />
-  <Project Path="PianoBeauty.Domain/PianoBeauty.Domain.csproj" />
-  <Project Path="PianoBeauty.Infrastructure/PianoBeauty.Infrastructure.csproj" />
-</Solution>

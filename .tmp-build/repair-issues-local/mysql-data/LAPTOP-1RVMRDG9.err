@@ -1,7 +1,0 @@
-2026-12-10T04:36:22.250443Z 0 [System] [MY-013169] [Server] C:\Program Files\MySQL\MySQL Server 8.0\bin\mysqld.exe (mysqld 8.0.46) initializing of server in progress as process 25176
-2026-12-10T04:36:22.327575Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
-2026-12-10T04:36:22.683982Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
-2026-12-10T04:36:23.718876Z 0 [ERROR] [MY-010147] [Server] Too many arguments (first extra is 'D:\SEP490_G99\SEP490_G99\.tmp-build\repair-issues-local\mysql-init.log').
-2026-12-10T04:36:23.720319Z 0 [ERROR] [MY-013455] [Server] The newly created data directory D:\SEP490_G99\SEP490_G99\.tmp-build\repair-issues-local\mysql-data\ by --initialize is unusable. You can remove it.
-2026-12-10T04:36:23.722278Z 0 [ERROR] [MY-010119] [Server] Aborting
-2026-12-10T04:36:24.744232Z 0 [System] [MY-010910] [Server] C:\Program Files\MySQL\MySQL Server 8.0\bin\mysqld.exe: Shutdown complete (mysqld 8.0.46)  MySQL Community Server - GPL.
